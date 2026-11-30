@@ -101,6 +101,7 @@ export function renderPortableDocument(
   ctx.blocks = options.blocks
   ctx.blockOverrides = options.blockOverrides
   ctx.blockAttributes = options.blockAttributes
+  ctx.formSeq = { n: 0 }
   const notice = ctx.t('Nested too deep to show')
   const list = Array.isArray(value)
     ? value

@@ -46,6 +46,9 @@ export interface RenderCtx {
   blockOverrides?: Record<string, CoreBlockRenderer> | undefined
   /** Attributes appended to the first/root element emitted for each block. */
   blockAttributes?: BlockAttributes | undefined
+  /** Forms seen so far in this render, so an id-less question's radio name
+   * (`q-<form>-<index>`) differs between two forms on one page. */
+  formSeq?: { n: number } | undefined
 }
 
 /** Build the render context for `strings` (English when omitted or malformed). */
