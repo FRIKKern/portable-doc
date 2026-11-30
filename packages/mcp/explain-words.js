@@ -31,7 +31,8 @@ export function where(path, doc) {
   const keys = path.split('/').slice(1).map(unescape);
   const words = [];
   let node = doc;
-  let parentKey = Array.isArray(doc) ? 'blocks' : null;
+  // Without a doc, a leading index can only come from a bare blocks array.
+  let parentKey = Array.isArray(doc) || doc === undefined ? 'blocks' : null;
   for (const [i, key] of keys.entries()) {
     if (i === 0 && key === 'blocks' && !Array.isArray(doc)) {
       node = doc?.blocks;

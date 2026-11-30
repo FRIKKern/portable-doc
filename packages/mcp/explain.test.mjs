@@ -26,6 +26,8 @@ test('paths read as blocks and fields, naming each block by type and id when the
   assert.equal(where('/blocks/1/blocks/0/items/0', doc), 'block 2 (section) › field "blocks" › block 1 (list) › field "items" › item 1');
   assert.equal(where('/blocks/0/level'), 'block 1 › field "level"');
   assert.equal(where('/0/type', [{ type: 'divider' }]), 'block 1 (divider) › field "type"');
+  assert.equal(where('/0/type'), 'block 1 › field "type"');
+  assert.equal(where('/1'), 'block 2');
   assert.equal(where('/blocks/9/a~1b~0c', doc), 'block 10 › field "a/b~c"');
   assert.equal(where('/blocks/0/~01', doc), 'block 1 (heading, id "h") › field "~1"');
   const nested = { blocks: [{ type: 'list', items: [{ text: 'a', children: [{ type: 'list', items: ['b'] }] }] }] };
