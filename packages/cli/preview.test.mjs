@@ -289,7 +289,19 @@ test('when the default port and the fallback both fail, the message names the de
   };
   const code = await preview([docFile(heading('Busy'))], {}, io, { ...fakes, UsageError: Error, start });
   assert.equal(code, 2);
-  assert.equal(err, 'portable-doc preview: cannot listen on 127.0.0.1:4317 or on any free port: listen EACCES: permission denied\n');
+  assert.equal(err, 'portable-doc preview: cannot listen on 127.0.0.1:4317 or on any free port: permission denied\n');
+});
+
+test('a busy --port says the port is in use in plain words, not the engine code', async () => {
+  let err = '';
+  const io = { stdout() {}, stderr: (t) => void (err += t) };
+  const start = async () => {
+    throw Object.assign(new Error('listen EADDRINUSE: address already in use 127.0.0.1:5000'), { code: 'EADDRINUSE' });
+  };
+  const code = await preview([docFile(heading('Busy'))], { port: '5000' }, io, { ...fakes, UsageError: Error, start });
+  assert.equal(code, 2);
+  assert.equal(err, 'portable-doc preview: cannot listen on 127.0.0.1:5000: the port is in use\n');
+  assert.doesNotMatch(err, /EADDRINUSE/);
 });
 
 test('a watch that throws is reported as a watch failure naming the folder, not as a port problem', async () => {

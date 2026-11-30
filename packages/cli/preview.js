@@ -16,6 +16,9 @@ import { explainError, shown } from './words.js';
 const HOST = '127.0.0.1';
 // A watch failure in plain words where the code has them (EPERM, ENOENT, EACCES), else its message.
 const watchWords = (error) => readWords({ code: error?.code, message: error?.message ?? error });
+// A listen failure in plain words where the code has them, else its message.
+const LISTEN_WORDS = { EADDRINUSE: 'the port is in use', EACCES: 'permission denied', EADDRNOTAVAIL: 'the address is not available' };
+const listenWords = (error) => (Object.hasOwn(LISTEN_WORDS, error?.code ?? '') ? LISTEN_WORDS[error.code] : shown(error?.message));
 // How long stopping waits for open /events streams to take their end. Only a client that
 // never reads uses it up; it is a deadline on that wait, not a measure of work.
 export const CLOSE_GRACE_MS = 1000;
@@ -277,7 +280,7 @@ export async function preview(files, opts, io, { load, renderHtml, UsageError, s
   } catch (error) {
     if (error.watchFolder !== undefined) return io.stderr(`portable-doc preview: cannot watch ${shown(error.watchFolder)} for changes: ${error.message}\n`), 2;
     const where = port === undefined ? `${HOST}:${DEFAULT_PORT} or on any free port` : `${HOST}:${port}`;
-    return io.stderr(`portable-doc preview: cannot listen on ${where}: ${shown(error.message)}\n`), 2;
+    return io.stderr(`portable-doc preview: cannot listen on ${where}: ${listenWords(error)}\n`), 2;
   }
   io.stdout(`Previewing ${shown(file)} at ${session.url} (Ctrl-C stops)\n`);
   if (opts.open) openBrowser(session.url, io);
