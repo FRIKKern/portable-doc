@@ -54,7 +54,9 @@ export async function render(doc, { base, token, timeoutMs }) {
       // A rate limiter sends its hint as Retry-After (seconds or a date); keep it in the error.
       const retry = response.status === 429 ? response.headers.get('retry-after')?.trim().slice(0, 100) : '';
       const hint = retry ? ` (retry after ${retry})` : '';
-      return { ok: false, error: `the reader answered ${response.status}${hint}: ${text.slice(0, 500)}` };
+      // Quote at most 500 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
+      const cut = /[\ud800-\udbff]/.test(text[499]) && /[\udc00-\udfff]/.test(text[500]) ? 499 : 500;
+      return { ok: false, error: `the reader answered ${response.status}${hint}: ${text.slice(0, cut)}` };
     }
     if (typeof parsed?.html !== 'string') return { ok: false, error: `the reader answered ${response.status} without an html string` };
     return { ok: true, html: parsed.html };

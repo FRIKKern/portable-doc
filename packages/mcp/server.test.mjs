@@ -341,6 +341,14 @@ describe('render failures are tool errors, never a hang', () => {
         await reader.close();
       }
     }
+    const emoji = await startFakeReader({ status: 500, raw: `${'a'.repeat(499)}\u{1f600} more` });
+    try {
+      const answer = await render({ blocks: [] }, { base: emoji.base, token: FAKE_TOKEN, timeoutMs: HANG_MS });
+      assert.equal(answer.error, `the reader answered 500: ${'a'.repeat(499)}`);
+      assert.ok(answer.error.isWellFormed());
+    } finally {
+      await emoji.close();
+    }
     const full = await startFakeReader({ raw: JSON.stringify({ html: 'x'.repeat(MAX_HTML_BYTES - 11) }) });
     try {
       assert.equal((await render({ blocks: [] }, { base: full.base, token: FAKE_TOKEN, timeoutMs: HANG_MS })).html.length, MAX_HTML_BYTES - 11);
