@@ -72,7 +72,8 @@ function context(text, first, last) {
 }
 
 function fieldLine(f, paint) {
-  const path = shown(f.path || '(value)');
+  // The path is built from the doc's own keys, so a long key is cut as a value is; --json keeps it whole.
+  const path = shown(clip(f.path || '(value)', MAX_VALUE));
   if (!f.words) return `${path}: ${value(f.from)} → ${value(f.to)}`;
   const parts = f.words.map((w, k) => {
     if (w.op === '=') return shown(context(w.text, k === 0, k === f.words.length - 1));

@@ -72,6 +72,16 @@ test('a long block type or id is clipped on a whole character, never half an emo
   for (const line of lines) assert.ok(line.isWellFormed(), 'no lone surrogate');
 });
 
+test('a long extra key in a block is clipped in the line and kept whole in --json', async () => {
+  const key = 'k'.repeat(500);
+  const a = write({ blocks: [p('p1', 'Same.')] });
+  const b = write({ blocks: [{ ...p('p1', 'Same.'), [key]: 1 }] });
+  const lines = (await call(['diff', a, b])).stdout.split('\n').slice(1, -1);
+  assert.deepEqual(lines, [`~ paragraph p1: ${'k'.repeat(60)}…: (none) → 1`]);
+  const json = JSON.parse((await call(['diff', '--json', a, b])).stdout);
+  assert.ok(JSON.stringify(json).includes(key), 'the whole key in --json');
+});
+
 test('--json parses, is the same for docs whose keys are only reordered, and never carries color', async () => {
   const [a, b] = [write(before), write(afterDoc)];
   const r = await call(['diff', '--json', '--color', 'always', a, b]);
