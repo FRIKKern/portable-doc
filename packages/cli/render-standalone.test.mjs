@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,6 +36,23 @@ test('render --format html --standalone writes one whole page: doctype, the doc 
   assert.match(page, /prefers-color-scheme: dark/);
   assert.doesNotMatch(page, /<link /, 'nothing loads from elsewhere');
   assert.match(page, /<\/html>\n$/);
+});
+
+test('render --standalone pages carry a Content-Security-Policy: only the theme script runs, by its hash', () => {
+  const r = run(['render', '--format', 'html', '--standalone'], JSON.stringify(blocks));
+  assert.equal(r.status, 0, r.stderr);
+  const meta = r.stdout.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
+  assert.ok(meta, 'the page holds a Content-Security-Policy meta tag');
+  const policy = Object.fromEntries(meta[1].split(';').map((d) => d.trim().split(/\s+/)).map(([name, ...values]) => [name, values]));
+  const scripts = [...r.stdout.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.equal(scripts.length, 1, 'one inline script: the theme');
+  const hash = `'sha256-${crypto.createHash('sha256').update(scripts[0]).digest('base64')}'`;
+  assert.deepEqual(policy['script-src'], [hash]);
+  assert.deepEqual(policy['style-src'], ["'unsafe-inline'"]);
+  assert.deepEqual(policy['default-src'], ["'none'"]);
+  assert.deepEqual(policy['object-src'], ["'none'"]);
+  assert.deepEqual(policy['base-uri'], ["'none'"]);
+  assert.deepEqual(policy['form-action'], ["'none'"]);
 });
 
 test('render --standalone takes the page title from the doc\'s own title, escaped', () => {
