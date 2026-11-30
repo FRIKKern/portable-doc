@@ -20,9 +20,12 @@ export function str(v) {
 
 export const nonblank = (v) => str(v).trim();
 
-/** Digits for a number: whole numbers in full, others to six significant digits. */
+/** Digits for a number: whole numbers in full, others to six significant digits but never fewer
+ * than their whole digits, so 1234567.5 is not written 1234570. */
 export function fmtNum(v) {
-  return Number.isInteger(v) ? numberText(v) : numberText(v, { significant: 6 });
+  if (Number.isInteger(v)) return numberText(v);
+  const whole = Number.isFinite(v) ? String(Math.trunc(Math.abs(v))).length : 0;
+  return numberText(v, { significant: Math.max(6, whole) });
 }
 
 export const capitalize = (s) => (s === '' ? s : s.charAt(0).toUpperCase() + s.slice(1));
