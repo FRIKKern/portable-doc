@@ -229,7 +229,7 @@ export const LEGEND_ROLES: StatusRole[] = STATUS_ROLES.filter((r) => r.role !== 
 export function roleOf(status: unknown): string {
   const s = str(status)
   if (s === '') return DEFAULT_ROLE
-  return STATUS_TO_ROLE[s] ?? UNKNOWN_ROLE
+  return Object.hasOwn(STATUS_TO_ROLE, s) ? STATUS_TO_ROLE[s]! : UNKNOWN_ROLE
 }
 
 const DEFAULT_STATUS_ROLE: StatusRole = STATUS_ROLES[0]!
