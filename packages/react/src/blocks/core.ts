@@ -35,6 +35,7 @@ import { numberText, stringOf, styleAttr, styleOf } from '../../../text/number-t
 import { CHAT_DIFF_BUDGET, diffRowsHtml, splitLines, type DiffLine } from './chat'
 import type { RenderCtx } from './chrome'
 import { minOf } from '../min-max'
+import { taskboardEmitters } from './taskboard'
 
 type Emit = (block: Block, ctx: RenderCtx) => string
 
@@ -1544,11 +1545,13 @@ const roadmap: Emit = (b, ctx) => {
   const rows = asList(b.snapshot)
   if (rows.length === 0) return `<div class="bp-tasks bp-tasks--empty">${escapeHtml(ctx.t('No roadmap items.'))}</div>`
   const span = roadmapSpan(b.start, b.end)
-  // NOT ONE row has geometry: say so, then list the items (never drop them).
+  // NOT ONE row has geometry: say so, then list the items (never drop them). The tasks emitter is
+  // called directly, as questionnaire calls form: the list is part of this roadmap, not a block of
+  // the document, so a host's blockOverrides and blockAttributes never see it.
   if (!rows.some((r) => isMap(r) && placeable(r, span)))
     return (
       `<div class="bp-tasks bp-tasks--empty">${escapeHtml(ctx.t(ROADMAP_UNPLACED_COPY))}</div>` +
-      renderBlock({ type: 'tasks', snapshot: rows }, ctx)
+      taskboardEmitters.tasks({ type: 'tasks', snapshot: rows }, ctx)
     )
   // today is a YYYY-MM-DD date, drawn at its place in the block's start–end span (roadmap-span.ts);
   // with no span, or a today that is not a date, there is no line.
