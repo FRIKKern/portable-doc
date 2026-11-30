@@ -172,8 +172,8 @@ export const NESTING_KEPT_AS_TEXT: 'nesting_kept_as_text';
 /**
  * A note from the import: the block at `path` keeps as text, every word, levels nested past the
  * import's limits: blocks deeper than validate's MAX_DEPTH (a list in its deepest item, or a
- * callout's body), or marks inside marks deeper than 50. `line` is the block's first source
- * line, from 1, and `lines` how many lines it spans.
+ * callout's body), or marks inside marks past validate's MAX_VALUE_DEPTH (1000 value levels, two
+ * a mark). `line` is the block's first source line, from 1, and `lines` how many lines it spans.
  */
 export interface NestingKeptAsTextNotice {
   code: 'nesting_kept_as_text';
@@ -219,8 +219,8 @@ export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItem
  * fromMarkdown, with what it noticed: { blocks, notices, work }. `work` is the import's count
  * from the text. `notices` says what a limit cut and each list item split off, by kind: the
  * `budget` and `line` notices (LineNoticesCappedNotice among them), then the splits, a fence's dropped old names
- * (`old_name_dropped`) and each fence kept as code or text (FENCE_KEPT_AS_CODE) in source order,
- * then a `net` one; it is empty
+ * (`old_name_dropped`), each fence kept as code or text (FENCE_KEPT_AS_CODE) and each block that
+ * keeps nesting as text (`nesting_kept_as_text`) in source order, then a `net` one; it is empty
  * when none happened. When the import falls back to one code block, its one notice is
  * `import_fell_back`. `limits` defaults to IMPORT_WORK. Never throws.
  */
