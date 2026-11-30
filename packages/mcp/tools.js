@@ -53,7 +53,7 @@ export const TOOLS = [
     annotations: LOCAL,
     description:
       'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics. Each op is an object with op and these fields: ' +
-      'append-block { block }; insert-after { afterId, block }; patch-block { id, patch } (patch: an object of fields to set); ' +
+      'append-block { block }; insert-after { afterId, block }; patch-block { id, patch } (patch: an object of fields to set; locked and role are dropped from it, so a block keeps its own, and a locked block may be patched); ' +
       'replace-block { id, block }; remove-block { id }; move-block { id, after } (after: a top-level block id, or null for the top); ' +
       'patch-card-body { id, content } (content: the card body inline nodes); ' +
       'patch-table-cells { id, shape, cells } (cells: [{ area: head or body, row, column, content }] in order); ' +

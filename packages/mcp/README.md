@@ -33,7 +33,7 @@ An `apply_ops` refusal's `error` is `{ code, target, op }`, `index` the op refus
 | `block_not_found` | an id or anchor the op needs is not in the doc |
 | `duplicate_id` | an id would appear twice, judged after the whole batch; a table edit on a doc that already repeats an id gives `{ code, target }` |
 | `type_mismatch` | a `patch-block` type differs from the target's, or a card or table edit hits another type |
-| `locked_block` | the target is a locked block |
+| `locked_block` | a `remove-block`, `move-block` or `replace-block` targets a locked block, at any depth, or any op would shift a locked top-level block to another index; `patch-block` still edits a locked block, but drops `locked` and `role` from its patch, so the block keeps its own |
 | `constraint` | the op would break a structural rule, such as a figure's direct child |
 | `table_normalization_would_change_authored_data` | a table edit on a doc whose authored data Barkpark's normalizer would rewrite; `error` is `{ code }` |
 
