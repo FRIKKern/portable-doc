@@ -110,8 +110,9 @@ $ cat notes.json | npx portable-doc render --format text
   installed, the command exits 2 and says what to run.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
-  `paper-surface.css` inline, light or dark as the reader's system asks. It
-  opens offline in any browser:
+  `paper-surface.css` inline, light or dark as the reader's system asks. A
+  Content-Security-Policy meta tag lets only the page's own theme script run,
+  so a script in a doc's markup does not. It opens offline in any browser:
   `npx portable-doc render notes.json --format html --standalone -o notes.html`.
   With any other format it is a usage error (exit 2).
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
