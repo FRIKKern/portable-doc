@@ -36,6 +36,9 @@ export interface LostBlock {
 /** Every block type, aliases included, that has its own text handler. */
 export const BLOCK_TYPES: readonly string[];
 
+/** The block types a ```portabledoc fence may hold, sorted: at the top and nested anywhere the schema puts blocks. */
+export const FENCE_TYPES: readonly string[];
+
 /**
  * The document as CommonMark with GFM tables, task lists and strikethrough.
  * Returns '' for a document with nothing to show, else text ending in exactly

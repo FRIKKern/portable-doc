@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BLOCK_TYPES, fromMarkdown, toMarkdown, toPlainText } from './index.js';
+import { BLOCK_TYPES, FENCE_TYPES, fromMarkdown, toMarkdown, toPlainText } from './index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -186,4 +186,13 @@ test('unknown block types never throw and show only their text', () => {
   assert.equal(toMarkdown(doc), 'Kept text\n');
   assert.equal(toPlainText({ blocks: [] }), '');
   assert.equal(toPlainText('nonsense'), '');
+});
+
+test('FENCE_TYPES is the frozen, sorted list the README names under Round trip', () => {
+  assert.ok(Object.isFrozen(FENCE_TYPES));
+  const readme = fs.readFileSync(path.join(here, 'README.md'), 'utf8');
+  const line = readme.split('\n').find((l) => l.startsWith('- in their own Markdown or a portabledoc fence:'));
+  assert.ok(line, 'README round-trip-types list');
+  assert.deepEqual(FENCE_TYPES, [...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]));
+  assert.equal(FENCE_TYPES.length, 14);
 });

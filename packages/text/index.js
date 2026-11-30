@@ -8,11 +8,14 @@ import { layoutHandlers } from './blocks-layout.js';
 import { dataHandlers } from './blocks-data.js';
 import { appHandlers } from './blocks-apps.js';
 import { roundTrip } from './round-trip.js';
+import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
 /** Every block type (aliases included) with its own text handler. */
 export const BLOCK_TYPES = Object.freeze(Object.keys(HANDLERS).sort());
+/** The block types a ```portabledoc fence may hold, sorted; the importer's own list. */
+export const FENCE_TYPES = Object.freeze([...FENCE_TYPE_SET].sort());
 
 // `state` is shared by the whole render: the embeds being expanded and how many
 // have been, so a document that embeds itself, or doubles its embeds level by
