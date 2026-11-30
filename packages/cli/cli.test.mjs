@@ -60,6 +60,11 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
   const bad = run(['validate', write('bad.json', '{\n  "blocks": [\n    {"type": nope}\n  ]\n}')]);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /bad JSON at line 3, column 14: unexpected "n"/);
+  for (const blank of ['', '  \n']) {
+    const empty = await call(['validate'], blank);
+    assert.equal(empty.status, 2);
+    assert.match(empty.stderr, /^<stdin>: bad JSON at line \d+, column \d+: the input is empty$/m);
+  }
   assert.equal((await call(['validate', path.join(tmp, 'missing.json')])).status, 2);
   for (const args of [['frobnicate'], ['validate', '--strict', '-'], ['render', '--format', 'pdf', '-']]) {
     const r = await call(args, '[]');
