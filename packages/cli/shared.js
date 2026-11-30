@@ -2,6 +2,7 @@
 // What the commands share: option parsing, reading and parsing a doc, JSON and
 // error lines for a terminal, and the React renderer for html.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -165,6 +166,28 @@ export function stylesheet() {
 
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// The page's one script: it follows the reader's light or dark setting.
+const themeScript = `
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const theme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; };
+theme();
+dark.addEventListener('change', theme);
+`;
+
+// The page is opened from disk and passed around, so it carries its own policy, as preview
+// pages do: no script runs but the theme script above (by its hash), styles inline only.
+const standalonePolicy = [
+  "default-src 'none'",
+  `script-src 'sha256-${crypto.createHash('sha256').update(themeScript).digest('base64')}'`,
+  "style-src 'unsafe-inline'",
+  'img-src * data: blob:',
+  'media-src *',
+  'frame-src *',
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
 /**
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
  * light or dark as the reader's system asks.
@@ -173,6 +196,7 @@ export const standalonePage = ({ title, css, body }) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${standalonePolicy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${escHtml(title)}</title>
@@ -183,12 +207,7 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 </style>
-<script>
-const dark = matchMedia('(prefers-color-scheme: dark)');
-const theme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; };
-theme();
-dark.addEventListener('change', theme);
-</script>
+<script>${themeScript}</script>
 </head>
 <body>
 <main>
