@@ -222,6 +222,15 @@ test('--help and --version print and exit 0', async () => {
   assert.match((await call(['render', '--help'])).stdout, /--format/);
 });
 
+test('help <command> prints that command\'s --help, and an unknown name after help exits 2', async () => {
+  assert.deepEqual(await call(['help', 'render']), await call(['render', '--help']));
+  assert.equal((await call(['help', 'render'])).status, 0);
+  const nope = await call(['help', 'nope']);
+  assert.equal(nope.status, 2);
+  assert.match(nope.stderr, /^portable-doc: unknown command "nope"\n/);
+  assert.equal(nope.stdout, '');
+});
+
 test('README.md\'s command sections are what node packages/cli/readme.mjs writes today', async () => {
   const { readme } = await import('./readme.mjs');
   assert.equal(fs.readFileSync(path.join(here, 'README.md'), 'utf8'), await readme(), 'stale: run node packages/cli/readme.mjs');

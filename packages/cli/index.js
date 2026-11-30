@@ -50,7 +50,8 @@ export function closestCommand(word, commands) {
  */
 export async function main(argv, io) {
   const commands = await loadCommands();
-  const [name, ...args] = argv;
+  // "help <command>" is "<command> --help".
+  const [name, ...args] = argv[0] === 'help' && argv.length > 1 ? [argv[1], '--help'] : argv;
   if (name === undefined || BUILT_IN.usage.includes(name)) {
     io[name === undefined ? 'stderr' : 'stdout'](`${mainUsage(commands)}\n`);
     return name === undefined ? 2 : 0;
