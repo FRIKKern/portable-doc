@@ -104,7 +104,7 @@ export function parseJson(text) {
     if ([...text].every((c) => WS.has(c))) return { ok: false, line: null, column: null, message: 'the input is empty', empty: true };
     const offset = errorOffset(text);
     if (offset === null) return { ok: false, line: null, column: null, message: error.message };
-    const found = text[offset] === undefined ? 'the text ends too early' : `unexpected ${JSON.stringify(text[offset])}`;
+    const found = text[offset] === undefined ? 'the text ends too early' : `unexpected ${JSON.stringify(String.fromCodePoint(text.codePointAt(offset)))}`;
     return { ok: false, ...lineColumn(text, offset), message: found };
   }
 }
