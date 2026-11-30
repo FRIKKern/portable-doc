@@ -197,6 +197,11 @@ const priority = (p) => {
   const d = str(p).trim().replace(/[^0-9]/g, '');
   return str(p).trim() === '' ? '' : `P${d || '?'}`;
 };
+// task-detail shows no priority when it has no digits, like the renderer's priorityLabel
+const priorityLabel = (p) => {
+  const d = str(p).trim().replace(/[^0-9]/g, '');
+  return d === '' ? '' : `P${d}`;
+};
 const criteria = (c) => {
   const met = isMap(c) && typeof c.met === 'number' ? numberText(c.met) : '';
   const total = isMap(c) && typeof c.total === 'number' && c.total > 0 ? numberText(c.total) : '';
@@ -248,7 +253,7 @@ function taskDetail(b, ctx) {
   const title = nonblank(t.title);
   if (title === '') return 'No matching tasks.';
   const truthy = (v) => v === true || v === 'true' || v === 1;
-  const meta = [str(t.status) && statusText(t.status), priority(t.priority), str(t.kind), str(t.worker)].filter(Boolean).join(' · ');
+  const meta = [str(t.status) && statusText(t.status), priorityLabel(t.priority), str(t.kind), str(t.worker)].filter(Boolean).join(' · ');
   const stamp = [nonblank(t.created) && `created ${nonblank(t.created)}`, nonblank(t.updated) && `updated ${nonblank(t.updated)}`].filter(Boolean).join(' · ');
   const timeline = asList(t.timeline).map((s) => (isMap(s) ? `${str(s.label)} (${statusText(s.status)})` : '')).filter(Boolean).join(' → ');
   const crit = asList(t.criteria).map((c) => (isMap(c) ? c : {}));

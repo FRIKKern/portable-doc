@@ -229,6 +229,13 @@ test('an in-progress todo keeps the renderer\'s active_form line under its item'
   assert.ok(!toPlainText(doc).includes('Shipping'));
 });
 
+test('task-detail leaves out a priority with no digits, as the renderer does', () => {
+  const lines = toPlainText([{ type: 'task-detail', title: 'T', priority: 'high', status: 'done' }]).split('\n');
+  assert.ok(lines.includes('done'));
+  assert.ok(!lines.join('\n').includes('P?'));
+  assert.ok(toPlainText([{ type: 'task-detail', title: 'T', priority: 'p2', status: 'done' }]).includes('done · P2'));
+});
+
 test('unknown block types never throw and show only their text', () => {
   const doc = [{ type: 'mystery', text: 'Kept text' }, { type: 'mystery', data: { a: 1 } }, null, 42];
   assert.equal(toMarkdown(doc), 'Kept text\n');
