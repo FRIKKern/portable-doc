@@ -281,6 +281,7 @@ export function generateDocsSite(output = defaultOutput) {
       css: blockPages.css,
       blocks: blockPages.pages,
       playground,
+      spec: { file: 'SPEC.md', sha256: sha256(path.join(root, 'SPEC.md')) },
       hostManifest: { file: 'docs/images/hosts/manifest.json', sha256: sha256(hostManifestFile) },
       hosts: hosts.map(({ id, title, state, source: hostSource }) => ({ id, title, state, source: hostSource })),
     };

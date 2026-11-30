@@ -49,6 +49,7 @@ test('the site is deterministic, linked and carries exact synced evidence', () =
   const build = JSON.parse(fs.readFileSync(path.join(out, 'build-manifest.json')));
   assert.equal(build.packStamp, stamp);
   assert.equal(build.hosts.length, 7);
+  assert.deepEqual(build.spec, { file: 'SPEC.md', sha256: createHash('sha256').update(fs.readFileSync(path.join(root, 'SPEC.md'))).digest('hex') });
   const unresolved = [...new Set(build.fixtures.flatMap((fixture) => fixture.unresolvedLocalReferences))].sort();
   assert.deepEqual(unresolved, [
     '/assets/asciinema-player.css',
