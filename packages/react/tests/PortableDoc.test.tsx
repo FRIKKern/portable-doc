@@ -7,6 +7,7 @@ import {
   type CoreBlockRenderer,
 } from '../src'
 import { REGISTERED_TYPES } from '../src/blocks/registry'
+import { fieldBlocks } from '../src/field-blocks'
 
 // One authored block per IN-SCOPE type + the distinctive marker its :article
 // render carries. The type-keyed prose core emits BARE semantic tags (no `bp-*`
@@ -1166,7 +1167,7 @@ describe('field-image block', () => {
   it('escapes an & in its URL once', () => {
     const html = renderPortableDocument([
       { type: 'field-image', label: 'Cover', value: '/a.png?w=1&h=2' },
-    ])
+    ], { blocks: fieldBlocks })
     expect(html).toContain('src="/a.png?w=1&amp;h=2"')
     expect(html).not.toContain('&amp;amp;')
   })
