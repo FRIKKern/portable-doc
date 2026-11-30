@@ -186,14 +186,16 @@ const fakes = { load: async (file) => ({ name: file, doc: { blocks: [] } }), ren
 
 test('a watcher error shows a notice on the page, does not say the version is hidden, and the server stays up', async () => {
   const watcher = Object.assign(new EventEmitter(), { close() {} });
-  const session = await startPreview({ ...fakes, file: docFile(heading('Watched')), port: 0, watch: () => watcher });
+  const file = docFile(heading('Watched'));
+  const session = await startPreview({ ...fakes, file, port: 0, watch: () => watcher });
   try {
     const { event } = await nextEvent(session.url, 'reload');
     watcher.emit('error', Object.assign(new Error('EPERM: operation not permitted, watch'), { code: 'EPERM' }));
     await event;
     const html = await page(session.url);
     assert.doesNotMatch(html, /so this version is not shown/);
-    assert.match(html, /changes are no longer watched \(EPERM: operation not permitted, watch\)/);
+    // The notice names the file as given, folder included, like the doc's problems do.
+    assert.ok(html.includes(`<p class="pd-watch" role="alert">${file}: changes are no longer watched (EPERM: operation not permitted, watch)`), 'the notice starts with the path as given');
     assert.match(html, /<p>Rendered\.<\/p>/, 'the last render stays');
   } finally {
     await session.close();

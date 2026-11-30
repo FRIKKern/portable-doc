@@ -167,7 +167,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   // the page; the doc's own problems and the last render stay as they were.
   watcher.on('error', (error) => {
     clearTimeout(timer);
-    state.watch = `${state.title}: changes are no longer watched (${shown(error?.message ?? error)}); restart preview to follow them`;
+    state.watch = `${shown(file)}: changes are no longer watched (${shown(error?.message ?? error)}); restart preview to follow them`;
     reload();
   });
 
