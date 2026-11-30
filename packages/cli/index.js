@@ -65,7 +65,10 @@ export async function main(argv, io) {
     io.stderr(`portable-doc: unknown command "${shown(name)}"\n${hint}\n${mainUsage(commands)}\n`);
     return 2;
   }
-  if (args.includes('--help') || args.includes('-h')) return io.stdout(`${command.usage}\n`), 0;
+  // After "--" every argument is a file, so a file named --help is read, not taken as a help request.
+  const end = args.indexOf('--');
+  const options = end === -1 ? args : args.slice(0, end);
+  if (options.includes('--help') || options.includes('-h')) return io.stdout(`${command.usage}\n`), 0;
   try {
     return await command.run(args, io);
   } catch (error) {

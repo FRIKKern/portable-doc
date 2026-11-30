@@ -230,6 +230,13 @@ test('--help and --version print and exit 0', async () => {
   assert.match((await call(['render', '--help'])).stdout, /--format/);
 });
 
+test('a file named --help after -- is read as a file, not taken as a help request', async () => {
+  const r = await call(['validate', '--', '--help']);
+  assert.equal(r.status, 2);
+  assert.match(r.stdout + r.stderr, /--help: no such file/);
+  assert.doesNotMatch(r.stdout, /^Usage:/);
+});
+
 test('help <command> prints that command\'s --help, and an unknown name after help exits 2', async () => {
   assert.deepEqual(await call(['help', 'render']), await call(['render', '--help']));
   assert.equal((await call(['help', 'render'])).status, 0);
