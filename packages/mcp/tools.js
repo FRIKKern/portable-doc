@@ -1,4 +1,4 @@
-import { CODES, MAX_ERRORS, validate } from '@portable-doc/validate';
+import { CODES, MAX_ERRORS, MAX_VALUE_DEPTH, validate } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { explain } from './explain.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
@@ -90,7 +90,7 @@ function checkDoc(doc, size, { walked }) {
   if (!isMap(doc) && !Array.isArray(doc)) throw bad('doc must be an object with a blocks array, or a blocks array');
   if (!walked) return;
   if (!Array.isArray(doc) && !Array.isArray(doc.blocks)) throw bad('doc must be an object with a blocks array, or a blocks array');
-  if (size.over === 'depth') throw bad(`arguments nest deeper than ${MAX_ARGS_DEPTH} JSON levels`);
+  if (size.over === 'depth') throw bad(`the doc or ops nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`);
 }
 
 function checkDecoded(args) {
