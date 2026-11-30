@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { writePlayground } from './playground/page.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -272,8 +273,16 @@ export function generateDocsSite(output = defaultOutput) {
   return { out, stamp, hosts: hosts.length, fixtures: variants.length, blocks: blockCount };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const flag = process.argv.indexOf('--out');
-  if (flag !== -1 && !process.argv[flag + 1]) throw new Error('--out needs a directory');
-  generateDocsSite(flag === -1 ? undefined : process.argv[flag + 1]);
+export function main(argv = process.argv.slice(2)) {
+  try {
+    const { values } = parseArgs({ args: argv, options: { out: { type: 'string' } }, strict: true, allowPositionals: false });
+    if (values.out === '') throw new Error('--out needs a directory');
+    generateDocsSite(values.out);
+    return 0;
+  } catch (error) {
+    console.error(`docs:site: ${String(error?.message ?? error).split('\n')[0]}`);
+    return 1;
+  }
 }
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main();

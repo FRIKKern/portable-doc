@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { describeType, generateDocsSite } from './generate-docs-site.mjs';
@@ -206,4 +207,18 @@ test('a mid-generation failure preserves the owned output and removes staging', 
   assert.equal(copies, 2);
   assert.deepEqual(tree(out), before);
   assert.deepEqual(fs.readdirSync(tmp).filter((name) => name.startsWith('.portable-doc-docs-site-')).sort(), stagingBefore);
+});
+
+test('the command line takes --out=<dir> and refuses unknown flags in one line', () => {
+  const script = path.join(root, 'scripts', 'generate-docs-site.mjs');
+  const out = path.join(tmp, 'cli-site');
+  const wrote = spawnSync(process.execPath, [script, `--out=${out}`], { encoding: 'utf8' });
+  assert.equal(wrote.status, 0, wrote.stderr);
+  assert.ok(fs.existsSync(path.join(out, 'index.html')));
+  for (const args of [['--bogus'], ['--output', out], ['--out']]) {
+    const refused = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+    assert.equal(refused.status, 1, args.join(' '));
+    assert.equal(refused.stdout, '');
+    assert.match(refused.stderr, /^docs:site: [^\n]+\n$/);
+  }
 });
