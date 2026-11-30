@@ -8,9 +8,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
-import { readWords } from './shared.js';
+import { readWords, stylesheet } from './shared.js';
 import { explainError, shown } from './words.js';
 
 const HOST = '127.0.0.1';
@@ -40,15 +39,6 @@ const DEFAULT_PORT = 4317;
 const DEBOUNCE_MS = 120;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-/** The stylesheet the built renderer ships: @portable-doc/react/paper-surface.css, i.e. its dist/paper-surface.css. */
-function stylesheet() {
-  try {
-    return fs.readFileSync(fileURLToPath(import.meta.resolve('@portable-doc/react/paper-surface.css')));
-  } catch {
-    return null;
-  }
-}
 
 /**
  * The doc's problems as explain words, one list of lines per problem ([] when it is valid),

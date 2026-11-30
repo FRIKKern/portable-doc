@@ -2,17 +2,20 @@
 // `portable-doc render`: print a doc as html, markdown or text.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, errorLine, isRenderable, load, moreLine, parseArgs, renderHtml, sameFile, writeWords } from '../shared.js';
+import { UsageError, errorLine, isRenderable, load, moreLine, parseArgs, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 3;
 export const synopsis = '[file]';
 export const summary = 'print a doc as html, markdown or text';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text] [--round-trip] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text] [--standalone] [--round-trip] [-o out] [--force]
 
   --format <f>          html, markdown (the default) or text
+  --standalone          with --format html: one whole page, title and stylesheet inline, that opens
+                        offline in any browser, light or dark
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -21,7 +24,7 @@ Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreada
 html asked for before @portable-doc/react is built, or an output that cannot be written, 3 rendered
 with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--round-trip': 'roundTrip', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--round-trip': 'roundTrip', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 const FORMATS = ['html', 'markdown', 'text'];
 
 export async function run(args, io) {
@@ -29,6 +32,7 @@ export async function run(args, io) {
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
   if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown or text, not "${shown(format)}"`);
+  if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.roundTrip && format !== 'markdown') throw new UsageError('--round-trip is for --format markdown');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
@@ -46,6 +50,11 @@ export async function run(args, io) {
     const r = await renderHtml(isRenderable(input.doc) ? input.doc : []);
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     out = r.html;
+    if (opts.standalone) {
+      const css = stylesheet();
+      if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
+      out = standalonePage({ title: titleOf(input.doc, files[0]), css, body: out });
+    }
   } else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(input.doc, { mode: 'round-trip' }));
   else out = format === 'markdown' ? toMarkdown(input.doc) : toPlainText(input.doc);
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
@@ -58,6 +67,12 @@ export async function run(args, io) {
   }
   return done();
 }
+
+// The page's title: the doc's own title when it has one, else its file name, else a plain word for stdin.
+const titleOf = (doc, file) => {
+  const title = doc !== null && typeof doc === 'object' && !Array.isArray(doc) && typeof doc.title === 'string' ? doc.title.trim() : '';
+  return title || (file && file !== '-' ? path.basename(file) : 'Portable Doc');
+};
 
 const REASONS = {
   type: 'a portabledoc fence may not hold its type, or a block in it',
@@ -95,6 +110,12 @@ $ cat notes.json | npx portable-doc render --format text
   with \`@portable-doc/react/paper-surface.css\`. It loads the built package, so
   run \`npm run react:build\` once first; without it, or without \`react\`
   installed, the command exits 2 and says what to run.
+- \`--format html --standalone\` writes one whole page instead: a doctype, a
+  \`<title>\` from the doc's \`title\` or else its file name, and
+  \`paper-surface.css\` inline, light or dark as the reader's system asks. It
+  opens offline in any browser:
+  \`npx portable-doc render notes.json --format html --standalone -o notes.html\`.
+  With any other format it is a usage error (exit 2).
 - \`--round-trip\` writes Markdown that \`import\` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on

@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { jsonFailureText, parseJson } from './json.js';
 import { shown } from './words.js';
 
@@ -148,6 +149,49 @@ export async function renderHtml(doc) {
   const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() } });
   return { html: `<div class="bp-paper-surface">${html}</div>\n` };
 }
+
+/** The stylesheet the built renderer ships: @portable-doc/react/paper-surface.css, i.e. its dist/paper-surface.css; null when it is not there. */
+export function stylesheet() {
+  try {
+    return fs.readFileSync(fileURLToPath(import.meta.resolve('@portable-doc/react/paper-surface.css')));
+  } catch {
+    return null;
+  }
+}
+
+const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
+ * light or dark as the reader's system asks.
+ */
+export const standalonePage = ({ title, css, body }) => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>${escHtml(title)}</title>
+<style>
+${String(css).replace(/<\/(style)/gi, '<\\/$1')}
+</style>
+<style>
+body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
+main { max-width: 48rem; margin: 0 auto; }
+</style>
+<script>
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const theme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; };
+theme();
+dark.addEventListener('change', theme);
+</script>
+</head>
+<body>
+<main>
+${body}</main>
+</body>
+</html>
+`;
 
 export const isRenderable = (doc) => Array.isArray(doc) || (typeof doc === 'object' && doc !== null && Array.isArray(doc.blocks));
 
