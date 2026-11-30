@@ -65,14 +65,21 @@ const got = (v) => shown(v !== null && typeof v === 'object' && !Array.isArray(v
 const looksLikeJson = (s) => s === '' || parseJson(s).ok;
 const value = (v) => (v === undefined ? '(none)' : shown(clip(typeof v === 'string' && !looksLikeJson(v) ? v : JSON.stringify(v), MAX_VALUE)));
 
-/** Long unchanged text keeps a few words next to each change. */
+// The last max characters of s, cut on a whole character: the words next to the change that follows.
+function clipStart(s, max = MAX_VALUE) {
+  if (s.length <= max) return s;
+  const split = /[\ud800-\udbff]/.test(s[s.length - max - 1]) && /[\udc00-\udfff]/.test(s[s.length - max]);
+  return `…${s.slice(split ? 1 - max : -max)}`;
+}
+
+/** Long unchanged text keeps a few words next to each change, each kept run cut at MAX_VALUE as a value is. */
 function context(text, first, last) {
   const t = text.match(/\s+|[^\s]+/g);
   const keep = CONTEXT * 2;
-  if (t.length <= keep * 2 + 1) return text;
-  const head = first ? '' : t.slice(0, keep).join('');
-  const tail = last ? '' : t.slice(-keep).join('');
-  return `${head}…${tail}`;
+  if (t.length <= keep * 2 + 1) return first && !last ? clipStart(text) : clip(text, MAX_VALUE);
+  const head = first ? '' : clip(t.slice(0, keep).join(''), MAX_VALUE);
+  const tail = last ? '' : clipStart(t.slice(-keep).join(''));
+  return `${head.replace(/…$/, '')}…${tail.replace(/^…/, '')}`;
 }
 
 function fieldLine(f, paint) {

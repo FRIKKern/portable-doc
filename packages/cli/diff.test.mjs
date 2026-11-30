@@ -302,3 +302,13 @@ test('a null is not an absent value: docs that differ only by a null in a row, a
     assert.deepEqual([summary.added, summary.removed, summary.moved], [0, 0, 0]);
   }
 });
+
+test('a long unchanged word in text is cut as a value is, so the line stays short; --json keeps it whole', async () => {
+  const word = 'x'.repeat(5000);
+  const a = write([p('p', `${word} a`)]);
+  const b = write([p('p', `${word} b`)]);
+  const line = (await call(['diff', a, b])).stdout.split('\n')[1];
+  assert.ok(line.length < 200, `${line.length} characters`);
+  assert.ok(line.endsWith('[-a-]{+b+}'), line);
+  assert.equal(JSON.parse((await call(['diff', '--json', a, b])).stdout).changes[0].fields[0].words[0].text, `${word} `);
+});
