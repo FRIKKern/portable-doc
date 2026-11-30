@@ -40,5 +40,7 @@
   | README News block | the news tool, within `docs/news/limits.json` |
   | `packages/text/alias-types.js` | `npm run alias-types` |
   | the alias rule in `packages/text/README.md` and `fixtures/aliases/README.md` | `node scripts/write-readme.mjs` |
+  | the round-trip types section of `packages/text/README.md` | `node packages/text/scripts/write-readme.mjs` |
   | the command sections of `packages/cli/README.md` | `node packages/cli/readme.mjs` |
+  | `packages/mcp/TRANSCRIPT.md` | `node packages/mcp/transcript.mjs` |
   | the kept shared cases under `fixtures/` | `node scripts/write-shared-cases.mjs` |
