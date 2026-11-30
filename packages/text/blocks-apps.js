@@ -4,7 +4,7 @@
 
 import { scaleOptions } from './form-scale.js';
 import { numberText } from './number-text.js';
-import { STATUS_ROLES, asList, capitalize, fence, fmtNum, isMap, nonblank, paras, parasOf, roleOf, roleLabel, safeUrl, statusText, str } from './util.js';
+import { STATUS_ROLES, asList, capitalize, fence, isMap, nonblank, paras, parasOf, roleOf, roleLabel, safeUrl, statusText, str } from './util.js';
 import { titled } from './blocks-layout.js';
 import { diffLines } from './diff.js';
 import { itemOf } from './read-aliases.js';
@@ -146,7 +146,7 @@ function fieldNumber(b, ctx) {
   const t = typeof v === 'string' ? v.trim() : '';
   const n = typeof v === 'number' ? v : /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(t) ? Number(t) : NaN;
   const unit = nonblank(b.unit);
-  return row(b, ctx, one(ctx, Number.isFinite(n) ? fmtNum(n) + (unit && ` ${unit}`) : '—'));
+  return row(b, ctx, one(ctx, Number.isFinite(n) ? numberText(n) + (unit && ` ${unit}`) : '—'));
 }
 
 function fieldSelect(b, ctx) {

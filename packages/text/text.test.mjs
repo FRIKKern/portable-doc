@@ -306,3 +306,8 @@ test('stat dots count shows only when React draws them: whole numbers, of 1 to 5
   assert.ok(text({ of: ' 50 ', on: '+3' }).includes('(3 of 50)'));
   assert.ok(text({ of: 5, on: 9 }).includes('(5 of 5)'));
 });
+
+test('a field-number shows every digit of its value, as React does', () => {
+  assert.equal(toPlainText([{ type: 'field-number', label: 'Pi', value: 3.14159265 }]), 'Pi: 3.14159265\n');
+  assert.ok(toPlainText([{ type: 'field-number', label: 'Total', value: '1234.5678', unit: 'kg' }]).includes('1234.5678 kg'));
+});
