@@ -39,3 +39,10 @@ test('transcript with an unknown argument exits 2, names it and leaves TRANSCRIP
   }
   assert.deepEqual(files.map((file) => fs.statSync(file).mtimeMs), before);
 });
+
+test('transcript --live passes BARKPARK_TIMEOUT_MS on to the server it starts, and only when set', async () => {
+  const { liveEnv } = await import('./transcript.mjs');
+  const base = { BARKPARK_URL: 'https://reader.example', BARKPARK_TOKEN: 'synthetic', HOME: '/nowhere' };
+  assert.deepEqual(liveEnv({ ...base, BARKPARK_TIMEOUT_MS: '30000' }), { BARKPARK_URL: 'https://reader.example', BARKPARK_TOKEN: 'synthetic', BARKPARK_TIMEOUT_MS: '30000' });
+  assert.deepEqual(liveEnv(base), { BARKPARK_URL: 'https://reader.example', BARKPARK_TOKEN: 'synthetic' });
+});
