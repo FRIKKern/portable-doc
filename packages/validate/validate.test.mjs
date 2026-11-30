@@ -523,3 +523,11 @@ test('a list item with 200,000 children validates without overflowing the stack,
   const bad = validate({ blocks: [item(() => 5)] });
   assert.deepEqual([bad.errors.length, bad.errors[0].code], [MAX_ERRORS, 'block_not_object']);
 });
+
+test('a hole in a sparse blocks or children array is refused like the null JSON writes for it', () => {
+  const codesAt = (r) => r.errors.map((e) => [e.code, e.path]);
+  assert.deepEqual(codesAt(validate({ blocks: new Array(1) })), [['block_not_object', '/blocks/0']]);
+  assert.deepEqual(codesAt(validate([, ])), [['block_not_object', '/0']]);
+  const list = { type: 'bulletList', items: [{ text: 'i', children: new Array(1) }] };
+  assert.deepEqual(codesAt(validate({ blocks: [list] })), [['block_not_object', '/blocks/0/items/0/children/0']]);
+});

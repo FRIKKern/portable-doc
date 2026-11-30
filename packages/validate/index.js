@@ -263,7 +263,7 @@ export function compile(root) {
         if (Object.hasOwn(value, key)) check(value[key], child, pointer(path, key), out, depth);
       }
     }
-    if (Array.isArray(value) && node.items) value.forEach((item, i) => check(item, node.items, pointer(path, i), out, depth));
+    if (Array.isArray(value) && node.items) for (let i = 0; i < value.length; i++) check(value[i], node.items, pointer(path, i), out, depth);
     let allOf = node.allOf ?? [];
     if (node === root && typeDispatch) {
       const typeProperty = isObject(value) ? Object.getOwnPropertyDescriptor(value, 'type') : undefined;
@@ -290,7 +290,8 @@ export function compile(root) {
     if (isObject(doc) && !Array.isArray(doc.blocks)) return { ok: false, errors: [error('not_a_doc', '/blocks', 'blocks must be an array')] };
     const base = Array.isArray(doc) ? '' : '/blocks';
     const out = { errors: capped(), ids: [], stopped: [] };
-    (Array.isArray(doc) ? doc : doc.blocks).forEach((block, i) => check(block, root, pointer(base, i), out, 0));
+    const blocks = Array.isArray(doc) ? doc : doc.blocks;
+    for (let i = 0; i < blocks.length; i++) check(blocks[i], root, pointer(base, i), out, 0);
     walkDepth(doc, { skip: new Set(out.stopped), onTooDeep: (path) => out.errors.push(error('too_deep', path, TOO_DEEP_VALUE)) });
     const first = new Map();
     for (const { id, path } of out.ids) {
