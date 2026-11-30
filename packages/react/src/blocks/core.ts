@@ -867,14 +867,17 @@ const video: Emit = (b) => {
   const src = str(b.src).trim()
   if (src === '') return ''
 
+  // A blank or refused address (javascript:, //host) would write "#" — the
+  // browser would fetch the page itself as the poster or as WebVTT — so drop it.
+  const usable = (v: string) => v !== '' && (safeUrl(v) !== '#' || v === '#')
+
   const poster = str(b.poster).trim()
-  const posterAttr = poster === '' ? '' : ` poster="${safeUrl(poster)}"`
+  const posterAttr = usable(poster) ? ` poster="${safeUrl(poster)}"` : ''
   const loopAttr = b.loop === true ? ' loop' : ''
 
   const tracks = asList(b.captions)
     .filter(isMap)
-    // A blank caption src would write src="#" — the browser would fetch the page as WebVTT.
-    .filter((c) => str(c.src).trim() !== '')
+    .filter((c) => usable(str(c.src).trim()))
     .map((c) => {
       const lang = str(c.lang)
       const trackSrc = str(c.src)
