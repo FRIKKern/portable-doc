@@ -490,6 +490,18 @@ test('Share link on broken JSON names the line and column and says the link open
   assert.equal(page.window.document.querySelector('[role="status"]').textContent, said, 'the role=status region says it');
 });
 
+test("opening another doc's link by hash drops the share box, which showed the old doc's link", async () => {
+  const page = await mountPage({ examples: [TINY] });
+  Object.defineProperty(page.window.navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
+  const box = () => page.window.document.querySelector('.pg-link');
+  page.click('Share link');
+  await page.until(box, () => 'the share box');
+  const other = { blocks: [{ type: 'paragraph', text: 'another doc' }] };
+  page.window.location.hash = linkTo(compact(other));
+  await page.until(() => page.text() === laidOut(other) && page.status() === 'Opened the doc from the link.', () => `the other doc opened, not "${page.status()}"`);
+  await page.until(() => !box(), () => `no share box, not one holding ${box()?.value}`);
+});
+
 test('every built-in example is under the cap', () => {
   for (const example of playgroundExamples()) assert.equal(waysIn.enter('example', example, '').entered, true, example.label);
 });
