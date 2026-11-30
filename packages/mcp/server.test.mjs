@@ -163,6 +163,19 @@ describe('over stdio with the SDK client', () => {
     assert.equal(reader.requests.at(-1).auth, `Bearer ${FAKE_TOKEN}`);
   });
 
+  test('explain takes every path validate returns, even a too_deep one over 10,000 characters', async () => {
+    let deep = 'x';
+    for (let i = 0; i < 1001; i += 1) deep = { kkkkkkkkkk: deep };
+    const checked = (await call(client, 'validate', { doc: { blocks: [deep] } })).structuredContent;
+    const tooDeep = checked.errors.filter((e) => e.code === 'too_deep');
+    assert.ok(tooDeep.length > 0 && tooDeep.every((e) => e.path.length > 10_000));
+    const reply = await call(client, 'explain', { errors: checked.errors });
+    assert.equal(reply.isError, undefined);
+    const words = reply.structuredContent.explanations;
+    assert.equal(words.length, checked.errors.length);
+    for (const w of words.filter((x) => x.code === 'too_deep')) assert.ok(w.text.startsWith('…'), w.text.slice(0, 40));
+  });
+
   test('validate returns the shared broken fixtures exact codes and paths over SDK stdio', async () => {
     assert.ok(broken.length >= 20, `only ${broken.length} broken fixtures`);
     for (const { file, doc, expect } of broken) {
@@ -210,8 +223,7 @@ describe('over stdio with the SDK client', () => {
     await protocolError(call(client, 'explain', { errors: [{ code: 'too_deep', path: 'blocks/0' }] }), /errors\[0\]\.path must be a JSON pointer/);
     await protocolError(call(client, 'explain', { errors: [{ code: 'too_deep', path: 'x' }] }), /errors\[0\]\.path must be a JSON pointer/);
     await protocolError(call(client, 'explain', { errors: [{ code: 'too_deep', path: '', message: 3 }] }), /errors\[0\]\.message must be a string/);
-    await protocolError(call(client, 'explain', { errors: [{ code: 'too_deep', path: `/${'a'.repeat(10_000)}` }] }), /errors\[0\]\.path must be a JSON pointer/);
-    assert.equal((await call(client, 'explain', { errors: [{ code: 'too_deep', path: `/${'a'.repeat(9_999)}` }] })).isError, undefined);
+    assert.equal((await call(client, 'explain', { errors: [{ code: 'too_deep', path: `/${'a'.repeat(100_000)}` }] })).isError, undefined);
     await protocolError(call(client, 'explain', { errors: Array(1001).fill({ code: 'too_deep', path: '' }) }), /more than 1000 entries/);
     assert.equal((await call(client, 'explain', { errors: Array(1000).fill({ code: 'too_deep', path: '' }) })).structuredContent.explanations.length, 1000);
     const scalar = (await call(client, 'validate', { doc: 'x' })).structuredContent.errors;

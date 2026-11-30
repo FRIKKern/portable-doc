@@ -9,7 +9,6 @@ import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
 
 export const MAX_OPS = 100;
-const MAX_PATH = 10_000;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
 const clip = (text) => text.slice(0, text.length > 100 && /[\ud800-\udbff]/.test(text[99]) && /[\udc00-\udfff]/.test(text[100]) ? 99 : 100);
 
@@ -39,7 +38,7 @@ export const TOOLS = [
           maxItems: MAX_ERRORS,
           items: {
             type: 'object',
-            properties: { code: { type: 'string', enum: [...CODES] }, path: { type: 'string', maxLength: MAX_PATH }, message: { type: 'string' } },
+            properties: { code: { type: 'string', enum: [...CODES] }, path: { type: 'string' }, message: { type: 'string' } },
             required: ['code', 'path'],
           },
         },
@@ -152,7 +151,7 @@ function checkErrors(errors) {
   errors.forEach((e, i) => {
     if (!isMap(e)) throw bad(`errors[${i}] must be an object`);
     if (!CODES.includes(e.code)) throw bad(`errors[${i}].code must be one of ${CODES.join(', ')}`);
-    if (typeof e.path !== 'string' || e.path.length > MAX_PATH || (e.path !== '' && !e.path.startsWith('/'))) throw bad(`errors[${i}].path must be a JSON pointer`);
+    if (typeof e.path !== 'string' || (e.path !== '' && !e.path.startsWith('/'))) throw bad(`errors[${i}].path must be a JSON pointer`);
     if (Object.hasOwn(e, 'message') && typeof e.message !== 'string') throw bad(`errors[${i}].message must be a string`);
   });
 }
