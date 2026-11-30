@@ -5,10 +5,9 @@
 // (packages/text/writers-keep-words.test.mjs) and the round-trip list-item walk
 // (packages/text/round-trip-list-items.test.mjs) read through this.
 import fs from 'node:fs';
-import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { fromMarkdown, readMarkdown } from '../../packages/text/index.js';
-import { sharedCases } from '../write-shared-cases.mjs';
+import { roundTripCases } from '../write-shared-cases.mjs';
 
 export const FIXTURES = new URL('../../fixtures/', import.meta.url);
 
@@ -44,7 +43,7 @@ const READERS = {
     ];
   },
   // `input` is the case's blocks as stored, before import puts old names under current names.
-  'round-trip': () => Object.entries(JSON.parse(sharedCases()[path.posix.join('round-trip', 'round-trip-cases.json')])).map(([name, { markdown, input }]) => ({ name, blocks: fromMarkdown(markdown), input })),
+  'round-trip': () => Object.entries(JSON.parse(roundTripCases())).map(([name, { markdown, input }]) => ({ name, blocks: fromMarkdown(markdown), input })),
   valid: () => json('valid').map(([name, doc]) => ({ name, blocks: Array.isArray(doc) ? doc : doc.blocks })),
   writers: () => json('writers').map(([name, { blocks }]) => ({ name, blocks })),
   // An alias case's block holds a field under two names; `reads` names the one a reader takes.

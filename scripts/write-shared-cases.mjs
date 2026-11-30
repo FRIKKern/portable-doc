@@ -69,7 +69,7 @@ function cutCases() {
 
 // Every block form round-trip mode keeps in its own Markdown or a fence, as { markdown, input,
 // blocks }: the blocks as stored, and as they read back, their old names under their current names.
-function roundTripCases() {
+export function roundTripCases() {
   const slug = (s) => s.replace(/"([^"]*)"/g, '$1 str').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
   const cases = {};
   const put = (name, blocks) => {
