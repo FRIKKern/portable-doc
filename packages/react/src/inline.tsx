@@ -380,9 +380,13 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
   return acc
 }
 
+// A lone surrogate (JSON.parse accepts "\ud800") makes encodeURIComponent
+// throw URIError; it becomes U+FFFD so one bad tag degrades, never throws.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+
 function tagHtml(rawName: string): string {
   const name = escapeHtml(rawName)
-  const href = escapeHtml('/tags/' + encodeURIComponent(rawName))
+  const href = escapeHtml('/tags/' + encodeURIComponent(rawName.replace(LONE_SURROGATE, '�')))
   return `<a href="${href}" data-tag="${name}" class="bp-tag">#${name}</a>`
 }
 
