@@ -117,6 +117,7 @@ function render(doc, md, options, width = 0) {
   return out === '' ? '' : `${out}\n`;
 }
 
+export { currentNames } from './current-names.js';
 export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED, LIST_ITEM_SPLIT, MAX_LINE_NOTICES, NESTING_KEPT_AS_TEXT, OLD_NAME_DROPPED, fromMarkdown, readMarkdown } from './from-markdown.js';
 
 /**

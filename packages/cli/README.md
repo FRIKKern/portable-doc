@@ -28,6 +28,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`import [file]`](#import) | turn a Markdown file into a doc |
 | [`outline [file]`](#outline) | list a doc's headings with their block paths |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
+| [`upgrade [file]`](#upgrade) | move fields stored under old names to their current names |
 
 ## Validate
 
@@ -318,6 +319,25 @@ with level 2), its fields: name, JSON type, required or optional, and the
 allowed values where the schema names them. The facts come from the synced
 schema, as the MCP `blocks` tool shows them to agents. `--json` prints the
 same for scripts. An unknown type exits 2 and names the closest one.
+
+## Upgrade
+
+```console
+$ npx portable-doc upgrade old.json -o new.json
+old.json: /blocks/0: text -> content
+old.json: /blocks/2: code -> value
+```
+
+Writes the doc with each field stored under an old name (a heading's
+`text`, a code block's `code`, the rest of the alias table) moved to its
+current name, by the same rule every renderer reads it with, so the doc renders
+the same before and after. stderr lists the path of each place it changed, with
+the old and new names. Where a field held two values under two names, the one
+the renderers read is kept and the other is listed as `dropped`. A doc with
+no old names is written as it is and says `no old names`. `--json` prints
+`{ changed, dropped }` on stdout and needs `-o` to a file. `-o` never
+replaces the input file. Exit 0 whether or not anything changed; 2 for bad
+JSON, a file that is not a doc, or an output that cannot be written.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI

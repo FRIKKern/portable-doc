@@ -64,6 +64,20 @@ export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;
  */
 export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
 
+/** A value the fold of old names lost: `path` the JSON pointer to its key, `name` that key, `field` the current name kept. */
+export interface OldNameDrop {
+  path: string;
+  name: string;
+  field: string;
+}
+
+/**
+ * `doc` (blocks, a block, or `{ blocks }`) with each field stored under an old name moved to its
+ * current name, by the one reading rule every renderer uses; other keys keep their place. Returns
+ * a new value; `onDrop` is told of each stored value that lost to the current name.
+ */
+export function currentNames<T>(doc: T, onDrop?: (drop: OldNameDrop) => void): T;
+
 /**
  * GFM Markdown as PortableDoc blocks: headings, paragraphs with marks and
  * links, lists (task lists as checklists), code, tables, quotes, callouts
