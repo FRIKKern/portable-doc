@@ -20,7 +20,8 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
   --json            print the changes as JSON (never colored)
   --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
-                    and when a side cannot be read, so git goes on to the next file
+                    and when a side cannot be read, is bad JSON, is nested deeper than 1,000 levels
+                    or is not a doc, so git goes on to the next file
 Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, bad JSON,
 JSON nested deeper than 1,000 levels, or not a doc.`;
 
@@ -177,7 +178,8 @@ for text, with \`words\` a list of \`{ op: "=" | "-" | "+", text }\`, or
 \`{ path, from, to }\`, with \`from\` or \`to\` left out for a side that lacks it.
 A moved block that also changed is \`moved\` and carries its fields. The order
 is stable: doc keys, then blocks by position. A side that cannot be read, is
-bad JSON or is not a doc prints \`{ equal: false, from, to, errors: [{ file,
+bad JSON, is nested deeper than \`MAX_VALUE_DEPTH\` (1,000) levels or is not a
+doc prints \`{ equal: false, from, to, errors: [{ file,
 message }] }\` on stdout instead, with the same exit code.
 
 Exit: 0 the docs are the same, 1 they differ, 2 a usage error, a file that
@@ -221,7 +223,8 @@ git runs a driver command with seven arguments (\`path old-file old-hex
 old-mode new-file new-hex new-mode\`, \`/dev/null\` for a side that does not
 exist), and two more for a rename (\`new-path\` and git's rename message).
 \`--git\` takes both forms and names the sides \`a/<path>\` and \`b/<new-path>\`.
-It exits 0 when the docs differ, and also when a side cannot be read or is
-not a doc, printing why in the diff, since git stops at a driver that exits
+It exits 0 when the docs differ, and also when a side cannot be read, is bad
+JSON, is nested deeper than \`MAX_VALUE_DEPTH\` (1,000) levels or is not a doc,
+printing why in the diff, since git stops at a driver that exits
 non-zero. \`git diff\` uses the driver; \`git log -p\` and \`git show\` need
 \`--ext-diff\`.`;
