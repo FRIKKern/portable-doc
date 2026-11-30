@@ -190,6 +190,14 @@ test('a folder side says in plain words it is a folder, as validate does', async
   assert.doesNotMatch(r.stderr, /EISDIR/);
 });
 
+test('a side that is not a doc says what it held, or none when blocks is missing', async () => {
+  for (const [side, held] of [['"hi"', 'got "hi"'], [{ title: 'x' }, 'got none']]) {
+    const r = await call(['diff', write([]), write(side)]);
+    assert.equal(r.status, 2);
+    assert.ok(r.stderr.split('\n').some((line) => line.includes(': not a doc: ') && line.endsWith(held)), r.stderr);
+  }
+});
+
 test('diff options are parsed as for every other command', async () => {
   const [a, b] = [write(before), write(afterDoc)];
   for (const [args, message] of [[['diff', '--json=1', a, b], '--json takes no value'], [['diff', a, b, '--color'], '--color needs a value'], [['diff', '--nope', a, b], 'unknown option --nope']]) {
