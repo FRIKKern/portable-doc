@@ -131,7 +131,9 @@ positions or `null`; `id` is `null` without one. A field is `{ path, words }`
 for text, with `words` a list of `{ op: "=" | "-" | "+", text }`, or
 `{ path, from, to }`, with `from` or `to` left out for a side that lacks it.
 A moved block that also changed is `moved` and carries its fields. The order
-is stable: doc keys, then blocks by position.
+is stable: doc keys, then blocks by position. A side that cannot be read, is
+bad JSON or is not a doc prints `{ equal: false, from, to, errors: [{ file,
+message }] }` on stdout instead, with the same exit code.
 
 Exit: 0 the docs are the same, 1 they differ, 2 a usage error, a file that
 cannot be read, bad JSON, JSON nested deeper than `MAX_VALUE_DEPTH` (1,000)

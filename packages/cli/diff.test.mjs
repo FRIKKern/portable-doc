@@ -147,6 +147,19 @@ test('color only on a TTY or with --color always; usage and read errors exit 2',
   }
 });
 
+test('diff --json reports a side it cannot load as JSON on stdout, naming the file, and still exits 2', async () => {
+  const a = write(before);
+  const missing = path.join(tmp, 'missing.json');
+  const r = await call(['diff', '--json', a, missing]);
+  assert.equal(r.status, 2);
+  assert.equal(r.stderr, '');
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual([out.equal, out.from, out.to, out.errors.map((e) => e.file)], [false, a, missing, [missing]]);
+  assert.match(out.errors[0].message, /\S/);
+  const both = JSON.parse((await call(['diff', '--json', write('{'), write('{"blocks":3}')])).stdout);
+  assert.equal(both.errors.length, 2);
+});
+
 test('an empty side says the input is empty, with no line or column', async () => {
   const empty = write('', 'empty.json');
   const r = await call(['diff', write(before), empty]);

@@ -110,7 +110,10 @@ export async function run(args, io) {
   const names = opts.git ? [`a/${shown(files[0])}`, `b/${shown(files[7] ?? files[0])}`] : files.map((f) => (f === '-' ? '<stdin>' : shown(f)));
   const head = `${opts.git ? 'portable-doc diff ' : ''}${names[0]}${opts.git ? ' ' : ' → '}${names[1]}`;
   const sides = [await load(oldFile, io, opts.git), await load(newFile, io, opts.git)];
-  const failed = sides.map((s, k) => s.error && `${names[k]}: ${s.error}`).filter(Boolean);
+  const errors = sides.map((s, k) => s.error && { file: names[k], message: s.error }).filter(Boolean);
+  const failed = errors.map((e) => `${e.file}: ${e.message}`);
+  // Under --json, a side that cannot be loaded is JSON on stdout too, as validate --json reports it.
+  if (errors.length && opts.json) return io.stdout(jsonText({ equal: false, from: names[0], to: names[1], errors })), opts.git ? 0 : 2;
   // Under git, a side that cannot be read is reported in the diff, and git goes on to the next file.
   if (failed.length && opts.git) return io.stdout(failed.map((f) => `${head}: ${f}\n`).join('')), 0;
   if (failed.length) return io.stderr(failed.map((f) => `${f}\n`).join('')), 2;
@@ -166,7 +169,9 @@ positions or \`null\`; \`id\` is \`null\` without one. A field is \`{ path, word
 for text, with \`words\` a list of \`{ op: "=" | "-" | "+", text }\`, or
 \`{ path, from, to }\`, with \`from\` or \`to\` left out for a side that lacks it.
 A moved block that also changed is \`moved\` and carries its fields. The order
-is stable: doc keys, then blocks by position.
+is stable: doc keys, then blocks by position. A side that cannot be read, is
+bad JSON or is not a doc prints \`{ equal: false, from, to, errors: [{ file,
+message }] }\` on stdout instead, with the same exit code.
 
 Exit: 0 the docs are the same, 1 they differ, 2 a usage error, a file that
 cannot be read, bad JSON, JSON nested deeper than \`MAX_VALUE_DEPTH\` (1,000)
