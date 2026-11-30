@@ -91,6 +91,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/react embedBlocks', 'gives the embed block writers that renderPortableDocument takes as an option'],
   ['@portable-doc/react escapeAttr', 'escapes a string for an HTML attribute, not a document'],
   ['@portable-doc/react escapeHtml', 'escapes a string for HTML, not a document'],
+  ['@portable-doc/text currentNames', 'rewrites old field names in a doc to their current names; returns a doc, writes no text'],
   ['@portable-doc/text fromMarkdown', 'reads Markdown into blocks'],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
   ['@portable-doc/validate compile', 'compiles a schema'],

@@ -1587,7 +1587,7 @@ const roadmap: Emit = (b, ctx) => {
   if (!rows.some((r) => isMap(r) && placeable(r, span)))
     return (
       `<div class="bp-tasks bp-tasks--empty">${escapeHtml(ctx.t(ROADMAP_UNPLACED_COPY))}</div>` +
-      taskboardEmitters.tasks({ type: 'tasks', snapshot: rows }, ctx)
+      (taskboardEmitters.tasks as Emit)({ type: 'tasks', snapshot: rows }, ctx)
     )
   // today is a YYYY-MM-DD date, drawn at its place in the block's start–end span (roadmap-span.ts);
   // with no span, or a today that is not a date, there is no line.
