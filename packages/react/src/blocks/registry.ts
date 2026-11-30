@@ -51,10 +51,16 @@ function withBlockAttributes(html: string, block: Block, ctx: RenderCtx): string
     .filter(
       (entry): entry is [HostAttributeName, (typeof entry)[1]] => {
         const [name, value] = entry
+        if (typeof value === 'number' && !Number.isFinite(value)) return false
         return HOST_ATTRIBUTE_NAME.test(name) && value !== false && value != null && !rootHasAttribute(html, name)
       },
     )
-    .map(([name, value]) => (value === true ? ` ${name}` : ` ${name}="${typeof value === 'number' ? numberText(value) : escapeAttr(value)}"`))
+    // A bare aria-* name reads as an empty value, which ARIA takes as false.
+    .map(([name, value]) =>
+      value === true
+        ? name.startsWith('aria-') ? ` ${name}="true"` : ` ${name}`
+        : ` ${name}="${typeof value === 'number' ? numberText(value) : escapeAttr(value)}"`,
+    )
     .join('')
   if (suffix === '') return html
   return html.replace(

@@ -1342,7 +1342,7 @@ describe('opt-in block emitters', () => {
         }),
       },
     )
-    expect(html).toContain('<div data-bp-id="section&amp;1" aria-current')
+    expect(html).toContain('<div data-bp-id="section&amp;1" aria-current="true"')
     expect(html).toContain('<p data-bp-id="p&quot;1">Nested</p>')
     expect(html).toContain('<img data-bp-id="img1" src="/tea.png"')
     expect(html.match(/data-bp-lightboxable=/g)).toHaveLength(1)
@@ -1354,6 +1354,13 @@ describe('opt-in block emitters', () => {
     expect(html).not.toContain('style="ignored"')
     expect(html).not.toContain('src="ignored"')
     expect(html).not.toContain('href="ignored"')
+  })
+
+  it('writes a true aria-* host attribute as "true" and drops a non-finite number', () => {
+    const html = renderPortableDocument([{ type: 'paragraph', id: 'p1', text: 'Open' }], {
+      blockAttributes: () => ({ 'aria-expanded': true, 'data-flag': true, 'data-n': NaN, 'data-m': Infinity }),
+    })
+    expect(html).toBe('<p aria-expanded="true" data-flag>Open</p>')
   })
 
   it('treats replacement tokens in host attribute values as literal text', () => {
