@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 9 changes · Text types: nesting notice names MAX_VALUE_DEPTH and joins readMarkdown's notice order
+- **Today** · 11 changes · diff --help says NO_COLOR turns off auto color
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
