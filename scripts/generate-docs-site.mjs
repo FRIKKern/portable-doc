@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import MarkdownIt from 'markdown-it';
+import { CODES } from '@portable-doc/validate';
 import { writePlayground } from './playground/page.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -42,6 +43,34 @@ export function renderSpec(markdown) {
   return md.render(markdown);
 }
 
+// One anchored section per reason code, from the rows of the CODES.md table: what refuses it and where
+// the rule comes from, plus a broken fixture that expects it, when one does. A code with no row throws.
+export function codesBody(markdown, codes, broken = []) {
+  const md = new MarkdownIt({ html: false });
+  const rows = new Map();
+  for (const line of markdown.split('\n')) {
+    const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+    const code = /^`([a-z_]+)`$/.exec(cells[0] ?? '')?.[1];
+    if (code && cells.length >= 3 && !rows.has(code)) rows.set(code, cells);
+  }
+  const missing = codes.filter((code) => !rows.has(code));
+  if (missing.length) throw new Error(`packages/validate/CODES.md: no row for ${missing.join(', ')}`);
+  const sections = codes.map((code) => {
+    const [, refused, from] = rows.get(code);
+    const fixture = broken.find((entry) => entry.expect.every((e) => e.code === code)) ?? broken.find((entry) => entry.expect.some((e) => e.code === code));
+    const example = fixture
+      ? `<h3>Example</h3><p>From <code>fixtures/broken/${escapeHtml(fixture.name)}</code>, refused at ${fixture.expect.filter((e) => e.code === code).map((e) => `<code>${escapeHtml(e.path)}</code>`).join(', ')}.</p><pre class="source"><code>${escapeHtml(JSON.stringify(fixture.doc, null, 2))}</code></pre>`
+      : '';
+    return `<section class="code" id="${escapeHtml(code)}"><h2><a href="#${escapeHtml(code)}"><code>${escapeHtml(code)}</code></a></h2><p>Refused when ${md.renderInline(refused)}.</p><p>From: ${md.renderInline(from)}.</p>${example}</section>`;
+  }).join('');
+  return `<h1>Reason codes</h1><p class="lede">Every error the check gives names one of these codes. Each has its own anchor, so a message can link straight to it: <code>codes.html#unknown_block_type</code>.</p>${sections}`;
+}
+
+function brokenFixtures() {
+  const directory = path.join(root, 'fixtures', 'broken');
+  return fs.readdirSync(directory).filter((file) => file.endsWith('.json')).sort().map((name) => ({ name, ...JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8')) }));
+}
+
 function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {}) {
   return `<!doctype html>
 <html lang="en"${htmlAttrs}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="portable-doc-pack-stamp" content="${stamp}"><title>${escapeHtml(title)} · PortableDoc</title>${head}
@@ -69,7 +98,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 </style>
 </head>
 <body>
-  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav></header>
+  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav></header>
   <main>${body}</main>
 </body>
 </html>\n`;
@@ -277,6 +306,8 @@ export function generateDocsSite(output = defaultOutput) {
     fs.writeFileSync(path.join(staging, 'index.html'), page('Docs', stamp, indexBody));
     const spec = renderSpec(fs.readFileSync(path.join(root, 'SPEC.md'), 'utf8'));
     fs.writeFileSync(path.join(staging, 'spec.html'), page('Specification', stamp, `<h1>PortableDoc specification</h1><p class="stamp">Pack stamp <code>${stamp}</code></p><article class="spec">${spec}</article>`));
+    const codesFile = path.join(root, 'packages', 'validate', 'CODES.md');
+    fs.writeFileSync(path.join(staging, 'codes.html'), page('Reason codes', stamp, codesBody(fs.readFileSync(codesFile, 'utf8'), CODES, brokenFixtures())));
     const buildManifest = {
       schema: 1,
       packStamp: stamp,
@@ -286,6 +317,7 @@ export function generateDocsSite(output = defaultOutput) {
       blocks: blockPages.pages,
       playground,
       spec: { file: 'SPEC.md', sha256: sha256(path.join(root, 'SPEC.md')) },
+      codes: { file: 'packages/validate/CODES.md', sha256: sha256(codesFile), codes: [...CODES] },
       hostManifest: { file: 'docs/images/hosts/manifest.json', sha256: sha256(hostManifestFile) },
       hosts: hosts.map(({ id, title, state, source: hostSource }) => ({ id, title, state, source: hostSource })),
     };
