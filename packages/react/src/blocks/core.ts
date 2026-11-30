@@ -1318,7 +1318,7 @@ function taskDetail(b: Block, ctx: RenderCtx): string {
   // Mirrors Render.Components.task_detail_html/1: an unresolved task-detail is
   // still a block, so it keeps its place with the same placeholder the sibling
   // live-query widgets use instead of collapsing to nothing.
-  if (title === '') return `<div class="bp-tdetail bp-tdetail--empty">${ctx.t('No matching tasks.')}</div>`
+  if (title === '') return `<div class="bp-tdetail bp-tdetail--empty">${escapeHtml(ctx.t('No matching tasks.'))}</div>`
   const role = roleOf(t.status)
 
   const sections: string[] = []
@@ -1341,8 +1341,8 @@ function taskDetail(b: Block, ctx: RenderCtx): string {
     const c = str(t.created).trim()
     const u = str(t.updated).trim()
     const line = [
-      c !== '' ? ctx.t('created %{when}', { when: escapeHtml(c) }) : '',
-      u !== '' ? ctx.t('updated %{when}', { when: escapeHtml(u) }) : '',
+      c !== '' ? escapeHtml(ctx.t('created %{when}', { when: c })) : '',
+      u !== '' ? escapeHtml(ctx.t('updated %{when}', { when: u })) : '',
     ]
       .filter(Boolean)
       .join(' · ')
@@ -1388,7 +1388,7 @@ function taskDetail(b: Block, ctx: RenderCtx): string {
         })
         .join('')
       sections.push(
-        `<div class="bp-tdetail__lbl">${ctx.t('Criteria · %{met}/%{total}', { met, total })}</div><div class="bp-tdetail__crit">${rows}</div>`,
+        `<div class="bp-tdetail__lbl">${escapeHtml(ctx.t('Criteria · %{met}/%{total}', { met, total }))}</div><div class="bp-tdetail__crit">${rows}</div>`,
       )
     }
   }
@@ -1399,16 +1399,16 @@ function taskDetail(b: Block, ctx: RenderCtx): string {
     const words = [
       blocks > 0
         ? blocks === 1
-          ? ctx.t('blocks %{n} task', { n: blocks })
-          : ctx.t('blocks %{n} tasks', { n: blocks })
+          ? escapeHtml(ctx.t('blocks %{n} task', { n: blocks }))
+          : escapeHtml(ctx.t('blocks %{n} tasks', { n: blocks }))
         : '',
-      blocked > 0 ? ctx.t('blocked by %{n}', { n: blocked }) : '',
+      blocked > 0 ? escapeHtml(ctx.t('blocked by %{n}', { n: blocked })) : '',
     ]
       .filter(Boolean)
       .join(' · ')
     if (words !== '')
       sections.push(
-        `<div class="bp-tdetail__lbl">${ctx.t('Dependencies')}</div><div class="bp-tdetail__deps">${words}</div>`,
+        `<div class="bp-tdetail__lbl">${escapeHtml(ctx.t('Dependencies'))}</div><div class="bp-tdetail__deps">${words}</div>`,
       )
   }
   // children rail
@@ -1422,9 +1422,9 @@ function taskDetail(b: Block, ctx: RenderCtx): string {
       const body = shown
         .map((p) => `<div class="bp-rail__r bp-rail__paper">▸ ${escapeHtml(str(p))}</div>`)
         .join('')
-      const more = extra <= 0 ? '' : `<div class="bp-rail__more">${ctx.t('… and %{n} more', { n: extra })}</div>`
+      const more = extra <= 0 ? '' : `<div class="bp-rail__more">${escapeHtml(ctx.t('… and %{n} more', { n: extra }))}</div>`
       sections.push(
-        `<div class="bp-tdetail__lbl">${ctx.t('Papers')}</div><div class="bp-tdetail__rail">${body}${more}</div>`,
+        `<div class="bp-tdetail__lbl">${escapeHtml(ctx.t('Papers'))}</div><div class="bp-tdetail__rail">${body}${more}</div>`,
       )
     }
   }
@@ -1455,8 +1455,8 @@ function detailRail(t: Record<string, unknown>, key: string, label: string, ctx:
       return `<div class="bp-rail__r">${glyphHtml(role, ctx)}<span>${title}</span></div>`
     })
     .join('')
-  const more = extra <= 0 ? '' : `<div class="bp-rail__more">${ctx.t('… and %{n} more', { n: extra })}</div>`
-  return `<div class="bp-tdetail__lbl">${ctx.t('%{label} · %{done}/%{total} done', { label, done, total: rows.length })}</div><div class="bp-tdetail__rail">${body}${more}</div>`
+  const more = extra <= 0 ? '' : `<div class="bp-rail__more">${escapeHtml(ctx.t('… and %{n} more', { n: extra }))}</div>`
+  return `<div class="bp-tdetail__lbl">${escapeHtml(ctx.t('%{label} · %{done}/%{total} done', { label, done, total: rows.length }))}</div><div class="bp-tdetail__rail">${body}${more}</div>`
 }
 
 const taskDetailEmit: Emit = (b, ctx) => taskDetail(b, ctx)
