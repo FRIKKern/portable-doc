@@ -59,7 +59,8 @@ export const TOOLS = [
       'patch-card-body { id, content } (content: the card body inline nodes); ' +
       'patch-table-cells { id, shape, cells } (cells: [{ area: head or body, row, column, content }] in order); ' +
       'patch-table-structure { id, shape, action } (action: add-row, add-column, add-header, remove-header, or remove-row, up-row, down-row, remove-column, left-column, right-column with :index, such as remove-row:2). ' +
-      "shape is the table's current shape; an edit against any other is refused.",
+      "shape is the table's current shape, { v: 1, head: { state, row? }, rows: [{ kind, cells }] } (see the README); an edit against any other is refused. " +
+      'row, column and :index count from 0; row counts body rows, and the head row is area head, row 0.',
     inputSchema: {
       type: 'object',
       properties: { doc: DOC, ops: { type: 'array', maxItems: MAX_OPS, items: { type: 'object' } } },

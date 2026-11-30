@@ -37,6 +37,28 @@ An `apply_ops` refusal's `error` is `{ code, target, op }`, `index` the op refus
 | `constraint` | the op would break a structural rule, such as a figure's direct child |
 | `table_normalization_would_change_authored_data` | a table edit on a doc whose authored data Barkpark's normalizer would rewrite; `error` is `{ code }` |
 
+A table edit (`patch-table-cells`, `patch-table-structure`) sends the table's current `shape`; no tool returns it, so build it from the table block. For this table:
+
+```json
+{ "type": "table", "id": "t1",
+  "head": [[{ "type": "text", "value": "Name" }], [{ "type": "text", "value": "Age" }]],
+  "rows": [[[{ "type": "text", "value": "Ada" }], [{ "type": "text", "value": "36" }]]] }
+```
+
+the shape is:
+
+```json
+{ "v": 1,
+  "head": { "state": "row", "row": { "kind": "array", "cells": ["inline-array", "inline-array"] } },
+  "rows": [{ "kind": "array", "cells": ["inline-array", "inline-array"] }] }
+```
+
+- `head.state` is `absent` (no `head` key), `null` (`head: null`), `empty` (`head: []`) or `row`; only `row` carries `row`.
+- A row's `kind` is `array` (the row is a list of cells) or `cells-map` (an object with a `cells` list); `head` is always `array`.
+- A cell is `inline-array` (a list of inline nodes) or `content-map` (an object with `content`), one per cell, in order.
+
+Indexes count from 0: a cell's `row` and `column`, and the `:N` of `remove-row:N` and the other indexed actions. `row` counts body rows only; the head row is `area: "head"`, `row: 0`.
+
 Two ops succeed with the doc unchanged: `remove-block` on an unknown id, and `move-block` on an id that is not a top-level block (nested or unknown), since it moves top-level blocks only.
 
 Every answer is JSON in `content[0].text`, because many clients read only `content`. `structuredContent` repeats it when both copies fit in one reply. A reply stays under 10 MiB − 256 KiB on the wire, inside the 10 MiB an MCP stdio client reads per message. An answer too big to send twice comes as compact JSON text alone, with no `structuredContent`. One too big to send once is a tool error that gives its size.
