@@ -25,14 +25,19 @@ npm run check
 ## Run it
 
 ```sh
-npm run roadmap    # redraw docs/images/roadmap.svg from the board
-npm run heatmap    # redraw docs/images/conformance.svg from conformance/
-npm run sync -- ../barkpark   # copy spec/, goldens/ and conformance/ from a Barkpark checkout
-npm run check      # doc rules, pack stamp, reports and SOURCE.json, tests
-npm run docs:site  # build dist/docs-site; open playground.html to try the format
+npm run roadmap      # redraw docs/images/roadmap.svg from the board
+npm run heatmap      # redraw docs/images/conformance.svg from conformance/
+npm run timeline     # rewrite README's timeline block from main's commits and the board
+npm run alias-types  # rewrite packages/text/alias-types.js from the alias table and spec/
+npm run sync -- ../barkpark   # copy spec/, goldens/, conformance/ and packages/editor/ from a Barkpark checkout, write SOURCE.json
+npm run test         # build React, run the root tests
+npm run react:build  # build @portable-doc/react
+npm run react:test   # run @portable-doc/react's vitest
+npm run check        # links (no symlinks), doc rules, pack stamp, SOURCE.json and editor; build React, root tests, React typecheck and vitest
+npm run docs:site    # build dist/docs-site (or --out <dir>); open playground.html to try the format
 ```
 
-The editor, the workbench and the host pages arrive with R2 and R5.
+The editor is in `packages/editor/`, copied by the sync ([0012](docs/decisions/0012-editor-copy-by-sync.md)); the workbench and the host pages arrive with R2 and R5.
 
 ## Decisions
 
