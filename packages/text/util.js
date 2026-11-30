@@ -131,7 +131,7 @@ export function fence(source, lang = '') {
 
 /** An inline code span that survives backticks in its content. */
 export function codeSpan(source) {
-  const s = source.replace(/\n/g, ' ');
+  const s = source.replace(/\r\n|\r|\n/g, ' ');
   const longest = maxOf((s.match(/`+/g) ?? []).map((r) => r.length), 0);
   const f = '`'.repeat(longest + 1);
   const pad = s.startsWith('`') || s.endsWith('`') ? ' ' : '';

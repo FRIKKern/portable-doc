@@ -150,6 +150,12 @@ test('Markdown-special characters in prose are escaped; plain text keeps them', 
   assert.equal(toPlainText(doc), '# not a heading\n*stars* and _under_ [brackets]\n1. not a list\n');
 });
 
+test('inline code holding a line break of any kind stays one code span', () => {
+  for (const value of ['a\r\nb', 'a\rb', 'a\nb']) {
+    assert.equal(toMarkdown([{ type: 'paragraph', content: [{ type: 'code', value }] }]), '`a b`\n', JSON.stringify(value));
+  }
+});
+
 test('a // a reader could link as a protocol-relative address is escaped; a // between words or in http:// is not', () => {
   // A reader that links bare URLs links //host after anything but a letter, a digit, _, : or /.
   const para = (value) => [{ type: 'paragraph', content: [{ type: 'text', value }] }];
