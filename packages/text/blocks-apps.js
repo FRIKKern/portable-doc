@@ -263,9 +263,9 @@ function taskDetail(b, ctx) {
   const critList = crit.length
     ? paras(`Criteria · ${crit.filter((c) => truthy(c.met)).length}/${crit.length}`, ctx.list(crit.map((c) => ({ head: one(ctx, str(itemOf(c, critOwner, 'text'))), checked: truthy(c.met), body: nonblank(c.evidence) && `↳ ${one(ctx, nonblank(c.evidence))}` })), { task: true }))
     : '';
-  const nBlocks = typeof t.blocks === 'number' ? t.blocks : 0;
-  const nBlocked = typeof t.blocked_by === 'number' ? t.blocked_by : 0;
-  const deps = [nBlocks > 0 && `blocks ${nBlocks} ${nBlocks === 1 ? 'task' : 'tasks'}`, nBlocked > 0 && `blocked by ${nBlocked}`].filter(Boolean).join(' · ');
+  const nBlocks = Number.isInteger(t.blocks) ? t.blocks : 0;
+  const nBlocked = Number.isInteger(t.blocked_by) ? t.blocked_by : 0;
+  const deps = [nBlocks > 0 && `blocks ${numberText(nBlocks)} ${nBlocks === 1 ? 'task' : 'tasks'}`, nBlocked > 0 && `blocked by ${numberText(nBlocked)}`].filter(Boolean).join(' · ');
   const children = asList(t.children).map((r) => (isMap(r) ? r : {}));
   const childList = children.length
     ? paras(`Children · ${children.filter((r) => roleOf(r.status) === 'done').length}/${children.length} done`, ctx.list(children.map((r) => ({ head: taskLine(r, ctx) }))))

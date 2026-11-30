@@ -282,6 +282,14 @@ test('task-detail leaves out a priority with no digits, as the renderer does', (
   assert.ok(toPlainText([{ type: 'task-detail', title: 'T', priority: 'p2', status: 'done' }]).includes('done · P2'));
 });
 
+test('task-detail counts a dependency only when it is a finite whole number', () => {
+  const out = toPlainText([{ type: 'task-detail', title: 'T', blocks: Infinity }]);
+  assert.ok(!out.includes('Dependencies'), out);
+  assert.ok(!out.includes('Infinity'), out);
+  assert.ok(!toPlainText([{ type: 'task-detail', title: 'T', blocks: 1.5, blocked_by: 2.5 }]).includes('Dependencies'));
+  assert.ok(toPlainText([{ type: 'task-detail', title: 'T', blocks: 2, blocked_by: 1 }]).includes('Dependencies: blocks 2 tasks · blocked by 1'));
+});
+
 test('roadmap escapes an unknown status and a scale label in Markdown, as it does the title', () => {
   const md = toMarkdown([{ type: 'roadmap', scale: ['[a](b)'], snapshot: [{ title: 'T', left: 0, status: '*x*' }] }]);
   assert.ok(md.includes('- T — \\*x\\* — \\[a\\](b)'), md);
