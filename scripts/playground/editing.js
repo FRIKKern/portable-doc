@@ -1,4 +1,5 @@
 // Small editor helpers for the playground's plain <textarea>.
+import { parseJson } from './parse.js';
 
 // Replace the selection, keeping the browser's undo history where it can.
 function insert(area, text) {
@@ -48,4 +49,29 @@ export async function copyText(text) {
     area.remove();
     return copied;
   }
+}
+
+// The doc's text with `block` added at the end of its blocks, a bare array or { blocks } kept
+// as it is. One-line JSON stays on one line; laid-out JSON keeps its indent. A block id
+// already in the doc gets -2, -3, ... so ids stay unique. { text } or { error } for the status line.
+export function appendBlock(text, block) {
+  const parsed = parseJson(text);
+  if (!parsed.ok) {
+    const { line, column, message } = parsed.error;
+    return { error: `the JSON does not parse (${line ? `line ${line}, column ${column}: ` : ''}${message})` };
+  }
+  const doc = parsed.value;
+  const blocks = Array.isArray(doc) ? doc : doc && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : null;
+  if (!blocks) return { error: 'the doc has no blocks list to add to' };
+  const ids = new Set(blocks.map((item) => item?.id).filter((id) => typeof id === 'string'));
+  let id = block.id;
+  if (typeof id === 'string' && ids.has(id)) {
+    let n = 2;
+    while (ids.has(`${block.id}-${n}`)) n += 1;
+    id = `${block.id}-${n}`;
+  }
+  blocks.push(typeof id === 'string' ? { ...block, id } : { ...block });
+  const laidOut = text.includes('\n');
+  const indent = laidOut ? (/\n([ \t]+)\S/.exec(text)?.[1] ?? '  ') : '';
+  return { text: JSON.stringify(doc, null, indent) + (/\n\s*$/.test(text) ? '\n' : '') };
 }

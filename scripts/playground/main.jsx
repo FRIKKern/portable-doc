@@ -11,7 +11,7 @@ import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, parseJson } from './parse.js';
 import { encodeShare } from './share.js';
-import { copyText, shiftLines } from './editing.js';
+import { appendBlock, copyText, shiftLines } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
@@ -195,6 +195,17 @@ function App({ examples, initial }) {
     window.open(anchor.href, '_blank', 'noopener');
   };
   const groups = [...new Set(examples.map((example) => example.group))];
+  // The Add block menu: each golden block type, appended to the doc through the typed way, so the cap holds.
+  const blockTypes = examples.filter((example) => example.group === 'Block types');
+  const addBlock = (event) => {
+    const example = blockTypes.find((candidate) => candidate.id === event.target.value);
+    if (!example) return;
+    const added = appendBlock(text, example.doc.blocks[0]);
+    if (added.error) return setStatus(`Cannot add a block: ${added.error}.`);
+    if (!take('typed', added.text)) return;
+    setExampleId('');
+    setStatus(`Added a ${example.label} block.`);
+  };
 
   return (
     <>
@@ -223,7 +234,13 @@ function App({ examples, initial }) {
       <div className="pg-grid">
         <div className="pg-column">
           <section className="pg-pane" aria-labelledby="pg-json">
-            <h2 id="pg-json">JSON</h2>
+            <h2>
+              <span id="pg-json">JSON</span>
+              <select className="pg-add" value="" onChange={addBlock} aria-label="Add block">
+                <option value="">Add block…</option>
+                {blockTypes.map((example) => <option key={example.id} value={example.id}>{example.label}</option>)}
+              </select>
+            </h2>
             <textarea
               className="pg-editor"
               value={text}
