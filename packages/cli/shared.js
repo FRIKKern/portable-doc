@@ -72,7 +72,7 @@ export function parseArgs(flags, args) {
 }
 
 // The engine's text for a read that failed, in plain words where one is known.
-const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', UTF16: 'is UTF-16; save it as UTF-8' };
+const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8' };
 export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? READ_WORDS[error.code] : shown(error?.message));
 
 /** Bytes as UTF-8 text; UTF-16 bytes (byte order mark FF FE or FE FF) throw code UTF16. Used for files and stdin alike. */
