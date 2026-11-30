@@ -118,7 +118,9 @@ links show (`**bold**`, a Markdown link). Other fields show
 `null` is a value, not an absent field. A string prints bare unless it would
 read as another JSON value: `"2"` prints quoted, `2` does not. Changes to the
 doc's own keys (`title`, …) come first, as `~ doc:`. Every string from a doc, and every file name, has its
-control characters escaped, as in `validate`.
+control characters escaped, as in `validate`. A value, field path, block type or id longer
+than 60 characters is cut at 60 and ends `…`, never inside an emoji;
+`--json` keeps them whole.
 
 Color: `--color auto` (the default) colors only on a terminal, and not when
 `NO_COLOR` is set; `always` and `never` force it. `--json` is never colored
