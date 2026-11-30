@@ -271,6 +271,9 @@ test('--json results parse, and explain adds the rule each error breaks', async 
 test('--help and --version print and exit 0', async () => {
   assert.equal(run(['--version']).stdout, '0.0.0\n');
   assert.match((await call(['--help'])).stdout, /Commands:/);
+  assert.match((await call(['--help'])).stdout, /--help \(-h\), --version \(-v\)\. Run "portable-doc help <command>"/);
+  assert.deepEqual(await call(['-h']), await call(['--help']));
+  assert.equal(run(['-v']).stdout, '0.0.0\n');
   assert.match((await call(['render', '--help'])).stdout, /--format/);
 });
 

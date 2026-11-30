@@ -12,6 +12,9 @@ A file can be a blocks array or `{ "blocks": [...] }`. For `validate`,
 `explain`, `render` and `import`, a file of `-`, or no file at all, reads
 stdin; `diff` takes `-` for one side, and `preview` needs a real file.
 
+`portable-doc --help` (or `-h`) lists the commands and `--version` (or `-v`)
+prints the version. `portable-doc help <command>` is `<command> --help`.
+
 <!-- commands:start -->
 <!-- Built from commands/*.js by `node packages/cli/readme.mjs`; `npm run check` fails when this part is stale. -->
 

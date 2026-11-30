@@ -20,7 +20,7 @@ ${lines.join('\n')}
 
 validate, explain, render and import read stdin for a file of "-", or no file; diff takes "-" for one side.
 A doc is a blocks array or { "blocks": [...] }.
-Options: --help, --version. Run "portable-doc <command> --help" for its options.`;
+Options: --help (-h), --version (-v). Run "portable-doc help <command>" or "portable-doc <command> --help" for its options.`;
 }
 
 /** The command name closest to `word`, within 2 edits, or undefined when none is that close. */
