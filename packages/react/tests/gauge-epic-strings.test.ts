@@ -10,11 +10,11 @@ const gauge = { type: 'gauge-list', groupBy: 'epic', snapshot: [{ status: 'done'
 describe('the gauge-list epic note', () => {
   it('shows the translation from strings', () => {
     const html = renderPortableDocument([gauge], { strings: { [KEY]: 'groupBy "epic" mangler her' } })
-    expect(html).toContain('<div class="bp-gauge__note">groupBy "epic" mangler her</div>')
+    expect(html).toContain('<div class="bp-gauge__note">groupBy &quot;epic&quot; mangler her</div>')
     expect(html).not.toContain('needs the epic resolver')
   })
 
   it('renders the English note without strings', () => {
-    expect(renderPortableDocument([gauge])).toContain(`<div class="bp-gauge__note">${KEY}</div>`)
+    expect(renderPortableDocument([gauge])).toContain(`<div class="bp-gauge__note">${KEY.replaceAll('"', '&quot;')}</div>`)
   })
 })

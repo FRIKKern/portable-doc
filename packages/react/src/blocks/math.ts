@@ -228,7 +228,7 @@ export function texToMathMlRow(tex: string): string {
 
 const equation: Emit = (block, ctx) => {
   const tex = isMap(block) ? str(block.tex).trim() : ''
-  if (tex === '') return `<div class="bp-equation bp-equation--empty">${ctx.t('equation — no tex source')}</div>`
+  if (tex === '') return `<div class="bp-equation bp-equation--empty">${escapeHtml(ctx.t('equation — no tex source'))}</div>`
   const display = isMap(block) && block.display === true
   const row = texToMathMlRow(tex)
   const displayAttr = display ? ' display="block"' : ''

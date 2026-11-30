@@ -79,7 +79,7 @@ function tickCompact(v: number): string {
 }
 
 function empty(kind: string, ctx: RenderCtx): string {
-  return `<div class="bp-dataviz bp-dataviz--empty">${ctx.t('%{kind} — no data', { kind: escapeHtml(kind) })}</div>`
+  return `<div class="bp-dataviz bp-dataviz--empty">${escapeHtml(ctx.t('%{kind} — no data', { kind }))}</div>`
 }
 
 /* ── stat / stats ──────────────────────────────────────────────────────────── */
@@ -367,9 +367,9 @@ function binClass(bin: number): string {
 }
 
 function dualLegend(ctx: RenderCtx): string {
-  let s = `<div class="bp-heat__legend">${ctx.t('less')} `
+  let s = `<div class="bp-heat__legend">${escapeHtml(ctx.t('less'))} `
   for (let k = 0; k <= 3; k++) s += `<i class="bp-heat__c bp-heat__c--b${numberText(k)}"></i>`
-  return s + ` ${ctx.t('more')}</div>`
+  return s + ` ${escapeHtml(ctx.t('more'))}</div>`
 }
 
 function quantileBins(grid: number[][]): number[][] {
@@ -454,10 +454,10 @@ function heatGridHtml(grid: number[][], block: unknown, ctx: RenderCtx): string 
   })
 
   const before = rowLabels.length === 0 ? 'repeat(' : 'auto repeat('
-  let legend = `<div class="bp-heat__legend">${ctx.t('less')} `
+  let legend = `<div class="bp-heat__legend">${escapeHtml(ctx.t('less'))} `
   for (const i of [0.15, 0.35, 0.55, 0.75, 1.0])
     legend += `<i class="bp-heat__c"${styleAttr([styleOf('--i', i, { format: 'thousandths' })])}></i>`
-  legend += ` ${ctx.t('more')}</div>`
+  legend += ` ${escapeHtml(ctx.t('more'))}</div>`
   return `<div class="bp-heat"><div class="bp-heat__grid"${styleAttr([styleOf('grid-template-columns', cols, { before, after: ',minmax(10px,44px))' })])}>${head}${body}</div>${legend}</div>`
 }
 
@@ -823,7 +823,7 @@ const gaugeList: Emit = (block, ctx) => {
   if (rows === 'epic') {
     return (
       `<div class="bp-gauge">${titleHtml}` +
-      `<div class="bp-gauge__note">${ctx.t('groupBy "epic" is unbacked here — needs the epic resolver')}</div></div>`
+      `<div class="bp-gauge__note">${escapeHtml(ctx.t('groupBy "epic" is unbacked here — needs the epic resolver'))}</div></div>`
     )
   }
   if (rows.length === 0) return empty('gauge-list', ctx)
