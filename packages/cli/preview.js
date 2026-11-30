@@ -2,6 +2,7 @@
 // `portable-doc preview`: one doc, rendered by @portable-doc/react, served on
 // 127.0.0.1 and reloaded through server-sent events whenever its file changes.
 // It serves the page, its stylesheet and the event stream, and nothing else.
+// Given a folder, the page is an index of its docs, each served at /doc/<name>.
 
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -95,65 +96,152 @@ ${notice}${reasons}${body ?? ''}
 `;
 }
 
+function indexHtml({ title, docs, watch, nonce }) {
+  const notice = watch ? `<p class="pd-watch" role="alert">${esc(watch)}</p>\n` : '';
+  const rows = docs.map(([name, { state }]) => {
+    const count = state.problems.length + state.more;
+    const status = count ? `${count} ${count === 1 ? 'error' : 'errors'}` : 'ok';
+    return `<li><a href="/doc/${esc(encodeURIComponent(name))}">${esc(name)}</a> <span>${status}</span></li>`;
+  });
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>${esc(title)}</title>
+<style>
+body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; font: 15px/1.5 system-ui, sans-serif; }
+main { max-width: 48rem; margin: 0 auto; }
+li { overflow-wrap: anywhere; }
+.pd-watch { border: 1px solid #c2410c; border-radius: 6px; padding: 0.5rem 1rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
+</style>
+<script nonce="${nonce}">
+new EventSource('/events').addEventListener('reload', () => location.reload());
+</script>
+</head>
+<body>
+<main>
+${notice}<h1>${esc(title)}</h1>
+${rows.length ? `<ul>${rows.join('')}</ul>` : '<p>No .json docs in this folder yet.</p>'}
+</main>
+</body>
+</html>
+`;
+}
+
+const isFolder = (file) => {
+  try {
+    return fs.statSync(file).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Serve `file` until stopped. `deps` are the CLI's own `load` (read + parse,
  * with explain's words for a failure) and `renderHtml`, so the page says and
  * shows exactly what `explain` and `render --format html` do.
+ * When `file` is a folder, `/` lists its .json docs, each served at /doc/<name>.
  * Resolves to { url, close({ graceMs }), waiting() } once it listens; `port` undefined tries 4317, then any free port.
  * `watch` is fs.watch, replaceable in tests.
  */
 export async function startPreview({ file, port, load, renderHtml, io, watch = fs.watch }) {
   const css = stylesheet();
-  const state = { title: path.basename(file), problems: [], more: 0, watch: null, body: null, version: 0 };
+  const many = isFolder(file);
   const clients = new Set();
+  let version = 0;
+  let notice = null;
 
   const reload = () => {
-    state.version++;
-    for (const res of clients) res.write(`event: reload\ndata: ${state.version}\n\n`);
+    version++;
+    for (const res of clients) res.write(`event: reload\ndata: ${version}\n\n`);
   };
 
-  let running = null;
-  let again = false;
-  async function refresh() {
-    if (running) return void (again = true);
-    running = (async () => {
-      do {
-        again = false;
-        const input = await load(file, io);
-        const { problems, more } = problemsOf(input);
-        if (!problems.length) {
-          try {
-            const r = await renderHtml(input.doc);
-            if (r.html) state.body = r.html;
-            else problems.push([`${input.name}: ${r.missing}`]);
-          } catch (error) {
-            problems.push([`${input.name}: the renderer failed: ${shown(error?.message ?? error)}`]);
+  // One doc's state, refreshed one load at a time: a change during a load runs it again.
+  const docOf = (docFile) => {
+    const state = { title: path.basename(docFile), problems: [], more: 0, body: null };
+    let running = null;
+    let again = false;
+    async function refresh() {
+      if (running) return void (again = true);
+      running = (async () => {
+        do {
+          again = false;
+          const input = await load(docFile, io);
+          const { problems, more } = problemsOf(input);
+          if (!problems.length) {
+            try {
+              const r = await renderHtml(input.doc);
+              if (r.html) state.body = r.html;
+              else problems.push([`${input.name}: ${r.missing}`]);
+            } catch (error) {
+              problems.push([`${input.name}: the renderer failed: ${shown(error?.message ?? error)}`]);
+            }
           }
-        }
-        state.problems = problems;
-        state.more = more;
-        reload();
-      } while (again);
-    })();
-    try {
-      await running;
-    } finally {
-      running = null;
+          state.problems = problems;
+          state.more = more;
+          reload();
+        } while (again);
+      })();
+      try {
+        await running;
+      } finally {
+        running = null;
+      }
     }
-  }
-  await refresh();
+    return { state, refresh };
+  };
 
   // Watch the directory, not the file: an editor that saves by renaming a new
   // file over the old one replaces the inode a file watch would hold.
+  const folder = many ? path.resolve(file) : path.dirname(path.resolve(file));
+  // Folder mode: the docs by file name. Only a plain .json file directly in the folder is one.
+  const docs = new Map();
+  const isDoc = (name) => {
+    try {
+      return name.endsWith('.json') && fs.lstatSync(path.join(folder, name)).isFile();
+    } catch {
+      return false;
+    }
+  };
+  const sync = async (name) => {
+    if (!isDoc(name)) return void (docs.delete(name) && reload());
+    if (!docs.has(name)) docs.set(name, docOf(path.join(file, name)));
+    await docs.get(name).refresh();
+  };
+  const rescan = async () => {
+    let names = [];
+    try {
+      names = fs.readdirSync(folder).filter(isDoc).sort();
+    } catch {
+      // The folder is gone: the watcher's error says so.
+    }
+    for (const name of [...docs.keys()]) if (!names.includes(name)) docs.delete(name);
+    for (const name of names) await sync(name);
+    reload();
+  };
+  const single = many ? null : docOf(file);
+  if (many) await rescan();
+  else await single.refresh();
+
   let timer = null;
   const base = path.basename(file);
-  const folder = path.dirname(path.resolve(file));
+  // Folder mode: the names changed since the last refresh; null means look at them all.
+  let changed = new Set();
   let watcher;
   try {
     watcher = watch(folder, (_event, name) => {
-      if (name !== null && name !== undefined && String(name) !== base) return;
+      const known = name !== null && name !== undefined;
+      if (!many && known && String(name) !== base) return;
+      if (many) changed = changed && known ? changed.add(String(name)) : null;
       clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), DEBOUNCE_MS);
+      timer = setTimeout(() => {
+        if (!many) return void single.refresh();
+        const names = changed;
+        changed = new Set();
+        void (names ? Promise.all([...names].map(sync)) : rescan());
+      }, DEBOUNCE_MS);
     });
   } catch (error) {
     // Out of watches (ENOSPC, EMFILE) is not a port problem: say which folder could not be watched.
@@ -163,7 +251,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   // the page; the doc's own problems and the last render stay as they were.
   watcher.on('error', (error) => {
     clearTimeout(timer);
-    state.watch = `${shown(file)}: changes are no longer watched (${watchWords(error)}); restart preview to follow them`;
+    notice = `${shown(file)}: changes are no longer watched (${watchWords(error)}); restart preview to follow them`;
     reload();
   });
 
@@ -172,19 +260,26 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
       res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra });
       res.end(req.method === 'HEAD' ? undefined : body);
     };
-    // Only the three paths, spelled exactly, for GET or HEAD from this host.
+    const html = (page) => {
+      const nonce = crypto.randomBytes(16).toString('base64');
+      const csp = `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src *; frame-src *; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+      return send(200, 'text/html; charset=utf-8', page(nonce), { 'content-security-policy': csp });
+    };
+    // Only these paths, spelled exactly, for GET or HEAD from this host.
     const { port: own } = server.address();
     const hostOk = req.headers.host === `${HOST}:${own}` || req.headers.host === `localhost:${own}`;
     if (!hostOk || (req.method !== 'GET' && req.method !== 'HEAD')) return send(404, 'text/plain; charset=utf-8', 'Not found\n');
     if (req.url === '/') {
-      const nonce = crypto.randomBytes(16).toString('base64');
-      const csp = `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src *; frame-src *; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
-      return send(200, 'text/html; charset=utf-8', pageHtml({ ...state, nonce }), { 'content-security-policy': csp });
+      if (many) return html((nonce) => indexHtml({ title: shown(file), docs: [...docs].sort(([a], [b]) => (a < b ? -1 : 1)), watch: notice, nonce }));
+      return html((nonce) => pageHtml({ ...single.state, watch: notice, nonce }));
     }
+    // A doc is found by its name exactly as the index encodes it, among the folder's own docs only.
+    const doc = many && req.url.startsWith('/doc/') ? [...docs].find(([name]) => `/doc/${encodeURIComponent(name)}` === req.url)?.[1] : undefined;
+    if (doc) return html((nonce) => pageHtml({ ...doc.state, watch: notice, nonce }));
     if (req.url === '/paper-surface.css') return send(200, 'text/css; charset=utf-8', css);
     if (req.url === '/events' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-      res.write(`retry: 1000\nevent: hello\ndata: ${state.version}\n\n`);
+      res.write(`retry: 1000\nevent: hello\ndata: ${version}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
       return undefined;
@@ -261,8 +356,10 @@ export async function preview(files, opts, io, { load, renderHtml, UsageError, s
   }
   const probe = await renderHtml([]);
   if (probe.missing || stylesheet() === null) return io.stderr(`portable-doc preview: ${probe.missing ?? 'html needs @portable-doc/react built; run "npm run react:build" in the repo'}\n`), 2;
-  const first = await load(file, io);
-  if (first.failure?.kind === 'read') return io.stderr(`${first.name}: ${first.failure.message}\n`), 2;
+  if (!isFolder(file)) {
+    const first = await load(file, io);
+    if (first.failure?.kind === 'read') return io.stderr(`${first.name}: ${first.failure.message}\n`), 2;
+  }
 
   let session;
   try {

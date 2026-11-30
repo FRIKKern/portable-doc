@@ -24,7 +24,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`render [file]`](#render) | print a doc as html, markdown or text |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
-| [`preview <file>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
+| [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
 | [`outline [file]`](#outline) | list a doc's headings with their block paths |
 
@@ -234,6 +234,12 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   and HEAD for `/`, `/paper-surface.css` and `/events` (the reload stream, GET
   only), with `127.0.0.1` or `localhost` as the host. Anything else is a 404.
   No other site may frame the page.
+- Give a folder (`portable-doc preview docs/`) and `/` lists every `.json`
+  file directly in it, each with `ok` or its error count, linked to
+  `/doc/<name>` (the name URL-encoded), which previews it as above. A doc
+  added to or deleted from the folder updates the list. Only those docs are
+  served: no other file, and nothing outside the folder. Symlinks are skipped.
+  A change to any doc reloads every open page.
 - If the file's folder cannot be watched at start, it says `cannot watch
   <folder> for changes` and exits 2.
 - If the file can no longer be watched, the page says so above the last

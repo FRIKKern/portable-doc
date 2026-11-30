@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { preview, startPreview } from './preview.js';
+import { load } from './shared.js';
+import { HANG_MS } from '../../scripts/lib/hang.mjs';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-preview-folder-'));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const heading = (text) => JSON.stringify({ blocks: [{ type: 'heading', level: 2, text }] });
+const renderHtml = async (doc) => ({ html: `<p>${doc.blocks?.[0]?.text}</p>` });
+const io = { stdout() {}, stderr() {} };
+const page = async (url) => (await fetch(url)).text();
+
+/** A raw request, so the path and Host go out exactly as written. */
+const raw = (url, { method = 'GET', target, host }) =>
+  new Promise((resolve, reject) => {
+    const { port } = new URL(url);
+    const req = http.request({ host: '127.0.0.1', port, method, path: target, headers: host ? { host } : {} }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+const waitFor = async (check, ms = HANG_MS) => {
+  const end = Date.now() + ms; // hang deadline: only stops a wait that would never end
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error('timed out'); // hang deadline
+    await new Promise((r) => setTimeout(r, 50));
+  }
+};
+
+test('a folder preview lists its docs at /, serves each at /doc/<name>, 404s anything else, and follows docs added and deleted', async () => {
+  const folder = fs.mkdtempSync(path.join(tmp, 'docs-'));
+  fs.writeFileSync(path.join(folder, 'one.json'), heading('One'));
+  fs.writeFileSync(path.join(folder, 'two words.json'), 'not json');
+  fs.writeFileSync(path.join(folder, 'notes.txt'), 'secret');
+  fs.writeFileSync(path.join(path.dirname(folder), 'x.json'), heading('Outside'));
+  const session = await startPreview({ file: folder, port: 0, load, renderHtml, io });
+  try {
+    const index = await page(session.url);
+    assert.match(index, /<a href="\/doc\/one\.json">one\.json<\/a> <span>ok<\/span>/);
+    assert.match(index, /<a href="\/doc\/two%20words\.json">two words\.json<\/a> <span>1 error<\/span>/);
+    assert.doesNotMatch(index, /notes\.txt|x\.json/);
+
+    const one = await fetch(new URL('/doc/one.json', session.url));
+    assert.equal(one.status, 200);
+    assert.match(one.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    assert.match(await one.text(), /<p>One<\/p>/);
+    assert.match(await page(new URL('/doc/two%20words.json', session.url)), /1 problem, so this version is not shown/);
+
+    const targets = ['/doc/..%2fx', '/doc/..%2fx.json', '/doc/../x.json', '/doc/%2e%2e%2fx.json', '/doc/notes.txt', '/doc/one%2ejson', '/doc/', '/doc/one.json/', '/doc/one.json?x=1', '/one.json'];
+    for (const target of targets) assert.equal(await raw(session.url, { target }), 404, target);
+    assert.equal(await raw(session.url, { method: 'POST', target: '/doc/one.json' }), 404);
+    assert.equal(await raw(session.url, { target: '/doc/one.json', host: 'evil.example' }), 404, 'a foreign Host header');
+
+    fs.writeFileSync(path.join(folder, 'three.json'), heading('Three'));
+    await waitFor(async () => /<a href="\/doc\/three\.json">three\.json<\/a> <span>ok<\/span>/.test(await page(session.url)));
+    assert.match(await page(new URL('/doc/three.json', session.url)), /<p>Three<\/p>/);
+
+    fs.unlinkSync(path.join(folder, 'one.json'));
+    await waitFor(async () => !(await page(session.url)).includes('one.json'));
+    assert.equal(await raw(session.url, { target: '/doc/one.json' }), 404);
+  } finally {
+    await session.close();
+  }
+});
+
+test('the preview command takes a folder, not refusing it as an unreadable file', async (t) => {
+  const folder = fs.mkdtempSync(path.join(tmp, 'cmd-'));
+  const before = new Set(process.listeners('SIGTERM'));
+  const starts = [];
+  const start = async (options) => (starts.push(options.file), { url: 'http://127.0.0.1:1/', close: async () => {} });
+  let out = '';
+  let serving;
+  const served = new Promise((resolve) => (serving = resolve));
+  const done = preview([folder], {}, { stdout: (s) => ((out += s), serving()), stderr: (s) => ((out += s), serving()) }, { load, renderHtml, UsageError: Error, start });
+  await served;
+  await new Promise((r) => setImmediate(r)); // preview listens for the signal right after it prints the URL
+  const stop = process.listeners('SIGTERM').find((listener) => !before.has(listener));
+  t.after(() => stop && process.off('SIGTERM', stop));
+  assert.equal(out, `Previewing ${folder} at http://127.0.0.1:1/ (Ctrl-C stops)\n`);
+  stop();
+  assert.equal(await done, 0);
+  assert.deepEqual(starts, [folder]);
+});
