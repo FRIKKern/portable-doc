@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 52 changes · QUALITY.md names every generated file and the command that rewrites it
+- **Today** · 64 changes · Plain-text tables line up columns by grapheme, not by code point
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
