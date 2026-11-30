@@ -4,12 +4,12 @@
 // work-cases.json and cut-cases.json; the outputs are not kept in the repository.
 
 import { CASES as HOSTILE } from '../../packages/text/import-work-cases.mjs';
+import { IMPORT_WORK } from '../../packages/text/import-work.js';
 
 const X = (n, c = 'x') => c.repeat(n);
 const lines = (n, line) => Array.from({ length: n }, (_, i) => line(i)).join('\n');
-const BUDGET = 16_000_000;
-const LINE = { budget: BUDGET, lineBytes: 40 };
-const NO_LINE = { budget: BUDGET, lineBytes: null };
+const LINE = { budget: IMPORT_WORK.budget, lineBytes: 40 };
+const NO_LINE = { budget: IMPORT_WORK.budget, lineBytes: null };
 
 /** Work cases kept from the first shared file: name → text. */
 export const FIRST = {

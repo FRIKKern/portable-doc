@@ -9,7 +9,8 @@ import { CASES as LIST_SPLIT } from '../../fixtures/list-split/cases.mjs';
 import { CASES as NESTING } from '../../fixtures/nesting/cases.mjs';
 import { CUT, CUT_GENERATED, FIRST, WORK, WORK_GENERATED } from '../../fixtures/text-work/cases.mjs';
 import { plan } from '../../fixtures/text-work/rule-reader.mjs';
-import { MAX_LINE_NOTICES, planText } from './import-work.js';
+import { RULES } from '../../fixtures/text-work/rules.mjs';
+import { IMPORT_WORK, MAX_LINE_NOTICES, planText } from './import-work.js';
 import { CASES as HOSTILE, seeded } from './import-work-cases.mjs';
 import { readMarkdown } from './index.js';
 import { LIST_TYPES } from './blocks-prose.js';
@@ -86,6 +87,13 @@ test('the text-work rules, done from their words alone, give planText\'s work an
     return words.work !== code.work || key(words.notices) !== key(code.notices);
   });
   assert.deepEqual(differ.slice(0, 3), [], `${differ.length} of ${docs.length} texts`);
+});
+
+test('the text-work rules and README name the import budget IMPORT_WORK gives, so the cut cases and their words agree', () => {
+  const budget = IMPORT_WORK.budget.toLocaleString('en-US');
+  assert.match(RULES.cost, new RegExp(`The budget is ${budget};`), `rules.mjs cost should name ${budget}`);
+  const readme = fs.readFileSync(path.join(FIXTURES, 'text-work', 'README.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.ok(readme.includes(`the budget of ${budget}`), `fixtures/text-work/README.md should name ${budget}`);
 });
 
 // A key in an alias case's reads is a field of the block ("cite"), or a path to an item and its
