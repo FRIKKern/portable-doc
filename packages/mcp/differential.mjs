@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { applyOp } from './ops/apply.js';
 import { applyPatch, applyPatches } from './ops/patch.js';
 import { digest } from './test/digest.mjs';
-import { answer, elixirAnswers, portable, sourceCommit } from './test/elixir.mjs';
+import { answer, elixirAnswers, portable, requireCheckout, sourceCommit } from './test/elixir.mjs';
 import { batchGenerator, generator, intentGenerator, normalizeGenerator, shapeAnswer } from './test/random-ops.mjs';
 
 const flags = ['--intents', '--normalize', '--batch'];
@@ -16,6 +16,7 @@ if (!barkpark || unknownFlag || twoModes || !positive(countArg) || !positive(see
   console.error('usage: node packages/mcp/differential.mjs <barkpark checkout> [cases] [seed] [record.json] [--intents | --normalize | --batch]');
   process.exit(2);
 }
+requireCheckout(barkpark);
 
 const NORMALIZE = `
 [path] = System.argv()

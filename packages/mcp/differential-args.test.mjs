@@ -39,3 +39,18 @@ test('vectors.mjs refuses a flag and a third argument with exit 2 and its usage,
     fs.rmSync(empty, { recursive: true });
   }
 });
+
+test('differential.mjs and vectors.mjs given a folder that is not a Barkpark checkout exit 2 with one line naming it and patch.ex, before any Elixir runs', () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-checkout-args-'));
+  try {
+    const barkpark = path.join(empty, 'nope');
+    for (const name of ['differential.mjs', 'vectors.mjs']) {
+      const r = spawnSync(process.execPath, [fileURLToPath(new URL(`./${name}`, import.meta.url)), barkpark], { encoding: 'utf8', env: { PATH: empty }, timeout: 30_000 });
+      assert.equal(r.status, 2, name);
+      assert.equal(r.stderr, `${barkpark} is not a Barkpark checkout: api/lib/barkpark/portable_doc/patch.ex is missing\n`, name);
+      assert.equal(r.stdout, '', name);
+    }
+  } finally {
+    fs.rmSync(empty, { recursive: true });
+  }
+});

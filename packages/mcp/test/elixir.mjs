@@ -27,6 +27,14 @@ end)
 
 export const portable = (files) => files.map((f) => `api/lib/barkpark/portable_doc/${f}`);
 
+// A folder that is not a Barkpark checkout ends here with one line, not an elixirc or mix stack.
+export function requireCheckout(barkpark) {
+  const [patch] = portable(['patch.ex']);
+  if (fs.existsSync(path.join(barkpark, patch))) return;
+  console.error(`${barkpark} is not a Barkpark checkout: ${patch} is missing`);
+  process.exit(2);
+}
+
 export function elixirAnswers({ barkpark, sources, runner, inApp, cases }) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-differential-'));
   try {
