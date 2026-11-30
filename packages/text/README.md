@@ -92,7 +92,9 @@ its target instead.
   label and number; a task board its columns with their tasks; a form its
   numbered questions with `( )` or `[ ]` choices; a chat tool diff a `diff`
   block; fields read "Label: value". An empty data block shows the same "no
-  data" line the renderer does.
+  data" line the renderer does, except a route: the renderer shows "no data"
+  for a route without a track, while its text keeps its caption and stats and
+  shows "no data" only when those are blank too.
 - **Unknown block types** never throw. A block of an unknown type shows its
   `content` (inline) or `text` field as a paragraph when it has one, and
   nothing otherwise. Blocks nested deeper than 100 levels show "Nested too
