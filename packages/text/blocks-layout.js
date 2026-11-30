@@ -71,11 +71,17 @@ function steps(b, ctx) {
   return ctx.list(items, { ordered: true });
 }
 
+/** A heading level is a positive whole number or an all-digit string; anything else (1.5, '0x2', 0) is 1, as in React. */
+function tocLevel(raw) {
+  const n = typeof raw === 'string' && /^[0-9]+$/.test(raw) ? Number(raw) : raw;
+  return Number.isSafeInteger(n) && n > 0 ? n : 1;
+}
+
 /** A static outline: `depth` relative levels from the shallowest, optional 1 / 1.1 numbering. */
 function toc(b, ctx) {
   const items = asList(b.items)
     .filter((it) => isMap(it) && str(it.text) !== '')
-    .map((it) => ({ text: str(it.text), level: Math.max(1, Number(it.level) || 1), anchor: str(it.anchor) }));
+    .map((it) => ({ text: str(it.text), level: tocLevel(it.level), anchor: str(it.anchor) }));
   if (!items.length) return '';
   const depth = Number.isInteger(b.depth) && b.depth > 0 ? Math.min(b.depth, 6) : 2;
   const min = -maxOf(items.map((i) => -i.level));

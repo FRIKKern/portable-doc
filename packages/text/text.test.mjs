@@ -271,3 +271,12 @@ test('plain text drops a mailto or tel address equal to an action label, as inli
   assert.equal(toPlainText([{ type: 'action', label: '+4712345678', href: 'tel:+4712345678' }]), '+4712345678\n');
   assert.equal(toPlainText([{ type: 'action', label: 'Mail', href: 'mailto:a@b.c' }]), 'Mail (mailto:a@b.c)\n');
 });
+
+test('a toc reads a fractional or hex heading level as level 1, as React does', () => {
+  const doc = (levels) => [{ type: 'toc', numbered: true, items: levels.map((level, i) => ({ text: `H${i}`, level })) }];
+  const want = doc([1, 1, 2, 1]);
+  const got = doc([1, 1.5, '2', '0x2']);
+  assert.equal(toPlainText(got), toPlainText(want));
+  assert.equal(toMarkdown(got), toMarkdown(want));
+  assert.ok(toPlainText(got).includes('2.1. H2'));
+});
