@@ -6,7 +6,7 @@ import { applyOps } from './ops/apply.js';
 import { TABLE_OPS } from './ops/intents.js';
 import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
-import { FORMATS, renderLocal } from './local.js';
+import { FORMATS, MODES, renderLocal } from './local.js';
 
 export const MAX_OPS = 100;
 const MAX_PATH = 10_000;
@@ -52,10 +52,14 @@ export const TOOLS = [
   },
   {
     name: 'render',
-    description: "Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. A local render validates first: a broken doc is a tool error with the validator's errors.",
+    description: "Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. A local render validates first: a broken doc is a tool error with the validator's errors.",
     inputSchema: {
       type: 'object',
-      properties: { doc: DOC, format: { type: 'string', enum: FORMATS, default: 'html', description: 'html, markdown or text' } },
+      properties: {
+        doc: DOC,
+        format: { type: 'string', enum: FORMATS, default: 'html', description: 'html, markdown or text' },
+        mode: { type: 'string', enum: MODES, default: 'readable', description: 'markdown only: readable, or round-trip for Markdown that reads back' },
+      },
       required: ['doc'],
       additionalProperties: false,
     },
@@ -153,11 +157,14 @@ export function handlers(config) {
       checkDoc(args.doc, size, { walked: true });
       const format = Object.hasOwn(args, 'format') ? args.format : 'html';
       if (!FORMATS.includes(format)) throw bad(`format must be one of ${FORMATS.join(', ')}`);
+      const mode = Object.hasOwn(args, 'mode') ? args.mode : 'readable';
+      if (!MODES.includes(mode)) throw bad(`mode must be one of ${MODES.join(', ')}`);
+      if (Object.hasOwn(args, 'mode') && format !== 'markdown') throw bad(`mode applies only to format markdown, not ${format}`);
       if (format === 'html' && config.base) {
         const rendered = await render(args.doc, config);
         return rendered.ok ? result({ html: rendered.html }, false, 'render') : result({ error: rendered.error }, true, 'render');
       }
-      const local = await renderLocal(args.doc, format);
+      const local = await renderLocal(args.doc, format, mode);
       return result(local.value, !local.ok, 'render');
     },
     blocks(args) {

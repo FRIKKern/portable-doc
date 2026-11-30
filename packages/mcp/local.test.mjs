@@ -65,6 +65,18 @@ describe('with no Barkpark server', () => {
     assert.deepEqual((await call(client, 'render', { doc: DOC.blocks, format: 'text' })).structuredContent, { text: toPlainText(DOC) });
   });
 
+  test('format markdown with mode round-trip returns { markdown, lost }', async () => {
+    const { markdown, lost } = toMarkdown(DOC, { mode: 'round-trip' });
+    assert.deepEqual((await call(client, 'render', { doc: DOC, format: 'markdown', mode: 'round-trip' })).structuredContent, { markdown, lost });
+    assert.deepEqual((await call(client, 'render', { doc: DOC, format: 'markdown', mode: 'readable' })).structuredContent, { markdown: toMarkdown(DOC) });
+  });
+
+  test('mode is refused outside format markdown and when unknown', async () => {
+    await invalid(call(client, 'render', { doc: DOC, mode: 'round-trip' }), /mode applies only to format markdown, not html/);
+    await invalid(call(client, 'render', { doc: DOC, format: 'text', mode: 'readable' }), /mode applies only to format markdown, not text/);
+    await invalid(call(client, 'render', { doc: DOC, format: 'markdown', mode: 'exact' }), /mode must be one of readable, round-trip/);
+  });
+
   test('a broken doc is a tool error carrying the validator codes, in every format', async () => {
     for (const format of ['html', 'markdown', 'text']) {
       const result = await call(client, 'render', { doc: BROKEN, format });

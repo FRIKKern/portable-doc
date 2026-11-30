@@ -2,6 +2,7 @@ import { validate } from '@portable-doc/validate';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 
 export const FORMATS = ['html', 'markdown', 'text'];
+export const MODES = ['readable', 'round-trip'];
 
 // @portable-doc/react is TSX built into packages/react/dist. It loads on the first local
 // html render, so a checkout that has not built it still runs every other tool. The field
@@ -24,12 +25,16 @@ async function loadReact() {
 
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 
-export async function renderLocal(doc, format) {
+export async function renderLocal(doc, format, mode = 'readable') {
   const checked = validate(doc);
   if (!checked.ok) {
     const n = checked.errors.length + (checked.more ?? 0);
     const more = checked.more ? { more: checked.more } : {};
     return { ok: false, value: { error: `the doc does not validate (${n} ${n === 1 ? 'error' : 'errors'}); explain turns them into words`, errors: checked.errors, ...more } };
+  }
+  if (format === 'markdown' && mode === 'round-trip') {
+    const { markdown, lost } = toMarkdown(doc, { mode: 'round-trip' });
+    return { ok: true, value: { markdown, lost } };
   }
   if (format === 'markdown') return { ok: true, value: { markdown: toMarkdown(doc) } };
   if (format === 'text') return { ok: true, value: { text: toPlainText(doc) } };
