@@ -170,12 +170,24 @@ export function listOut(items, { ordered = false, start = 1, task = false } = {}
     .join('\n');
 }
 
-// A column's width in user-perceived characters, so a combining accent or an
-// emoji sequence counts as one. Wide CJK characters still count as one.
+// A column's width in terminal cells, counted per user-perceived character, so
+// a combining accent or an emoji sequence is one character. A character takes
+// two cells when its first code point is East Asian Wide or Fullwidth (Hangul,
+// CJK, kana, fullwidth forms) or an emoji shown as a picture.
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const WIDE = [
+  [0x1100, 0x115f], [0x2e80, 0x303e], [0x3041, 0x33ff], [0x3400, 0x4dbf], [0x4e00, 0x9fff],
+  [0xa000, 0xa4cf], [0xa960, 0xa97f], [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe10, 0xfe19],
+  [0xfe30, 0xfe6f], [0xff00, 0xff60], [0xffe0, 0xffe6], [0x20000, 0x2fffd], [0x30000, 0x3fffd],
+];
+const EMOJI = /^\p{Emoji_Presentation}/u;
+const cells = (g) => {
+  const cp = g.codePointAt(0);
+  return WIDE.some(([lo, hi]) => cp >= lo && cp <= hi) || EMOJI.test(g) || g.includes('\ufe0f') ? 2 : 1;
+};
 const width = (s) => {
   let n = 0;
-  for (const _ of graphemes.segment(s)) n++;
+  for (const { segment } of graphemes.segment(s)) n += cells(segment);
   return n;
 };
 

@@ -118,6 +118,11 @@ test('a plain-text table measures a cell by graphemes, so a combining accent is 
   assert.equal(toPlainText(doc), 'e\u0301  1\nx  2\n');
 });
 
+test('a plain-text table counts a wide CJK character or emoji as two columns', () => {
+  const doc = [{ type: 'table', rows: [[[text('漢字')], [text('1')]], [[text('ab')], [text('2')]], [[text('🙂')], [text('3')]]] }];
+  assert.equal(toPlainText(doc), '漢字  1\nab    2\n🙂    3\n');
+});
+
 test('a table skips 1x1 spans, so a later span still blanks the cell it covers', () => {
   const ones = [0, 1].flatMap((row) => [0, 1].map((col) => ({ row, col, colspan: 1, rowspan: 1 })));
   const doc = [{ type: 'table', rows: [[[text('a')], [text('b')]], [[text('c')], [text('d')]]], spans: [...ones, { row: 0, col: 0, colspan: 2 }] }];
