@@ -14,13 +14,13 @@ A callout's content is its own first paragraph, its slots.body is the blocks aft
 
 An importer nests blocks as deep as that one depth limit, one source level to one block level, and keeps every word nested deeper as text in the deepest block it keeps, with a notice that names that block.
 
-What lands here, and when:
+What is here:
 
-| Path | What | From |
-|---|---|---|
-| `spec/blocks.schema.json` | The 80 block types, their fields and tiers, as JSON Schema | R1.3 |
-| `spec/constraints.md` | The structure vocabulary: presence, cardinality, position | R1.3 |
-| `goldens/` | Input docs and the exact output each renderer must give, stamped with the render version, CSS hash, gettext hash and Barkpark sha | R1.4 |
-| `ops/` | The 9 edit verbs with fixtures every editor and Barkpark's `Patch` must agree on | R1.4 |
+| Path | What |
+|---|---|
+| `spec/blocks.schema.json` | The 80 block types, their fields and tiers, as JSON Schema; `definitions.constraints` holds the structure vocabulary: presence, cardinality, position |
+| `goldens/` | Input docs and the exact output each renderer must give; `goldens/stamp.json` stamps them with the render version, CSS hash and gettext hash |
+| `goldens/ops/` | The 9 edit verbs, as fixtures every editor and Barkpark's `Patch` must agree on |
+| `SOURCE.json` | The Barkpark commit these files were copied from, and the hash of each file |
 
-Until R1 lands, the source of truth is Barkpark: `api/lib/barkpark/portable_doc/` (`tiers.ex`, `constraints.ex`, `render.ex`, `patch.ex`). Stored docs say `"format": "portableDoc"`, and that never changes (Z6).
+Stored docs say `"format": "portableDoc"`, and that never changes (Z6).
