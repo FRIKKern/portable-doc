@@ -221,6 +221,8 @@ not blocks, lines cut by the work budget, an old name dropped) is one line each
 on stderr, `file:line: code at path: fix`, and the exit stays 0.
 `--json` prints `{ ok, file, doc, notices }`, or `{ ok, file, output, notices }`
 with `-o`, and `{ ok: false, file, error }` when a file cannot be read or written.
+`error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
+read or `"write"` for an output that cannot be written.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI

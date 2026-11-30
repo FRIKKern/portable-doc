@@ -14,6 +14,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json]
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --json                print { ok, file, doc, notices } (with -o, { ok, file, output, notices }), or { ok, file, error }
+                        where error is { kind, message } and kind is "read" or "write"
 Each notice (a fence kept as code, text cut by the work budget, an old name dropped) goes to stderr
 as file:line: code at path: fix. They do not change the exit.
 Exit: 0 imported, 2 usage error, unreadable file or a file that cannot be written.`;
@@ -67,4 +68,6 @@ What the import keeps as code or text instead (a \`portabledoc\` fence that is
 not blocks, lines cut by the work budget, an old name dropped) is one line each
 on stderr, \`file:line: code at path: fix\`, and the exit stays 0.
 \`--json\` prints \`{ ok, file, doc, notices }\`, or \`{ ok, file, output, notices }\`
-with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or written.`;
+with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or written.
+\`error\` is \`{ kind, message }\`: \`kind\` is \`"read"\` for an input that cannot be
+read or \`"write"\` for an output that cannot be written.`;
