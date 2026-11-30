@@ -54,8 +54,12 @@ async function load(file, io, git) {
   // Counted as validate counts it, so a doc diff refuses is one validate refuses too.
   if (walkDepth(parsed.value) > MAX_VALUE_DEPTH) return { error: `nested deeper than ${MAX_VALUE_DEPTH} levels` };
   const doc = asDoc(parsed.value);
-  return doc ? { doc } : { error: 'not a doc: give a blocks array or { "blocks": [...] }' };
+  return doc ? { doc } : { error: `not a doc: give a blocks array or { "blocks": [...] }, got ${got(parsed.value)}` };
 }
+
+// What a side held instead of a doc, as validate's not_a_doc says it: "none" for a missing blocks.
+const held = (v) => (v !== null && typeof v === 'object' ? (Array.isArray(v) ? 'an array' : 'an object') : JSON.stringify(typeof v === 'string' ? clip(v) : v));
+const got = (v) => shown(v !== null && typeof v === 'object' && !Array.isArray(v) ? (Object.hasOwn(v, 'blocks') ? `blocks ${held(v.blocks)}` : 'none') : held(v));
 
 // A string prints bare unless it would read as another JSON value ("2", "true", ""), then quoted.
 const looksLikeJson = (s) => s === '' || parseJson(s).ok;
