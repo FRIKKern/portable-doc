@@ -94,6 +94,8 @@ export const NOT_A_WRITER = {
   '@portable-doc/mcp createServer': 'starts the MCP server; its render tool calls the writers above',
   '@portable-doc/react PortableDoc': "a React element whose inner HTML is renderPortableDocument's",
   '@portable-doc/react embedBlocks': 'gives the embed block writers that renderPortableDocument takes as an option',
+  '@portable-doc/react escapeAttr': 'escapes a string for an HTML attribute, not a document',
+  '@portable-doc/react escapeHtml': 'escapes a string for HTML, not a document',
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
   '@portable-doc/text readMarkdown': 'reads Markdown into blocks and notices',
   '@portable-doc/validate compile': 'compiles a schema',
