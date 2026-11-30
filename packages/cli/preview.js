@@ -10,9 +10,12 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
+import { readWords } from './shared.js';
 import { explainError, shown } from './words.js';
 
 const HOST = '127.0.0.1';
+// A watch failure in plain words where the code has them (EPERM, ENOENT, EACCES), else its message.
+const watchWords = (error) => readWords({ code: error?.code, message: error?.message ?? error });
 // How long stopping waits for open /events streams to take their end. Only a client that
 // never reads uses it up; it is a deadline on that wait, not a measure of work.
 export const CLOSE_GRACE_MS = 1000;
@@ -161,13 +164,13 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     });
   } catch (error) {
     // Out of watches (ENOSPC, EMFILE) is not a port problem: say which folder could not be watched.
-    throw Object.assign(new Error(shown(error?.message ?? error)), { watchFolder: folder, cause: error });
+    throw Object.assign(new Error(watchWords(error)), { watchFolder: folder, cause: error });
   }
   // A watch that fails (on Windows, deleting the watched folder) gets a notice on
   // the page; the doc's own problems and the last render stay as they were.
   watcher.on('error', (error) => {
     clearTimeout(timer);
-    state.watch = `${shown(file)}: changes are no longer watched (${shown(error?.message ?? error)}); restart preview to follow them`;
+    state.watch = `${shown(file)}: changes are no longer watched (${watchWords(error)}); restart preview to follow them`;
     reload();
   });
 

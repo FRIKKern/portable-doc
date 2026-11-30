@@ -195,7 +195,8 @@ test('a watcher error shows a notice on the page, does not say the version is hi
     const html = await page(session.url);
     assert.doesNotMatch(html, /so this version is not shown/);
     // The notice names the file as given, folder included, like the doc's problems do.
-    assert.ok(html.includes(`<p class="pd-watch" role="alert">${file}: changes are no longer watched (EPERM: operation not permitted, watch)`), 'the notice starts with the path as given');
+    assert.ok(html.includes(`<p class="pd-watch" role="alert">${file}: changes are no longer watched (not permitted); restart preview`), 'the notice starts with the path as given, the error in plain words');
+    assert.doesNotMatch(html, /EPERM/);
     assert.match(html, /<p>Rendered\.<\/p>/, 'the last render stays');
   } finally {
     await session.close();
