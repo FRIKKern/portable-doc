@@ -33,7 +33,10 @@ One line per error: \`file: code at /path: message\`. The codes and their rules
 are in [\`CODES.md\`](../validate/CODES.md). A doc lists at most
 \`MAX_ERRORS\` (1,000) errors, then one line \`file: N more errors, not listed\`.
 \`--json\` prints \`{ ok, files: [{ file, ok, errors | error, more }] }\` for
-scripts, with \`more\` only when errors were left out.
+scripts, with \`more\` only when errors were left out. A file that cannot be
+loaded has \`error: { kind, message, line, column }\`: \`kind\` is \`"read"\` for
+a file that cannot be read or \`"json"\` for bad JSON, and \`line\` and \`column\`
+are there only for bad JSON whose place is known.
 
 Exit codes, the same for \`explain\`:
 
