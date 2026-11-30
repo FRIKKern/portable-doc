@@ -315,11 +315,16 @@ function tocItems(raw: unknown): TocItem[] {
     if (!isMap(it)) continue
     const text = str(it.text)
     if (text === '') continue
-    const n = num(it.level)
-    const level = n != null && n > 0 ? n : 1
-    out.push({ text, level, anchor: str(it.anchor) })
+    out.push({ text, level: tocLevel(it.level), anchor: str(it.anchor) })
   }
   return out
+}
+
+// A level is a positive whole number or an all-digit string; anything else
+// (1.5, '2px', 0) is level 1, so `rel` always indexes a counter.
+function tocLevel(raw: unknown): number {
+  const n = typeof raw === 'string' && /^[0-9]+$/.test(raw) ? Number(raw) : raw
+  return Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : 1
 }
 
 const toc: Emit = (b) => {
