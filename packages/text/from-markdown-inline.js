@@ -192,8 +192,10 @@ function rawTag(node, skipping) {
   return skipping ?? (m[3] ? null : name);
 }
 
-// A <br>, <br/> or <br /> tag is a hard break: "\n", as a hardbreak is.
-const isBr = (node) => node.type === 'html_inline' && /^<br\s*\/?>$/i.test(str(node.tok.content).trim());
+// A <br> tag, with or without attributes or a closing slash, is a hard break: "\n", as a
+// hardbreak is. So is </br>, which browsers read as <br>.
+const isBr = (node) =>
+  node.type === 'html_inline' && /^(?:<br(?:\s[^>]*|\/)?>|<\/br\s*>)$/i.test(str(node.tok.content).trim());
 
 function leafText(node) {
   switch (node.type) {

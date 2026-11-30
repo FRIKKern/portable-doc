@@ -205,7 +205,7 @@ test('raw HTML keeps its backslashes and decodes only its entities', () => {
 });
 
 test('an inline <br> imports as a hard break, not as glued words', () => {
-  for (const br of ['<br>', '<br/>', '<br />', '<BR>']) {
+  for (const br of ['<br>', '<br/>', '<br />', '<BR>', '<br class="x">', '<br clear=all>', '</br>']) {
     assert.deepEqual(fromMarkdown(`foo${br}bar`), [{ type: 'paragraph', content: [t('foo\nbar')] }]);
   }
 });
