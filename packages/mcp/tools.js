@@ -1,4 +1,5 @@
 import { CODES, MAX_ERRORS, MAX_VALUE_DEPTH, validate } from '@portable-doc/validate';
+import { readMarkdown } from '@portable-doc/text';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { explain } from './explain.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
@@ -90,6 +91,18 @@ export const TOOLS = [
       type: 'object',
       properties: { type: { type: 'string', description: 'A block type or alias, such as callout or h2' } },
       required: [],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'import_markdown',
+    annotations: LOCAL,
+    description:
+      "Turn GFM Markdown into a PortableDoc, as portable-doc import does, with @portable-doc/text readMarkdown. Gives { doc: { blocks }, notices }: a doc that validate accepts, and one notice { code, path, line, lines?, fix? } for each thing the import kept or changed, such as a portabledoc fence kept as code. Draft in Markdown, then validate, apply_ops and render the doc.",
+    inputSchema: {
+      type: 'object',
+      properties: { markdown: { type: 'string', description: 'The Markdown text' } },
+      required: ['markdown'],
       additionalProperties: false,
     },
   },
@@ -193,6 +206,11 @@ export function handlers(config) {
       if (!Object.hasOwn(args, 'type')) return result(listBlocks(catalog), false, 'blocks');
       if (!hasType(catalog, args.type)) throw bad(`no block type ${JSON.stringify(clip(args.type))}; call blocks with no argument for the list`);
       return result(blockDetail(catalog, args.type), false, 'blocks');
+    },
+    import_markdown(args) {
+      if (typeof args.markdown !== 'string') throw bad('markdown must be a string');
+      const { blocks, notices } = readMarkdown(args.markdown);
+      return result({ doc: { blocks }, notices }, false, 'import_markdown');
     },
   };
 }

@@ -6,11 +6,12 @@ Usage: portable-doc-mcp [-h | --help | -v | --version]
 Run with no arguments from an MCP client; it reads JSON-RPC on stdin and answers on stdout.
 
 Tools:
-  validate   check a doc against the spec
-  explain    turn validate errors into plain words
-  apply_ops  apply a batch of edit ops, all or nothing
-  render     render a doc as html, markdown or text
-  blocks     list the block types, or describe one
+  validate         check a doc against the spec
+  explain          turn validate errors into plain words
+  apply_ops        apply a batch of edit ops, all or nothing
+  render           render a doc as html, markdown or text
+  blocks           list the block types, or describe one
+  import_markdown  turn Markdown into a doc, with notices
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)

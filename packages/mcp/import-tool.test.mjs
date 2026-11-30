@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { readMarkdown } from '@portable-doc/text';
+import { validate } from '@portable-doc/validate';
+import { TOOLS, callTool } from './tools.js';
+
+const MARKDOWN = ['# Plan', '', '- [ ] draft', '- [x] review', '', '```portabledoc', 'not json', '```', ''].join('\n');
+
+test('import_markdown is listed, local, read-only and idempotent, and takes markdown alone', () => {
+  const tool = TOOLS.find((t) => t.name === 'import_markdown');
+  assert.ok(tool);
+  assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
+  assert.deepEqual(tool.inputSchema.required, ['markdown']);
+  assert.equal(tool.inputSchema.properties.markdown.type, 'string');
+});
+
+test('a heading, a task list and an unknown fence give blocks that validate and one fence_not_json notice', async () => {
+  const reply = await callTool({}, 'import_markdown', { markdown: MARKDOWN });
+  assert.equal(reply.isError, undefined);
+  const { doc, notices } = reply.structuredContent;
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.equal(doc.blocks[0].type, 'heading');
+  assert.ok(doc.blocks.length >= 3, `only ${doc.blocks.length} blocks`);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].code, 'fence_not_json');
+  assert.match(notices[0].path, /^\/blocks/);
+  assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
+  // The same import as portable-doc import.
+  const read = readMarkdown(MARKDOWN);
+  assert.deepEqual(reply.structuredContent, { doc: { blocks: read.blocks }, notices: read.notices });
+});
+
+test('markdown that is not a string, or missing, is InvalidParams naming it', async () => {
+  for (const args of [{ markdown: 5 }, { markdown: null }, { markdown: ['# x'] }, {}]) {
+    await assert.rejects(callTool({}, 'import_markdown', args), (e) => {
+      assert.equal(e.code, ErrorCode.InvalidParams, JSON.stringify(args));
+      assert.match(e.message, /markdown/);
+      return true;
+    });
+  }
+  await assert.rejects(callTool({}, 'import_markdown', { markdown: '', doc: {} }), (e) => e.code === ErrorCode.InvalidParams && /takes no argument "doc"/.test(e.message));
+});

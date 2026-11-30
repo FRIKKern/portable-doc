@@ -11,6 +11,7 @@ MCP client ──stdio──► portable-doc-mcp
                                                       (BARKPARK_URL set: POST $BARKPARK_URL/v1/plugins/bulldocs/render)
                                         markdown  ─► @portable-doc/text toMarkdown  ─► { markdown }
                                         text      ─► @portable-doc/text toPlainText ─► { text }
+                        import_markdown ─► @portable-doc/text readMarkdown ─► { doc: { blocks }, notices }
 ```
 
 | Tool | Takes | Gives |
@@ -20,6 +21,7 @@ MCP client ──stdio──► portable-doc-mcp
 | `apply_ops` | `doc`, `ops` (≤ 100) | `{ ok: true, doc }`, or a tool error `{ ok: false, index, error }` |
 | `render` | `doc`, optional `format`: `html` (default), `markdown`, `text`; optional `mode` for `markdown` only: `readable` (default), `round-trip` | `{ html }`, `{ markdown }` or `{ text }`; `round-trip` gives `{ markdown, lost }`, Markdown that `fromMarkdown` reads back; a broken doc is a tool error `{ error, errors, more }` |
 | `blocks` | optional `type` (a block type or alias) | no `type`: `{ blocks: [{ type, description }], aliases: [{ type, aliasOf, sets }] }`, the description being the tier and the type's own fields (the spec has no prose); with one: `{ type, aliasOf?, sets?, tier, fields: [{ name, type, required, enum?, minimum?, maximum?, description? }], example }`, `aliasOf` and `sets` only for an alias (`h2` gives `aliasOf: 'heading'`, `sets: { level: 2 }`), `example` the golden input or `null` |
+| `import_markdown` | `markdown` (a string) | `{ doc: { blocks }, notices }`, the same import as `portable-doc import`: a doc `validate` accepts, and one notice `{ code, path, line, lines?, fix? }` for each thing the import kept or changed (such as `fence_not_json` for a `portabledoc` fence that is not JSON); a `markdown` that is not a string is `InvalidParams` |
 
 Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint: true`: nothing is stored, and the same arguments give the same answer. Only `render` sets `openWorldHint: true`, because with `BARKPARK_URL` set its `html` format posts the doc to Barkpark; the others set it to `false`.
 
