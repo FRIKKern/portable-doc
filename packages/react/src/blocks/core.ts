@@ -1385,11 +1385,12 @@ function taskDetail(b: Block, ctx: RenderCtx): string {
   }
   // timeline
   {
-    const segs = asList(t.timeline)
+    // A step that is not an object is left out, as plain text does, rather
+    // than drawn as an empty open step with an arrow beside it.
+    const segs = asList(t.timeline).filter(isMap)
     if (segs.length) {
       const cells = segs
-        .map((s) => {
-          const m = isMap(s) ? s : {}
+        .map((m) => {
           const r = roleOf(m.status)
           const lbl = escapeHtml(str(m.label))
           return `<span class="bp-tl__seg">${glyphHtml(r, ctx)}<span>${lbl}</span></span>`
