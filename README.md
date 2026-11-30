@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 349 changes · render --standalone writes one HTML page that opens offline in any browser
+- **Today** · 351 changes · The playground downloads the open tab as doc.json, doc.html, doc.md or doc.txt
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
