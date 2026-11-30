@@ -184,8 +184,8 @@ Where it differs from Barkpark, on purpose:
   the new item takes the next number, and the numbers after it continue from
   there. Each split adds a `list_item_split` notice (`LIST_ITEM_SPLIT`). The
   notices come by kind: any `budget` or `line` notice, then the splits, a
-  fence's dropped old names and nesting kept as text in source order, then a
-  `net` one.
+  fence's dropped old names, fences kept as code (`FENCE_KEPT_AS_CODE`) and
+  nesting kept as text in source order, then a `net` one.
 - Should reading the text fail, `readMarkdown` keeps the whole text as one code
   block and says so with one `import_fell_back` notice (`IMPORT_FELL_BACK`),
   its `lines` the text's line count. That is a bug to report.
