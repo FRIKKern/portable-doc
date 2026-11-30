@@ -82,11 +82,14 @@ function fieldLine(f, paint) {
 function blockLine(c, paint) {
   if (c.kind === 'doc') return `${paint('~', '~')} doc: ${c.fields.map((f) => fieldLine(f, paint)).join('; ')}`;
   const at = c.kind === 'removed' ? c.from : c.to;
-  const label = `${shown(c.type)} ${c.id === null ? `at [${at}]` : shown(c.id)}`;
+  // A long type or id is cut on a whole character, as a value is.
+  const type = shown(clip(c.type, MAX_VALUE));
+  const id = c.id === null ? null : shown(clip(c.id, MAX_VALUE));
+  const label = `${type} ${id === null ? `at [${at}]` : id}`;
   const fields = c.fields.map((f) => fieldLine(f, paint)).join('; ');
   switch (c.kind) {
-    case 'added': return `${paint('+', '+')} ${shown(c.type)} ${c.id === null ? '' : `${shown(c.id)} `}at [${c.to}]`;
-    case 'removed': return `${paint('-', '-')} ${shown(c.type)} ${c.id === null ? '' : `${shown(c.id)} `}at [${c.from}]`;
+    case 'added': return `${paint('+', '+')} ${type} ${id === null ? '' : `${id} `}at [${c.to}]`;
+    case 'removed': return `${paint('-', '-')} ${type} ${id === null ? '' : `${id} `}at [${c.from}]`;
     case 'moved': return `${paint('>', '>')} ${label}: moved [${c.from}] → [${c.to}]${fields ? `; ${fields}` : ''}`;
     default: return `${paint('~', '~')} ${label}: ${fields}`;
   }

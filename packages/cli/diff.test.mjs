@@ -60,6 +60,16 @@ test('a long value is clipped on a whole character, never half an emoji', async 
   assert.deepEqual(r.stdout.split('\n').slice(1, -1), [`~ doc: title: ${'a'.repeat(59)}… → New`]);
 });
 
+test('a long block type or id is clipped on a whole character, never half an emoji', async () => {
+  const type = `${'t'.repeat(59)}😀more`;
+  const id = 'i'.repeat(200);
+  const r = await call(['diff', write({ blocks: [{ id, type: 'paragraph', text: 'Old' }] }), write({ blocks: [{ id, type: 'paragraph', text: 'New' }, { id: 'x', type, text: 'Hi' }] })]);
+  assert.equal(r.status, 1);
+  const lines = r.stdout.split('\n').slice(1, -1);
+  assert.deepEqual(lines, [`~ paragraph ${'i'.repeat(60)}…: text: Old → New`, `+ ${'t'.repeat(59)}… x at [1]`]);
+  for (const line of lines) assert.ok(line.isWellFormed(), 'no lone surrogate');
+});
+
 test('--json parses, is the same for docs whose keys are only reordered, and never carries color', async () => {
   const [a, b] = [write(before), write(afterDoc)];
   const r = await call(['diff', '--json', '--color', 'always', a, b]);
