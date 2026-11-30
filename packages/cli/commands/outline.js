@@ -39,7 +39,7 @@ function open(nodes) {
       if (n.$ref !== '#/definitions/inline') stack.push(resolve(n.$ref));
     } else {
       out.push(n);
-      for (const k of ['anyOf', 'oneOf', 'allOf']) if (Array.isArray(n[k])) stack.push(...n[k]);
+      for (const k of ['anyOf', 'oneOf', 'allOf']) if (Array.isArray(n[k])) for (const c of n[k]) stack.push(c);
     }
   }
   return out;
