@@ -16,6 +16,13 @@ describe('an image width or height with no text', () => {
     expect(img({ width: '   ' })).not.toContain('width=')
   })
 
+  it('leaves out a width or height that is not a string or a number', () => {
+    const out = img({ width: true, height: {} })
+    expect(out).toContain('<img')
+    expect(out).not.toContain('width=')
+    expect(out).not.toContain('height=')
+  })
+
   it('keeps a numeric or digit-string width', () => {
     const out = img({ width: 640, height: '480' })
     expect(out).toContain(' width="640"')

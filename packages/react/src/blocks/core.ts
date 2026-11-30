@@ -777,10 +777,10 @@ const image: Emit = (b) => {
   // loads the page itself as the image and the lightbox hooks onto it. Skip it too.
   const src = safeUrl(str(b.src))
   if (src === '#' && rawSrc !== '#') return ''
-  // A width or height whose text is blank ('', '  ', NaN) is left out, never written as width="".
+  // A width or height is read only as a string or a finite number; anything else
+  // (true, {}, NaN) or blank text ('', '  ') is left out, never written as width="".
   const dim = (name: 'width' | 'height', v: unknown): string => {
-    if (v === null || v === undefined) return ''
-    const text = str(v) || stringOf(v)
+    const text = str(v)
     return text.trim() === '' ? '' : ` ${name}="${escapeAttr(text)}"`
   }
   const dims = dim('width', b.width) + dim('height', b.height)
