@@ -194,12 +194,13 @@ const width = (s) => {
 /**
  * A table. Markdown: a GFM table (pipes in cells escaped; an empty header row
  * when there is none). Plain text: space-aligned columns, a dashed rule under
- * the header. Cells are single-line strings already rendered for the mode.
+ * the header. Cells are strings already rendered for the mode; a line break in
+ * one is <br> in Markdown, which GFM shows as a break, and a space in plain text.
  */
 export function tableOut(head, rows, md) {
   const n = maxOf(rows.map((r) => r.length), head?.length ?? 0);
   if (n === 0) return '';
-  const fill = (r) => Array.from({ length: n }, (_, i) => (r[i] ?? '').replace(/\s*\n\s*/g, ' '));
+  const fill = (r) => Array.from({ length: n }, (_, i) => (r[i] ?? '').replace(/\s*\n\s*/g, md ? '<br>' : ' '));
   const h = head && head.length ? fill(head) : null;
   const body = rows.map(fill);
   if (md) {

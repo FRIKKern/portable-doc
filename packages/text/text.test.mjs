@@ -113,6 +113,15 @@ test('a table becomes a GFM table, with a pipe in a cell escaped', () => {
   assert.equal(toPlainText(doc), 'Key       Value\n--------  -----\na|b       1\nlong key  22\n');
 });
 
+test('a hard break in a table cell is <br> in Markdown and reads back as the break; plain text keeps a space', () => {
+  const doc = [{ type: 'table', rows: [[[text('a\nb')]]] }];
+  const md = toMarkdown(doc);
+  assert.equal(md, '| |\n| --- |\n| a<br>b |\n');
+  assert.equal(toPlainText(doc), 'a b\n');
+  const cell = fromMarkdown(md).find((b) => b.type === 'table').rows[0][0];
+  assert.equal(cell.map((n) => n.value ?? n.text).join(''), 'a\nb');
+});
+
 test('a plain-text table measures a cell by graphemes, so a combining accent is one column', () => {
   const doc = [{ type: 'table', rows: [[[text('e\u0301')], [text('1')]], [[text('x')], [text('2')]]] }];
   assert.equal(toPlainText(doc), 'e\u0301  1\nx  2\n');

@@ -332,7 +332,7 @@ function table(b, ctx) {
   // columns-from-cols: a column's own type, else the type cols gives at its place.
   const typeAt = (c) => (isMap(c) && c.type != null ? stringOf(c.type) : null);
   const types = Array.from({ length: Math.max(columns.length, cols.length) }, (_, j) => typeAt(columns[j]) ?? typeAt(cols[j]) ?? '');
-  const cell = (c) => ctx.inline(cellContent(c), { oneLine: true });
+  const cell = (c) => ctx.inline(cellContent(c), { oneLine: true, breaks: true });
   const typed = (c, type) => {
     const n = typeof c === 'number' ? c : typeof c === 'string' && c.trim() !== '' && Number.isFinite(Number(c)) ? Number(c) : null;
     if (type === 'delta' && n !== null) return `${DELTA[Math.sign(n) + 1]} ${fmtNum(Math.abs(n))}`;

@@ -170,14 +170,15 @@ function emit(leaves, md) {
  * hard break and a blank line a new paragraph, each line escaped against
  * starting a block. With `oneLine` (text placed inside a line: headings, table
  * cells, "Label: value") every break becomes a space and only `lineStart`
- * asks for the line-start escape.
+ * asks for the line-start escape; with `breaks` too, a break stays one "\n",
+ * for a table cell to write as <br>.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
   const s = emit(leaves, md).replace(/\r\n?/g, '\n');
   if (oneLine) {
-    const flat = s.replace(/\s*\n\s*/g, ' ').trim();
+    const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;
   }
   if (!md) return s.trim();
