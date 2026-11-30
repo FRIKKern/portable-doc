@@ -451,7 +451,8 @@ function block(node, state) {
     case 'table': return [table(node, state.past, state.level)];
     case 'hr': return [{ type: 'divider' }];
     case 'html_block': {
-      const visible = visibleText(node.tok.content).trim();
+      // Its line wraps are soft: a "\n" in text would be a hard break.
+      const visible = visibleText(node.tok.content).replace(/\s+/g, ' ').trim();
       return paragraph(visible ? [text(visible)] : []);
     }
     default: {

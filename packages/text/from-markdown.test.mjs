@@ -196,6 +196,10 @@ test('fromMarkdown follows Barkpark FromMarkdown on its own examples', () => {
   }
 });
 
+test('an HTML block\'s line wraps import as spaces, not hard breaks', () => {
+  assert.deepEqual(fromMarkdown('<div>\none\ntwo\n</div>'), [{ type: 'paragraph', content: [t('one two')] }]);
+});
+
 // Each core type has a Markdown form that toMarkdown writes and fromMarkdown reads back.
 const ROUND_TRIP = ['heading', 'paragraph', 'list', 'code', 'table', 'blockquote', 'divider', 'diagram'];
 // These have no Markdown form of their own; they travel in a portabledoc fence.
