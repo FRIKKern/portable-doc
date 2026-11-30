@@ -45,18 +45,20 @@ its target instead.
 - **Output.** Blocks are separated by one blank line. The result ends with
   exactly one newline, or is `''` when nothing shows. Same input, same output.
 - **Markdown** is CommonMark with GFM tables, task lists (`- [x]`) and
-  strikethrough. Headings keep their level (1 to 6), code is fenced with the
-  first word of its language (an empty code block is an empty fence), quotes
-  and callouts are `>` blocks, math is its TeX in a ` ```math ` fence or a
-  `` $`…`$ `` span, images are Markdown images with their alt text, dividers
-  `---`.
+  strikethrough. A line break inside a table cell is written `<br>`, which
+  GFM shows as a break and import reads back as one. Headings keep their
+  level (1 to 6), code is fenced with the first word of its language (an
+  empty code block is an empty fence), quotes and callouts are `>` blocks,
+  math is its TeX in a ` ```math ` fence or a `` $`…`$ `` span, images are
+  Markdown images with their alt text, dividers `---`.
 - **Plain text** has no markup. Links read "text (url)", once; a link whose
   text is its URL, or that points inside the page (`#…`), shows the text only,
   and so does a `mailto:` or `tel:` link whose text is its address.
   Lists use `- ` and `1. `, tables are space-aligned columns under a dashed
   rule (a column's width counts terminal cells per grapheme, so an accent or
   emoji sequence is one character; a wide CJK character, fullwidth form or
-  picture emoji takes two cells), quotes sit in “…”
+  picture emoji takes two cells; a line break inside a cell is a space),
+  quotes sit in “…”
   with "— cite" below, a divider is `§`.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
