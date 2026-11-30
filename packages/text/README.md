@@ -198,7 +198,11 @@ Where it differs from Barkpark, on purpose:
 - What `toMarkdown` writes reads back: a quote's last paragraph `— Name` is
   its `cite`, and an emphasised paragraph right after a mermaid fence is the
   diagram's `caption`.
-- Raw HTML keeps its visible text; tags, comments, scripts and styles go. An
+- Raw HTML keeps its visible text; tags, comments, scripts and styles go.
+  Character references in it decode, but a backslash stays as typed: HTML
+  has no backslash escapes. An inline `<br>`, `<br/>` or `<br />` is a hard
+  break (`"\n"`), so `foo<br>bar` reads as two lines; an HTML block's line
+  wraps are spaces, as soft breaks are. An
   inline `<script>` or `<style>` opened in a link's label or in a mark
   (emphasis, strong, strikethrough) and not closed there ends with it; a link
   or mark inside a script or style goes with it, whole. Text kept as text
