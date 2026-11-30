@@ -51,9 +51,12 @@ its target instead.
   `` $`…`$ `` span, images are Markdown images with their alt text, dividers
   `---`.
 - **Plain text** has no markup. Links read "text (url)", once; a link whose
-  text is its URL, or that points inside the page (`#…`), shows the text only.
+  text is its URL, or that points inside the page (`#…`), shows the text only,
+  and so does a `mailto:` or `tel:` link whose text is its address.
   Lists use `- ` and `1. `, tables are space-aligned columns under a dashed
-  rule, quotes sit in “…” with "— cite" below, a divider is `§`.
+  rule (a column's width counts graphemes, so an accent or emoji sequence is
+  one character; wide CJK characters count as one too), quotes sit in “…”
+  with "— cite" below, a divider is `§`.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `===`
