@@ -187,6 +187,20 @@ test('existing and symlinked destinations fail closed without touching their fil
   assert.deepEqual(fs.readdirSync(tmp).filter((name) => name.startsWith('.portable-doc-docs-site-')), []);
 });
 
+test('an output under the unresolved temp folder builds, though macOS links /tmp and /var into /private', () => {
+  const bases = [os.tmpdir(), ...(process.platform !== 'win32' && fs.existsSync('/tmp') ? ['/tmp'] : [])];
+  for (const base of bases) {
+    const dir = fs.mkdtempSync(path.join(base, 'portable-doc-site-unresolved-'));
+    try {
+      const out = path.join(dir, 'site');
+      assert.equal(generateDocsSite(out).out, out);
+      assert.ok(fs.existsSync(path.join(out, 'index.html')));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test('an owned output rejects extra or modified files and preserves them', () => {
   const out = path.join(tmp, 'owned');
   generateDocsSite(out);

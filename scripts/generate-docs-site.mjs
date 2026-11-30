@@ -109,13 +109,15 @@ function isWithin(parent, child) {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
+// A folder right under the filesystem root may be a system link (macOS: /tmp and /var point into /private),
+// so the walk trusts that one; any link below it is refused.
 function rejectSymlinkPath(target) {
   const parsed = path.parse(target);
   let current = parsed.root;
-  for (const part of target.slice(parsed.root.length).split(path.sep).filter(Boolean)) {
+  for (const [depth, part] of target.slice(parsed.root.length).split(path.sep).filter(Boolean).entries()) {
     current = path.join(current, part);
     if (!fs.existsSync(current)) break;
-    if (fs.lstatSync(current).isSymbolicLink()) throw new Error(`refusing symlinked output path ${current}`);
+    if (depth > 0 && fs.lstatSync(current).isSymbolicLink()) throw new Error(`refusing symlinked output path ${current}`);
   }
 }
 
