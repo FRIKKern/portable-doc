@@ -345,7 +345,9 @@ function table(b, ctx) {
     .flatMap((s) => {
       const [r, c, cs, rs] = [int(s.row, 0), int(s.col, 0), int(s.colspan, 1) ?? 1, int(s.rowspan, 1) ?? 1];
       if (r === null || c === null || r >= cells.length || c >= (cells[0]?.length ?? 0)) return [];
-      return [[r, c, Math.min(rs, cells.length - r), Math.min(cs, (cells[0]?.length ?? 0) - c)]];
+      const clipped = [r, c, Math.min(rs, cells.length - r), Math.min(cs, (cells[0]?.length ?? 0) - c)];
+      // A 1x1 span merges nothing; React's tableSpans drops it too, so it uses none of the budget.
+      return clipped[2] > 1 || clipped[3] > 1 ? [clipped] : [];
     });
   const covered = coveredCells(spans, cells.map((r) => r.length));
   const body = cells.map((r, i) => r.map((c, j) => (covered.has(`${i},${j}`) ? '' : typed(c, types[j] ?? ''))));
