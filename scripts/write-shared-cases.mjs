@@ -105,7 +105,13 @@ export function sharedCases() {
 export const kept = (text) => Buffer.byteLength(text) <= KEEP_BYTES;
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
-  const out = process.argv[2] ? path.resolve(process.argv[2]) : FIXTURES;
+  const args = process.argv.slice(2);
+  // A flag is not a folder: `--help` would otherwise make ./--help and write every case into it.
+  if (args.length > 1 || args.some((arg) => arg.startsWith('-'))) {
+    console.error('usage:\n  node scripts/write-shared-cases.mjs          rewrite the kept files under fixtures/\n  node scripts/write-shared-cases.mjs <dir>    write every file, the big ones too, under <dir>');
+    process.exit(2);
+  }
+  const out = args[0] ? path.resolve(args[0]) : FIXTURES;
   for (const [file, text] of Object.entries(sharedCases())) {
     // path.resolve drops FIXTURES' trailing slash, so `fixtures` and `fixtures/` match it too.
     if (path.resolve(out) === path.resolve(FIXTURES) && !kept(text)) continue;

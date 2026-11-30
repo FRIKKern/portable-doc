@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
 import { FIXTURES, kept, sharedCases } from '../../scripts/write-shared-cases.mjs';
 import { CASES as HEADINGS } from '../../fixtures/headings/cases.mjs';
@@ -140,5 +143,16 @@ test('every folder under fixtures/ is one a test in this repository reads', () =
   for (const [folder, read] of Object.entries(READ)) {
     const results = read();
     assert.ok(results.length && results.every(Boolean), `${folder}: its cases do not read as the README says`);
+  }
+});
+
+test('write-shared-cases refuses a flag or a second argument with its usage and exit 2, and writes nothing', () => {
+  const script = fileURLToPath(new URL('../../scripts/write-shared-cases.mjs', import.meta.url));
+  for (const args of [['--help'], ['-h'], ['a', 'b']]) {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-cases-'));
+    const run = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' });
+    assert.equal(run.status, 2, `${args.join(' ')}: ${run.stderr}`);
+    assert.match(run.stderr, /usage:/);
+    assert.deepEqual(fs.readdirSync(cwd), [], `${args.join(' ')} wrote into ${cwd}`);
   }
 });
