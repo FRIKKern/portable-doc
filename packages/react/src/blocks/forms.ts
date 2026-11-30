@@ -59,7 +59,7 @@ function questionHtml(q: unknown, index: number, ctx: RenderCtx): string {
   if (!isMap(q)) return ''
   // A blank id would write name="" on every radio, and radios with no name are
   // not a group: the reader could check every option. Fall back to the index.
-  const id = str(q.id).trim() === '' ? `q-${index}` : str(q.id)
+  const id = str(q.id).trim() === '' ? `q-${numberText(index)}` : str(q.id)
   const prompt = str(q.prompt)
   const type = str(q.type) || 'text'
   const legend = `<legend>${escapeHtml(prompt)}</legend>`
