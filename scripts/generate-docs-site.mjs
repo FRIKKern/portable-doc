@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import MarkdownIt from 'markdown-it';
 import { writePlayground } from './playground/page.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -20,6 +21,19 @@ const escapeHtml = (value) => String(value)
   .replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;');
 const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const repoFileUrl = 'https://github.com/FRIKKern/portable-doc/blob/main/';
+
+// SPEC.md as HTML, raw HTML off; a repo-relative link points at that file on GitHub, since the site holds no copy of it.
+export function renderSpec(markdown) {
+  const md = new MarkdownIt({ html: false });
+  const linkOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
+  md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+    const href = tokens[idx].attrGet('href') ?? '';
+    if (href && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(href)) tokens[idx].attrSet('href', new URL(href, repoFileUrl).href);
+    return linkOpen(tokens, idx, options, env, self);
+  };
+  return md.render(markdown);
+}
 
 function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {}) {
   return `<!doctype html>
@@ -42,8 +56,9 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
   .names { columns: 14em; padding: 0; list-style: none; line-height: 1.8; } .fields { border-collapse: collapse; width: 100%; } .fields th, .fields td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid #d5e0dd; vertical-align: top; overflow-wrap: anywhere; }
   .golden { padding: 24px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; color: #111; overflow: auto; }
   .source { overflow: auto; padding: 16px; border: 1px solid #bcd0cb; border-radius: 12px; font-size: .86rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .spec { white-space: pre-wrap; overflow-wrap: anywhere; padding: 20px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; line-height: 1.55; }
-  @media (prefers-color-scheme: dark) { :root { background: #101715; color: #e7f2ef; } .card, .spec { background: #17211f; border-color: #38534c; } .stamp { color: #a8bdb7; } @scope (body) to (.golden) { a { color: #74d4bd; } img { border-color: #38534c; } } .fields th, .fields td, .source { border-color: #38534c; } }
+  .spec { overflow-wrap: anywhere; padding: 20px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; line-height: 1.55; }
+  .spec pre { overflow: auto; line-height: 1.3; } .spec table { border-collapse: collapse; } .spec th, .spec td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid #d5e0dd; vertical-align: top; }
+  @media (prefers-color-scheme: dark) { :root { background: #101715; color: #e7f2ef; } .card, .spec { background: #17211f; border-color: #38534c; } .stamp { color: #a8bdb7; } @scope (body) to (.golden) { a { color: #74d4bd; } img { border-color: #38534c; } } .fields th, .fields td, .spec th, .spec td, .source { border-color: #38534c; } }
 </style>
 </head>
 <body>
@@ -249,8 +264,8 @@ export function generateDocsSite(output = defaultOutput) {
     const playground = writePlayground(staging, { page, stamp });
     const indexBody = `<h1>PortableDoc reference</h1><p class="lede">Browse the canonical format, exact golden HTML snapshots, and recorded synthetic host fixture captures from the existing manifest.</p><p class="lede"><a href="playground.html">Try the format in the playground</a>: edit a doc as JSON, see it render and get checked as you type.</p><p class="stamp">Pack stamp <code>${stamp}</code><br>Synced from Barkpark <code>${escapeHtml(source.commit)}</code><br><a href="build-manifest.json">Build manifest and unresolved fixture references</a></p>${blockPages.section}<h2 id="fixtures">Golden HTML snapshots</h2><section class="grid">${fixtureCards}</section><h2 id="hosts">Recorded host fixtures</h2><section class="grid">${hostCards}</section>`;
     fs.writeFileSync(path.join(staging, 'index.html'), page('Docs', stamp, indexBody));
-    const spec = escapeHtml(fs.readFileSync(path.join(root, 'SPEC.md'), 'utf8'));
-    fs.writeFileSync(path.join(staging, 'spec.html'), page('Specification', stamp, `<h1>PortableDoc specification</h1><p class="stamp">Pack stamp <code>${stamp}</code></p><pre class="spec">${spec}</pre>`));
+    const spec = renderSpec(fs.readFileSync(path.join(root, 'SPEC.md'), 'utf8'));
+    fs.writeFileSync(path.join(staging, 'spec.html'), page('Specification', stamp, `<h1>PortableDoc specification</h1><p class="stamp">Pack stamp <code>${stamp}</code></p><article class="spec">${spec}</article>`));
     const buildManifest = {
       schema: 1,
       packStamp: stamp,

@@ -125,6 +125,17 @@ test('the site ships a self-contained playground, linked and listed in the build
   assert.deepEqual(fs.readFileSync(path.join(out, 'playground', 'paper-surface.css')), fs.readFileSync(path.join(root, 'packages', 'react', 'paper-surface.css')));
 });
 
+test('the spec page renders SPEC.md: its tables, its diagram as code and its links on GitHub', () => {
+  const out = path.join(tmp, 'spec');
+  generateDocsSite(out);
+  const spec = fs.readFileSync(path.join(out, 'spec.html'), 'utf8');
+  assert.ok(spec.includes('<a href="https://github.com/FRIKKern/portable-doc/blob/main/docs/decisions/0014-callout-content-and-body.md">0014</a>'), 'no link to the 0014 decision');
+  assert.ok(!spec.includes('](docs/'), 'raw Markdown link syntax left in spec.html');
+  assert.match(spec, /<table>[\s\S]*<td><code>spec\/blocks\.schema\.json<\/code><\/td>/);
+  assert.match(spec, /<pre><code>today \(until R4\.2\)/);
+  assert.ok(!spec.includes('<pre class="spec">'));
+});
+
 test('describeType says what a schema node takes', () => {
   for (const [node, words] of [
     [{ type: 'string' }, 'string'],
