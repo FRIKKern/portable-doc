@@ -317,3 +317,8 @@ test('a fractional stat of a million or more keeps its whole digits', () => {
   assert.ok(out.includes('1234568') || out.includes('1234567.5'), out);
   assert.ok(!out.includes('1234570'), out);
 });
+
+test('a diagram or figure caption with a blank line stays one emphasised line in Markdown', () => {
+  assert.ok(toMarkdown([{ type: 'diagram', source: 'graph TD', caption: 'a\n\nb' }]).trimEnd().endsWith('\n\n*a b*'));
+  assert.ok(toMarkdown([{ type: 'figure', caption: 'a\n\nb' }]).includes('*a b*'));
+});

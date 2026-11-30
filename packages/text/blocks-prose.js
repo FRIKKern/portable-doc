@@ -158,7 +158,8 @@ function image(b, ctx) {
 }
 
 function caption(b, ctx) {
-  const c = ctx.text(str(b.caption));
+  // Markdown keeps it on one line, so the emphasis holds and import reads it back as the caption.
+  const c = ctx.text(str(b.caption), { oneLine: ctx.md });
   return c === '' ? '' : ctx.md ? `*${c}*` : c;
 }
 
