@@ -772,6 +772,10 @@ const divider: Emit = () =>
 const image: Emit = (b) => {
   const rawSrc = str(b.src).trim()
   if (rawSrc === '') return '' // asset-less image = editor scaffolding, skip on read
+  // A refused address ('javascript:x', '//host') would write src="#": the browser
+  // loads the page itself as the image and the lightbox hooks onto it. Skip it too.
+  const src = safeUrl(str(b.src))
+  if (src === '#' && rawSrc !== '#') return ''
   // A width or height whose text is blank ('', '  ', NaN) is left out, never written as width="".
   const dim = (name: 'width' | 'height', v: unknown): string => {
     if (v === null || v === undefined) return ''
@@ -783,7 +787,7 @@ const image: Emit = (b) => {
   // ONLY images carrying this hook, so a Paper's chrome images never become
   // lightbox triggers. This registry renders the :article surface exclusively —
   // Elixir's email/default legs stay bare, and so does anything not routed here.
-  return `<img src="${safeUrl(str(b.src))}" alt="${escapeAttr(str(b.alt))}" data-bp-lightboxable="true" style="max-width:100%;height:auto"${dims}>`
+  return `<img src="${src}" alt="${escapeAttr(str(b.alt))}" data-bp-lightboxable="true" style="max-width:100%;height:auto"${dims}>`
 }
 
 /* figure / diagram / asciicast (figures.ex) */

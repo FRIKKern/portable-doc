@@ -22,3 +22,10 @@ describe('an image width or height with no text', () => {
     expect(out).toContain(' height="480"')
   })
 })
+
+describe('an image whose address is refused', () => {
+  it('writes no img element', () => {
+    expect(img({ src: '//other.example/x.png' })).toBe('')
+    expect(img({ src: 'javascript:x' })).toBe('')
+  })
+})
