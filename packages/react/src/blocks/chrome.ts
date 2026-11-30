@@ -7,9 +7,13 @@ import { stringOf } from '../../../text/number-text.js'
  *
  * Mirrors `Barkpark.PortableDoc.Render.Chrome`: the `strings` map is keyed by
  * the English text the renderer emits. A render builds ONE `RenderCtx` from it
- * and passes that ctx explicitly down every emitter — there is no module-level
- * state, so two renders running side by side on a server (RSC/SSR) can never
- * see each other's words. With no map, `ctx.t()` answers the English key, so a
+ * and passes that ctx explicitly down every emitter, so the words never sit in
+ * module state and two renders side by side on a server (RSC/SSR) never see
+ * each other's. The inline hooks are different: `inline.tsx` holds the
+ * inline-object renderers, the wikilink renderer and the too-deep notice in
+ * module variables, set and restored around each render (`withInlineObjects`,
+ * `withWikilinkRenderer`, `withTooDeepNotice`). That is safe only because a
+ * render is synchronous and never yields. With no map, `ctx.t()` answers the English key, so a
  * render without `strings` is byte-identical to before. `%{name}` slots are
  * filled after lookup, as in Elixir.
  */
