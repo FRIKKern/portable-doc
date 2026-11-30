@@ -407,7 +407,7 @@ function diffSectionRowsHtml(rows: DiffLine[]): string {
 // Mirrors compose_block(diff) → Components.diff_html/1 (W7 grow): the verbatim
 // unified-diff `diff` attr parsed at render time (D75), optional file/lang
 // metadata leading the +N −M tally, details-fold past CHAT_DIFF_BUDGET rows.
-const diff: Emit = (b) => {
+const diff: Emit = (b, ctx) => {
   const rows = splitLines(str(b.diff)).flatMap(diffLineRow)
   const added = rows.filter((r) => r.op === '+').length
   const removed = rows.filter((r) => r.op === '-').length
@@ -436,7 +436,7 @@ const diff: Emit = (b) => {
     body =
       `<details><summary style="cursor: pointer; list-style: none;">` +
       diffSectionRowsHtml(head) +
-      `<div class="text-dim" style="font-size: 12px; padding: 1px 0;">… +${numberText(overflow)} more lines</div>` +
+      `<div class="text-dim" style="font-size: 12px; padding: 1px 0;">${escapeHtml(ctx.t('… +%{n} more lines', { n: numberText(overflow) }))}</div>` +
       `</summary>${diffSectionRowsHtml(rest)}</details>`
   } else {
     body = diffSectionRowsHtml(head)

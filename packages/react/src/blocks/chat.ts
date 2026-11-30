@@ -184,7 +184,7 @@ function budgetSplit(lines: DiffLine[]): { head: DiffLine[]; rest: DiffLine[] } 
   return { head, rest }
 }
 
-const chatToolDiff: Emit = (block) => {
+const chatToolDiff: Emit = (block, ctx) => {
   const lines = chatDiffLineMaps(block.input)
   if (lines.length === 0) return ''
   const added = lines.filter((l) => l.op === '+').length
@@ -205,7 +205,7 @@ const chatToolDiff: Emit = (block) => {
     body =
       `<details><summary style="cursor: pointer; list-style: none;">` +
       diffRowsHtml(head) +
-      `<div class="text-dim" style="font-size: 11px; padding: 1px 0;">… +${numberText(overflow)} more lines</div>` +
+      `<div class="text-dim" style="font-size: 11px; padding: 1px 0;">${escapeHtml(ctx.t('… +%{n} more lines', { n: numberText(overflow) }))}</div>` +
       `</summary>${diffRowsHtml(rest)}</details>`
   } else {
     body = diffRowsHtml(head)
