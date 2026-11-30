@@ -96,15 +96,18 @@ export function lineColumn(text, offset) {
   return { line: before.split('\n').length, column: offset - before.lastIndexOf('\n') };
 }
 
-/** { ok: true, value } or { ok: false, line, column, message }. */
+/** { ok: true, value } or { ok: false, line, column, message }; blank text has no place, so line and column are null. */
 export function parseJson(text) {
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch (error) {
+    if ([...text].every((c) => WS.has(c))) return { ok: false, line: null, column: null, message: 'the input is empty', empty: true };
     const offset = errorOffset(text);
     if (offset === null) return { ok: false, line: null, column: null, message: error.message };
-    const blank = [...text].every((c) => WS.has(c));
-    const found = blank ? 'the input is empty' : text[offset] === undefined ? 'the text ends too early' : `unexpected ${JSON.stringify(text[offset])}`;
+    const found = text[offset] === undefined ? 'the text ends too early' : `unexpected ${JSON.stringify(text[offset])}`;
     return { ok: false, ...lineColumn(text, offset), message: found };
   }
 }
+
+/** The words for a failed parseJson: "the input is empty", or "bad JSON at line L, column C: what". */
+export const jsonFailureText = ({ empty, line, column, message }) => (empty ? message : `bad JSON${line ? ` at line ${line}, column ${column}` : ''}: ${message}`);

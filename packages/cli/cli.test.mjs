@@ -63,7 +63,7 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
   for (const blank of ['', '  \n']) {
     const empty = await call(['validate'], blank);
     assert.equal(empty.status, 2);
-    assert.match(empty.stderr, /^<stdin>: bad JSON at line \d+, column \d+: the input is empty$/m);
+    assert.match(empty.stderr, /^<stdin>: the input is empty$/m);
   }
   assert.equal((await call(['validate', path.join(tmp, 'missing.json')])).status, 2);
   const folder = await call(['validate', tmp]);

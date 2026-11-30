@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseJson } from './json.js';
+import { jsonFailureText, parseJson } from './json.js';
 import { shown } from './words.js';
 
 /** A usage error: the CLI prints the message and the command's usage, and exits 2. */
@@ -100,8 +100,8 @@ export async function load(file, io) {
   const { name, text } = input;
   const parsed = parseJson(text);
   if (parsed.ok) return { name, doc: parsed.value };
-  const { line, column, message } = parsed;
-  return { name, failure: { kind: 'json', message: `bad JSON${line ? ` at line ${line}, column ${column}` : ''}: ${shown(message)}`, line, column } };
+  const { line, column } = parsed;
+  return { name, failure: { kind: 'json', message: shown(jsonFailureText(parsed)), ...(line ? { line, column } : {}) } };
 }
 
 // Pretty JSON safe for a terminal: JSON.stringify escapes C0 controls; DEL and

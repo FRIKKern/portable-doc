@@ -4,7 +4,7 @@
 
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { asDoc, diffDocs } from '../diff-core.js';
-import { parseJson } from '../json.js';
+import { jsonFailureText, parseJson } from '../json.js';
 import { UsageError, parseArgs, readUtf8, readWords } from '../shared.js';
 import { clip, shown } from '../words.js';
 
@@ -48,7 +48,7 @@ async function load(file, io, git) {
     return { error: readWords(error) };
   }
   const parsed = parseJson(text.replace(/^﻿/, ''));
-  if (!parsed.ok) return { error: `bad JSON${parsed.line ? ` at line ${parsed.line}, column ${parsed.column}` : ''}: ${shown(parsed.message)}` };
+  if (!parsed.ok) return { error: shown(jsonFailureText(parsed)) };
   // Counted as validate counts it, so a doc diff refuses is one validate refuses too.
   if (walkDepth(parsed.value) > MAX_VALUE_DEPTH) return { error: `nested deeper than ${MAX_VALUE_DEPTH} levels` };
   const doc = asDoc(parsed.value);
