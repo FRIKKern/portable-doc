@@ -96,6 +96,11 @@ export function lineColumn(text, offset) {
   return { line: lines.length, column: [...lines.at(-1)].length + 1 };
 }
 
+/** A character in an error: quoted, or as U+XXXX when it is a space
+ * separator or a format character (no-break space, zero-width space, byte
+ * order mark), which quoted would look like a plain space or like nothing. */
+const named = (cp) => (/[\p{Z}\p{Cf}]/u.test(String.fromCodePoint(cp)) ? `U+${cp.toString(16).toUpperCase().padStart(4, '0')}` : JSON.stringify(String.fromCodePoint(cp)));
+
 /** { ok: true, value } or { ok: false, line, column, message }; blank text has no place, so line and column are null. */
 export function parseJson(text) {
   try {
@@ -104,7 +109,7 @@ export function parseJson(text) {
     if ([...text].every((c) => WS.has(c))) return { ok: false, line: null, column: null, message: 'the input is empty', empty: true };
     const offset = errorOffset(text);
     if (offset === null) return { ok: false, line: null, column: null, message: error.message };
-    const found = text[offset] === undefined ? 'the text ends too early' : `unexpected ${JSON.stringify(String.fromCodePoint(text.codePointAt(offset)))}`;
+    const found = text[offset] === undefined ? 'the text ends too early' : `unexpected ${named(text.codePointAt(offset))}`;
     return { ok: false, ...lineColumn(text, offset), message: found };
   }
 }

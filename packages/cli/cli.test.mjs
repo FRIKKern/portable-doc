@@ -69,6 +69,10 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
   assert.equal(stray.status, 2);
   assert.match(stray.stderr, /bad JSON at line 1, column 2: unexpected "😀"/);
   assert.doesNotMatch(stray.stderr, /\\ud83d/);
+  const nbsp = run(['validate', write('nbsp.json', '[1,\u00a02]')]);
+  assert.equal(nbsp.status, 2);
+  assert.match(nbsp.stderr, /bad JSON at line 1, column 4: unexpected U\+00A0$/m);
+  assert.match(run(['validate', write('zwsp.json', '[1,\u200b2]')]).stderr, /column 4: unexpected U\+200B$/m);
   for (const blank of ['', '  \n']) {
     const empty = await call(['validate'], blank);
     assert.equal(empty.status, 2);
