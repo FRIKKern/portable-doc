@@ -29,16 +29,20 @@ except `value` (its first argument) and `className`:
   them in your text: `{ 'Allow %{tool}?': 'Tillat %{tool}?' }`. Values are plain
   text: write no HTML in them.
 - `inlineObjects`: HTML renderers for inline object types, keyed by type. A type
-  without one shows its text in a `bp-inline-object` span.
+  without one shows its text in a `bp-inline-object` span, as does one whose
+  renderer throws or returns a non-string.
 - `blocks`: opt-in block emitters for types the core renderer does not ship. They
-  never replace a core type.
+  never replace a core type. One that throws or returns a non-string renders the
+  `Unsupported block` placeholder, as an unknown type does.
 - `blockOverrides`: opt-in replacements for registered core block types;
-  `renderDefault` keeps a replacement composable.
+  `renderDefault` keeps a replacement composable. One that throws or returns a
+  non-string renders `renderDefault()`, the core block.
 - `blockAttributes`: extra escaped `data-*` or `aria-*` attributes for each
   block's emitted root. `true` writes a bare `data-*` name but `aria-*="true"`;
   `false`, `null` and non-finite numbers are left out, as is any name the root
   already has. A callback that throws adds nothing.
-- `wikilink`: opt-in renderer for core wikilink nodes and marks.
+- `wikilink`: opt-in renderer for core wikilink nodes and marks. One that throws
+  or returns a non-string keeps the default wikilink HTML.
 
 A form question without an `id` gets the control name `q-<form>-<index>`,
 counted from 0 in each render. Two `PortableDoc`s on one page, each with an
