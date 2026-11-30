@@ -65,6 +65,8 @@ test('share links round-trip a doc, compressed or not, and bad JSON says its lin
   assert.deepEqual(parseJson('').error, { line: null, column: null, message: 'the JSON is empty' });
   assert.deepEqual(parseJson('  \n').error, { line: null, column: null, message: 'the JSON is empty' });
   assert.equal(parseJson('['.repeat(50_000) + ']'.repeat(50_000)).ok, true);
+  assert.deepEqual(parseJson('\uFEFF{"blocks":[]}'), { ok: true, value: { blocks: [] } });
+  assert.equal(parseJson('\uFEFF[1, 2').error.column, 6);
 });
 
 test('a share link refuses a doc too big to open, packed or plain, and a damaged link says so', async () => {

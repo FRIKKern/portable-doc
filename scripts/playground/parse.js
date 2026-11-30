@@ -110,6 +110,8 @@ export function lineColumn(text, offset) {
 
 // { ok: true, value } or { ok: false, error: { line, column, message } }; line and column are null for blank text.
 export function parseJson(text) {
+  // A leading byte order mark is invisible and not JSON; drop one, as the CLI does.
+  if (text.startsWith('\uFEFF')) text = text.slice(1);
   // Blank text is an empty editor, not a cut doc: no place to point at.
   if (!/\S/.test(text)) return { ok: false, error: { line: null, column: null, message: 'the JSON is empty' } };
   try {
