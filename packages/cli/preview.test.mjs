@@ -221,6 +221,20 @@ test("a watcher error keeps the doc's own problems on the page, unchanged", asyn
   }
 });
 
+test('past MAX_ERRORS the heading counts every error and the list ends with how many were not listed', async () => {
+  const load = async (file) => ({ name: file, doc: { blocks: Array(1003).fill(5) } });
+  const session = await startPreview({ ...fakes, load, file: docFile(heading('Many')), port: 0, watch: () => Object.assign(new EventEmitter(), { close() {} }) });
+  try {
+    const html = await page(session.url);
+    assert.match(html, /<h2>1003 problems, so this version is not shown<\/h2>/);
+    const items = html.match(/<ol>[\s\S]*?<\/ol>/)[0].match(/<li>/g);
+    assert.equal(items.length, 1001);
+    assert.match(html, /<li><p>3 more errors, not listed<\/p><\/li><\/ol>/);
+  } finally {
+    await session.close();
+  }
+});
+
 test('a renderer that throws is named by the path as given, as read and JSON problems are', async () => {
   const file = docFile(heading('Throws'));
   const renderHtml = async () => {

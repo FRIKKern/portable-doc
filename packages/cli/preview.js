@@ -44,20 +44,25 @@ function stylesheet() {
   }
 }
 
-/** The doc's problems as explain words, one list of lines per problem; [] when it is valid. */
+/**
+ * The doc's problems as explain words, one list of lines per problem ([] when it is valid),
+ * and `more`: how many errors past MAX_ERRORS validate only counted.
+ */
 function problemsOf(input) {
-  if (input.failure) return [[`${input.name}: ${input.failure.message}`]];
+  if (input.failure) return { problems: [[`${input.name}: ${input.failure.message}`]], more: 0 };
   const result = validate(input.doc);
-  return result.ok ? [] : result.errors.map((e) => explainError(e, input.doc));
+  return result.ok ? { problems: [], more: 0 } : { problems: result.errors.map((e) => explainError(e, input.doc)), more: result.more ?? 0 };
 }
 
-function pageHtml({ title, problems, watch, body, nonce }) {
+function pageHtml({ title, problems, more = 0, watch, body, nonce }) {
   // The lost watch is its own line: it hides nothing, and the doc's problems stay as they were.
   const notice = watch ? `<p class="pd-watch" role="alert">${esc(watch)}</p>\n` : '';
   const reasons = problems.length
     ? `<section class="pd-problems" role="alert">
-<h2>${problems.length === 1 ? '1 problem' : `${problems.length} problems`}, so this version is not shown</h2>
-<ol>${problems.map((lines) => `<li>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}</li>`).join('')}</ol>
+<h2>${problems.length + more === 1 ? '1 problem' : `${problems.length + more} problems`}, so this version is not shown</h2>
+<ol>${problems.map((lines) => `<li>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}</li>`).join('')}${
+        more ? `<li><p>${more} more ${more === 1 ? 'error' : 'errors'}, not listed</p></li>` : ''
+      }</ol>
 <p>${body ? 'Below is the last version that rendered.' : 'Nothing has rendered yet.'}</p>
 </section>`
     : '';
@@ -103,7 +108,7 @@ ${notice}${reasons}${body ?? ''}
  */
 export async function startPreview({ file, port, load, renderHtml, io, watch = fs.watch }) {
   const css = stylesheet();
-  const state = { title: path.basename(file), problems: [], watch: null, body: null, version: 0 };
+  const state = { title: path.basename(file), problems: [], more: 0, watch: null, body: null, version: 0 };
   const clients = new Set();
 
   const reload = () => {
@@ -119,7 +124,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
       do {
         again = false;
         const input = await load(file, io);
-        const problems = problemsOf(input);
+        const { problems, more } = problemsOf(input);
         if (!problems.length) {
           try {
             const r = await renderHtml(input.doc);
@@ -130,6 +135,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
           }
         }
         state.problems = problems;
+        state.more = more;
         reload();
       } while (again);
     })();
