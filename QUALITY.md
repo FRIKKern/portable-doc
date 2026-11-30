@@ -28,6 +28,17 @@
 ## Docs
 
 - Picture first: README, docs and decisions open with a diagram, a table or a screenshot.
-- README stays at or under 80 lines; `npm run check` enforces it and checks links. The timeline block holds at most `TIMELINE_LINES` lines (`scripts/lib/timeline.mjs`), and a test keeps README within the cap with the block full.
+- README stays at or under 80 lines; `npm run check` enforces it and checks links. The timeline block holds at most `TIMELINE_LINES` lines (`scripts/lib/timeline.mjs`), the News block at most what `docs/news/limits.json` allows, and `scripts/timeline.test.mjs` keeps README within the cap with both blocks full.
 - One fact, one home. Status lives on the board, never in docs.
-- Generated files (`docs/images/roadmap.svg`, the README timeline) are never edited by hand. The timeline is written on main only: `npm run check` fails a branch whose block differs from main's.
+- Generated files are never edited by hand; rerun the command that writes them:
+
+  | File | Command |
+  |---|---|
+  | `docs/images/roadmap.svg` | `npm run roadmap` |
+  | `docs/images/conformance.svg` | `npm run heatmap` |
+  | README timeline block | `npm run timeline`, on main only: `npm run check` fails a branch whose block differs from main's |
+  | README News block | the news tool, within `docs/news/limits.json` |
+  | `packages/text/alias-types.js` | `npm run alias-types` |
+  | the alias rule in `packages/text/README.md` and `fixtures/aliases/README.md` | `node scripts/write-readme.mjs` |
+  | the command sections of `packages/cli/README.md` | `node packages/cli/readme.mjs` |
+  | the kept shared cases under `fixtures/` | `node scripts/write-shared-cases.mjs` |
