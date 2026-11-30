@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 318 changes · preview --help names exit 130 when a second Ctrl-C cuts the stop short
+- **Today** · 319 changes · A test pins render and import -o into a missing folder: exit 2, "its folder does not exist"
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
