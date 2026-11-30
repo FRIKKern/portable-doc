@@ -196,6 +196,14 @@ test('fromMarkdown follows Barkpark FromMarkdown on its own examples', () => {
   }
 });
 
+test('> [!loss] and > [!peace] import as the tones the renderer draws, not info', () => {
+  for (const tone of ['loss', 'peace']) {
+    const blocks = fromMarkdown(`> [!${tone}] x`);
+    assert.deepEqual(blocks, [{ type: 'callout', tone, content: [t('x')] }]);
+    valid(blocks);
+  }
+});
+
 test('an HTML block\'s line wraps import as spaces, not hard breaks', () => {
   assert.deepEqual(fromMarkdown('<div>\none\ntwo\n</div>'), [{ type: 'paragraph', content: [t('one two')] }]);
 });

@@ -173,6 +173,8 @@ parser or the walk ever fails, the whole input comes back as one code block.
 
 Where it differs from Barkpark, on purpose:
 
+- `> [!loss]` and `> [!peace]` are callouts of those tones, as the renderer
+  draws them; Barkpark reads them as `info`.
 - Only URLs the renderer allows become links; any other link or image keeps
   its text, and an image with no alt text leaves none. An image's alt is its
   label's words only and never shows its Markdown source: a label with no
