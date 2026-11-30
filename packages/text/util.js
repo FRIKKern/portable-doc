@@ -169,7 +169,14 @@ export function listOut(items, { ordered = false, start = 1, task = false } = {}
     .join('\n');
 }
 
-const width = (s) => [...s].length;
+// A column's width in user-perceived characters, so a combining accent or an
+// emoji sequence counts as one. Wide CJK characters still count as one.
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const width = (s) => {
+  let n = 0;
+  for (const _ of graphemes.segment(s)) n++;
+  return n;
+};
 
 /**
  * A table. Markdown: a GFM table (pipes in cells escaped; an empty header row

@@ -113,6 +113,11 @@ test('a table becomes a GFM table, with a pipe in a cell escaped', () => {
   assert.equal(toPlainText(doc), 'Key       Value\n--------  -----\na|b       1\nlong key  22\n');
 });
 
+test('a plain-text table measures a cell by graphemes, so a combining accent is one column', () => {
+  const doc = [{ type: 'table', rows: [[[text('e\u0301')], [text('1')]], [[text('x')], [text('2')]]] }];
+  assert.equal(toPlainText(doc), 'e\u0301  1\nx  2\n');
+});
+
 test('a table skips 1x1 spans, so a later span still blanks the cell it covers', () => {
   const ones = [0, 1].flatMap((row) => [0, 1].map((col) => ({ row, col, colspan: 1, rowspan: 1 })));
   const doc = [{ type: 'table', rows: [[[text('a')], [text('b')]], [[text('c')], [text('d')]]], spans: [...ones, { row: 0, col: 0, colspan: 2 }] }];
