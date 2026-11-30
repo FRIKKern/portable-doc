@@ -211,7 +211,9 @@ describe('over stdio with the SDK client', () => {
     assert.equal((await call(client, 'explain', { errors: [{ code: 'too_deep', path: `/${'a'.repeat(9_999)}` }] })).isError, undefined);
     await protocolError(call(client, 'explain', { errors: Array(1001).fill({ code: 'too_deep', path: '' }) }), /more than 1000 entries/);
     assert.equal((await call(client, 'explain', { errors: Array(1000).fill({ code: 'too_deep', path: '' }) })).structuredContent.explanations.length, 1000);
-    await protocolError(call(client, 'explain', { errors: [], doc: 'x' }), /doc must be an object/);
+    const scalar = (await call(client, 'validate', { doc: 'x' })).structuredContent.errors;
+    const told = (await call(client, 'explain', { errors: scalar, doc: 'x' })).structuredContent.explanations;
+    assert.deepEqual(told.map(({ code, where }) => ({ code, where })), [{ code: 'not_a_doc', where: 'the doc' }]);
     await protocolError(call(client, 'nope', {}), /no tool "nope"; tools: validate, explain, apply_ops, render, blocks/);
     const emoji = `${'a'.repeat(99)}😀 more`;
     for (const [name, args, lead] of [['blocks', { type: emoji }, 'no block type'], ['render', { ...ARGS.render, [emoji]: 1 }, 'render takes no argument'], [emoji, {}, 'no tool']]) {

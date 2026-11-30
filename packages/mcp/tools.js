@@ -43,7 +43,7 @@ export const TOOLS = [
             required: ['code', 'path'],
           },
         },
-        doc: DOC,
+        doc: VALIDATE_DOC,
       },
       required: ['errors'],
       additionalProperties: false,
@@ -110,10 +110,8 @@ function checkArgs(tool, args) {
   return size;
 }
 
-function checkDoc(doc, size, { walked }) {
-  if (!isMap(doc) && !Array.isArray(doc)) throw bad('doc must be an object with a blocks array, or a blocks array');
-  if (!walked) return;
-  if (!Array.isArray(doc) && !Array.isArray(doc.blocks)) throw bad('doc must be an object with a blocks array, or a blocks array');
+function checkDoc(doc, size) {
+  if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) throw bad('doc must be an object with a blocks array, or a blocks array');
   if (size.over === 'depth') throw bad(`the doc or ops nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`);
 }
 
@@ -160,13 +158,12 @@ export function handlers(config) {
     validate(args) {
       return result(validate(args.doc), false, 'validate');
     },
-    explain(args, size) {
+    explain(args) {
       checkErrors(args.errors);
-      if (Object.hasOwn(args, 'doc')) checkDoc(args.doc, size, { walked: false });
       return result({ explanations: explain(args.errors, args.doc) }, false, 'explain');
     },
     apply_ops(args, size) {
-      checkDoc(args.doc, size, { walked: true });
+      checkDoc(args.doc, size);
       if (!Array.isArray(args.ops)) throw bad('ops must be an array');
       if (args.ops.length > MAX_OPS) throw bad(`ops holds more than ${MAX_OPS} ops`);
       if (args.ops.some((op) => TABLE_OPS.includes(op?.op))) checkDecoded(args);
@@ -174,7 +171,7 @@ export function handlers(config) {
       return applied.ok ? result({ ok: true, doc: applied.value }, false, 'apply_ops') : result({ ok: false, index: applied.index, error: applied.error }, true, 'apply_ops');
     },
     async render(args, size) {
-      checkDoc(args.doc, size, { walked: true });
+      checkDoc(args.doc, size);
       const format = Object.hasOwn(args, 'format') ? args.format : 'html';
       if (!FORMATS.includes(format)) throw bad(`format must be one of ${FORMATS.join(', ')}`);
       const mode = Object.hasOwn(args, 'mode') ? args.mode : 'readable';
