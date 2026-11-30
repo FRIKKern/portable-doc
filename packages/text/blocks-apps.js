@@ -284,6 +284,34 @@ function taskDetail(b, ctx) {
   );
 }
 
+/** A YYYY-MM-DD date as whole days since 1970-01-01, else null (react roadmap-span.ts roadmapDate). */
+function dayOf(v) {
+  const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim()) : null;
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const back = new Date(0);
+  back.setUTCFullYear(y, mo - 1, d);
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) return null;
+  return back.getTime() / 86_400_000;
+}
+
+/** The block's start–end span when both are dates and end is after start, else null. */
+function spanOf(b) {
+  const start = dayOf(b.start);
+  const end = dayOf(b.end);
+  return start !== null && end !== null && end > start ? { start, end } : null;
+}
+
+/** A dated row (the block has a span, the row's start and end are dates) as left/width percentages, as the renderer draws it. */
+function datedPlace(r, span) {
+  const start = dayOf(r.start);
+  const end = dayOf(r.end);
+  if (span === null || start === null || end === null) return null;
+  const pct = (day) => ((day - span.start) / (span.end - span.start)) * 100;
+  const left = Math.min(Math.max(pct(start), 0), 100);
+  return { left, width: pct(end) - left };
+}
+
 /** A lane's place on the scale: the scale cells its left/width percentages cover. */
 function period(r, scale) {
   if (!scale.length || (typeof r.left !== 'number' && typeof r.width !== 'number')) return '';
@@ -298,13 +326,19 @@ function period(r, scale) {
 function roadmap(b, ctx) {
   const rows = asList(b.snapshot).map((r) => (isMap(r) ? r : {}));
   if (!rows.length) return 'No roadmap items.';
-  const placeable = (r) => typeof r.left === 'number' || typeof r.width === 'number';
+  const span = spanOf(b);
+  const placeable = (r) => datedPlace(r, span) !== null || typeof r.left === 'number' || typeof r.width === 'number';
   if (!rows.some(placeable)) return paras('No schedule to place these items on.', tasks({ snapshot: rows }, ctx));
   const scale = asList(b.scale).map(str);
+  // A dated row's period comes from its dates: the scale cells they cover, or the dates themselves with no scale.
+  const when = (r) => {
+    const dated = datedPlace(r, span);
+    if (dated === null) return placeable(r) ? period(r, scale) : 'not scheduled';
+    return scale.length ? period(dated, scale) : `${str(r.start).trim()}–${str(r.end).trim()}`;
+  };
   const items = rows.map((r) => {
-    const when = placeable(r) ? period(r, scale) : 'not scheduled';
     const title = one(ctx, draft(r) + str(r.title));
-    return { head: [r.phase_row === true || r.phase_row === 'true' ? ctx.bold(title) : title, one(ctx, statusText(r.status)), one(ctx, when)].filter(Boolean).join(' — ') };
+    return { head: [r.phase_row === true || r.phase_row === 'true' ? ctx.bold(title) : title, one(ctx, statusText(r.status)), one(ctx, when(r))].filter(Boolean).join(' — ') };
   });
   return paras(scale.length ? ctx.line(scale.join(' · ')) : '', ctx.list(items));
 }

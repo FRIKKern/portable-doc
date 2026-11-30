@@ -261,6 +261,18 @@ test('roadmap escapes an unknown status and a scale label in Markdown, as it doe
   assert.ok(md.includes('- T — \\*x\\* — \\[a\\](b)'), md);
 });
 
+test('roadmap places a row by its start and end dates inside the block span, as the renderer does', () => {
+  const row = { title: 'Build', start: '2026-01-10', end: '2026-02-01', status: 'done' };
+  const block = { type: 'roadmap', start: '2026-01-01', end: '2026-03-01', snapshot: [row] };
+  const plain = toPlainText([block]);
+  assert.ok(!plain.includes('No schedule to place these items on.'), plain);
+  assert.ok(plain.includes('2026-01-10–2026-02-01'), plain);
+  const scaled = toPlainText([{ ...block, scale: ['Jan', 'Feb'] }]);
+  assert.ok(scaled.includes('Build') && scaled.includes('Jan–Feb'), scaled);
+  // With no span the dates place nothing.
+  assert.ok(toPlainText([{ ...block, start: undefined }]).includes('No schedule to place these items on.'));
+});
+
 test('unknown block types never throw and show only their text', () => {
   const doc = [{ type: 'mystery', text: 'Kept text' }, { type: 'mystery', data: { a: 1 } }, null, 42];
   assert.equal(toMarkdown(doc), 'Kept text\n');
