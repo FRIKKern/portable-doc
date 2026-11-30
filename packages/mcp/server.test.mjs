@@ -510,9 +510,12 @@ describe('the bin run in a terminal', () => {
   });
 
   test('--version prints the package version and exits 0', () => {
-    const { status, stdout } = run('--version');
-    assert.equal(status, 0);
-    assert.equal(stdout, `${JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version}\n`);
+    const version = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
+    for (const flag of ['--version', '-v']) {
+      const { status, stdout } = run(flag);
+      assert.equal(status, 0, flag);
+      assert.equal(stdout, `${version}\n`, flag);
+    }
   });
 
   test('any other argument is refused with exit 2', () => {

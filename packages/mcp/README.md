@@ -49,7 +49,7 @@ Other limits: 16 MiB per message in, 200,000 JSON values per call, a doc no deep
 npm ci && npm run react:build && node packages/mcp/bin/portable-doc-mcp.mjs
 ```
 
-The server takes no arguments: `--help` (or `-h`) prints the usage, tools and env vars, `--version` prints the package version, and any other argument exits 2.
+The server takes no arguments: `--help` (or `-h`) prints the usage, tools and env vars, `--version` (or `-v`) prints the package version, and any other argument exits 2.
 
 No server and no env needed: every tool runs locally. Local html is `renderPortableDocument`'s inner HTML with the field and embed emitters loaded, without the `.bp-paper-surface` wrapper `<PortableDoc>` adds, so it matches Barkpark's reader byte for byte on every block golden; skin it with `paper-surface.css`, the `@portable-doc/react/paper-surface.css` export (`import '@portable-doc/react/paper-surface.css'`, built into `packages/react/dist`). It loads `packages/react/dist` on the first html render, so the other tools work unbuilt and an unbuilt html render says what to run. `blocks` reads the synced spec and goldens from the checkout and names a missing file in plain words. Every local render validates first, as Barkpark does.
 

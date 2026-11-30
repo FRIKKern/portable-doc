@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const HELP = `portable-doc-mcp: a Model Context Protocol server for PortableDoc, over stdio.
 
-Usage: portable-doc-mcp [--help | --version]
+Usage: portable-doc-mcp [-h | --help | -v | --version]
 
 Run with no arguments from an MCP client; it reads JSON-RPC on stdin and answers on stdout.
 
@@ -23,7 +23,7 @@ if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
   process.stdout.write(HELP);
   process.exit(0);
 }
-if (args.length === 1 && args[0] === '--version') {
+if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
   const { VERSION } = await import('../index.js');
   process.stdout.write(`${VERSION}\n`);
   process.exit(0);
