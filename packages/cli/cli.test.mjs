@@ -278,7 +278,7 @@ test('render -o refuses a hard link to the input and leaves the input as it was'
   assert.deepEqual(fs.readFileSync(file), before);
 });
 
-test('render and import exit 2 and say "cannot write" when -o is a folder; import --json gives error kind write', async () => {
+test('render and import exit 2 and say "cannot write" when -o is a folder or its folder is missing; import --json gives error kind write', async () => {
   const doc = write('unwritable.json', [{ type: 'paragraph', text: 'Hi' }]);
   const md = write('unwritable.md', 'Hi\n');
   const folder = fs.mkdtempSync(path.join(tmp, 'out-'));
@@ -296,6 +296,19 @@ test('render and import exit 2 and say "cannot write" when -o is a folder; impor
   assert.equal(result.error.message, 'cannot write: is a folder, not a file');
   assert.match(result.file, /unwritable\.md$/);
   assert.equal(path.basename(result.output), path.basename(folder));
+  const missing = path.join(tmp, 'missing', 'out.md');
+  for (const args of [['render', doc, '-o', missing], ['import', md, '-o', missing]]) {
+    const r = await call(args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.equal(r.stdout, '', args.join(' '));
+    assert.match(r.stderr, /: cannot write: its folder does not exist\n$/, args.join(' '));
+    assert.doesNotMatch(r.stderr, /ENOENT/, args.join(' '));
+  }
+  assert.equal(fs.existsSync(path.dirname(missing)), false);
+  const gone = await call(['import', md, '-o', missing, '--json']);
+  assert.equal(gone.status, 2);
+  const failed = JSON.parse(gone.stdout);
+  assert.deepEqual([failed.ok, failed.error.kind, failed.error.message], [false, 'write', 'cannot write: its folder does not exist']);
 });
 
 test('a read-only disk, a full disk or a used-up quota reads in plain words, without the engine code', () => {
