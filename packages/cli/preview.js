@@ -244,7 +244,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
 function openBrowser(url, io) {
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
   const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
-  child.on('error', () => io.stderr(`portable-doc: could not run ${cmd}; open ${url} yourself\n`));
+  child.on('error', () => io.stderr(`portable-doc preview: could not run ${shown(cmd)}; open ${url} yourself\n`));
   child.unref();
 }
 
