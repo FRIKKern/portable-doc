@@ -400,3 +400,8 @@ test('a diff names its file, language and +N −M tally, not counting header lin
   assert.ok(toPlainText([block]).startsWith('a.js · +2 −1\n'), toPlainText([block]));
   assert.ok(toMarkdown([{ ...block, lang: 'js' }]).startsWith('`a.js` · js · +2 −1\n'), toMarkdown([{ ...block, lang: 'js' }]));
 });
+
+test('a delta cell writes every digit after its glyph, as the renderer does', () => {
+  const out = toPlainText([{ type: 'table', cols: [{ type: 'delta' }], rows: [[0.12345678]] }]);
+  assert.ok(out.includes('▲ 0.12345678'), out);
+});

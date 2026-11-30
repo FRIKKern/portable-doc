@@ -346,7 +346,7 @@ function table(b, ctx) {
   const cell = (c) => ctx.inline(cellContent(c), { oneLine: true, breaks: true });
   const typed = (c, type) => {
     const n = typeof c === 'number' ? c : typeof c === 'string' && c.trim() !== '' && Number.isFinite(Number(c)) ? Number(c) : null;
-    if (type === 'delta' && n !== null) return `${DELTA[Math.sign(n) + 1]} ${fmtNum(Math.abs(n))}`;
+    if (type === 'delta' && n !== null) return `${DELTA[Math.sign(n) + 1]} ${numberText(Math.abs(n))}`;
     if (type === 'spark' && Array.isArray(c)) return numbers(c).map(fmtNum).join(' ');
     return cell(c);
   };
