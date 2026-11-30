@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 375 changes · The React test holds a blank ingress rendering nothing, as 4662a2e made it
+- **Today** · 376 changes · render --standalone pages carry a Content-Security-Policy as preview pages do ([#172](https://github.com/FRIKKern/portable-doc/pull/172))
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
