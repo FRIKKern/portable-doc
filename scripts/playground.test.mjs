@@ -476,6 +476,19 @@ test('Copy HTML on broken JSON copies the last good render and says so', async (
   await page.until(() => page.status() === `Copied ${good.length} characters of HTML of the last good render.`, () => `the stale wording, not "${page.status()}"`);
 });
 
+test('Copy HTML on a page that never rendered says there is nothing to copy and copies nothing', async () => {
+  const broken = '{"blocks": [';
+  const page = await mountPage({ hash: linkTo(broken), examples: [TINY] });
+  assert.equal(page.text(), broken, 'the link opens its broken JSON as typed');
+  assert.equal(page.status(), 'Opened the doc from the link.');
+  const copied = [];
+  Object.defineProperty(page.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => void copied.push(text) } });
+  page.click('Copy HTML');
+  const said = 'Nothing to copy: there is no rendered HTML yet.';
+  await page.until(() => page.status() === said, () => `"${said}", not "${page.status()}"`);
+  assert.deepEqual(copied, [], 'the clipboard was not written');
+});
+
 test('Share link on broken JSON names the line and column and says the link opens it as typed', async () => {
   const page = await mountPage({ examples: [TINY] });
   const copied = [];
