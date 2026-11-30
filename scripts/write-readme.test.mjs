@@ -37,4 +37,7 @@ test('the rule is cut from the _comment only where it runs once from its first w
   const one = ruleSentence();
   assert.throws(() => ruleSentence(`${one} ${one}`), /must run once/);
   assert.equal(withRule('a\n  <!-- alias-rule:start -->\n  old\n  <!-- alias-rule:end -->\nb\n', 'S.'), 'a\n  <!-- alias-rule:start -->\n  S.\n  <!-- alias-rule:end -->\nb\n');
+  for (const bad of ['a\n<!-- alias-rule:start -->\nold\n<!-- alias-rule:end -->\nstray\n<!-- alias-rule:end -->\n', 'a\n<!-- alias-rule:end -->\n<!-- alias-rule:start -->\n', 'a\n<!-- alias-rule:start -->\n<!-- alias-rule:start -->\n<!-- alias-rule:end -->\n', 'a\n<!-- alias-rule:start -->\n', 'a\n']) {
+    assert.throws(() => withRule(bad, 'S.'), /needs exactly one <!-- alias-rule:start --> and one <!-- alias-rule:end -->, start first/);
+  }
 });

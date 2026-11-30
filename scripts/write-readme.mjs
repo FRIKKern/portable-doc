@@ -29,9 +29,10 @@ export function ruleSentence(comment = TABLE._comment) {
 
 /** `text` with the sentence written between the markers, on its own line at the markers' indent. */
 export function withRule(text, sentence = ruleSentence()) {
+  const count = (marker) => text.split(marker).length - 1;
   const from = text.indexOf(START);
   const to = text.indexOf(END);
-  if (from < 0 || to < from || text.indexOf(START, from + 1) >= 0) throw new Error(`README: needs one ${START} before one ${END}`);
+  if (count(START) !== 1 || count(END) !== 1 || from > to) throw new Error(`README: needs exactly one ${START} and one ${END}, start first`);
   const indent = text.slice(text.lastIndexOf('\n', from) + 1, from);
   return `${text.slice(0, from + START.length)}\n${indent}${sentence}\n${indent}${text.slice(to)}`;
 }
