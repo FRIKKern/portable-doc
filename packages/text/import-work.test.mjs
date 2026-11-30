@@ -190,6 +190,8 @@ test('limits left out come from IMPORT_WORK: a budget alone still names its noti
   // The text past 16,000,000 work from the budget test, with only lineBytes given (its lines are shorter).
   const huge = `${X(100_000, '- ')}a0\n\nb0\n\n${X(300, '> ')}c0`;
   assert.deepEqual(readMarkdown(huge, { lineBytes: 1_000_000 }).notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 5 }]);
+  // A budget given as undefined (an options object built from an unset variable) is left out too.
+  assert.deepEqual(readMarkdown(huge, { budget: undefined, lineBytes: 1_000_000 }).notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 5 }]);
 });
 
 test('the budget notice ends at the text\'s last line: a final newline adds no line to it', () => {
