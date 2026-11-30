@@ -9,7 +9,7 @@
 // is the JS twin of pdrender's texToUnicode (equation.go) and
 // data_viz.ex's tex_to_mathml/1, same macro table and grammar.
 
-import { type Block, escapeHtml, str, isMap } from '../inline'
+import { type Block, MAX_DEPTH, escapeHtml, str, isMap } from '../inline'
 import type { RenderCtx } from './chrome'
 
 type Emit = (block: Block, ctx: RenderCtx) => string
@@ -70,7 +70,8 @@ type Token =
   | { kind: 'underscore' }
   | { kind: 'char'; value: string }
 
-function tokenize(tex: string): Token[] {
+// Fills `starts` with each token's offset in `tex`, so a cut can show the raw source after it.
+function tokenize(tex: string, starts: number[]): Token[] {
   const tokens: Token[] = []
   let i = 0
   while (i < tex.length) {
@@ -80,6 +81,7 @@ function tokenize(tex: string): Token[] {
       i++
       continue
     }
+    starts[tokens.length] = i
     if (c === '\\') {
       const m = /^\\[a-zA-Z]+/.exec(tex.slice(i))
       if (m) {
@@ -115,8 +117,20 @@ function tokenize(tex: string): Token[] {
 }
 
 interface Cursor {
+  tex: string
   tokens: Token[]
+  starts: number[]
   pos: number
+  // How many groups and \frac the parser is inside; at MAX_DEPTH it stops nesting.
+  depth: number
+}
+
+// Past MAX_DEPTH, the rest of the source renders as one <mtext> of its raw TeX, and the
+// parser is done: a tex of thousands of nested groups cannot overflow the stack.
+function cutRest(c: Cursor): string {
+  const rest = c.tex.slice(c.starts[c.pos])
+  c.pos = c.tokens.length
+  return `<mtext>${escapeHtml(rest)}</mtext>`
 }
 
 function peek(c: Cursor): Token | undefined {
@@ -129,9 +143,14 @@ function parseAtom(c: Cursor): string {
   const t = peek(c)
   if (!t) return ''
 
+  const nests = t.kind === 'lbrace' || (t.kind === 'macro' && t.name === '\\frac')
+  if (nests && c.depth >= MAX_DEPTH) return cutRest(c)
+
   if (t.kind === 'lbrace') {
     c.pos++
+    c.depth++
     const inner = parseRow(c)
+    c.depth--
     if (peek(c)?.kind === 'rbrace') c.pos++
     return `<mrow>${inner}</mrow>`
   }
@@ -139,8 +158,10 @@ function parseAtom(c: Cursor): string {
   if (t.kind === 'macro') {
     c.pos++
     if (t.name === '\\frac') {
+      c.depth++
       const num = parseGroup(c)
       const den = parseGroup(c)
+      c.depth--
       return `<mfrac><mrow>${num}</mrow><mrow>${den}</mrow></mfrac>`
     }
     const sym = MACROS[t.name]
@@ -201,7 +222,8 @@ function parseRow(c: Cursor): string {
 
 /** Convert one TeX math source string to a MathML row (no outer <math>). */
 export function texToMathMlRow(tex: string): string {
-  return parseRow({ tokens: tokenize(tex), pos: 0 })
+  const starts: number[] = []
+  return parseRow({ tex, tokens: tokenize(tex, starts), starts, pos: 0, depth: 0 })
 }
 
 const equation: Emit = (block, ctx) => {
