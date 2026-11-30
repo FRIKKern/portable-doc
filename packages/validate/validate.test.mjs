@@ -144,6 +144,19 @@ for (const [value, name] of [[NaN, 'NaN'], [Infinity, 'Infinity'], [-Infinity, '
   });
 }
 
+test('a long shown string is cut at 100 characters, so a 1 MB type or id gives a short message', () => {
+  const huge = 'x'.repeat(1_000_000);
+  const type = validate({ blocks: [{ type: huge }] }).errors.find((e) => e.code === 'unknown_block_type');
+  assert.ok(type);
+  assert.equal(type.path, '/blocks/0/type');
+  assert.equal(type.message, `"${'x'.repeat(100)}…" is not a PortableDoc block type`);
+  assert.ok(validate({ blocks: [{ type: 'y'.repeat(5000) }] }).errors.every((e) => e.message.length < 200));
+  const dupes = validate({ blocks: [{ id: huge, type: 'paragraph', text: 'a' }, { id: huge, type: 'paragraph', text: 'b' }] }).errors;
+  assert.deepEqual(dupes.map((e) => e.code), ['duplicate_block_id']);
+  assert.ok(dupes[0].message.length < 200);
+  assert.equal(validate({ blocks: [{ type: 'z'.repeat(100) }] }).errors.find((e) => e.code === 'unknown_block_type').message, `"${'z'.repeat(100)}" is not a PortableDoc block type`);
+});
+
 const wellFormed = (r) =>
   r.ok === true ? Object.keys(r).length === 1
     : r.ok === false && r.errors.length > 0 && r.errors.every((e) => CODES.includes(e.code) && /^(\/.*)?$/.test(e.path) && typeof e.message === 'string' && e.message.length > 0);
