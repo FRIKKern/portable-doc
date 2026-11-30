@@ -35,4 +35,11 @@ describe('chat-todo strings', () => {
     expect(html).toContain('1/2 done')
     expect(renderPortableDocument([empty])).toContain('⎿ no items')
   })
+
+  it('leaves out the arrow line for a blank active_form', () => {
+    const blank = { type: 'chat-todo', todos: [{ content: 'x', status: 'in_progress', active_form: '  ' }] } as unknown as Block
+    expect(renderPortableDocument([blank])).not.toContain('→')
+    const set = { type: 'chat-todo', todos: [{ content: 'x', status: 'in_progress', active_form: ' Doing x ' }] } as unknown as Block
+    expect(renderPortableDocument([set])).toContain('→ Doing x</div>')
+  })
 })

@@ -248,10 +248,11 @@ function todoItemHtml(todo: unknown): string {
   const m = isMap(todo) ? todo : {}
   const status = str(m.status) || 'pending'
   const content = str(m.content)
-  const activeForm = m.active_form
+  const activeForm = typeof m.active_form === 'string' ? m.active_form.trim() : ''
   const glyph = todoGlyph(status)
+  // Trim before the test, as plain text does, so a blank active_form writes no arrow.
   const activeHtml =
-    status === 'in_progress' && typeof activeForm === 'string' && activeForm !== ''
+    status === 'in_progress' && activeForm !== ''
       ? `<div class="text-dim" style="padding-left: 20px; opacity: 0.75;">→ ${escapeHtml(activeForm)}</div>`
       : ''
   return (
