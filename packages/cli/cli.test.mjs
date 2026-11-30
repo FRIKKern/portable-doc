@@ -60,6 +60,7 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
   const bad = run(['validate', write('bad.json', '{\n  "blocks": [\n    {"type": nope}\n  ]\n}')]);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /bad JSON at line 3, column 14: unexpected "n"/);
+  assert.match(run(['validate', write('emoji.json', '["😀", nope]')]).stderr, /bad JSON at line 1, column 7: unexpected "n"/);
   for (const blank of ['', '  \n']) {
     const empty = await call(['validate'], blank);
     assert.equal(empty.status, 2);
