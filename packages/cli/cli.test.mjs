@@ -467,7 +467,8 @@ export async function run(args, io) {
 }
 `);
   const copyBin = (args) => spawnSync(process.execPath, [path.join(copy, 'bin', 'portable-doc.mjs'), ...args], { input: '', encoding: 'utf8' });
-  assert.match(copyBin(['--help']).stdout, /\n {2}import \[file\] +turn a Markdown file into a doc\n {2}hello \[name\] +say hello \(a test fixture\)\n/);
+  // Its order of 99 puts it last in the command list, after whichever real command is last.
+  assert.match(copyBin(['--help']).stdout, /\nCommands:\n(?: {2}\S.*\n)+ {2}hello \[name\] +say hello \(a test fixture\)\n\n/);
   assert.deepEqual([copyBin(['hello', 'Ada']).stdout, copyBin(['hello', 'Ada']).status], ['hello Ada\n', 0]);
   assert.equal(copyBin(['hello', '--help']).stdout, 'Usage: portable-doc hello [name]\n');
   const { readme } = await import(pathToFileURL(path.join(copy, 'readme.mjs')).href);
