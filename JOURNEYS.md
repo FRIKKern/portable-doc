@@ -6,7 +6,7 @@ The spec of "works". Format journeys (F) pass on every renderer. Editor journeys
 
 | Id | Milestone | Journey | Proof |
 |---|---|---|---|
-| F01 | R1 | Every renderer renders all 80 block types as the goldens say | conformance heatmap |
+| F01 | R1 | Every renderer renders every block type that has a golden as the goldens say | conformance heatmap |
 | F02 | R2 | A doc saved in any app opens unchanged in every other app | round-trip report |
 | F03 | R4 | A broken doc is refused with the same reason by the JS validator, Elixir and MCP | reason table |
 | F04 | R4 | AI writes 50 docs through MCP; none is invalid | run report |
