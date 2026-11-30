@@ -187,6 +187,12 @@ test('an embed shows the document it names when one is given, else its target', 
   assert.equal(toMarkdown(doc, { embeds: { 'Field notes': [{ type: 'heading', level: 3, text: 'Notes' }] } }), '### Notes\n');
 });
 
+test('a tool diff with a blank file path leaves the name out, not an empty code span', () => {
+  const doc = [{ type: 'chat-tool-diff', input: { file_path: '', content: 'a' } }];
+  assert.ok(toMarkdown(doc).startsWith('Write (+1 −0)'));
+  assert.ok(toPlainText(doc).startsWith('Write (+1 −0)'));
+});
+
 test('unknown block types never throw and show only their text', () => {
   const doc = [{ type: 'mystery', text: 'Kept text' }, { type: 'mystery', data: { a: 1 } }, null, 42];
   assert.equal(toMarkdown(doc), 'Kept text\n');

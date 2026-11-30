@@ -25,7 +25,8 @@ function chatToolDiff(b, ctx) {
   const removed = lines.filter((l) => l.op === '-').length;
   const verb = typeof input.content === 'string' && !('old_string' in input) && !Array.isArray(input.edits) ? 'Write' : 'Edit';
   const file = str(input.file_path);
-  const head = `${verb} ${ctx.md ? ctx.code(file) : file} (+${added} −${removed})`;
+  const name = file.trim() ? `${ctx.md ? ctx.code(file) : file} ` : '';
+  const head = `${verb} ${name}(+${added} −${removed})`;
   const rows = lines.map((l) => (l.op === 'gap' ? '…' : `${l.op === '=' ? ' ' : l.op} ${l.text}`)).join('\n');
   return paras(head, ctx.md ? fence(rows, 'diff') : rows);
 }
