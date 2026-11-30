@@ -234,4 +234,10 @@ test('the command line takes --out=<dir> and refuses unknown flags in one line',
     assert.equal(refused.stdout, '');
     assert.match(refused.stderr, /^docs:site: [^\n]+\n$/);
   }
+  for (const flag of ['--help', '-h']) {
+    const help = spawnSync(process.execPath, [script, flag], { encoding: 'utf8' });
+    assert.equal(help.status, 0, flag);
+    assert.match(help.stdout, /^usage: docs:site \[--out <dir>\][^\n]*\n$/);
+    assert.equal(help.stderr, '');
+  }
 });

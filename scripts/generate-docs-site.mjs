@@ -290,7 +290,11 @@ export function generateDocsSite(output = defaultOutput) {
 
 export function main(argv = process.argv.slice(2)) {
   try {
-    const { values } = parseArgs({ args: argv, options: { out: { type: 'string' } }, strict: true, allowPositionals: false });
+    const { values } = parseArgs({ args: argv, options: { out: { type: 'string' }, help: { type: 'boolean', short: 'h' } }, strict: true, allowPositionals: false });
+    if (values.help) {
+      console.log('usage: docs:site [--out <dir>]  (default dist/docs-site)');
+      return 0;
+    }
     if (values.out === '') throw new Error('--out needs a directory');
     generateDocsSite(values.out);
     return 0;
