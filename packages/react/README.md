@@ -30,7 +30,9 @@ except `value` (its first argument) and `className`:
 - `blockOverrides`: opt-in replacements for registered core block types;
   `renderDefault` keeps a replacement composable.
 - `blockAttributes`: extra escaped `data-*` or `aria-*` attributes for each
-  block's emitted root.
+  block's emitted root. `true` writes a bare `data-*` name but `aria-*="true"`;
+  `false`, `null` and non-finite numbers are left out, as is any name the root
+  already has. A callback that throws adds nothing.
 - `wikilink`: opt-in renderer for core wikilink nodes and marks.
 
 Override, wikilink and inline object callbacks return trusted HTML: the renderer
