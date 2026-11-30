@@ -151,7 +151,9 @@ How blocks are matched, so that a move never shows as a remove plus an add:
    after a fixed amount of work (20 million pairs looked at and words
    compared), and blocks not reached by then show as removed and added.
 3. A block with an id never pairs with one without, so a block that gains or
-   changes its id shows as removed and added.
+   changes its id shows as removed and added. A block that repeats an id
+   already taken on its side counts as one without (rule 2), so it can pair
+   with a block without an id and show as changed.
 4. Of the pairs, the longest run that keeps its order stays in place; the
    others are moved. Nested blocks (`blocks`, `children`, `items`) are
    compared by position inside their block, as field changes.

@@ -30,7 +30,8 @@ function wordBag(block) {
  * 2. The rest without such an id, in order: first the first unpaired block
  *    equal to it, then the most similar unpaired block of its type (a bag Dice
  *    score of at least 0.5 on their words), until MAX_SIMILARITY_WORK is spent.
- * A block with an id never pairs with a block without one.
+ * A block with an id never pairs with a block without one; a block repeating an
+ * id already taken on its side is in the rest, so it can pair with one without.
  * `stats`, when given, is filled with { canon, work, stopped }: the canon calls of the
  * equality step, the similarity work spent, and whether it stopped at the cap.
  */
