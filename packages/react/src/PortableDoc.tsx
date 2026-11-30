@@ -18,8 +18,8 @@
 // (`escapeHtml`/`escapeAttr`/`safeUrl`), the same security posture as Phoenix.
 //
 // CONTEXT-FREE by design: no hooks, no `createContext`, no client-only APIs — so
-// it ships from BOTH the client entry (`index.ts`) and the RSC-safe entry
-// (`server.ts`) and drops into a Server Component untouched (charter D2/D3).
+// the one entry (`index.ts`) is RSC-safe and drops into a Server Component
+// untouched (charter D2/D3).
 
 import {
   type Block,
@@ -73,7 +73,7 @@ export interface PortableDocProps {
  * wrapped in the canonical `.bp-paper-surface` container. Drop this into a
  * Next/Astro surface where you want the same output the Phoenix `/papers` reader
  * produces. Ship `@portable-doc/react/paper-surface.css` (or your own copy of
- * `api/assets/paper-surface/paper-surface.css`) to skin it.
+ * it) to skin it.
  */
 export function PortableDoc({ value, className, ...options }: PortableDocProps) {
   const cls = className ? `bp-paper-surface ${className}` : 'bp-paper-surface'
