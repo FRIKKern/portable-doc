@@ -110,23 +110,33 @@ export const attr = (node, name) => str(node.tok.attrGet?.(name));
 
 // A character reference, as markdown-it matches one (lib/common/utils.mjs).
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
+// A <br>, or a block tag opening or closing: the words on each side of it are apart.
+const GAP = /^<\/?(?:br|p|div|li|dd|dt|td|th|tr|h[1-6]|ul|ol|table|blockquote|pre|section|article|header|footer)(?=[\s/>])/;
 
 /**
  * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
- * decoded. A backslash in HTML is literal, so Markdown's backslash escapes stay as typed. Linear.
+ * decoded. A backslash in HTML is literal, so Markdown's backslash escapes stay as typed. A <br>
+ * or a block tag leaves a space between the words on each side, so they never glue. Linear.
  */
 export function visibleText(html) {
   const s = str(html);
   const lower = s.toLowerCase();
   let out = '';
+  let gap = false; // a <br> or block tag since the last text
+  const put = (chunk) => {
+    if (chunk === '') return;
+    if (gap && out !== '' && !/\s/.test(out.at(-1)) && !/\s/.test(chunk[0])) out += ' ';
+    gap = false;
+    out += chunk;
+  };
   let i = 0;
   while (i < s.length) {
     const lt = s.indexOf('<', i);
     if (lt === -1) {
-      out += s.slice(i);
+      put(s.slice(i));
       break;
     }
-    out += s.slice(i, lt);
+    put(s.slice(i, lt));
     if (lower.startsWith('<!--', lt)) {
       const end = s.indexOf('-->', lt + 4);
       if (end === -1) break;
@@ -135,7 +145,7 @@ export function visibleText(html) {
     }
     const gt = s.indexOf('>', lt + 1);
     if (gt === -1) {
-      out += s.slice(lt);
+      put(s.slice(lt));
       break;
     }
     const hidden = /^<(script|style)[\s/>]/.exec(lower.slice(lt, lt + 8));
@@ -146,6 +156,7 @@ export function visibleText(html) {
       i = end + 1;
       continue;
     }
+    if (GAP.test(lower.slice(lt, lt + 14))) gap = true;
     i = gt + 1;
   }
   return out.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));

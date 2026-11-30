@@ -200,6 +200,16 @@ test('an HTML block\'s line wraps import as spaces, not hard breaks', () => {
   assert.deepEqual(fromMarkdown('<div>\none\ntwo\n</div>'), [{ type: 'paragraph', content: [t('one two')] }]);
 });
 
+test('an HTML block\'s <br> and block tags keep its words apart', () => {
+  assert.deepEqual(fromMarkdown('<div>one<br>two</div>\n\n<p>a</p><p>b</p>'), [
+    { type: 'paragraph', content: [t('one two')] },
+    { type: 'paragraph', content: [t('a b')] },
+  ]);
+  assert.deepEqual(fromMarkdown('<table><tr><td>x</td><td>y</td></tr></table>'), [{ type: 'paragraph', content: [t('x y')] }]);
+  // An inline tag joins nothing: its words stay as typed.
+  assert.deepEqual(fromMarkdown('<div>a<b>c</b>d</div>'), [{ type: 'paragraph', content: [t('acd')] }]);
+});
+
 test('raw HTML keeps its backslashes and decodes only its entities', () => {
   assert.deepEqual(fromMarkdown('<div>a\\_b &amp; c</div>'), [{ type: 'paragraph', content: [t('a\\_b & c')] }]);
 });
