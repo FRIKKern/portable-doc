@@ -10,6 +10,8 @@ import { FORMATS, MODES, renderLocal } from './local.js';
 
 export const MAX_OPS = 100;
 const MAX_PATH = 10_000;
+// An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
+const clip = (text) => text.slice(0, text.length > 100 && /[\ud800-\udbff]/.test(text[99]) && /[\udc00-\udfff]/.test(text[100]) ? 99 : 100);
 
 const DOC = { description: 'A PortableDoc: an object with a blocks array, or a blocks array', type: ['object', 'array'] };
 // Nothing is stored: every tool returns a new value. Only render reaches out, to BARKPARK_URL for html.
@@ -101,7 +103,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 function checkArgs(tool, args) {
   const { properties, required } = tool.inputSchema;
   for (const key of required) if (!Object.hasOwn(args, key)) throw bad(`${tool.name} needs ${key}`);
-  for (const key of Object.keys(args)) if (!Object.hasOwn(properties, key)) throw bad(`${tool.name} takes no argument ${JSON.stringify(key.slice(0, 100))}; it takes ${Object.keys(properties).join(', ')}`);
+  for (const key of Object.keys(args)) if (!Object.hasOwn(properties, key)) throw bad(`${tool.name} takes no argument ${JSON.stringify(clip(key))}; it takes ${Object.keys(properties).join(', ')}`);
   const size = measure(args);
   if (size.over === 'nodes') throw bad(`arguments hold more than ${MAX_NODES} JSON values`);
   return size;
@@ -188,7 +190,7 @@ export function handlers(config) {
       if (Object.hasOwn(args, 'type') && typeof args.type !== 'string') throw bad('type must be a string');
       if (catalog.error) return result({ error: catalog.error }, true, 'blocks');
       if (!Object.hasOwn(args, 'type')) return result(listBlocks(catalog), false, 'blocks');
-      if (!hasType(catalog, args.type)) throw bad(`no block type ${JSON.stringify(args.type.slice(0, 100))}; call blocks with no argument for the list`);
+      if (!hasType(catalog, args.type)) throw bad(`no block type ${JSON.stringify(clip(args.type))}; call blocks with no argument for the list`);
       return result(blockDetail(catalog, args.type), false, 'blocks');
     },
   };
@@ -196,7 +198,7 @@ export function handlers(config) {
 
 export async function callTool(config, name, args) {
   const tool = TOOLS.find((t) => t.name === name);
-  if (!tool) throw new McpError(ErrorCode.InvalidParams, `no tool ${JSON.stringify(String(name).slice(0, 100))}; tools: ${TOOLS.map((t) => t.name).join(', ')}`);
+  if (!tool) throw new McpError(ErrorCode.InvalidParams, `no tool ${JSON.stringify(clip(String(name)))}; tools: ${TOOLS.map((t) => t.name).join(', ')}`);
   const given = args ?? {};
   const size = checkArgs(tool, given);
   return handlers(config)[name](given, size);

@@ -206,6 +206,15 @@ describe('over stdio with the SDK client', () => {
     assert.equal((await call(client, 'explain', { errors: Array(1000).fill({ code: 'too_deep', path: '' }) })).structuredContent.explanations.length, 1000);
     await protocolError(call(client, 'explain', { errors: [], doc: 'x' }), /doc must be an object/);
     await protocolError(call(client, 'nope', {}), /no tool "nope"; tools: validate, explain, apply_ops, render, blocks/);
+    const emoji = `${'a'.repeat(99)}😀 more`;
+    for (const [name, args, lead] of [['blocks', { type: emoji }, 'no block type'], ['render', { ...ARGS.render, [emoji]: 1 }, 'render takes no argument'], [emoji, {}, 'no tool']]) {
+      await assert.rejects(call(client, name, args), (e) => {
+        assert.equal(e.code, ErrorCode.InvalidParams, e.message);
+        assert.ok(e.message.includes(`${lead} "${'a'.repeat(99)}"`), e.message);
+        assert.ok(e.message.isWellFormed(), e.message);
+        return true;
+      });
+    }
     await assert.rejects(client.request({ method: 'tools/call', params: { name: 'validate', arguments: [] } }, CallToolResultSchema, REQUEST), (e) => {
       assert.equal(e.code, ErrorCode.InvalidParams);
       assert.match(e.message, /"arguments"/);
