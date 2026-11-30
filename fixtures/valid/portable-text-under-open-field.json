@@ -1,0 +1,13 @@
+{
+  "blocks": [
+    {
+      "id": "a",
+      "type": "paragraph",
+      "text": "Portable Text under an extra key is not checked: the field is open.",
+      "audit": {
+        "_type": "block",
+        "children": []
+      }
+    }
+  ]
+}
