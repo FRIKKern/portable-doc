@@ -87,6 +87,8 @@ function sheetMerges(merges: unknown): Span[] {
       m[1] >= 0 &&
       m[2] >= 1 &&
       m[3] >= 1 &&
+      // A 1x1 merge merges nothing; kept, it would reset an earlier real merge's anchor.
+      m[2] * m[3] > 1 &&
       m[2] * m[3] <= MERGE_AREA_CAP,
   )
 }
