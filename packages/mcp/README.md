@@ -68,7 +68,7 @@ A stdio MCP client starts it the same way. Run the client from the checkout root
 }
 ```
 
-Set `BARKPARK_URL` to send `format: html` to Barkpark's reader instead (`markdown` and `text` stay local):
+Set `BARKPARK_URL` to send `format: html` to Barkpark's reader instead (`markdown` and `text` stay local). The reader takes at most 2 MiB (`MAX_BODY_BYTES`), so a remote render refuses a doc over 2 MiB as JSON before it sends anything; `markdown`, `text` and local html have no such cap:
 
 ```sh
 BARKPARK_URL=https://barkpark.example BARKPARK_TOKEN=<ingest token> node packages/mcp/bin/portable-doc-mcp.mjs
