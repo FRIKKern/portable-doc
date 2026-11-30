@@ -155,7 +155,8 @@ function image(b, ctx) {
   const url = safeUrl(src);
   const alt = ctx.text(str(b.alt), { oneLine: true });
   if (ctx.md) return url === null ? ctx.start(alt) : `![${alt}](${ctx.url(url)})`;
-  return [alt ? `Image: ${alt}` : 'Image', url && `(${url})`].filter(Boolean).join(' ');
+  // Like a link, an address already shown as the alt is not written twice.
+  return [alt ? `Image: ${alt}` : 'Image', url && url !== alt && `(${url})`].filter(Boolean).join(' ');
 }
 
 function caption(b, ctx) {

@@ -173,6 +173,12 @@ test('a link with a disallowed scheme renders as its text only', () => {
   assert.equal(toMarkdown([{ type: 'image', src: 'javascript:x', alt: 'Cover' }]), 'Cover\n');
 });
 
+test('plain text writes an image address once when the alt is that address', () => {
+  const src = 'https://e.example/a.png';
+  assert.equal(toPlainText([{ type: 'image', src, alt: src }]), `Image: ${src}\n`);
+  assert.equal(toPlainText([{ type: 'image', src, alt: 'Cover' }]), `Image: Cover (${src})\n`);
+});
+
 test('an entity in a link or image URL stays literal, so /&#47;host never becomes //host', () => {
   const doc = [{ type: 'paragraph', content: [text('x', [{ type: 'link', href: '/&#47;evil.example/p?a=1&b=2' }])] }];
   assert.equal(toMarkdown(doc), '[x](/\\&#47;evil.example/p?a=1\\&b=2)\n');
