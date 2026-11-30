@@ -235,6 +235,37 @@ function blockPage(type, definition, spellings, golden, reports, stamp) {
   return page(type, stamp, body, { base: '../', htmlAttrs: ' data-theme="light"', head: '<link rel="stylesheet" href="../css/paper-surface.css"><link rel="stylesheet" href="../css/code-tokens.css">' });
 }
 
+// One cell per type and renderer: the report's status; a type with a golden but no row is missing, one with no golden unchecked.
+const statuses = ['pass', 'fail', 'missing', 'unchecked'];
+const conformanceStatus = (report, entry) => (entry.golden ? report.rows.find((row) => row.type === entry.type)?.status ?? 'missing' : 'unchecked');
+const conformanceCss = `<style>
+  .conf { border-collapse: collapse; font-size: .9rem; } .conf th, .conf td { padding: 4px 10px; border: 1px solid #d5e0dd; text-align: left; white-space: nowrap; }
+  .conf td a { color: inherit; display: block; text-decoration: none; } .conf td a:hover { text-decoration: underline; } .conf-wrap { overflow: auto; }
+  .s-pass { background: #d7f0e6; color: #0b5a45; } .s-fail { background: #fbe0dd; color: #8a1f14; font-weight: 700; }
+  .s-missing { background: #fdf0cf; color: #6b4a00; font-weight: 700; } .s-unchecked { background: #e9eeed; color: #40524d; }
+  @media (prefers-color-scheme: dark) { .conf th, .conf td { border-color: #38534c; } .s-pass { background: #133b30; color: #a6ecd3; } .s-fail { background: #4a1b17; color: #ffc2ba; } .s-missing { background: #43350f; color: #f7dc92; } .s-unchecked { background: #24302d; color: #c3d2ce; } }
+</style>`;
+
+function conformancePage(pages, reports, stamp) {
+  const cell = (status, content) => `<td class="s-${status}" data-status="${status}">${content}</td>`;
+  const counts = reports.map((report) => {
+    const tally = Object.fromEntries(statuses.map((status) => [status, 0]));
+    for (const entry of pages) tally[conformanceStatus(report, entry)] += 1;
+    return `<tr data-renderer="${escapeHtml(report.renderer)}"><th scope="row">${escapeHtml(report.renderer)}${report.reference ? ' (reference)' : ''}</th><td>${escapeHtml(report.compare)}</td>${statuses.map((status) => cell(status, `${tally[status]} ${status}`)).join('')}</tr>`;
+  }).join('');
+  const head = reports.map((report) => `<th scope="col" data-renderer="${escapeHtml(report.renderer)}">${escapeHtml(report.renderer)}${report.reference ? ' (reference)' : ''}</th>`).join('');
+  const rows = pages.map((entry) => {
+    const href = `blocks/${escapeHtml(entry.type)}.html`;
+    const cells = reports.map((report) => {
+      const status = conformanceStatus(report, entry);
+      return cell(status, `<a href="${href}">${status}</a>`);
+    }).join('');
+    return `<tr data-type="${escapeHtml(entry.type)}"><th scope="row"><a href="${href}">${escapeHtml(entry.type)}</a></th>${cells}</tr>`;
+  }).join('');
+  const body = `<h1>Conformance</h1><p class="lede">Every block type against every renderer, from <code>conformance/</code>. Each cell links to the type's page.</p><p class="stamp">Pack stamp <code>${stamp}</code></p><h2>Per renderer</h2><div class="conf-wrap"><table class="conf conf-counts"><thead><tr><th scope="col">Renderer</th><th scope="col">Compared by</th>${statuses.map((status) => `<th scope="col">${status}</th>`).join('')}</tr></thead><tbody>${counts}</tbody></table></div><h2>By block type</h2><div class="conf-wrap"><table class="conf conf-grid"><thead><tr><th scope="col">Type</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return page('Conformance', stamp, body, { head: conformanceCss });
+}
+
 function writeBlockPages(staging, stamp) {
   const { blocks, aliases } = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'blocks.schema.json'), 'utf8')).definitions;
   const types = Object.keys(blocks).sort();
@@ -259,7 +290,8 @@ function writeBlockPages(staging, stamp) {
     const inTier = pages.filter((entry) => (entry.tier ?? 'none') === tier);
     return `<h3>${escapeHtml(tier)} (${inTier.length})</h3><ul class="names">${inTier.map((entry) => `<li><a href="blocks/${entry.type}.html">${escapeHtml(entry.type)}</a></li>`).join('')}</ul>`;
   }).join('');
-  return { pages, css, section: `<h2 id="blocks">Block types</h2><p>${pages.length} types, one page each, from <code>spec/blocks.schema.json</code>, the goldens and the conformance reports.</p>${cards}` };
+  fs.writeFileSync(path.join(staging, 'conformance.html'), conformancePage(pages, reports, stamp));
+  return { pages, css, section: `<h2 id="blocks">Block types</h2><p>${pages.length} types, one page each, from <code>spec/blocks.schema.json</code>, the goldens and the conformance reports.</p><p><a href="conformance.html">Conformance of every renderer</a>: all types and renderers in one table.</p>${cards}` };
 }
 
 export function generateDocsSite(output = defaultOutput) {
