@@ -111,7 +111,14 @@ export const attr = (node, name) => str(node.tok.attrGet?.(name));
 // A character reference, as markdown-it matches one (lib/common/utils.mjs).
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
 // A <br>, or a block tag opening or closing: the words on each side of it are apart.
-const GAP = /^<\/?(?:br|p|div|li|dd|dt|td|th|tr|h[1-6]|ul|ol|table|blockquote|pre|section|article|header|footer)(?=[\s/>])/;
+// The block tags are CommonMark's HTML-block names (spec 4.6, kinds 1 and 6).
+const GAP = new RegExp(`^</?(?:br|pre|${[
+  'address', 'article', 'aside', 'base', 'basefont', 'blockquote', 'body', 'caption', 'center', 'col', 'colgroup',
+  'dd', 'details', 'dialog', 'dir', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'frame',
+  'frameset', 'h[1-6]', 'head', 'header', 'hr', 'html', 'iframe', 'legend', 'li', 'link', 'main', 'menu', 'menuitem',
+  'meta', 'nav', 'noframes', 'ol', 'optgroup', 'option', 'p', 'param', 'search', 'section', 'summary', 'table',
+  'tbody', 'td', 'tfoot', 'th', 'thead', 'title', 'tr', 'track', 'ul',
+].join('|')})(?=[\\s/>])`);
 
 /**
  * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
