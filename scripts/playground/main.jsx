@@ -85,7 +85,13 @@ function App({ examples, initial }) {
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
 
   useEffect(() => {
-    const onHash = () => take('link', location.hash).then((entered) => entered && setExampleId(''));
+    // A link the page itself just set (share's location.hash fallback) keeps its box.
+    const onHash = () =>
+      take('link', location.hash).then((entered) => {
+        if (!entered) return;
+        setExampleId('');
+        setLink((shown) => (shown === location.href ? shown : ''));
+      });
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
