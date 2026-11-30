@@ -239,6 +239,23 @@ test('render -o refuses a hard link to the input and leaves the input as it was'
   assert.deepEqual(fs.readFileSync(file), before);
 });
 
+test('render and import exit 2 and say "cannot write" when -o is a folder; import --json gives error kind write', async () => {
+  const doc = write('unwritable.json', [{ type: 'paragraph', text: 'Hi' }]);
+  const md = write('unwritable.md', 'Hi\n');
+  const folder = fs.mkdtempSync(path.join(tmp, 'out-'));
+  for (const args of [['render', doc, '-o', folder], ['import', md, '-o', folder]]) {
+    const r = await call(args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.equal(r.stdout, '', args.join(' '));
+    assert.match(r.stderr, /: cannot write: /, args.join(' '));
+  }
+  const json = await call(['import', md, '-o', folder, '--json']);
+  assert.equal(json.status, 2);
+  const result = JSON.parse(json.stdout);
+  assert.deepEqual([result.ok, result.error.kind], [false, 'write']);
+  assert.match(result.error.message, /^cannot write: /);
+});
+
 test('--json results parse, and explain adds the rule each error breaks', async () => {
   const file = write('broken.json', broken.doc);
   const v = JSON.parse(run(['validate', '--json', file, valid[0]]).stdout);
