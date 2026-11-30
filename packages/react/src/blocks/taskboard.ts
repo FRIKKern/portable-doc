@@ -170,7 +170,9 @@ function phaseHtml(name: string | null, rows: Block[], ctx: RenderCtx): string {
 }
 
 const tasks: Emit = (b, ctx) => {
-  const rows = asList<Block>(b.snapshot)
+  // A non-object row (null, a number) reads as {}, as the task board reads it, so one bad row
+  // cannot throw the whole render; roadmap's unplaced fallback lists its rows through here too.
+  const rows = asList<unknown>(b.snapshot).map((r) => (isMap(r) ? r : {}) as Block)
   if (rows.length === 0) return `<div class="bp-tasks bp-tasks--empty">${escapeHtml(ctx.t('No tasks yet.'))}</div>`
   const title = str(b.title).trim()
   const titleHtml = title === '' ? '' : `<div class="bp-tasks__title">${escapeHtml(title)}</div>`
