@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 373 changes · The writer-registry test pins currentNames with the reason NOT_A_WRITER gives it
+- **Today** · 374 changes · An unplaced roadmap calls the tasks emitter as the Emit it is, so the React package type-checks
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
