@@ -10,6 +10,7 @@ export const summary = 'check docs against the PortableDoc schema';
 export const usage = `Usage: portable-doc validate [file...] [--json]
 
 Prints one line per error: "file: code at /path: message".
+Past 1,000 errors in a doc the rest are counted, not listed: "file: N more errors, not listed".
   --json   print the results as JSON
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON.`;
 
