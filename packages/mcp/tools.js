@@ -80,7 +80,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 function checkArgs(tool, args) {
   const { properties, required } = tool.inputSchema;
   for (const key of required) if (!Object.hasOwn(args, key)) throw bad(`${tool.name} needs ${key}`);
-  for (const key of Object.keys(args)) if (!Object.hasOwn(properties, key)) throw bad(`${tool.name} takes no argument ${JSON.stringify(key.slice(0, 100))}`);
+  for (const key of Object.keys(args)) if (!Object.hasOwn(properties, key)) throw bad(`${tool.name} takes no argument ${JSON.stringify(key.slice(0, 100))}; it takes ${Object.keys(properties).join(', ')}`);
   const size = measure(args);
   if (size.over === 'nodes') throw bad(`arguments hold more than ${MAX_NODES} JSON values`);
   return size;

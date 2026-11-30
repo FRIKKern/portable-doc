@@ -157,6 +157,7 @@ describe('over stdio with the SDK client', () => {
       await protocolError(call(client, name, {}), new RegExp(`${name} needs (doc|errors)`));
       await protocolError(call(client, name, { ...args, extra: 1 }), /takes no argument "extra"/);
     }
+    await protocolError(call(client, 'render', { ...ARGS.render, fmt: 'html' }), /render takes no argument "fmt"; it takes doc, format$/);
     for (const doc of ['x', 5, null, true]) {
       for (const name of ['apply_ops', 'render']) await protocolError(call(client, name, { ...ARGS[name], doc }), /doc must be an object with a blocks array/);
       const checked = (await call(client, 'validate', { doc })).structuredContent;
