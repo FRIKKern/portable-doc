@@ -298,7 +298,8 @@ export function generateDocsSite(output = defaultOutput) {
 
 export function main(argv = process.argv.slice(2)) {
   try {
-    const { values } = parseArgs({ args: argv, options: { out: { type: 'string' }, help: { type: 'boolean', short: 'h' } }, strict: true, allowPositionals: false });
+    const { values, tokens } = parseArgs({ args: argv, options: { out: { type: 'string' }, help: { type: 'boolean', short: 'h' } }, strict: true, allowPositionals: false, tokens: true });
+    if (tokens.filter((token) => token.kind === 'option' && token.name === 'out').length > 1) throw new Error('--out given more than once');
     if (values.help) {
       console.log('usage: docs:site [--out <dir>]  (default dist/docs-site)');
       return 0;

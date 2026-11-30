@@ -237,6 +237,14 @@ test('the command line takes --out=<dir> and refuses unknown flags in one line',
     assert.equal(refused.stdout, '');
     assert.match(refused.stderr, /^docs:site: [^\n]+\n$/);
   }
+  const first = path.join(tmp, 'cli-twice-a');
+  const second = path.join(tmp, 'cli-twice-b');
+  const twice = spawnSync(process.execPath, [script, '--out', first, '--out', second], { encoding: 'utf8' });
+  assert.equal(twice.status, 1, twice.stderr);
+  assert.equal(twice.stdout, '');
+  assert.match(twice.stderr, /^docs:site: [^\n]*--out[^\n]*\n$/);
+  assert.ok(!fs.existsSync(first));
+  assert.ok(!fs.existsSync(second));
   for (const flag of ['--help', '-h']) {
     const help = spawnSync(process.execPath, [script, flag], { encoding: 'utf8' });
     assert.equal(help.status, 0, flag);
