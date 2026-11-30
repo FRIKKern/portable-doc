@@ -129,7 +129,8 @@ function App({ examples, initial }) {
     setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${long}`);
   };
   const copyHtml = async () => {
-    setStatus((await copyText(view.html)) ? `Copied ${view.html.length} characters of HTML.` : 'The browser refused to copy.');
+    const from = view.stale ? ' of the last good render' : '';
+    setStatus((await copyText(view.html)) ? `Copied ${view.html.length} characters of HTML${from}.` : 'The browser refused to copy.');
   };
   const onKeyDown = (event) => {
     if (event.key === 'Escape') {
