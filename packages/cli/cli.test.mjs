@@ -66,6 +66,9 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
     assert.match(empty.stderr, /^<stdin>: bad JSON at line \d+, column \d+: the input is empty$/m);
   }
   assert.equal((await call(['validate', path.join(tmp, 'missing.json')])).status, 2);
+  const folder = await call(['validate', tmp]);
+  assert.equal(folder.status, 2);
+  assert.match(folder.stderr, /: is a folder, not a file$/m);
   for (const args of [['frobnicate'], ['validate', '--strict', '-'], ['render', '--format', 'pdf', '-']]) {
     const r = await call(args, '[]');
     assert.equal(r.status, 2, args.join(' '));

@@ -45,6 +45,10 @@ export function parseArgs(flags, args) {
   return { files, opts };
 }
 
+// The engine's text for a read that failed, in plain words where one is known.
+const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied' };
+export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? READ_WORDS[error.code] : shown(error?.message));
+
 /** Read one input: { name, text } or { name, failure: { kind: 'read', message } }. */
 export async function read(file, io) {
   const name = file === '-' ? '<stdin>' : shown(file);
@@ -52,7 +56,7 @@ export async function read(file, io) {
     const text = file === '-' ? await io.readStdin() : fs.readFileSync(file, 'utf8');
     return { name, text: text.replace(/^﻿/, '') };
   } catch (error) {
-    return { name, failure: { kind: 'read', message: error.code === 'ENOENT' ? 'no such file' : shown(error.message) } };
+    return { name, failure: { kind: 'read', message: readWords(error) } };
   }
 }
 

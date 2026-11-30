@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { asDoc, diffDocs } from '../diff-core.js';
 import { parseJson } from '../json.js';
+import { readWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 4;
@@ -58,7 +59,7 @@ async function load(file, io, git) {
   try {
     text = file === '-' ? await io.readStdin() : fs.readFileSync(file, 'utf8');
   } catch (error) {
-    return { error: error.code === 'ENOENT' ? 'no such file' : shown(error.message) };
+    return { error: readWords(error) };
   }
   const parsed = parseJson(text.replace(/^﻿/, ''));
   if (!parsed.ok) return { error: `bad JSON${parsed.line ? ` at line ${parsed.line}, column ${parsed.column}` : ''}: ${shown(parsed.message)}` };
