@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -473,5 +473,29 @@ describe('raw stdio: lines that are not MCP still get an answer', () => {
     assert.match((await reply(sized(1))).error.message, new RegExp(`the limit is ${MAX_MESSAGE_BYTES}`));
     const ok = await reply('{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"validate","arguments":{"doc":{"blocks":[]}}}}\n');
     assert.deepEqual(ok.result.structuredContent, { ok: true });
+  });
+});
+
+describe('the bin run in a terminal', () => {
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { input: '', encoding: 'utf8', timeout: HANG_MS });
+
+  test('--help prints usage, the five tools and the env vars, and exits 0', () => {
+    const { status, stdout } = run('--help');
+    assert.equal(status, 0);
+    assert.match(stdout, /^Usage: portable-doc-mcp/m);
+    for (const word of ['validate', 'explain', 'apply_ops', 'render', 'blocks', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
+  });
+
+  test('--version prints the package version and exits 0', () => {
+    const { status, stdout } = run('--version');
+    assert.equal(status, 0);
+    assert.equal(stdout, `${JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version}\n`);
+  });
+
+  test('any other argument is refused with exit 2', () => {
+    const { status, stdout, stderr } = run('--nope');
+    assert.equal(status, 2);
+    assert.equal(stdout, '');
+    assert.match(stderr, /takes no arguments/);
   });
 });

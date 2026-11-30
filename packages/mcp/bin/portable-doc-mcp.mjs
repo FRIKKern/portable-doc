@@ -1,7 +1,41 @@
 #!/usr/bin/env node
-import { createServer } from '../index.js';
-import { BoundedStdioTransport } from '../stdio.js';
+import fs from 'node:fs';
 
+const HELP = `portable-doc-mcp: a Model Context Protocol server for PortableDoc, over stdio.
+
+Usage: portable-doc-mcp [--help | --version]
+
+Run with no arguments from an MCP client; it reads JSON-RPC on stdin and answers on stdout.
+
+Tools:
+  validate   check a doc against the spec
+  explain    turn validate errors into plain words
+  apply_ops  apply a batch of edit ops, all or nothing
+  render     render a doc as html, markdown or text
+  blocks     list the block types, or describe one
+
+Environment:
+  BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
+  BARKPARK_TOKEN       token for the reader's render request
+  BARKPARK_TIMEOUT_MS  bound on a remote render, 1 to 60000 ms (default 10000)
+`;
+
+const args = process.argv.slice(2);
+if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+  process.stdout.write(HELP);
+  process.exit(0);
+}
+if (args.length === 1 && args[0] === '--version') {
+  process.stdout.write(`${JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}\n`);
+  process.exit(0);
+}
+if (args.length > 0) {
+  process.stderr.write(`portable-doc-mcp: takes no arguments, got ${JSON.stringify(args.join(' '))}; see --help\n`);
+  process.exit(2);
+}
+
+const { createServer } = await import('../index.js');
+const { BoundedStdioTransport } = await import('../stdio.js');
 const server = createServer();
 server.onerror = (error) => process.stderr.write(`portable-doc-mcp: ${error.message}\n`);
 await server.connect(new BoundedStdioTransport());
