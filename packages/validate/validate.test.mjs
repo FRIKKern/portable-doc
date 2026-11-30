@@ -538,3 +538,17 @@ test('a hole in a sparse blocks or children array is refused like the null JSON 
   const list = { type: 'bulletList', items: [{ text: 'i', children: new Array(1) }] };
   assert.deepEqual(codesAt(validate({ blocks: [list] })), [['block_not_object', '/blocks/0/items/0/children/0']]);
 });
+
+test('a not_a_doc message ends with what it got: the value shown, or none', () => {
+  const message = (doc) => {
+    const { ok, errors } = validate(doc);
+    assert.equal(ok, false);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, 'not_a_doc');
+    return errors[0].message;
+  };
+  assert.match(message('x'), / got "x"$/);
+  assert.match(message(undefined), / got none$/);
+  assert.match(message({}), / got none$/);
+  assert.match(message({ blocks: {} }), / got an object$/);
+});
