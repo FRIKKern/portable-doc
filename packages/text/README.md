@@ -208,8 +208,11 @@ Where it differs from Barkpark, on purpose:
 - Raw HTML keeps its visible text; tags, comments, scripts and styles go.
   Character references in it decode, but a backslash stays as typed: HTML
   has no backslash escapes. An inline `<br>`, `<br/>` or `<br />` is a hard
-  break (`"\n"`), so `foo<br>bar` reads as two lines; an HTML block's line
-  wraps are spaces, as soft breaks are. An
+  break (`"\n"`), so `foo<br>bar` reads as two lines; so is a `<br>` with
+  attributes (`<br class="x">`) and `</br>`, which browsers read as `<br>`.
+  An HTML block's line wraps are spaces, as soft breaks are, and its `<br>`
+  and block tags (`div`, `p`, `li`, `td`, ...) leave a space between the
+  words on each side, so `<div>foo</div><div>bar</div>` reads `foo bar`. An
   inline `<script>` or `<style>` opened in a link's label or in a mark
   (emphasis, strong, strikethrough) and not closed there ends with it; a link
   or mark inside a script or style goes with it, whole. Text kept as text
