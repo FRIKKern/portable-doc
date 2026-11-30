@@ -252,6 +252,25 @@ test('a renderer that throws is named by the path as given, as read and JSON pro
   }
 });
 
+test('a refresh whose renderer stops loading names the file as given, as other problems do', async () => {
+  const file = docFile(heading('Unbuilt'));
+  const missing = 'html needs @portable-doc/react built; run "npm run react:build" in the repo';
+  let calls = 0;
+  const renderHtml = async () => (calls++ ? { missing } : { html: '<p>Rendered.</p>' });
+  let changed;
+  const watch = (_folder, onChange) => ((changed = onChange), Object.assign(new EventEmitter(), { close() {} }));
+  const session = await startPreview({ ...fakes, renderHtml, file, port: 0, watch });
+  try {
+    const { event } = await nextEvent(session.url, 'reload');
+    changed('change', path.basename(file));
+    await event;
+    const html = await page(session.url);
+    assert.ok(html.includes(`<p>${file}: html needs @portable-doc/react built;`), html);
+  } finally {
+    await session.close();
+  }
+});
+
 test("the page's CSP forbids framing it: frame-ancestors 'none'", async () => {
   const session = await startPreview({ ...fakes, file: docFile(heading('Framed')), port: 0 });
   try {

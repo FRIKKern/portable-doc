@@ -132,7 +132,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
           try {
             const r = await renderHtml(input.doc);
             if (r.html) state.body = r.html;
-            else problems.push([r.missing]);
+            else problems.push([`${input.name}: ${r.missing}`]);
           } catch (error) {
             problems.push([`${input.name}: the renderer failed: ${shown(error?.message ?? error)}`]);
           }
