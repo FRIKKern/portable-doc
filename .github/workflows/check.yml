@@ -1,0 +1,26 @@
+# Runs the suite (npm run check) on every push to main and on every pull request.
+# Read-only: it installs, builds and tests in the runner, and never writes, pushes or publishes.
+# The housekeeping job commits with [skip ci] and GITHUB_TOKEN, so its refresh commits start no run here.
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # Full history: check-docs compares the README timeline block with origin/main at the merge base.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run check
