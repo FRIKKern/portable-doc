@@ -14,7 +14,7 @@ the file changes. A broken doc shows explain's words above the last version that
   --port <n>   the port (default 4317, or any free one when that is taken; 0 picks one)
   --open       open the page in the system browser
 Runs until Ctrl-C, which waits up to PORTABLE_DOC_CLOSE_GRACE_MS (default 1000) for each tab to take its end.
-Exit: 0 stopped, 2 usage error, bad PORTABLE_DOC_CLOSE_GRACE_MS, unreadable file, a folder that cannot be watched, port in use, or @portable-doc/react not built.`;
+Exit: 0 stopped, 130 in a shell when a second Ctrl-C cuts the stop short, 2 usage error, bad PORTABLE_DOC_CLOSE_GRACE_MS, unreadable file, a folder that cannot be watched, port in use, or @portable-doc/react not built.`;
 
 const flags = { '--port': 'port=', '--open': 'open' };
 
