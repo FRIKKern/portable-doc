@@ -27,7 +27,13 @@ export function refusedWhen(code) {
 export const shown = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const clip = (s) => (s.length > 60 ? `${s.slice(0, 60)}…` : s);
+/** `s` cut to `max` UTF-16 units plus `…`, backing off one unit rather than
+ * splitting a surrogate pair, so the cut never leaves half an emoji. */
+export function clip(s, max = 60) {
+  if (s.length <= max) return s;
+  const split = /[\ud800-\udbff]/.test(s[max - 1]) && /[\udc00-\udfff]/.test(s[max]);
+  return `${s.slice(0, split ? max - 1 : max)}…`;
+}
 
 /** The innermost typed block on a JSON pointer, in words (`the heading block
  * at /blocks/2`), or '' when there is none. `show` makes doc text printable. */

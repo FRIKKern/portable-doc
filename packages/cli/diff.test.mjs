@@ -51,6 +51,12 @@ test('field changes, marks in inline content, removed blocks and envelope keys e
   assert.deepEqual(r.stdout.split('\n').slice(1, -1), ['~ doc: title: Old → New', '~ heading h: level: 2 → 3', '~ callout n: tone: info → warn', '~ paragraph q: content: Say it [-plainly-]{+**plainly**+}', '- paragraph gone at [3]']);
 });
 
+test('a long value is clipped on a whole character, never half an emoji', async () => {
+  const r = await call(['diff', write({ title: `${'a'.repeat(59)}😀 more`, blocks: [] }), write({ title: 'New', blocks: [] })]);
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.stdout.split('\n').slice(1, -1), [`~ doc: title: ${'a'.repeat(59)}… → New`]);
+});
+
 test('--json parses, is the same for docs whose keys are only reordered, and never carries color', async () => {
   const [a, b] = [write(before), write(afterDoc)];
   const r = await call(['diff', '--json', '--color', 'always', a, b]);

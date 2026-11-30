@@ -6,7 +6,7 @@ import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { asDoc, diffDocs } from '../diff-core.js';
 import { parseJson } from '../json.js';
 import { readUtf8, readWords } from '../shared.js';
-import { shown } from '../words.js';
+import { clip, shown } from '../words.js';
 
 export const order = 4;
 export const synopsis = '<a> <b>';
@@ -68,10 +68,9 @@ async function load(file, io, git) {
   return doc ? { doc } : { error: 'not a doc: give a blocks array or { "blocks": [...] }' };
 }
 
-const clip = (s) => (s.length > MAX_VALUE ? `${s.slice(0, MAX_VALUE)}…` : s);
 // A string prints bare unless it would read as another JSON value ("2", "true", ""), then quoted.
 const looksLikeJson = (s) => s === '' || parseJson(s).ok;
-const value = (v) => (v === undefined ? '(none)' : shown(clip(typeof v === 'string' && !looksLikeJson(v) ? v : JSON.stringify(v))));
+const value = (v) => (v === undefined ? '(none)' : shown(clip(typeof v === 'string' && !looksLikeJson(v) ? v : JSON.stringify(v), MAX_VALUE)));
 
 /** Long unchanged text keeps a few words next to each change. */
 function context(text, first, last) {
