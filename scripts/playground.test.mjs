@@ -466,6 +466,22 @@ test('Copy HTML on broken JSON copies the last good render and says so', async (
   await page.until(() => page.status() === `Copied ${good.length} characters of HTML of the last good render.`, () => `the stale wording, not "${page.status()}"`);
 });
 
+test('Share link on broken JSON names the line and column and says the link opens it as typed', async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const copied = [];
+  Object.defineProperty(page.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => void copied.push(text) } });
+  const broken = '{\n  "blocks": [\n    { "type": "x", }\n  ]\n}';
+  typeIn(page, broken);
+  await page.until(() => page.window.document.querySelector('.pg-stale'), () => 'the "last good render" note');
+  page.click('Share link');
+  await page.until(() => copied.length === 1, () => 'the link copied');
+  const url = copied[0];
+  assert.equal(await decodeShare(new URL(url).hash), broken, 'the link holds the text as typed');
+  const said = `Link copied: ${url.length} characters. The JSON does not parse (line 3, column 20: unexpected "}"); the link opens it as typed.`;
+  await page.until(() => page.status() === said, () => `"${said}", not "${page.status()}"`);
+  assert.equal(page.window.document.querySelector('[role="status"]').textContent, said, 'the role=status region says it');
+});
+
 test('every built-in example is under the cap', () => {
   for (const example of playgroundExamples()) assert.equal(waysIn.enter('example', example, '').entered, true, example.label);
 });
