@@ -339,7 +339,9 @@ Round-trip mode reads the Markdown back once per block and once for the whole.
 On the block goldens, round-trip costs tenths of a millisecond of CPU a block
 once warm, and about a millisecond on a cold first call; readable mode costs
 microseconds a block, so round-trip costs tens of times as much.
-`node packages/text/bench-round-trip.mjs` measures it on your machine.
+`node packages/text/bench-round-trip.mjs [runs]` measures it on your machine,
+taking the median of `runs` warm runs (default 7); anything but a positive whole
+number stops it with a usage line.
 
 The round-trip test checks this on every block type the schema names, with
 forms read from the schema and the goldens, not a hand list:
