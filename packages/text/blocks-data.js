@@ -15,12 +15,15 @@ function shown(v) {
   return typeof v === 'number' ? fmtNum(v) : '';
 }
 
-/** A number, or a string that is wholly a number; else null. */
+/** Mirrors React's dataviz range: 0, or a magnitude from 1e-100 to 1e100. */
+const drawable = (v) => v === 0 || (Math.abs(v) >= 1e-100 && Math.abs(v) <= 1e100);
+
+/** A drawable number, or a string that is wholly one; else null. */
 function numeric(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'number') return drawable(v) ? v : null;
   if (typeof v !== 'string' || !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(v.trim())) return null;
   const n = Number(v.trim());
-  return Number.isFinite(n) ? n : null;
+  return drawable(n) ? n : null;
 }
 
 const numbers = (v) => asList(v).map(numeric).filter((n) => n !== null);
