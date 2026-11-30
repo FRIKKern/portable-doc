@@ -23,6 +23,20 @@ MCP client ──stdio──► portable-doc-mcp
 
 Bad arguments are `InvalidParams` (-32602), and so are an unknown `format` or block `type`, and `tools/call` params that are not `{ name, arguments: {…} }`; `apply_ops` and `render` need a blocks array (`{ blocks: [...] }` or `[...]`), while `validate` accepts any JSON value and returns validator diagnostics for invalid shapes. A refused op, a doc that does not validate and a failed render are tool results with `isError`.
 
+An `apply_ops` refusal's `error` is `{ code, target, op }`, `index` the op refused:
+
+| `code` | When |
+|---|---|
+| `invalid_op` | the op is not a known shape; `error` is `{ code, op }`, `op` the op as sent |
+| `block_not_found` | an id or anchor the op needs is not in the doc |
+| `duplicate_id` | an id would appear twice, judged after the whole batch; a table edit on a doc that already repeats an id gives `{ code, target }` |
+| `type_mismatch` | a `patch-block` type differs from the target's, or a card or table edit hits another type |
+| `locked_block` | the target is a locked block |
+| `constraint` | the op would break a structural rule, such as a figure's direct child |
+| `table_normalization_would_change_authored_data` | a table edit on a doc whose authored data Barkpark's normalizer would rewrite; `error` is `{ code }` |
+
+Two ops succeed with the doc unchanged: `remove-block` on an unknown id, and `move-block` on an id that is not a top-level block (nested or unknown), since it moves top-level blocks only.
+
 Every answer is JSON in `content[0].text`, because many clients read only `content`. `structuredContent` repeats it when both copies fit in one reply. A reply stays under 10 MiB − 256 KiB on the wire, inside the 10 MiB an MCP stdio client reads per message. An answer too big to send twice comes as compact JSON text alone, with no `structuredContent`. One too big to send once is a tool error that gives its size.
 
 Other limits: 16 MiB per message in, 200,000 JSON values per call, a doc no deeper than `MAX_VALUE_DEPTH` (1,000 JSON levels) for `apply_ops` and `render`, so the arguments that wrap it may nest 1,001 levels of arrays and objects (`validate` takes any depth and answers `too_deep`). A call with a table edit also counts the JSON inside strings that start with `[` or `{`, where Barkpark's normalizer puts it when it decodes the string: a list in the string's place, a map one level down, wrapped in a list. An `explain` location is at most 1,000 characters: a deep path keeps its innermost steps, and long keys, types and ids are cut at 100.
