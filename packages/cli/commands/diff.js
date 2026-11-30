@@ -18,7 +18,7 @@ Compares two docs block by block. One line per block that differs:
   + added   - removed   > moved   ~ changed
 with a word diff ([-old-]{+new+}) inside changed text and "old → new" for other fields.
   --json            print the changes as JSON (never colored)
-  --color <when>    auto (the default: only on a terminal), always or never
+  --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
 Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, bad JSON or not a doc.`;
 
