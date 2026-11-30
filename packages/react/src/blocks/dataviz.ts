@@ -257,7 +257,7 @@ function kildeHtml(refs: SourceRef[], ctx: RenderCtx): string {
       return `<span class="bp-kilde__ref">${inner}</span>`
     })
     .join('')
-  return `<p class="bp-kilde"><span class="bp-kilde__word">${word}</span>${spans}</p>`
+  return `<p class="bp-kilde"><span class="bp-kilde__word">${escapeHtml(word)}</span>${spans}</p>`
 }
 
 function omitSource(it: unknown): unknown {

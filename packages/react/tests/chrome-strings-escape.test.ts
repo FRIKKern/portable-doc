@@ -54,6 +54,14 @@ describe('chrome words from strings are escaped', () => {
     expect(html).toContain('<div class="bp-gauge__note">&lt;g&gt;</div>')
   })
 
+  it('the source stamp word, one ref and several', () => {
+    const strings = { Source: '<k>', Sources: 'K&K' }
+    const one = render({ type: 'stat', value: '1', source: 'paper:p' }, strings)
+    expect(one).toContain('<span class="bp-kilde__word">&lt;k&gt;</span>')
+    const items = [{ value: '1', source: 'paper:a' }, { value: '2', source: 'paper:b' }]
+    expect(render({ type: 'stats', items }, strings)).toContain('<span class="bp-kilde__word">K&amp;K</span>')
+  })
+
   it('the empty equation', () => {
     const html = render({ type: 'equation', tex: '' }, { 'equation — no tex source': '<q>' })
     expect(html).toContain('&lt;q&gt;')
