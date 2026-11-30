@@ -1264,6 +1264,24 @@ describe('opt-in block emitters', () => {
     expect(html).not.toContain('hijacked')
   })
 
+  it('degrades a throwing or non-string emitter to the placeholder and keeps its siblings', () => {
+    const value: Block[] = [
+      { type: 'custom' },
+      { type: 'paragraph', content: [{ type: 'text', value: 'Sibling' }] },
+    ]
+    const emitters = [
+      () => {
+        throw new Error('boom')
+      },
+      () => 42 as unknown as string,
+    ]
+    for (const custom of emitters) {
+      const html = renderPortableDocument(value, { blocks: { custom } })
+      expect(html).toContain('Unsupported block: custom')
+      expect(html).toContain('Sibling')
+    }
+  })
+
   it('reaches custom blocks nested in a container', () => {
     const html = renderPortableDocument(
       [{ type: 'section', title: 'S', blocks: [{ type: 'custom', value: 'Inner' }] }],

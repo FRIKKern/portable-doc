@@ -102,10 +102,17 @@ export function renderBlock(block: Block, ctx: RenderCtx): string {
   // An opt-in emitter (ctx.blocks, e.g. @portable-doc/react/field-blocks) adds a
   // type the core does not ship; it never replaces a core one.
   const core = ownRenderer(DISPATCH, type)
-  const emit = core || (ownRenderer(ctx.blocks, type) as Emit | undefined)
+  if (core) return withBlockAttributes(renderCore(block, ctx, core), block, ctx)
+  const emit = ownRenderer(ctx.blocks, type) as Emit | undefined
   if (emit) {
-    const html = core ? renderCore(block, ctx, core) : emit(block, ctx)
-    return withBlockAttributes(html, block, ctx)
+    // A throwing or non-string opt-in emitter degrades like an unknown type.
+    let html: unknown
+    try {
+      html = emit(block, ctx)
+    } catch {
+      html = undefined
+    }
+    if (typeof html === 'string') return withBlockAttributes(html, block, ctx)
   }
   // Unknown/unregistered type → degrade, never throw (compose.ex unknown_block_node/1).
   return withBlockAttributes(
