@@ -222,6 +222,13 @@ test('a tool diff with a blank file path leaves the name out, not an empty code 
   assert.ok(toPlainText(doc).startsWith('Write (+1 −0)'));
 });
 
+test('an in-progress todo keeps the renderer\'s active_form line under its item', () => {
+  const doc = [{ type: 'chat-todo', todos: [{ content: 'Run tests', status: 'in_progress', active_form: 'Running tests' }, { content: 'Ship', active_form: 'Shipping' }] }];
+  assert.ok(toPlainText(doc).includes('→ Running tests'));
+  assert.ok(toMarkdown(doc).includes('→ Running tests'));
+  assert.ok(!toPlainText(doc).includes('Shipping'));
+});
+
 test('unknown block types never throw and show only their text', () => {
   const doc = [{ type: 'mystery', text: 'Kept text' }, { type: 'mystery', data: { a: 1 } }, null, 42];
   assert.equal(toMarkdown(doc), 'Kept text\n');

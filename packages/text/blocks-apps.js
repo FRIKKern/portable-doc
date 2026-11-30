@@ -39,7 +39,9 @@ function chatTodo(b, ctx) {
   const items = todos.map((t) => {
     const m = isMap(t) ? t : {};
     const status = str(m.status) || 'pending';
-    return { head: one(ctx, str(m.content) + (status === 'in_progress' ? ' (in progress)' : '')), checked: status === 'completed' };
+    // The renderer's "→ active_form" line under an in-progress item (react blocks/chat.ts).
+    const active = status === 'in_progress' && typeof m.active_form === 'string' ? nonblank(m.active_form) : '';
+    return { head: one(ctx, str(m.content) + (status === 'in_progress' ? ' (in progress)' : '')), checked: status === 'completed', body: active && `→ ${one(ctx, active)}` };
   });
   return paras(head, ctx.list(items, { task: true }));
 }
