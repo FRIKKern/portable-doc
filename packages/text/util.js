@@ -25,7 +25,7 @@ export const nonblank = (v) => str(v).trim();
  * than their whole digits, so 1234567.5 is not written 1234570. */
 export function fmtNum(v) {
   if (Number.isInteger(v)) return numberText(v);
-  const whole = Number.isFinite(v) ? String(Math.trunc(Math.abs(v))).length : 0;
+  const whole = Number.isFinite(v) ? numberText(Math.trunc(Math.abs(v)), 'whole').length : 0;
   return numberText(v, { significant: Math.max(6, whole) });
 }
 
