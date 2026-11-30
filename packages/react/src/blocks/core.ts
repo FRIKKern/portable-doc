@@ -223,7 +223,8 @@ const apiEndpoint: Emit = (b, ctx) => {
     `<code class="bp-api-endpoint__path">${escapeHtml(path)}</code>` +
     `</div>`
 
-  const params = asList(b.params)
+  // Only object params make a row; none left means no table (as plain text does).
+  const params = asList(b.params).filter(isMap)
   const paramsHtml =
     params.length === 0
       ? ''

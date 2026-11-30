@@ -28,4 +28,12 @@ describe('the api-endpoint params table', () => {
     expect(html).toContain('<td>Yes</td>')
     expect(html).toContain('<td>No</td>')
   })
+
+  it('writes no table when no param is an object', () => {
+    for (const params of [[null], ['id'], [null, 'id']]) {
+      const html = renderPortableDocument([{ type: 'api-endpoint', method: 'GET', path: '/x', params } as Block])
+      expect(html).toContain('<code class="bp-api-endpoint__path">/x</code>')
+      expect(html).not.toContain('<table')
+    }
+  })
 })
