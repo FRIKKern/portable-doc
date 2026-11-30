@@ -536,7 +536,7 @@ export function renderInline(node: Inline, depth = 0, insideLink = false): strin
   // is_list(l)` wraps the composed children in a PdText, which walk.ex `text/3`
   // emits as a bare `<span>`; js returned '' and the text VANISHED. 59 live
   // paragraphs + 18 list blocks carry the shape.
-  if (Array.isArray(node)) return `<span>${renderInlines(node, depth + 1)}</span>`
+  if (Array.isArray(node)) return `<span>${renderInlines(node, depth + 1, insideLink)}</span>`
   if (!isMap(node)) return ''
 
   switch (str(node.type)) {
@@ -735,12 +735,12 @@ export function withWikilinkRenderer<T>(renderer: WikilinkRenderer | undefined, 
  * HTML string. This is the twin of `compose_inline_children/1` and
  * `InlineRenderer.Inline`, and the ONE place the block-wrapper unwrap above
  * applies. */
-export function renderInlines(nodes: unknown, depth = 0): string {
+export function renderInlines(nodes: unknown, depth = 0, insideLink = false): string {
   if (typeof nodes === 'string') return escapeHtml(nodes)
   if (typeof nodes === 'number') return numberText(nodes)
   if (!Array.isArray(nodes)) return ''
   return unwrapBlockWrappers(nodes)
-    .map((n) => renderInline(n as Inline, depth))
+    .map((n) => renderInline(n as Inline, depth, insideLink))
     .join('')
 }
 

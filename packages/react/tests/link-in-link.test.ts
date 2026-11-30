@@ -60,4 +60,16 @@ describe('a link never nests inside a link', () => {
     expect(html).toContain('href="https://example.com/outer"')
     expect(html).toContain('data-tag="tea" class="bp-tag"')
   })
+
+  it('a link whose children hold a bare array with a link or a tag renders one <a>', () => {
+    const html = renderPortableDocument(
+      para([{ type: 'link', href: '/a', children: [[{ type: 'link', href: '/b', children: ['x'] }]] }]),
+    )
+    expect(anchors(html)).toBe(1)
+    expect(html).toContain('href="/a"')
+    expect(html).toContain('x')
+    const tagged = renderPortableDocument(para([{ type: 'link', href: '/a', children: [[{ type: 'tag', name: 'tea' }]] }]))
+    expect(anchors(tagged)).toBe(1)
+    expect(tagged).toContain('<span data-tag="tea" class="bp-tag">#tea</span>')
+  })
 })
