@@ -90,6 +90,13 @@ test('ids inside list item children and card media count, though Elixir skips th
   assert.deepEqual(paths({ blocks: [paragraph('x'), { type: 'card', slots: { media: [{ id: 'x', type: 'image', src: 5 }] } }] }), ['wrong_field_type /blocks/1/slots/media/0/src', 'duplicate_block_id /blocks/1/slots/media/0/id']);
 });
 
+test('two whitespace-only ids are a duplicate, two empty ids are not', () => {
+  const paragraph = (id) => ({ id, type: 'paragraph', text: 'a' });
+  const paths = (doc) => validate(doc).errors.map((e) => `${e.code} ${e.path}`);
+  assert.deepEqual(paths({ blocks: [paragraph(' '), paragraph(' ')] }), ['duplicate_block_id /blocks/1/id']);
+  assert.deepEqual(validate({ blocks: [paragraph(''), paragraph('')] }), { ok: true });
+});
+
 test('a Portable Text block is refused in inline content too', () => {
   const pt = { _type: 'block', children: [{ _type: 'span', text: 'Pasted.' }] };
   assert.deepEqual(validate({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Fine.' }, pt] }] }).errors.map((e) => `${e.code} ${e.path}`), ['portable_text_block /blocks/0/content/1']);
