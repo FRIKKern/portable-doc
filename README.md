@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 84 changes · Import reads an inline &lt;br> as a line break, not as glued words
+- **Today** · 89 changes · docs:site reads --out and --out= with strict parseArgs and refuses unknown flags
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
