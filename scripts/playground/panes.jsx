@@ -1,6 +1,7 @@
 // The playground's output tabs (the live render, then its HTML, Markdown and
 // text) and the box that turns pasted Markdown into a doc.
 import { useRef, useState } from 'react';
+import { downloadOf } from './outputs.js';
 
 const TABS = [
   ['render', 'Render'],
@@ -9,8 +10,24 @@ const TABS = [
   ['text', 'Text'],
 ];
 
-/** The live render and the doc's HTML, Markdown and text, one tab each. Arrow keys, Home and End move between tabs. */
-export function Outputs({ view, onRenderClick }) {
+const LABELS = Object.fromEntries(TABS);
+
+/** Saves `file` ({ name, type, text }) through a Blob and a throwaway link. */
+function save(file) {
+  const url = URL.createObjectURL(new Blob([file.text], { type: file.type }));
+  const link = Object.assign(document.createElement('a'), { href: url, download: file.name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/**
+ * The live render and the doc's HTML, Markdown and text, one tab each. Arrow keys, Home and
+ * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
+ * tab's output; `say` puts a line in the status.
+ */
+export function Outputs({ view, json, say, onRenderClick }) {
   const [tab, setTab] = useState('render');
   const buttons = useRef({});
   const choose = (id) => {
@@ -25,6 +42,12 @@ export function Outputs({ view, onRenderClick }) {
     choose(TABS[(next + TABS.length) % TABS.length][0]);
   };
   const sources = { html: view.html, markdown: view.markdown, text: view.text };
+  const download = () => {
+    const file = downloadOf(tab, view, json, new URL('playground/paper-surface.css', document.baseURI).href);
+    if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
+    save(file);
+    say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
+  };
   return (
     <section className="pg-pane" aria-label="Output">
       <div className="pg-tabbar">
@@ -48,6 +71,7 @@ export function Outputs({ view, onRenderClick }) {
           ))}
         </div>
         {view.stale ? <span className="pg-stale">last good render</span> : null}
+        <button type="button" className="pg-download" onClick={download}>Download</button>
       </div>
       <div className="pg-render" role="tabpanel" id="pg-panel-render" aria-labelledby="pg-tab-render" hidden={tab !== 'render'} tabIndex={0} onClick={onRenderClick}>
         <div className="bp-paper-surface bp-paper-article" dangerouslySetInnerHTML={{ __html: view.html }} />

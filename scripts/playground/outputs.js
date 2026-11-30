@@ -19,3 +19,25 @@ export function docFromMarkdown(markdown, limit = MAX_DOC_BYTES) {
   if (overCap(compact, limit)) return { error: `The Markdown makes a doc too big for the editor (over ${limit / 1_000_000} MB)`, blocks: blocks.length, notices };
   return { text: tidyJson(compact, limit), blocks: blocks.length, notices };
 }
+
+const FILES = {
+  markdown: ['doc.md', 'text/markdown;charset=utf-8'],
+  text: ['doc.txt', 'text/plain;charset=utf-8'],
+};
+
+/**
+ * What the Download button saves for the open `tab`: { name, type, text }, or null when
+ * there is nothing to save. The Render tab saves the doc's `json`; the HTML tab a whole
+ * page around the view's HTML that links `stylesheet`; Markdown and Text their view.
+ */
+export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css') {
+  if (tab === 'render') return json?.trim() ? { name: 'doc.json', type: 'application/json', text: json.endsWith('\n') ? json : `${json}\n` } : null;
+  if (tab === 'html') {
+    if (!view?.html) return null;
+    const href = String(stylesheet).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const text = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>doc</title>\n<link rel="stylesheet" href="${href}">\n</head>\n<body>\n<div class="bp-paper-surface bp-paper-article">\n${view.html}\n</div>\n</body>\n</html>\n`;
+    return { name: 'doc.html', type: 'text/html;charset=utf-8', text };
+  }
+  const file = FILES[tab];
+  return file && view?.[tab] ? { name: file[0], type: file[1], text: view[tab] } : null;
+}

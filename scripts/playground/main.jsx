@@ -220,7 +220,7 @@ function App({ examples, initial }) {
             <Checks view={view} />
           </section>
         </div>
-        <Outputs view={view} onRenderClick={openLinksElsewhere} />
+        <Outputs view={view} json={text} say={setStatus} onRenderClick={openLinksElsewhere} />
       </div>
     </>
   );
