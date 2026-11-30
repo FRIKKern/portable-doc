@@ -37,13 +37,28 @@ test('BARKPARK_URL: missing, not a URL, not http, with a user or password (never
 test('configWarnings names each ignored timeout and refused URL, one line each, never echoing the URL', () => {
   assert.deepEqual(configWarnings({}), []);
   assert.deepEqual(configWarnings({ BARKPARK_TIMEOUT_MS: '', BARKPARK_URL: '' }), []);
-  assert.deepEqual(configWarnings({ BARKPARK_TIMEOUT_MS: '60000', BARKPARK_URL: 'https://h.example' }), []);
+  assert.deepEqual(configWarnings({ BARKPARK_TIMEOUT_MS: '60000', BARKPARK_URL: 'https://h.example', BARKPARK_TOKEN: 'tok' }), []);
   for (const value of ['0', '1.5', 'abc', '60001']) {
     assert.deepEqual(configWarnings({ BARKPARK_TIMEOUT_MS: value }), [`BARKPARK_TIMEOUT_MS ${JSON.stringify(value)} is not a whole number from 1 to 60000; using ${RENDER_TIMEOUT_MS}`], value);
   }
-  const [line, ...rest] = configWarnings({ BARKPARK_URL: 'https://user:secret9f3a@h.example' });
+  const [line, ...rest] = configWarnings({ BARKPARK_URL: 'https://user:secret9f3a@h.example', BARKPARK_TOKEN: 'tok' });
   assert.deepEqual(rest, []);
   assert.match(line, /must not carry a user or password.*html renders will fail/);
   assert.doesNotMatch(line, /secret9f3a/);
-  assert.equal(configWarnings({ BARKPARK_TIMEOUT_MS: 'abc', BARKPARK_URL: 'not a url' }).length, 2);
+  assert.equal(configWarnings({ BARKPARK_TIMEOUT_MS: 'abc', BARKPARK_URL: 'not a url', BARKPARK_TOKEN: 'tok' }).length, 2);
+});
+
+test('configWarnings names a BARKPARK_TOKEN missing or not printable ASCII when BARKPARK_URL is set, never echoing it', () => {
+  assert.deepEqual(configWarnings({ BARKPARK_TOKEN: 'has space' }), []);
+  for (const env of [{ BARKPARK_URL: 'https://x.example' }, { BARKPARK_URL: 'https://x.example', BARKPARK_TOKEN: '' }]) {
+    const lines = configWarnings(env);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /BARKPARK_TOKEN is not; html renders will fail/);
+  }
+  for (const token of ['tok9f3a secret', 'tok9f3a\nsecret', 'tok9f3aé']) {
+    const lines = configWarnings({ BARKPARK_URL: 'https://x.example', BARKPARK_TOKEN: token });
+    assert.equal(lines.length, 1, JSON.stringify(token));
+    assert.match(lines[0], /BARKPARK_TOKEN must be printable ASCII/);
+    assert.doesNotMatch(lines[0], /tok9f3a/);
+  }
 });
