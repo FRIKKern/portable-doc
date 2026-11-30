@@ -132,15 +132,16 @@ test('a thrown or odd call leaves nothing behind for the next', () => {
   while (inner.type === 'section') inner = inner.blocks[0];
   Object.defineProperty(inner, 'text', { enumerable: true, get() { throw new Error('getter'); } });
   assert.throws(() => validate(throwing), /getter/);
-  assert.deepEqual(validate({ blocks: [{ type: 'heading', level: 1n }] }).errors.map((e) => `${e.code} ${e.message}`), ['wrong_field_type no allowed shape takes 1n']);
+  assert.deepEqual(validate({ blocks: [{ type: 'heading', level: 1n }] }).errors.map((e) => `${e.code} ${e.message}`), ['wrong_field_type no allowed shape takes 1n; expected integer or string']);
   assert.deepEqual(validate(nest(MAX_DEPTH, wraps.section)), { ok: true });
 });
 
 for (const [value, name] of [[NaN, 'NaN'], [Infinity, 'Infinity'], [-Infinity, '-Infinity']]) {
   test(`wrong_field_type names ${name}, which JSON.stringify would call null`, () => {
-    const error = { code: 'wrong_field_type', path: '/blocks/0/level', message: `no allowed shape takes ${name}` };
+    const error = { code: 'wrong_field_type', path: '/blocks/0/level', message: `no allowed shape takes ${name}; expected integer or string` };
     assert.deepEqual(validate({ blocks: [{ type: 'heading', level: value }] }), { ok: false, errors: [error] });
-    assert.equal(validate({ blocks: [{ type: 'heading', level: null }] }).errors[0].message, 'no allowed shape takes null');
+    assert.equal(validate({ blocks: [{ type: 'heading', level: null }] }).errors[0].message, 'no allowed shape takes null; expected integer or string');
+    assert.equal(validate({ blocks: [{ type: 'heading', level: true }] }).errors[0].message, 'no allowed shape takes true; expected integer or string');
   });
 }
 

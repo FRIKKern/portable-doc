@@ -194,6 +194,17 @@ export function compile(root) {
     return !options || options.some((option) => typeof option === typeof value);
   };
 
+  // The JSON types the branches take, in branch order: each branch's type, or the type of its const or enum values.
+  const shapeTypes = (branches) => {
+    const types = new Set();
+    for (const branch of branches) {
+      const target = deref(branch);
+      const options = target.type ? [].concat(target.type) : ('const' in target ? [target.const] : target.enum ?? []).map((v) => (v === null ? 'null' : typeof v));
+      for (const type of options) types.add(type);
+    }
+    return [...types];
+  };
+
   const trial = (value, node, path, depth) => {
     const out = { errors: [], ids: [], stopped: [] };
     check(value, node, path, out, depth);
@@ -270,7 +281,7 @@ export function compile(root) {
     const pass = trials.find((t) => t.result.errors.length === 0);
     if (pass) return merge(out, pass.result);
     const fit = trials.find((t) => accepts(t.branch, value));
-    if (!fit) return out.errors.push(error('wrong_field_type', path, `no allowed shape takes ${show(value)}`));
+    if (!fit) return out.errors.push(error('wrong_field_type', path, `no allowed shape takes ${show(value)}; expected ${shapeTypes(branches).join(' or ')}`));
     merge(out, fit.result);
   }
 
