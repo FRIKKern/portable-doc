@@ -82,6 +82,13 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
   assert.equal(through.status, 2);
   assert.match(through.stderr, /: a folder on its path is a file$/m);
   assert.doesNotMatch(through.stderr, /ENOTDIR/);
+  // A symlink loop (a -> b, b -> a) gets plain words, not the engine's ELOOP text.
+  fs.symlinkSync(path.join(tmp, 'loop-b.json'), path.join(tmp, 'loop-a.json'));
+  fs.symlinkSync(path.join(tmp, 'loop-a.json'), path.join(tmp, 'loop-b.json'));
+  const loop = await call(['validate', path.join(tmp, 'loop-a.json')]);
+  assert.equal(loop.status, 2);
+  assert.match(loop.stderr, /: too many symlinks$/m);
+  assert.doesNotMatch(loop.stderr, /ELOOP/);
   const utf16 = path.join(tmp, 'utf16.json');
   fs.writeFileSync(utf16, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('[]', 'utf16le')]));
   const wide = await call(['validate', utf16]);
