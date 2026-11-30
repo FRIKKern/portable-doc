@@ -7,7 +7,8 @@
 // path to a list of items in it ("steps.steps[]"), or an inline node type ("inline:text").
 //
 // The rule is the sentence in alias-table.js's _comment, its one source (the text package's
-// README carries a copy written by scripts/write-readme.mjs). readItem below follows it.
+// README carries a copy written by scripts/write-readme.mjs at the repository root). readItem
+// below follows it.
 // "Missing" is no own property or undefined. A name's type is what spec/blocks.schema.json gives it
 // on its owner (alias-types.js, made from the schema); a name the schema does not declare takes the
 // types of its field's other names, or, where it types none of them, those main's reader accepted

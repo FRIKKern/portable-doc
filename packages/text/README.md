@@ -65,7 +65,8 @@ its target instead.
   a table's `header` for `head`, and the other rows of the one alias table in
   `alias-table.js` (the pack's `spec/read-aliases.json`, until it is synced
   here). Every renderer reads such a field through that table, by one rule,
-  written here from `alias-table.js` by `scripts/write-readme.mjs`:
+  written here from `alias-table.js` by `scripts/write-readme.mjs` at the
+  repository root:
   <!-- alias-rule:start -->
   For each field, read the names in order: the current name first, then the old names in table order. Skip a name that is missing, null, or holds the wrong type. Where the row's column 'a whitespace-only value under the current name wins' says yes, take the first remaining name whose value holds any character, whitespace included. Where it says no, take the first remaining name whose value holds a non-whitespace character, else the first that holds any character. If none does, take the first remaining name as stored. If no name remains, the field is empty. A string holds the characters it has; a non-empty array, a number or a non-empty object holds a non-whitespace character.
   <!-- alias-rule:end -->
