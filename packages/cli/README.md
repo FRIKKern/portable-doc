@@ -234,7 +234,8 @@ budget or a line limit (`import_work_spent`), the cut runs past the cap as one
 the limits kept as text (`nesting_kept_as_text`), and the whole text kept as
 one code block when the import fell back (`import_fell_back`).
 `--json` prints `{ ok, file, doc, notices }`, or `{ ok, file, output, notices }`
-with `-o`, and `{ ok: false, file, error }` when a file cannot be read or written.
+with `-o`, and `{ ok: false, file, error }` when a file cannot be read or written
+(with `output` too when the `-o` file cannot be written; `file` is always the input).
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 <!-- commands:end -->

@@ -284,6 +284,8 @@ test('render and import exit 2 and say "cannot write" when -o is a folder; impor
   const result = JSON.parse(json.stdout);
   assert.deepEqual([result.ok, result.error.kind], [false, 'write']);
   assert.equal(result.error.message, 'cannot write: is a folder, not a file');
+  assert.match(result.file, /unwritable\.md$/);
+  assert.equal(path.basename(result.output), path.basename(folder));
 });
 
 test('a read-only disk, a full disk or a used-up quota reads in plain words, without the engine code', () => {
