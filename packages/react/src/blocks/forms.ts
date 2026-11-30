@@ -55,9 +55,11 @@ function mutedLine(text: unknown, prefix: string): string {
   return `<p class="bp-form-note">${escapeHtml(prefix)}${escapeHtml(text)}</p>`
 }
 
-function questionHtml(q: unknown, ctx: RenderCtx): string {
+function questionHtml(q: unknown, index: number, ctx: RenderCtx): string {
   if (!isMap(q)) return ''
-  const id = str(q.id)
+  // A blank id would write name="" on every radio, and radios with no name are
+  // not a group: the reader could check every option. Fall back to the index.
+  const id = str(q.id).trim() === '' ? `q-${index}` : str(q.id)
   const prompt = str(q.prompt)
   const type = str(q.type) || 'text'
   const legend = `<legend>${escapeHtml(prompt)}</legend>`
@@ -80,7 +82,7 @@ function questionHtml(q: unknown, ctx: RenderCtx): string {
 const form: Emit = (b, ctx) => {
   const kind = str(b.kind) || 'grill'
   const kindClass = kind === 'questionnaire' ? 'bp-form-questionnaire' : 'bp-form-grill'
-  const questions = asList(b.questions).map((q) => questionHtml(q, ctx)).join('')
+  const questions = asList(b.questions).map((q, i) => questionHtml(q, i, ctx)).join('')
   return `<section class="bp-form ${kindClass}">${questions}</section>`
 }
 
