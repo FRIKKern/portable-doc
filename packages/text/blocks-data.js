@@ -372,8 +372,9 @@ function sheet(b, ctx) {
   const text = (v) => one(ctx, typeof v === 'string' ? v : typeof v === 'number' ? numberText(v) : '');
   const head = asList(snap.head).map(text);
   const rows = asList(snap.rows).map((r) => asList(r));
+  // A 1x1 merge merges nothing; React's sheetMerges drops it too, so it uses none of the budget.
   const merges = asList(snap.merges).filter(
-    (m) => Array.isArray(m) && m.length === 4 && m.every(Number.isInteger) && m[0] >= 0 && m[1] >= 0 && m[2] >= 1 && m[3] >= 1 && m[2] * m[3] <= 10_000,
+    (m) => Array.isArray(m) && m.length === 4 && m.every(Number.isInteger) && m[0] >= 0 && m[1] >= 0 && m[2] >= 1 && m[3] >= 1 && m[2] * m[3] > 1 && m[2] * m[3] <= 10_000,
   );
   const covered = coveredCells(merges, rows.map((r) => r.length));
   const body = rows.map((r, i) => r.map((c, j) => (covered.has(`${i},${j}`) ? '' : text(c))));

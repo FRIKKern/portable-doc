@@ -370,6 +370,13 @@ test('a sheet cell and head show every digit of a number, as React does', () => 
   assert.ok(out.includes('2.71828182'), out);
 });
 
+test("a sheet's 1x1 merges use none of the budget, so a later real merge still covers its cells", () => {
+  const merges = [[0, 0, 1, 1], [0, 1, 1, 1], [1, 0, 1, 1], [1, 1, 1, 1], [0, 0, 1, 2]];
+  const out = toPlainText([{ type: 'sheet', snapshot: { rows: [['alpha', 'beta'], ['gamma', 'delta']], merges } }]);
+  assert.ok(!out.includes('beta'), out);
+  assert.ok(out.includes('alpha') && out.includes('delta'), out);
+});
+
 test('a fractional stat of a million or more keeps its whole digits', () => {
   const out = toPlainText([{ type: 'stat', value: 1234567.5, label: 'total' }]);
   assert.ok(out.includes('1234568') || out.includes('1234567.5'), out);
