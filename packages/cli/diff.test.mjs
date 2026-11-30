@@ -48,12 +48,14 @@ test('field changes, marks in inline content, removed blocks and envelope keys e
   const b = write({ title: 'New', blocks: [{ id: 'h', type: 'heading', level: 3, text: 'Hi' }, { id: 'n', type: 'callout', tone: 'warn', text: 'x' }, { id: 'q', type: 'paragraph', content: [{ type: 'text', value: 'Say it ' }, { type: 'text', value: 'plainly', marks: ['bold'] }] }] });
   const r = await call(['diff', a, b]);
   assert.equal(r.status, 1);
+  assert.match(r.stdout, /^.*: 0 added, 1 removed, 0 moved, 3 changed, doc keys changed\n/);
   assert.deepEqual(r.stdout.split('\n').slice(1, -1), ['~ doc: title: Old → New', '~ heading h: level: 2 → 3', '~ callout n: tone: info → warn', '~ paragraph q: content: Say it [-plainly-]{+**plainly**+}', '- paragraph gone at [3]']);
 });
 
 test('a long value is clipped on a whole character, never half an emoji', async () => {
   const r = await call(['diff', write({ title: `${'a'.repeat(59)}😀 more`, blocks: [] }), write({ title: 'New', blocks: [] })]);
   assert.equal(r.status, 1);
+  assert.match(r.stdout, /^.*: 0 added, 0 removed, 0 moved, 0 changed, doc keys changed\n/);
   assert.deepEqual(r.stdout.split('\n').slice(1, -1), [`~ doc: title: ${'a'.repeat(59)}… → New`]);
 });
 

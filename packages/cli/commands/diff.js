@@ -117,7 +117,8 @@ export async function run(args, io) {
     return 0;
   }
   const s = result.summary;
-  const lines = [`${head}: ${s.added} added, ${s.removed} removed, ${s.moved} moved, ${s.changed} changed`, ...result.changes.map((c) => blockLine(c, paint))];
+  const docKeys = result.changes.some((c) => c.kind === 'doc') ? ', doc keys changed' : '';
+  const lines = [`${head}: ${s.added} added, ${s.removed} removed, ${s.moved} moved, ${s.changed} changed${docKeys}`, ...result.changes.map((c) => blockLine(c, paint))];
   io.stdout(`${lines.join('\n')}\n`);
   return opts.git ? 0 : ok;
 }
@@ -133,7 +134,8 @@ old.json → new.json: 1 added, 0 removed, 1 moved, 2 changed
 + callout c at [4]
 \`\`\`
 
-The first line counts the changes. Then one line per block that differs: \`+\`
+The first line counts the changes, and ends \`, doc keys changed\` when the
+doc's own keys differ. Then one line per block that differs: \`+\`
 added, \`-\` removed, \`>\` moved, \`~\` changed, with the block's type and id, or
 its position (\`paragraph at [2]\`, 0-based, in the new doc; in the old one for
 a removed block) when it has no id. Text gets a word diff, \`[-old-]{+new+}\`,
