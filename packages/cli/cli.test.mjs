@@ -94,6 +94,16 @@ test('render --round-trip writes what import reads back; a block it cannot keep 
   assert.equal((await call(['render', '--round-trip', '--format', 'text'], JSON.stringify(doc))).status, 2);
 });
 
+test('render --round-trip counts a callout as kept when only blocks in its body are lost, and says how many', async () => {
+  const image = { type: 'image', src: 'https://example.com/a.png', alt: 'A' };
+  const body = [{ type: 'paragraph', content: [{ type: 'text', value: 'kept' }] }, image, image];
+  const doc = [{ type: 'callout', tone: 'info', content: [{ type: 'text', value: 'Note' }], slots: { body } }];
+  const r = await call(['render', '--round-trip'], JSON.stringify(doc));
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /\/blocks\/0\/slots\/body\/1 image: not kept/);
+  assert.match(r.stderr, /\n<stdin>: kept 1 of 1 block, 2 blocks inside them not kept\n$/);
+});
+
 test('render html is the React renderer\'s markup, field and embed blocks included', () => {
   const doc = [{ type: 'heading', level: 2, text: 'Hello' }, { type: 'field-color', label: 'Accent', value: '#1e5347' }, { type: 'embed', target: 'Notes' }];
   const r = run(['render', '--format', 'html'], JSON.stringify(doc));

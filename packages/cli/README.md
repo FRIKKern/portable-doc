@@ -80,8 +80,9 @@ $ cat notes.json | npx portable-doc render --format text
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on
   stderr with its path, type, id and reason, and the exit is then 3. stderr ends
-  with `kept N of M blocks`, or `kept every block, M of M blocks`. No flag
-  hides it.
+  with `kept N of M blocks`, or `kept every block, M of M blocks`. Blocks
+  lost inside a kept callout's body add `, K blocks inside them not kept`. No
+  flag hides it.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
