@@ -219,7 +219,8 @@ function leafText(node) {
   switch (node.type) {
     case 'softbreak': return ' ';
     case 'hardbreak': return '\n';
-    case 'html_block': return visibleText(node.tok.content);
+    // Its line wraps are soft: a "\n" in text would be a hard break.
+    case 'html_block': return visibleText(node.tok.content).replace(/\s+/g, ' ').trim();
     case 'html_inline': case 'hr': return '';
     default: return str(node.tok.content);
   }

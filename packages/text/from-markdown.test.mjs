@@ -200,6 +200,14 @@ test('an HTML block\'s line wraps import as spaces, not hard breaks', () => {
   assert.deepEqual(fromMarkdown('<div>\none\ntwo\n</div>'), [{ type: 'paragraph', content: [t('one two')] }]);
 });
 
+test('an HTML block\'s line wraps import as spaces in a list item and a quote too', () => {
+  for (const md of ['- a\n\n  <div>\n  b\n  c\n  </div>', '> a\n>\n> <div>\n> b\n> c\n> </div>']) {
+    const json = JSON.stringify(fromMarkdown(md));
+    assert.ok(!json.includes('\\n'), `${md}: ${json}`);
+    assert.ok(json.includes('b c'), `${md}: ${json}`);
+  }
+});
+
 test('an HTML block\'s <br> and block tags keep its words apart', () => {
   assert.deepEqual(fromMarkdown('<div>one<br>two</div>\n\n<p>a</p><p>b</p>'), [
     { type: 'paragraph', content: [t('one two')] },
