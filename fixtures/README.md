@@ -12,7 +12,7 @@ commit it copied; a hand-edited copy is not a copy.
 | `nesting/` | `{ markdown, blocks }`: `fromMarkdown(markdown)` gives `blocks` |
 | `headings/` | `{ markdown, blocks }`: `fromMarkdown(markdown)` gives `blocks` |
 | `list-split/` | `{ markdown, blocks, notices }`: `readMarkdown(markdown)` gives `blocks` and `notices`; see its README |
-| `aliases/` | `{ block, reads }`: each field, item field or inline node field read on `block` gives its value, `null` for none |
+| `aliases/` | `{ block, reads }`: each field, item field or inline node field read on `block` gives its value, `null` for none; see its README |
 | `text-work/` | inputs and rules only; see its README |
 | `round-trip/` | nothing kept; see its README |
 | `form-scale/` | `bounds.json`: rows of a form scale's `min` and `max` as written, and the options every writer shows (`options`, `first`, `last`) |
@@ -25,3 +25,7 @@ repository; `node scripts/write-shared-cases.mjs <dir>` writes every file, the
 big ones too, under `<dir>`, and that is what a copy runs. The
 test fails when a kept file is not what the script writes, so a case and the
 code cannot drift apart. No package packs this folder.
+
+The cases in `aliases/` are written by hand. Its README's rule text, between
+the `alias-rule` markers, is generated: `node scripts/write-readme.mjs` rewrites
+it from `packages/text/alias-table.js`.
