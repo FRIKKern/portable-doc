@@ -221,6 +221,19 @@ test('when the default port and the fallback both fail, the message names the de
   assert.equal(err, 'portable-doc preview: cannot listen on 127.0.0.1:4317 or on any free port: listen EACCES: permission denied\n');
 });
 
+test('a watch that throws is reported as a watch failure naming the folder, not as a port problem', async () => {
+  let err = '';
+  const io = { stdout() {}, stderr: (t) => void (err += t) };
+  const file = docFile(heading('Unwatched'));
+  const watch = () => {
+    throw Object.assign(new Error('ENOSPC: System limit for number of file watchers reached'), { code: 'ENOSPC' });
+  };
+  const start = (args) => startPreview({ ...args, port: 0, watch });
+  const code = await preview([file], {}, io, { ...fakes, UsageError: Error, start });
+  assert.equal(code, 2);
+  assert.equal(err, `portable-doc preview: cannot watch ${path.dirname(path.resolve(file))} for changes: ENOSPC: System limit for number of file watchers reached\n`);
+});
+
 /** GET /events on a raw request; resolves once `hello` is in, to { res, text(), outcome }. */
 function openStream(url) {
   return new Promise((resolve, reject) => {

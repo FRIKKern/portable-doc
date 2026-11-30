@@ -142,11 +142,18 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   // file over the old one replaces the inode a file watch would hold.
   let timer = null;
   const base = path.basename(file);
-  const watcher = watch(path.dirname(path.resolve(file)), (_event, name) => {
-    if (name !== null && name !== undefined && String(name) !== base) return;
-    clearTimeout(timer);
-    timer = setTimeout(() => void refresh(), DEBOUNCE_MS);
-  });
+  const folder = path.dirname(path.resolve(file));
+  let watcher;
+  try {
+    watcher = watch(folder, (_event, name) => {
+      if (name !== null && name !== undefined && String(name) !== base) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void refresh(), DEBOUNCE_MS);
+    });
+  } catch (error) {
+    // Out of watches (ENOSPC, EMFILE) is not a port problem: say which folder could not be watched.
+    throw Object.assign(new Error(shown(error?.message ?? error)), { watchFolder: folder, cause: error });
+  }
   // A watch that fails (on Windows, deleting the watched folder) is a problem
   // on the page, as a deleted file is; the server keeps serving the last render.
   watcher.on('error', (error) => {
@@ -256,6 +263,7 @@ export async function preview(files, opts, io, { load, renderHtml, UsageError, s
   try {
     session = await start({ file, port, load, renderHtml, io });
   } catch (error) {
+    if (error.watchFolder !== undefined) return io.stderr(`portable-doc preview: cannot watch ${shown(error.watchFolder)} for changes: ${error.message}\n`), 2;
     const where = port === undefined ? `${HOST}:${DEFAULT_PORT} or on any free port` : `${HOST}:${port}`;
     return io.stderr(`portable-doc preview: cannot listen on ${where}: ${shown(error.message)}\n`), 2;
   }
