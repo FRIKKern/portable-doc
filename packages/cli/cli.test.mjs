@@ -333,6 +333,8 @@ test('a file named --help after -- is read as a file, not taken as a help reques
 test('help <command> prints that command\'s --help, and an unknown name after help exits 2', async () => {
   assert.deepEqual(await call(['help', 'render']), await call(['render', '--help']));
   assert.equal((await call(['help', 'render'])).status, 0);
+  assert.deepEqual(await call(['--help', 'render']), await call(['render', '--help']));
+  assert.deepEqual(await call(['-h', 'render']), await call(['render', '--help']));
   const nope = await call(['help', 'nope']);
   assert.equal(nope.status, 2);
   assert.match(nope.stderr, /^portable-doc: unknown command "nope"\n/);
