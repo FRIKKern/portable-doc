@@ -177,9 +177,9 @@ test('render html is the React renderer\'s markup, field and embed blocks includ
 test('html says what to install or build when the React renderer cannot load', () => {
   const doc = '[{"type":"heading","level":2,"text":"Hello"}]';
   const noReact = runWithout(['react/jsx-runtime'], ['render', '--format', 'html'], doc);
-  assert.deepEqual([noReact.status, /run "npm ci"/.test(noReact.stderr)], [2, true], noReact.stderr);
+  assert.deepEqual([noReact.status, /^portable-doc render: html needs .*run "npm ci"/m.test(noReact.stderr)], [2, true], noReact.stderr);
   const unbuilt = runWithout(['@portable-doc/react'], ['render', '--format', 'html'], doc);
-  assert.deepEqual([unbuilt.status, /run "npm run react:build"/.test(unbuilt.stderr)], [2, true], unbuilt.stderr);
+  assert.deepEqual([unbuilt.status, /^portable-doc render: html needs .*run "npm run react:build"/m.test(unbuilt.stderr)], [2, true], unbuilt.stderr);
 });
 
 test('explain and validate print doc text, file names and arguments with control characters escaped', async () => {

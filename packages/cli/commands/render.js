@@ -44,7 +44,7 @@ export async function run(args, io) {
   let lost = null;
   if (format === 'html') {
     const r = await renderHtml(isRenderable(input.doc) ? input.doc : []);
-    if (r.missing) return io.stderr(`portable-doc: ${r.missing}\n`), 2;
+    if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     out = r.html;
   } else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(input.doc, { mode: 'round-trip' }));
   else out = format === 'markdown' ? toMarkdown(input.doc) : toPlainText(input.doc);
