@@ -239,9 +239,9 @@ function textStyle(status: string) {
   return 'overflow-wrap: anywhere;' as const
 }
 
-function todoProgress(todos: unknown[]): string {
+function todoProgress(todos: unknown[], ctx: RenderCtx): string {
   const done = todos.filter((t) => isMap(t) && t.status === 'completed').length
-  return `${numberText(done)}/${numberText(todos.length)} done`
+  return escapeHtml(ctx.t('%{done}/%{total} done', { done: numberText(done), total: numberText(todos.length) }))
 }
 
 function todoItemHtml(todo: unknown): string {
@@ -261,15 +261,15 @@ function todoItemHtml(todo: unknown): string {
   )
 }
 
-const chatTodo: Emit = (block) => {
+const chatTodo: Emit = (block, ctx) => {
   const todos = asList(block.todos)
-  const progress = todos.length === 0 ? '' : ` <span style="opacity: 0.6;"> · ${todoProgress(todos)}</span>`
+  const progress = todos.length === 0 ? '' : ` <span style="opacity: 0.6;"> · ${todoProgress(todos, ctx)}</span>`
   const header =
     `<div class="text-xs" style="overflow-wrap: anywhere;">` +
-    `<span style="color: var(--primary);">●</span> <span>Update todos</span>${progress}</div>`
+    `<span style="color: var(--primary);">●</span> <span>${escapeHtml(ctx.t('Update todos'))}</span>${progress}</div>`
   const items =
     todos.length === 0
-      ? `<div class="text-xs text-dim" style="padding-left: 16px;">⎿ no items</div>`
+      ? `<div class="text-xs text-dim" style="padding-left: 16px;">${escapeHtml(ctx.t('⎿ no items'))}</div>`
       : `<ul style="list-style: none; margin: 4px 0 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 2px;">${todos
           .map(todoItemHtml)
           .join('')}</ul>`
