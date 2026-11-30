@@ -101,10 +101,11 @@ export function errorOffset(text) {
   }
 }
 
+// 1-based line and column of an offset; the column counts characters (code points), as editors do.
 export function lineColumn(text, offset) {
   const before = text.slice(0, offset);
   const line = before.split('\n').length;
-  return { line, column: offset - before.lastIndexOf('\n') };
+  return { line, column: [...before.slice(before.lastIndexOf('\n') + 1)].length + 1 };
 }
 
 // { ok: true, value } or { ok: false, error: { line, column, message } }; line and column are null for blank text.
