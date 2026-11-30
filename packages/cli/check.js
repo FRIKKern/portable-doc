@@ -2,13 +2,39 @@
 // validate and explain: the same check of each doc, printed as one line per
 // error or with each error explained in full.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, jsonText, load, moreLine } from './shared.js';
-import { explainError, refusedWhen } from './words.js';
+import { explainError, refusedWhen, shown } from './words.js';
+
+const isFolder = (file) => {
+  try {
+    return fs.statSync(file).isDirectory();
+  } catch {
+    return false; // load reports why it cannot be read
+  }
+};
+
+/** Every .json file under `folder`, sorted; dot folders, node_modules and symlinked folders are skipped. */
+function jsonFiles(folder) {
+  const found = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(at);
+      } else if (e.name.endsWith('.json') && (e.isFile() || (e.isSymbolicLink() && !isFolder(at)))) found.push(at);
+    }
+  };
+  walk(folder);
+  if (!found.length) throw new UsageError(`no .json file in ${shown(folder)}`);
+  return found.sort();
+}
 
 /** Check each file (stdin when none) and print the results. `command` is 'validate' or 'explain'. */
 export async function check(command, files, opts, io) {
-  const inputs = files.length ? files : ['-'];
+  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const results = [];

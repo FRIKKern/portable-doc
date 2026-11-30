@@ -79,9 +79,10 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
     assert.match(empty.stderr, /^<stdin>: the input is empty$/m);
   }
   assert.equal((await call(['validate', path.join(tmp, 'missing.json')])).status, 2);
-  const folder = await call(['validate', tmp]);
+  // A folder is expanded into its .json files; one with none is a usage error.
+  const folder = await call(['validate', fs.mkdtempSync(path.join(tmp, 'empty-'))]);
   assert.equal(folder.status, 2);
-  assert.match(folder.stderr, /: is a folder, not a file$/m);
+  assert.match(folder.stderr, /: no \.json file in /);
   const through = await call(['validate', path.join(write('plain.json', '[]'), 'x.json')]);
   assert.equal(through.status, 2);
   assert.match(through.stderr, /: a folder on its path is a file$/m);

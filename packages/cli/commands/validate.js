@@ -9,6 +9,7 @@ export const synopsis = '[file...]';
 export const summary = 'check docs against the PortableDoc schema';
 export const usage = `Usage: portable-doc validate [file...] [--json]
 
+A folder is checked whole: every .json file under it, dot folders and node_modules skipped.
 Prints one line per error: "file: code at /path: message".
 Past 1,000 errors in a doc the rest are counted, not listed: "file: N more errors, not listed".
   --json   print the results as JSON
@@ -29,6 +30,17 @@ notes.json: ok
 broken.json: unknown_block_type at /blocks/1/type: "nope" is not a PortableDoc block type
 broken.json: value_not_allowed at /blocks/2/level: 9 is above 6
 \`\`\`
+
+A folder stands for every \`.json\` file under it, sorted, skipping dot
+folders, \`node_modules\` and symlinked folders, so a CI step needs no glob:
+
+\`\`\`console
+$ npx portable-doc validate content/
+content/notes.json: ok
+content/posts/draft.json: ok
+\`\`\`
+
+A folder with no \`.json\` file in it is a usage error (exit 2).
 
 One line per error: \`file: code at /path: message\`. The codes and their rules
 are in [\`CODES.md\`](../validate/CODES.md). A doc lists at most
