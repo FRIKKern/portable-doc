@@ -168,6 +168,12 @@ test('a side holding a number past JSON\'s range names it Infinity, as validate 
   }
 });
 
+test('a field 1e999 against null is a change, shown as Infinity', async () => {
+  const r = await call(['diff', write('[{"type":"paragraph","id":"p","n":1e999}]'), write('[{"type":"paragraph","id":"p","n":null}]')]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.ok(r.stdout.includes('n: Infinity → null'), r.stdout);
+});
+
 test('an empty side says the input is empty, with no line or column', async () => {
   const empty = write('', 'empty.json');
   const r = await call(['diff', write(before), empty]);

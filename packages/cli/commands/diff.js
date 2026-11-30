@@ -64,7 +64,8 @@ const got = (v) => shown(v !== null && typeof v === 'object' && !Array.isArray(v
 
 // A string prints bare unless it would read as another JSON value ("2", "true", ""), then quoted.
 const looksLikeJson = (s) => s === '' || parseJson(s).ok;
-const value = (v) => (v === undefined ? '(none)' : shown(clip(typeof v === 'string' && !looksLikeJson(v) ? v : JSON.stringify(v), MAX_VALUE)));
+// A number past JSON's range (1e999) reads Infinity, as validate shows it, not the null JSON.stringify writes.
+const value = (v) => (v === undefined ? '(none)' : typeof v === 'number' && !Number.isFinite(v) ? String(v) : shown(clip(typeof v === 'string' && !looksLikeJson(v) ? v : JSON.stringify(v), MAX_VALUE)));
 
 // The last max characters of s, cut on a whole character: the words next to the change that follows.
 function clipStart(s, max = MAX_VALUE) {

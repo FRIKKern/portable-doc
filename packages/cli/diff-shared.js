@@ -32,7 +32,8 @@ export function canon(value) {
       stack.push(CLOSE_MAP);
       for (let i = keys.length - 1; i >= 0; i--) stack.push(v[keys[i]], new Text(`${i ? ',' : ''}${JSON.stringify(keys[i])}:`));
       stack.push(OPEN_MAP);
-    } else parts.push(JSON.stringify(v) ?? 'null');
+    } else if (typeof v === 'number' && !Number.isFinite(v)) parts.push(String(v)); // 1e999 is not null: a bare token no JSON value writes
+    else parts.push(JSON.stringify(v) ?? 'null');
   }
   return parts.join('');
 }
