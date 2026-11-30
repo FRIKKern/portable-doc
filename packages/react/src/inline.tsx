@@ -359,7 +359,8 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
         break
       }
       case 'tag': {
-        acc = tagHtml(markAttr(m, 'name'))
+        // An outer link mark's <a> (anchorAt < i) wraps the tag, so it is a span.
+        acc = tagHtml(markAttr(m, 'name'), insideLink || (anchorAt >= 0 && anchorAt < i))
         bare = false
         break
       }
@@ -384,8 +385,10 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
 // throw URIError; it becomes U+FFFD so one bad tag degrades, never throws.
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
 
-function tagHtml(rawName: string): string {
+// Under a link the tag is a span (same data-tag and class): no <a> inside an <a>.
+function tagHtml(rawName: string, insideLink = false): string {
   const name = escapeHtml(rawName)
+  if (insideLink) return `<span data-tag="${name}" class="bp-tag">#${name}</span>`
   const href = escapeHtml('/tags/' + encodeURIComponent(rawName.replace(LONE_SURROGATE, '�')))
   return `<a href="${href}" data-tag="${name}" class="bp-tag">#${name}</a>`
 }
@@ -591,7 +594,7 @@ export function renderInline(node: Inline, depth = 0, insideLink = false): strin
       return `<span data-blockref="${target}" data-anchor="${anchor}" class="bp-blockref">^${anchor}</span>`
     }
     case 'tag':
-      return tagHtml(str(node.name))
+      return tagHtml(str(node.name), insideLink)
     case 'chip':
       return chipHtml(node)
     case 'valueref':

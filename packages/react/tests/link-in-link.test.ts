@@ -37,4 +37,27 @@ describe('a link never nests inside a link', () => {
     expect(anchors(html)).toBe(1)
     expect(html).toContain('href="https://example.com/first"')
   })
+
+  it('a tag node inside a link node renders one <a>, the tag as a span', () => {
+    const html = renderPortableDocument(
+      para([{ type: 'link', href: 'https://example.com/outer', children: [{ type: 'tag', name: 'tea' }] }]),
+    )
+    expect(anchors(html)).toBe(1)
+    expect(html).toContain('<span data-tag="tea" class="bp-tag">#tea</span>')
+  })
+
+  it('a text with a link mark then a tag mark renders one <a>', () => {
+    const html = renderPortableDocument(
+      para([
+        {
+          type: 'text',
+          value: 'tea',
+          marks: [{ type: 'link', attrs: { href: 'https://example.com/outer' } }, { type: 'tag', attrs: { name: 'tea' } }],
+        },
+      ]),
+    )
+    expect(anchors(html)).toBe(1)
+    expect(html).toContain('href="https://example.com/outer"')
+    expect(html).toContain('data-tag="tea" class="bp-tag"')
+  })
 })
