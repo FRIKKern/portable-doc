@@ -232,6 +232,17 @@ test('validate --json escapes bidi overrides and line separators, and parses bac
   assert.match(JSON.parse(r.stdout).files[0].errors[0].message, /rtl\u202egnp\u2028x/);
 });
 
+test('validate escapes the bidi marks LRM, RLM and ALM in text and in --json', async () => {
+  const file = write('marks.json', [{ type: 'a\u200eb\u200fc\u061cd' }]);
+  const text = await call(['validate', file]);
+  const json = await call(['validate', '--json', file]);
+  for (const r of [text, json]) {
+    assert.doesNotMatch(r.stdout + r.stderr, /[\u061c\u200e\u200f]/);
+    assert.match(r.stdout, /a\\u200eb\\u200fc\\u061cd/);
+  }
+  assert.match(JSON.parse(json.stdout).files[0].errors[0].message, /a\u200eb\u200fc\u061cd/);
+});
+
 test('explain --json carries the doc text once escaped: parsed, it is what explain prints before display escaping', async () => {
   const type = 'q"b\\s\u001bc\u007fd\u009be';
   const file = write('quoted.json', [{ type }]);
