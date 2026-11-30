@@ -20,7 +20,9 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
   --json            print the changes as JSON (never colored)
   --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
-Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, bad JSON or not a doc.`;
+                    and when a side cannot be read, so git goes on to the next file
+Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, bad JSON,
+JSON nested deeper than 1,000 levels, or not a doc.`;
 
 const COLORS = ['auto', 'always', 'never'];
 const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
