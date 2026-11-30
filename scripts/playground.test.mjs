@@ -15,6 +15,7 @@ import { playgroundExamples } from './playground/examples.mjs';
 import { parseJson, prettyBytes, tidyJson } from './playground/parse.js';
 import { decodeShare, encodeShare, MAX_DOC_BYTES, overCap, utf8Length } from './playground/share.js';
 import { docFromMarkdown, outputsOf } from './playground/outputs.js';
+import { shiftLines } from './playground/editing.js';
 import * as waysIn from './playground/ways-in.js';
 import { JSDOM } from 'jsdom';
 import { createElement } from 'react';
@@ -456,4 +457,26 @@ test("the editor's doc is created in ways-in.js and only its door is handed out:
   let doc;
   renderToString(createElement(() => ((doc = waysIn.useEditorDoc({ text: '{}' })), null)));
   assert.deepEqual(Object.keys(doc).sort(), ['say', 'settled', 'status', 'take', 'text']);
+});
+
+test('Tab on whole selected lines indents only them, not the line the selection ends at the start of; Shift+Tab undoes it', () => {
+  const { window } = new JSDOM('<!doctype html><textarea></textarea>');
+  window.document.execCommand = () => false; // jsdom has none; editing.js falls back to setRangeText
+  const saved = { Event: globalThis.Event };
+  Object.assign(globalThis, { document: window.document, Event: window.Event });
+  try {
+    const area = window.document.querySelector('textarea');
+    area.value = 'a\nb\nc';
+    area.setSelectionRange(0, 4);
+    shiftLines(area, false);
+    assert.equal(area.value, '  a\n  b\nc');
+    assert.deepEqual([area.selectionStart, area.selectionEnd], [0, 8], 'the two lines and their newline stay selected');
+    shiftLines(area, true);
+    assert.equal(area.value, 'a\nb\nc');
+    assert.deepEqual([area.selectionStart, area.selectionEnd], [0, 4]);
+  } finally {
+    delete globalThis.document;
+    Object.assign(globalThis, saved);
+    window.close();
+  }
 });
