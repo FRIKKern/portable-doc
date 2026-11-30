@@ -62,6 +62,7 @@ The housekeeping job keeps this list on main; a branch that changes it fails `np
 | A doc as Markdown or plain text, for prompts, email, search and diffs, and Markdown back into a doc | [`packages/text/`](packages/text/README.md) |
 | The `portable-doc` command: validate, explain, render, diff, import and preview files, in a hook or CI | [`packages/cli/`](packages/cli/README.md) |
 | The React renderer; code highlighting and accessible reader tabs | [`packages/react/`](packages/react/README.md), [`packages/code/`](packages/code/README.md) |
+| The docs site (spec, block types, golden pages, host gallery) and its playground, built into `dist/docs-site/` by `npm run docs:site` | [`scripts/generate-docs-site.mjs`](scripts/generate-docs-site.mjs), [`scripts/playground/`](scripts/playground/) |
 | The quality bar | [`QUALITY.md`](QUALITY.md) |
 | How we work, and the commands to run | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md) |
 | Decisions | [`docs/decisions/`](docs/decisions/), one page each |
