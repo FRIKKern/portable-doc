@@ -310,8 +310,9 @@ In readable mode, heading, paragraph, list, code, table,
 blockquote, divider and diagram come back from `fromMarkdown(toMarkdown(doc))`
 as an equivalent doc: the same blocks once ids are dropped, and inline content
 compared as text runs with their marks. Every other type comes back as whatever
-its Markdown reads as: an image as a link, a callout or pullquote as a quote, an
-equation as a `math` code block.
+its Markdown reads as: an image as a link, a callout or pullquote as a quote, a
+display equation as a `math` code block, an inline one as a paragraph holding
+its TeX as inline code between `$` signs.
 
 Round-trip mode decides per block by trying it: it writes the block, reads it
 back and compares, never by a list of types.
