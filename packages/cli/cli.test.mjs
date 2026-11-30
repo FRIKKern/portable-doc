@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { main } from './index.js';
 import { BUILT_IN, COMMAND_FILE, loadCommands } from './registry.js';
+import { writeWords } from './shared.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -276,6 +277,14 @@ test('render and import exit 2 and say "cannot write" when -o is a folder; impor
   const result = JSON.parse(json.stdout);
   assert.deepEqual([result.ok, result.error.kind], [false, 'write']);
   assert.equal(result.error.message, 'cannot write: is a folder, not a file');
+});
+
+test('a read-only disk, a full disk or a used-up quota reads in plain words, without the engine code', () => {
+  for (const [code, words] of [['EROFS', 'the disk is read-only'], ['ENOSPC', 'the disk is full'], ['EDQUOT', 'the disk quota is used up']]) {
+    const said = writeWords(Object.assign(new Error(`${code}: engine text, write`), { code }));
+    assert.equal(said, words);
+    assert.doesNotMatch(said, new RegExp(code));
+  }
 });
 
 test('--json results parse, and explain adds the rule each error breaks', async () => {
