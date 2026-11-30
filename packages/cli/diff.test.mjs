@@ -105,6 +105,15 @@ test('color only on a TTY or with --color always; usage and read errors exit 2',
   }
 });
 
+test('diff options are parsed as for every other command', async () => {
+  const [a, b] = [write(before), write(afterDoc)];
+  for (const [args, message] of [[['diff', '--json=1', a, b], '--json takes no value'], [['diff', a, b, '--color'], '--color needs a value'], [['diff', '--nope', a, b], 'unknown option --nope']]) {
+    const r = await call(args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.ok(r.stderr.startsWith(`portable-doc diff: ${message}\n\nUsage: portable-doc diff`), r.stderr);
+  }
+});
+
 // A temp repo set up with the README's own lines for one driver, run through sh, with `npx` a stub for this bin.
 function readmeRepo(driver) {
   const repo = path.join(tmp, `repo-${n++}`);

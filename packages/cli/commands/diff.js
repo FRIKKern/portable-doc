@@ -5,7 +5,7 @@
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { asDoc, diffDocs } from '../diff-core.js';
 import { parseJson } from '../json.js';
-import { readUtf8, readWords } from '../shared.js';
+import { UsageError, parseArgs, readUtf8, readWords } from '../shared.js';
 import { clip, shown } from '../words.js';
 
 export const order = 4;
@@ -27,27 +27,14 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-class Refused extends Error {}
+const flags = { '--json': 'json', '--git': 'git', '--color': 'color=' };
 
 function parse(args) {
-  const files = [];
-  const opts = { color: 'auto' };
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--') {
-      for (const file of args.slice(i + 1)) files.push(file);
-      break;
-    }
-    if (arg === '-' || !arg.startsWith('-')) files.push(arg);
-    else if (arg === '--json' || arg === '--git') opts[arg.slice(2)] = true;
-    else if (arg === '--color' || arg.startsWith('--color=')) {
-      const value = arg === '--color' ? args[++i] : arg.slice('--color='.length);
-      if (!COLORS.includes(value)) throw new Refused(`--color must be auto, always or never, not "${shown(value ?? '')}"`);
-      opts.color = value;
-    } else throw new Refused(`unknown option ${shown(arg)}`);
-  }
-  if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== 2) throw new Refused(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : 'give two files');
-  if (files.filter((f) => f === '-').length > 1) throw new Refused('stdin can be read only once');
+  const { files, opts } = parseArgs(flags, args);
+  opts.color ??= 'auto';
+  if (!COLORS.includes(opts.color)) throw new UsageError(`--color must be auto, always or never, not "${shown(opts.color)}"`);
+  if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== 2) throw new UsageError(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : 'give two files');
+  if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   return { files, opts };
 }
 
@@ -110,15 +97,7 @@ const json = (v) => JSON.stringify(v, null, 2).replace(/[\u007f-\u009f]/g, (c) =
 
 /** Run `portable-doc diff <args>`. Resolves to the exit code. */
 export async function run(args, io) {
-  let files;
-  let opts;
-  try {
-    ({ files, opts } = parse(args));
-  } catch (error) {
-    if (!(error instanceof Refused)) throw error;
-    io.stderr(`portable-doc diff: ${error.message}\n\n${usage}\n`);
-    return 2;
-  }
+  const { files, opts } = parse(args);
   const [oldFile, newFile] = opts.git ? [files[1], files[4]] : files;
   // git adds the new path and a rename message after the seven arguments for a renamed file.
   const names = opts.git ? [`a/${shown(files[0])}`, `b/${shown(files[7] ?? files[0])}`] : files.map((f) => (f === '-' ? '<stdin>' : shown(f)));
