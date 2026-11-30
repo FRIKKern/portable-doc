@@ -823,7 +823,7 @@ const gaugeList: Emit = (block, ctx) => {
   if (rows === 'epic') {
     return (
       `<div class="bp-gauge">${titleHtml}` +
-      `<div class="bp-gauge__note">groupBy "epic" is unbacked here — needs the epic resolver</div></div>`
+      `<div class="bp-gauge__note">${ctx.t('groupBy "epic" is unbacked here — needs the epic resolver')}</div></div>`
     )
   }
   if (rows.length === 0) return empty('gauge-list', ctx)
