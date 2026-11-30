@@ -242,8 +242,10 @@ Where it differs from Barkpark, on purpose:
   - From the line where the work passes the budget, the rest of the text is
     one top-level paragraph, whitespace collapsed. Containers open at that
     line close there.
-  - A line longer than `IMPORT_WORK.lineBytes` (set from the shared pack) is
-    one top-level paragraph, as typed. The text before it and the text after
+  - A line longer than `lineBytes` is one top-level paragraph, as typed.
+    `IMPORT_WORK.lineBytes` is `null` until the shared pack sets it, and with
+    `null` this rule cuts nothing; it applies only when the caller's `limits`
+    give a number. The text before it and the text after
     it are each read as a document, so a quote, list or table open at that
     line ends there; the line makes no setext heading and defines no link
     reference. It is charged its bytes once. Inside an open code fence, the
