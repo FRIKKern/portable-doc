@@ -16,6 +16,7 @@ import {
   isMap,
   capitalize,
   renderInlines,
+  inlineText,
   glyphHtml,
   draftHtml,
   roleOf,
@@ -60,7 +61,27 @@ function paragraphInline(b: Block): unknown {
   return text !== '' ? text : []
 }
 
-const heading: Emit = (b) => {
+// A heading's anchor with the headingIds option: its own non-blank `id`, else a slug of its
+// text (letters and digits of any script, lowercased; every other run is one `-`), made unique
+// in the render with `-2`, `-3`. Without the option a heading carries no id at all.
+function headingIdAttr(b: Block, inline: unknown, ctx: RenderCtx): string {
+  const seen = ctx.headingIds
+  if (!seen) return ''
+  const own = str(b.id).trim()
+  const base =
+    own ||
+    inlineText(inline)
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-+|-+$/g, '') ||
+    'section'
+  let id = base
+  for (let n = 2; seen.has(id); n++) id = `${base}-${numberText(n)}`
+  seen.add(id)
+  return ` id="${escapeAttr(id)}"`
+}
+
+const heading: Emit = (b, ctx) => {
   const raw = b.level
   const level =
     raw === 1 || raw === 2 || raw === 3 || raw === '1' || raw === '2' || raw === '3'
@@ -71,7 +92,8 @@ const heading: Emit = (b) => {
   // inline dispatcher; otherwise the bare `text` string (escaped). The 16/16
   // capstone headings persist the `content[]` shape — reading `text` alone left
   // them rendering an empty `<h2></h2>`.
-  return `<h${numberText(level)}>${renderInlines(paragraphInline(b))}</h${numberText(level)}>`
+  const inline = paragraphInline(b)
+  return `<h${numberText(level)}${headingIdAttr(b, inline, ctx)}>${renderInlines(inline)}</h${numberText(level)}>`
 }
 
 // The h1/h2/h3 authoring-drift aliases (charter D57), the JS twin of compose.ex's

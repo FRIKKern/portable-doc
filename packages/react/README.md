@@ -43,6 +43,8 @@ except `value` (its first argument) and `className`:
   already has. A callback that throws adds nothing.
 - `wikilink`: opt-in renderer for core wikilink nodes and marks. One that throws
   or returns a non-string keeps the default wikilink HTML.
+- `headingIds`: gives every heading an `id` to link to: its own `id`, else a
+  slug of its text, unique in the render (`intro`, `intro-2`). Off by default.
 
 A form question without an `id` gets the control name `q-<form>-<index>`,
 counted from 0 in each render. Two `PortableDoc`s on one page, each with an

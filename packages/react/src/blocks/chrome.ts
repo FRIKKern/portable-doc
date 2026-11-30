@@ -49,6 +49,9 @@ export interface RenderCtx {
   /** Forms seen so far in this render, so an id-less question's radio name
    * (`q-<form>-<index>`) differs between two forms on one page. */
   formSeq?: { n: number } | undefined
+  /** Heading ids written so far in this render, present only with the
+   * `headingIds` option; absent, headings carry no id. */
+  headingIds?: Set<string> | undefined
 }
 
 /** Build the render context for `strings` (English when omitted or malformed). */

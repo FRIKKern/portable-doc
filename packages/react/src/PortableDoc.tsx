@@ -72,6 +72,9 @@ export interface PortableDocProps {
   blockAttributes?: RenderCtx['blockAttributes']
   /** Opt-in renderer for core wikilink nodes and marks. */
   wikilink?: WikilinkRenderer
+  /** Give every heading an `id`: its own, else a slug of its text, unique in
+   * the render (`intro`, `intro-2`). Off by default. */
+  headingIds?: boolean
 }
 
 /**
@@ -102,6 +105,7 @@ export function renderPortableDocument(
   ctx.blockOverrides = options.blockOverrides
   ctx.blockAttributes = options.blockAttributes
   ctx.formSeq = { n: 0 }
+  if (options.headingIds) ctx.headingIds = new Set()
   const notice = ctx.t('Nested too deep to show')
   const list = Array.isArray(value)
     ? value
