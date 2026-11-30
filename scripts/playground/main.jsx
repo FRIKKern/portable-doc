@@ -9,7 +9,7 @@ import { fieldBlocks } from '../../packages/react/src/field-blocks.ts';
 import { embedBlocks } from '../../packages/react/src/embed.ts';
 import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
-import { blocksOf, parseJson } from './parse.js';
+import { blocksOf, lineColumn, parseJson, rangeOfPointer } from './parse.js';
 import { encodeShare } from './share.js';
 import { appendBlock, copyText, shiftLines } from './editing.js';
 import { outputsOf } from './outputs.js';
@@ -47,7 +47,7 @@ function dropHash() {
   }
 }
 
-function Checks({ view }) {
+function Checks({ view, onJump }) {
   if (view.parseError) {
     const { line, column, message } = view.parseError;
     return (
@@ -69,8 +69,10 @@ function Checks({ view }) {
       <ol className="pg-errors">
         {view.checks.map((check, index) => (
           <li key={`${index}:${check.path}`}>
-            <code className="pg-error-code">{check.code}</code> <code className="pg-error-path">{check.path || '(the doc)'}</code>
-            <p>{check.text}</p>
+            <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(check.path)}>
+              <code className="pg-error-code">{check.code}</code> <code className="pg-error-path">{check.path || '(the doc)'}</code>
+              <span className="pg-error-text">{check.text}</span>
+            </button>
           </li>
         ))}
         {more > 0 ? <li className="pg-errors-more">{more} more {more === 1 ? 'error' : 'errors'}, not listed</li> : null}
@@ -87,6 +89,7 @@ function App({ examples, initial }) {
   const [pasting, setPasting] = useState(false);
   const tabOut = useRef(false);
   const fileInput = useRef(null);
+  const editor = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
 
@@ -185,6 +188,16 @@ function App({ examples, initial }) {
     event.preventDefault();
     shiftLines(event.currentTarget, event.shiftKey);
   };
+  // A check's path selected in the editor and scrolled to; a path gone since selects its nearest parent.
+  const jump = (path) => {
+    const area = editor.current;
+    const range = area ? rangeOfPointer(area.value, path) : null;
+    if (!range) return;
+    area.focus();
+    area.setSelectionRange(range.start, range.end);
+    const lineHeight = parseFloat(getComputedStyle(area).lineHeight);
+    if (lineHeight > 0) area.scrollTop = Math.max(0, (lineColumn(area.value, range.start).line - 1) * lineHeight - area.clientHeight / 3);
+  };
   // Links in the render open in a new tab, a `#doc=` link too, so a doc cannot swap
   // out the editor. Only plain in-page anchors stay here.
   const openLinksElsewhere = (event) => {
@@ -242,6 +255,7 @@ function App({ examples, initial }) {
               </select>
             </h2>
             <textarea
+              ref={editor}
               className="pg-editor"
               value={text}
               spellCheck={false}
@@ -260,7 +274,7 @@ function App({ examples, initial }) {
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
-            <Checks view={view} />
+            <Checks view={view} onJump={jump} />
           </section>
         </div>
         <Outputs view={view} json={text} say={setStatus} onRenderClick={openLinksElsewhere} />

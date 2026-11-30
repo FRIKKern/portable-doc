@@ -101,6 +101,88 @@ export function errorOffset(text) {
   }
 }
 
+// The { start, end } offsets in `text` of the value at JSON pointer `pointer` (as in a check's
+// path, /blocks/2/level). A step that is gone (the text changed since the check) stops the walk
+// at the nearest parent that is there. null when the text holds no value to point at.
+export function rangeOfPointer(text, pointer) {
+  const skipWs = (i) => {
+    while (WS.has(text[i])) i += 1;
+    return i;
+  };
+  const stringEnd = (i) => {
+    for (let j = i + 1; j < text.length; j += 1) {
+      if (text[j] === '\\') j += 1;
+      else if (text[j] === '"') return j + 1;
+    }
+    return -1;
+  };
+  const valueEnd = (i) => {
+    const c = text[i];
+    if (c === '"') return stringEnd(i);
+    if (c !== '{' && c !== '[') {
+      LITERAL.lastIndex = i;
+      const match = LITERAL.exec(text);
+      return match ? i + match[0].length : -1;
+    }
+    let depth = 0;
+    for (let j = i; j < text.length; j += 1) {
+      const d = text[j];
+      if (d === '"') {
+        j = stringEnd(j) - 1;
+        if (j < 0) return -1;
+      } else if (d === '{' || d === '[') depth += 1;
+      else if (d === '}' || d === ']') {
+        depth -= 1;
+        if (depth === 0) return j + 1;
+      }
+    }
+    return -1;
+  };
+  // The start of the member `token` of the container at `start`, or -1. A repeated key counts
+  // its last time, as JSON.parse does.
+  const child = (start, token) => {
+    const inObject = text[start] === '{';
+    const want = /^(0|[1-9]\d*)$/.test(token) ? Number(token) : -1;
+    if (!inObject && want < 0) return -1;
+    let i = skipWs(start + 1);
+    let found = -1;
+    for (let index = 0; ; index += 1) {
+      if (inObject) {
+        const keyEnd = text[i] === '"' ? stringEnd(i) : -1;
+        if (keyEnd < 0) return found;
+        let key;
+        try {
+          key = JSON.parse(text.slice(i, keyEnd));
+        } catch {
+          return found;
+        }
+        i = skipWs(keyEnd);
+        if (text[i] !== ':') return found;
+        i = skipWs(i + 1);
+        if (key === token) found = i;
+      } else if (index === want) return i;
+      const end = valueEnd(i);
+      if (end < 0) return found;
+      i = skipWs(end);
+      if (text[i] !== ',') return found;
+      i = skipWs(i + 1);
+    }
+  };
+  let start = skipWs(text.startsWith('\uFEFF') ? 1 : 0);
+  let end = valueEnd(start);
+  if (end < 0) return null;
+  const tokens = String(pointer ?? '').split('/').slice(1).map((token) => token.replace(/~1/g, '/').replace(/~0/g, '~'));
+  for (const token of tokens) {
+    if (text[start] !== '{' && text[start] !== '[') break;
+    const at = child(start, token);
+    const close = at < 0 ? -1 : valueEnd(at);
+    if (close < 0) break;
+    start = at;
+    end = close;
+  }
+  return { start, end };
+}
+
 // 1-based line and column of an offset; the column counts characters (code points), as editors do.
 export function lineColumn(text, offset) {
   const before = text.slice(0, offset);
