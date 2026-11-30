@@ -268,7 +268,7 @@ export function generateDocsSite(output = defaultOutput) {
   } finally {
     if (fs.existsSync(staging)) fs.rmSync(staging, { recursive: true, force: true });
   }
-  console.log(`wrote ${path.relative(root, out)}: ${blockCount} block pages, ${variants.length} golden pages, ${hosts.length} hosts, pack ${stamp.slice(0, 12)}`);
+  console.log(`wrote ${isWithin(root, out) ? path.relative(root, out) : out}: ${blockCount} block pages, ${variants.length} golden pages, ${hosts.length} hosts, pack ${stamp.slice(0, 12)}`);
   return { out, stamp, hosts: hosts.length, fixtures: variants.length, blocks: blockCount };
 }
 
