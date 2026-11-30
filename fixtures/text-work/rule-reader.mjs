@@ -118,7 +118,9 @@ export function plan(markdown, { budget, lineBytes }) {
     }
     if (!spent && work + cost > budget) {
       spent = true;
-      notes.push({ rule: 'budget', line: n + 1, lines: lines.length - n });
+      // "Not the empty line after a final newline": a text that ends in "\n" counts one line less.
+      const counted = lines.at(-1) === '' ? lines.length - 1 : lines.length;
+      if (n < counted) notes.push({ rule: 'budget', line: n + 1, lines: counted - n });
     }
     work += cost;
     if (spent || !long) return;
