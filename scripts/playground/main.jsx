@@ -137,6 +137,7 @@ function App({ examples, initial }) {
     setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${long}${broken}`);
   };
   const copyHtml = async () => {
+    if (!view.html) return setStatus('Nothing to copy: there is no rendered HTML yet.');
     const from = view.stale ? ' of the last good render' : '';
     setStatus((await copyText(view.html)) ? `Copied ${view.html.length} characters of HTML${from}.` : 'The browser refused to copy.');
   };
