@@ -33,4 +33,10 @@ describe('an equation nested past the depth limit', () => {
     expect(texToMathMlRow('a}b')).toBe('<mi>a</mi><mo>}</mo><mi>b</mi>')
     expect(render('a}}b')).toContain('<mi>a</mi><mo>}</mo><mo>}</mo><mi>b</mi>')
   })
+
+  it('keeps a closing brace that follows ^, _ or \\frac', () => {
+    expect(texToMathMlRow('x^}')).toBe('<mi>x</mi><mo>}</mo>')
+    expect(texToMathMlRow('x_}')).toBe('<mi>x</mi><mo>}</mo>')
+    expect(texToMathMlRow('{a^}b}')).toBe('<mrow><mi>a</mi></mrow><mi>b</mi><mo>}</mo>')
+  })
 })

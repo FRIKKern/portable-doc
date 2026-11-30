@@ -192,9 +192,11 @@ function parseAtom(c: Cursor): string {
 }
 
 // parseGroup reads one `{...}` group (or, missing braces, a single atom —
-// TeX's own tolerance for `x^2` without braces around the `2`).
+// TeX's own tolerance for `x^2` without braces around the `2`). A closing brace is
+// left for the row that owns it, so `x^}` keeps its brace and `{a^}b}` closes at the first.
 function parseGroup(c: Cursor): string {
-  if (peek(c)?.kind === 'lbrace') return parseAtom(c)
+  const t = peek(c)
+  if (!t || t.kind === 'rbrace') return ''
   return parseAtom(c)
 }
 
