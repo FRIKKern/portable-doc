@@ -251,3 +251,9 @@ test('FENCE_TYPES is the frozen, sorted list the README names under Round trip',
   assert.deepEqual(FENCE_TYPES, [...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]));
   assert.equal(FENCE_TYPES.length, 14);
 });
+
+test('plain text drops a mailto or tel address equal to an action label, as inline links do', () => {
+  assert.equal(toPlainText([{ type: 'action', label: 'a@b.c', href: 'mailto:a@b.c' }]), 'a@b.c\n');
+  assert.equal(toPlainText([{ type: 'action', label: '+4712345678', href: 'tel:+4712345678' }]), '+4712345678\n');
+  assert.equal(toPlainText([{ type: 'action', label: 'Mail', href: 'mailto:a@b.c' }]), 'Mail (mailto:a@b.c)\n');
+});

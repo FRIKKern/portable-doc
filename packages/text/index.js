@@ -40,7 +40,9 @@ function makeCtx(md, options, depth, state) {
     // `label` is already rendered for the mode; `url` already passed safeUrl.
     link: (label, url) => {
       if (md) return `[${label || escInline(url)}](${mdUrl(url)})`;
-      return label === '' || label === url ? url : url.startsWith('#') ? label : `${label} (${url})`;
+      if (label === '' || label === url) return url;
+      // As inline links: a mailto or tel address equal to the label is not repeated.
+      return url.startsWith('#') || label === url.replace(/^(mailto|tel):/i, '') ? label : `${label} (${url})`;
     },
   };
   return ctx;
