@@ -69,6 +69,7 @@ const REASONS = {
   changed: 'its fence reads back different',
   neighbours: 'the blocks around it change how it reads',
   'not-a-block': 'it is not a block',
+  old_name_dropped: 'it holds a field under its old name and its current name, with different values',
 };
 const keptLine = (name, doc, lost) => {
   const total = (Array.isArray(doc) ? doc : doc !== null && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : []).length;
@@ -79,7 +80,7 @@ const keptLine = (name, doc, lost) => {
   return lost.length ? `${name}: kept ${of}${inside}` : `${name}: kept every block, ${of}`;
 };
 const lostLine = (name, l) =>
-  `${name}: ${l.path}${l.type === null ? '' : ` ${shown(l.type)}`}${l.id === null ? '' : ` id ${shown(l.id)}`}: not kept, written readably: ${REASONS[l.reason] ?? l.reason}`;
+  `${name}: ${l.path}${l.type === null ? '' : ` ${shown(l.type)}`}${l.id === null ? '' : ` id ${shown(l.id)}`}: not kept, written readably: ${REASONS[l.reason] ?? l.reason}${l.fix ? `: ${shown(l.fix)}` : ''}`;
 
 export const readme = `## Render
 

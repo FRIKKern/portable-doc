@@ -127,6 +127,12 @@ test('render --round-trip counts a callout as kept when only blocks in its body 
   assert.match(r.stderr, /\n<stdin>: kept 1 of 1 block, 2 blocks inside them not kept\n$/);
 });
 
+test('render --round-trip words a block holding an old field name and its current name, with different values, and ends with the fix', async () => {
+  const r = await call(['render', '--round-trip'], JSON.stringify([{ type: 'code', code: 'a', value: 'b' }]));
+  assert.equal(r.status, 3);
+  assert.equal(r.stderr, '<stdin>: /blocks/0 code: not kept, written readably: it holds a field under its old name and its current name, with different values: write value\n<stdin>: kept 0 of 1 block\n');
+});
+
 test('render html is the React renderer\'s markup, field and embed blocks included', () => {
   const doc = [{ type: 'heading', level: 2, text: 'Hello' }, { type: 'field-color', label: 'Accent', value: '#1e5347' }, { type: 'embed', target: 'Notes' }];
   const r = run(['render', '--format', 'html'], JSON.stringify(doc));
