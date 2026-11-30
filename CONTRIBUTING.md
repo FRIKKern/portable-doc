@@ -22,6 +22,8 @@ bp task (one milestone step) ─► branch + PR here or in the app repo ─► c
 npm run check
 ```
 
+GitHub runs the same command on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)). A red run on `main` is fixed before anything else lands.
+
 ## Run it
 
 ```sh
