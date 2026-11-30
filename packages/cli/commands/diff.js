@@ -5,7 +5,7 @@
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { asDoc, diffDocs } from '../diff-core.js';
 import { jsonFailureText, parseJson } from '../json.js';
-import { UsageError, parseArgs, readUtf8, readWords } from '../shared.js';
+import { UsageError, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
 import { clip, shown } from '../words.js';
 
 export const order = 4;
@@ -95,9 +95,6 @@ function blockLine(c, paint) {
   }
 }
 
-/** JSON.stringify escapes C0 controls; DEL and C1 are escaped here, as validate --json does. */
-const json = (v) => JSON.stringify(v, null, 2).replace(/[\u007f-\u009f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-
 /** Run `portable-doc diff <args>`. Resolves to the exit code. */
 export async function run(args, io) {
   const { files, opts } = parse(args);
@@ -112,7 +109,7 @@ export async function run(args, io) {
   if (failed.length) return io.stderr(failed.map((f) => `${f}\n`).join('')), 2;
   const result = diffDocs(sides[0].doc, sides[1].doc);
   const ok = result.equal ? 0 : 1;
-  if (opts.json) return io.stdout(`${json({ equal: result.equal, from: names[0], to: names[1], summary: result.summary, changes: result.changes })}\n`), opts.git ? 0 : ok;
+  if (opts.json) return io.stdout(jsonText({ equal: result.equal, from: names[0], to: names[1], summary: result.summary, changes: result.changes })), opts.git ? 0 : ok;
   const color = opts.color === 'always' || (opts.color === 'auto' && io.stdoutIsTTY && !process.env.NO_COLOR);
   const paint = (op, text) => (color ? `\u001b[${SGR[op]}m${text}\u001b[0m` : text);
   if (result.equal) {

@@ -85,6 +85,14 @@ test('--json parses, is the same for docs whose keys are only reordered, and nev
   assert.equal((await call(['diff', b, reordered])).status, 0);
 });
 
+test('--json escapes bidi overrides and line separators, and parses back to the same text', async () => {
+  const type = 'rtl\u202egnp\u2028x';
+  const r = await call(['diff', '--json', write([]), write([{ type }])]);
+  assert.doesNotMatch(r.stdout, /[\u2028-\u202e\u2066-\u2069]/);
+  assert.match(r.stdout, /rtl\\u202egnp\\u2028x/);
+  assert.equal(JSON.parse(r.stdout).changes[0].type, type);
+});
+
 test('blocks without ids match by type and content, in order, so an edit and a move are not shown as remove plus add', async () => {
   const a = write([{ type: 'paragraph', text: 'Alpha beta gamma.' }, { type: 'paragraph', text: 'One two three four.' }, { type: 'divider' }, { type: 'paragraph', text: 'Dropped entirely here.' }]);
   const b = write([{ type: 'paragraph', text: 'One two three five.' }, { type: 'divider' }, { type: 'paragraph', text: 'Alpha beta gamma.' }, { type: 'heading', level: 2, text: 'Dropped entirely here.' }]);

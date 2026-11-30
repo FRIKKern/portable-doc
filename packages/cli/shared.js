@@ -106,9 +106,10 @@ export async function load(file, io) {
   return { name, failure: { kind: 'json', message: shown(jsonFailureText(parsed)), ...(line ? { line, column } : {}) } };
 }
 
-// Pretty JSON safe for a terminal: JSON.stringify escapes C0 controls; DEL and
-// C1 are escaped here, inside strings, the only place they occur.
-export const jsonText = (value) => `${JSON.stringify(value, null, 2).replace(/[\u007f-\u009f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n`;
+// Pretty JSON safe for a terminal: JSON.stringify escapes C0 controls; DEL, C1,
+// bidi overrides and line separators are escaped here, inside strings, the only
+// place they occur, so the output still parses to the same values.
+export const jsonText = (value) => `${JSON.stringify(value, null, 2).replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n`;
 
 export const errorLine = (name, e) => `${name}: ${e.code} at ${shown(e.path) || '(root)'}: ${shown(e.message)}`;
 

@@ -178,6 +178,14 @@ test('explain and validate print doc text, file names and arguments with control
   assert.equal(JSON.parse(outs[2].stdout).files[0].errors[0].code, 'unknown_block_type');
 });
 
+test('validate --json escapes bidi overrides and line separators, and parses back to the same text', async () => {
+  const file = write('bidi.json', [{ type: 'rtl\u202egnp\u2028x' }]);
+  const r = await call(['validate', '--json', file]);
+  assert.doesNotMatch(r.stdout, /[\u2028-\u202e\u2066-\u2069]/);
+  assert.match(r.stdout, /rtl\\u202egnp\\u2028x/);
+  assert.match(JSON.parse(r.stdout).files[0].errors[0].message, /rtl\u202egnp\u2028x/);
+});
+
 test('explain --json carries the doc text once escaped: parsed, it is what explain prints before display escaping', async () => {
   const type = 'q"b\\s\u001bc\u007fd\u009be';
   const file = write('quoted.json', [{ type }]);
