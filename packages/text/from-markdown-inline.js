@@ -215,6 +215,13 @@ function rawTag(node, skipping) {
 const isBr = (node) =>
   node.type === 'html_inline' && /^(?:<br(?:\s[^>]*|\/)?>|<\/br\s*>)$/i.test(str(node.tok.content).trim());
 
+// Any other inline tag on the GAP list (a <ul>, <li>, <div> in a paragraph or table cell) keeps the
+// words on each side of it apart, as it does in an HTML block (visibleText): a space between them.
+const isGap = (node) =>
+  node.type === 'html_inline' && !isBr(node) && GAP.test(str(node.tok.content).trim().slice(0, 14).toLowerCase());
+// Whether a space is needed between text ending `before` and text starting `after`.
+const apart = (before, after) => /\S$/.test(before) && /^\S/.test(after);
+
 function leafText(node) {
   switch (node.type) {
     case 'softbreak': return ' ';
@@ -239,8 +246,15 @@ function leafText(node) {
 export function flattenText(nodes, count = undefined, { words = false, spans = undefined, fences = undefined } = {}) {
   let out = '';
   let at; // the deep source being read: the line its parse starts at
+  let gap = false; // a block tag (isGap) since the last text
+  const glue = (chunk) => {
+    if (chunk === '') return;
+    if (gap && apart(out, chunk)) out += ' ';
+    gap = false;
+  };
   const address = (url) => {
     if (words || url === '') return;
+    glue(url);
     spans?.push([out.length, out.length + url.length]);
     out += url;
   };
@@ -262,6 +276,7 @@ export function flattenText(nodes, count = undefined, { words = false, spans = u
     }
     if (node === SEP) {
       skipping = null;
+      gap = false;
       if (out !== '' && !/\s$/.test(out)) out += ' ';
       continue;
     }
@@ -293,6 +308,7 @@ export function flattenText(nodes, count = undefined, { words = false, spans = u
     if (node.type === 'image') {
       if (skipping) continue;
       const alt = imageAlt(node, count);
+      glue(alt);
       if (alt) out += alt;
       else address(imageSrc(node));
     } else if (node.type === 'link' || (node.children.length && !BLOCK.has(node.type))) {
@@ -304,8 +320,13 @@ export function flattenText(nodes, count = undefined, { words = false, spans = u
     } else if (node.children.length) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
     else if (node.type === 'html_inline') {
       if (!skipping && isBr(node)) out += '\n';
+      else if (!skipping && isGap(node)) gap = true;
       skipping = rawTag(node, skipping);
-    } else if (!skipping) out += leafText(node);
+    } else if (!skipping) {
+      const leaf = leafText(node);
+      glue(leaf);
+      out += leaf;
+    }
   }
   return out;
 }
@@ -384,14 +405,23 @@ function inlineNode(node, level, past) {
 export function inline(nodes, level, past = undefined) {
   const out = [];
   let skipping = null;
+  let gap = false; // a block tag (isGap) since the last node
+  // The text a node starts or ends with; a node with no text of its own counts as a word.
+  const edge = (node, end) => (typeof node.value === 'string' ? node.value : 'x').at(end ? -1 : 0) ?? '';
   for (const n of asList(nodes)) {
     if (n.type === 'html_inline') {
       if (!skipping && isBr(n)) out.push(text('\n'));
+      else if (!skipping && isGap(n)) gap = true;
       skipping = rawTag(n, skipping);
       continue;
     }
     if (skipping) continue;
-    for (const node of n.type === 'inline' ? inline(n.children, level, past) : inlineNode(n, level, past)) out.push(node);
+    for (const node of n.type === 'inline' ? inline(n.children, level, past) : inlineNode(n, level, past)) {
+      if (node.type === 'text' && node.value === '') continue;
+      if (gap && out.length && apart(edge(out.at(-1), true), edge(node, false))) out.push(text(' '));
+      gap = false;
+      out.push(node);
+    }
   }
   return merge(out);
 }

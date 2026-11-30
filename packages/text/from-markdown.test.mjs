@@ -231,6 +231,12 @@ test('an inline <br> imports as a hard break, not as glued words', () => {
   }
 });
 
+test('an inline block tag keeps the words on each side apart, as in an HTML block', () => {
+  const [table] = fromMarkdown('| A |\n| - |\n| <ul><li>one</li><li>two</li></ul> |');
+  assert.deepEqual(table.rows, [[[t('one two')]]]);
+  assert.deepEqual(fromMarkdown('one<div>two</div>three'), [{ type: 'paragraph', content: [t('one two three')] }]);
+});
+
 // Each core type has a Markdown form that toMarkdown writes and fromMarkdown reads back.
 const ROUND_TRIP = ['heading', 'paragraph', 'list', 'code', 'table', 'blockquote', 'divider', 'diagram'];
 // These have no Markdown form of their own; they travel in a portabledoc fence.
