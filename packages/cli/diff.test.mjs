@@ -160,6 +160,14 @@ test('diff --json reports a side it cannot load as JSON on stdout, naming the fi
   assert.equal(both.errors.length, 2);
 });
 
+test('a side holding a number past JSON\'s range names it Infinity, as validate does', async () => {
+  for (const [text, end] of [['{"blocks":1e999}', 'got blocks Infinity'], ['-1e999', 'got -Infinity']]) {
+    const r = await call(['diff', write([]), write(text)]);
+    assert.equal(r.status, 2, text);
+    assert.ok(r.stderr.split('\n').some((line) => line.endsWith(end)), r.stderr);
+  }
+});
+
 test('an empty side says the input is empty, with no line or column', async () => {
   const empty = write('', 'empty.json');
   const r = await call(['diff', write(before), empty]);
