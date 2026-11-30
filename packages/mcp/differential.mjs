@@ -11,7 +11,8 @@ const mode = flags.find((f) => process.argv.includes(f))?.slice(2) ?? 'patch';
 const [barkpark, countArg = '20000', seedArg = '1', record] = process.argv.slice(2).filter((a) => !flags.includes(a));
 const positive = (arg) => /^[1-9][0-9]*$/.test(arg) && Number.isSafeInteger(Number(arg));
 const unknownFlag = process.argv.slice(2).some((a) => a.startsWith('--') && !flags.includes(a));
-if (!barkpark || unknownFlag || !positive(countArg) || !positive(seedArg)) {
+const twoModes = flags.filter((f) => process.argv.includes(f)).length > 1;
+if (!barkpark || unknownFlag || twoModes || !positive(countArg) || !positive(seedArg)) {
   console.error('usage: node packages/mcp/differential.mjs <barkpark checkout> [cases] [seed] [record.json] [--intents | --normalize | --batch]');
   process.exit(2);
 }
