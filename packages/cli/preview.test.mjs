@@ -184,7 +184,7 @@ test('preview refuses stdin, a missing file and a bad port, and says what to bui
 // In process, with a stand-in doc and renderer: enough to reach the server and the watcher.
 const fakes = { load: async (file) => ({ name: file, doc: { blocks: [] } }), renderHtml: async () => ({ html: '<p>Rendered.</p>' }), io: { stdout() {}, stderr() {} } };
 
-test('a watcher error shows on the page as a problem, and the server stays up', async () => {
+test('a watcher error shows a notice on the page, does not say the version is hidden, and the server stays up', async () => {
   const watcher = Object.assign(new EventEmitter(), { close() {} });
   const session = await startPreview({ ...fakes, file: docFile(heading('Watched')), port: 0, watch: () => watcher });
   try {
@@ -192,9 +192,30 @@ test('a watcher error shows on the page as a problem, and the server stays up', 
     watcher.emit('error', Object.assign(new Error('EPERM: operation not permitted, watch'), { code: 'EPERM' }));
     await event;
     const html = await page(session.url);
-    assert.match(html, /1 problem, so this version is not shown/);
+    assert.doesNotMatch(html, /so this version is not shown/);
     assert.match(html, /changes are no longer watched \(EPERM: operation not permitted, watch\)/);
     assert.match(html, /<p>Rendered\.<\/p>/, 'the last render stays');
+  } finally {
+    await session.close();
+  }
+});
+
+test("a watcher error keeps the doc's own problems on the page, unchanged", async () => {
+  const watcher = Object.assign(new EventEmitter(), { close() {} });
+  const load = async (file) => ({ name: file, failure: { kind: 'parse', message: 'not valid JSON' } });
+  const file = docFile(heading('Broken'));
+  const session = await startPreview({ ...fakes, load, file, port: 0, watch: () => watcher });
+  try {
+    const before = await page(session.url);
+    const { event } = await nextEvent(session.url, 'reload');
+    watcher.emit('error', new Error('gone'));
+    await event;
+    const html = await page(session.url);
+    const section = (h) => h.match(/<section class="pd-problems"[\s\S]*?<\/section>/)?.[0];
+    assert.equal(section(html), section(before), 'the problems section is unchanged');
+    assert.match(html, /1 problem, so this version is not shown/);
+    assert.match(html, /not valid JSON/);
+    assert.match(html, /<p class="pd-watch" role="alert">[^<]*changes are no longer watched \(gone\)/);
   } finally {
     await session.close();
   }

@@ -51,7 +51,9 @@ function problemsOf(input) {
   return result.ok ? [] : result.errors.map((e) => explainError(e, input.doc));
 }
 
-function pageHtml({ title, problems, body, nonce }) {
+function pageHtml({ title, problems, watch, body, nonce }) {
+  // The lost watch is its own line: it hides nothing, and the doc's problems stay as they were.
+  const notice = watch ? `<p class="pd-watch" role="alert">${esc(watch)}</p>\n` : '';
   const reasons = problems.length
     ? `<section class="pd-problems" role="alert">
 <h2>${problems.length === 1 ? '1 problem' : `${problems.length} problems`}, so this version is not shown</h2>
@@ -73,6 +75,7 @@ main { max-width: 48rem; margin: 0 auto; }
 .pd-problems { font: 15px/1.5 system-ui, sans-serif; border: 1px solid #c2410c; border-radius: 6px; padding: 0.5rem 1rem; margin-bottom: 2rem; }
 .pd-problems h2 { font-size: 1rem; margin: 0.5rem 0; }
 .pd-problems li p { margin: 0.25rem 0; overflow-wrap: anywhere; }
+.pd-watch { font: 15px/1.5 system-ui, sans-serif; border: 1px solid #c2410c; border-radius: 6px; padding: 0.5rem 1rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
 </style>
 <script nonce="${nonce}">
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -84,7 +87,7 @@ new EventSource('/events').addEventListener('reload', () => location.reload());
 </head>
 <body>
 <main>
-${reasons}${body ?? ''}
+${notice}${reasons}${body ?? ''}
 </main>
 </body>
 </html>
@@ -100,7 +103,7 @@ ${reasons}${body ?? ''}
  */
 export async function startPreview({ file, port, load, renderHtml, io, watch = fs.watch }) {
   const css = stylesheet();
-  const state = { title: path.basename(file), problems: [], body: null, version: 0 };
+  const state = { title: path.basename(file), problems: [], watch: null, body: null, version: 0 };
   const clients = new Set();
 
   const reload = () => {
@@ -154,11 +157,11 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     // Out of watches (ENOSPC, EMFILE) is not a port problem: say which folder could not be watched.
     throw Object.assign(new Error(shown(error?.message ?? error)), { watchFolder: folder, cause: error });
   }
-  // A watch that fails (on Windows, deleting the watched folder) is a problem
-  // on the page, as a deleted file is; the server keeps serving the last render.
+  // A watch that fails (on Windows, deleting the watched folder) gets a notice on
+  // the page; the doc's own problems and the last render stay as they were.
   watcher.on('error', (error) => {
     clearTimeout(timer);
-    state.problems = [[`${state.title}: changes are no longer watched (${shown(error?.message ?? error)}); restart preview to follow them`]];
+    state.watch = `${state.title}: changes are no longer watched (${shown(error?.message ?? error)}); restart preview to follow them`;
     reload();
   });
 
