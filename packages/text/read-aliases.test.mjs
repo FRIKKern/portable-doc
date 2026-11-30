@@ -161,6 +161,11 @@ const CHANGED = [
   // table: a column's own type styles it with no cols present (cols folds into columns);
   // main took types from cols only and showed a plain 3.
   [{ type: 'table', columns: [{ key: 'a', text: 'A', type: 'delta' }], rows: [{ a: 3 }] }, '<th class="bp-table__th bp-table__th--num"><span>A</span></th></tr></thead><tbody><tr><td class="bp-table__td bp-table__td--num"><span>▲ 3</span></td>', '| A |\n| --- |\n| ▲ 3 |\n', 'A\n---\n▲ 3\n'],
+  // eyebrow, ingress and pullquote: whitespace under text alone used to keep an empty-looking
+  // <p>; a blank run renders nothing now, as a blank paragraph does, in all three writers.
+  [{ type: 'eyebrow', text: '  ' }, '', '', ''],
+  [{ type: 'ingress', text: '  ' }, '', '', ''],
+  [{ type: 'pullquote', text: '  ' }, '', '', ''],
 ];
 
 test('each field whose behaviour changes under the rule shows the same winner in HTML, Markdown and text', () => {
@@ -179,8 +184,6 @@ test('each field whose behaviour changes under the rule shows the same winner in
 const KEPT = [
   [{ type: 'code', code: '   ' }, '', '```\n   \n```\n', ''],
   [{ type: 'heading', text: '  ' }, '<h2>  </h2>', '', ''],
-  [{ type: 'eyebrow', text: '  ' }, '<p class="bp-role-eyebrow">  </p>', '', ''],
-  [{ type: 'pullquote', text: '  ' }, '<p class="bp-role-pullquote">  </p>', '', ''],
   [{ type: 'callout', text: '  ' }, '<div class="bp-callout bp-callout--info"><span>  </span></div>', '> **Info**\n', 'Info\n'],
   [{ type: 'blockquote', content: t('q'), attribution: '  ' }, '<blockquote class="bp-blockquote"><p>q</p><cite class="bp-blockquote__cite">  </cite></blockquote>', '> q\n', '“q”\n'],
 ];
