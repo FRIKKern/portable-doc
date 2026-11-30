@@ -149,6 +149,8 @@ function emit(leaves, md) {
     for (const m of marks) {
       if (stack.some((s) => s.key === m.key)) continue;
       if (m.url !== undefined) {
+        // A "!" with an even run of backslashes before it is bare, and "![" opens an image.
+        if (md && /(^|[^\\])(\\\\)*!$/.test(out)) out = out.slice(0, -1) + '\\!';
         if (md) out += '[';
         stack.push({ ...m, start: out.length });
       } else {

@@ -154,6 +154,19 @@ test('an entity in a link or image URL stays literal, so /&#47;host never become
   assert.equal(toMarkdown([{ type: 'image', src: '/&sol;evil.example/a.png', alt: 'a' }]), '![a](/\\&sol;evil.example/a.png)\n');
 });
 
+test('a link right after "!" stays a link, not an image', () => {
+  const href = 'https://e.com';
+  for (const doc of [
+    [{ type: 'paragraph', content: [text('Wow!'), { type: 'link', href, children: [text('here')] }] }],
+    [{ type: 'paragraph', content: [text('Wow!'), text('here', [{ type: 'link', href }])] }],
+  ]) {
+    const md = toMarkdown(doc);
+    assert.equal(md, 'Wow\\![here](https://e.com)\n');
+    const back = JSON.stringify(fromMarkdown(md));
+    assert.ok(back.includes('"link"') && back.includes('"here"') && !back.includes('"image"'), back);
+  }
+});
+
 test('a link with no label shows its URL escaped like any text', () => {
   const doc = [{ type: 'action', label: '', href: 'https://a.example/[x](javascript:alert(1))<img>' }];
   assert.equal(toMarkdown(doc), '[https://a.example/\\[x\\](javascript:alert(1))\\<img>](https://a.example/[x]%28javascript:alert%281%29%29%3Cimg%3E)\n');
