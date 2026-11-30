@@ -24,7 +24,7 @@
       "items": [
         [{ "type": "text", "value": "Change a heading's " }, { "type": "text", "value": "level", "marks": [{ "type": "code" }] }, { "type": "text", "value": " to 9 and read the check below." }],
         [{ "type": "text", "value": "Pick a block type from the examples menu." }],
-        [{ "type": "text", "value": "Press Share to put this doc in a link." }]
+        [{ "type": "text", "value": "Press Share link to put this doc in a URL." }]
       ]
     },
     {
