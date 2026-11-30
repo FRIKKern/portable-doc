@@ -10,7 +10,8 @@ permissions:
   contents: read
 concurrency:
   group: check-${{ github.ref }}
-  cancel-in-progress: true
+  # On main the running check is never cancelled, so main always gets a verdict (GitHub keeps the newest push waiting behind it); only PR runs cancel older ones.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     runs-on: ubuntu-latest
