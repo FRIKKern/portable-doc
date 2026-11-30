@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 130 changes · Opening another share link clears the old link box
+- **Today** · 135 changes · A mistyped --flag gets a "Did you mean" hint naming the closest flag
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
