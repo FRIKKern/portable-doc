@@ -40,6 +40,11 @@ except `value` (its first argument) and `className`:
   already has. A callback that throws adds nothing.
 - `wikilink`: opt-in renderer for core wikilink nodes and marks.
 
+A form question without an `id` gets the control name `q-<form>-<index>`,
+counted from 0 in each render. Two `PortableDoc`s on one page, each with an
+id-less form, both write `name="q-0-0"`, so choosing a radio in one clears the
+other. Give each question a page-unique `id` to keep the two renders apart.
+
 `blocks` emitters, override, wikilink and inline object callbacks return trusted
 HTML: the renderer does not escape what they return, so they must escape any
 author data they emit. The main entry exports the renderer's own helpers for
