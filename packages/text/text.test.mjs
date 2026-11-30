@@ -324,6 +324,11 @@ test('a field-number shows every digit of its value, as React does', () => {
   assert.ok(toPlainText([{ type: 'field-number', label: 'Total', value: '1234.5678', unit: 'kg' }]).includes('1234.5678 kg'));
 });
 
+test('a table cell shows every digit of a number, as React does', () => {
+  const out = toPlainText([{ type: 'table', rows: [[3.14159265]] }]);
+  assert.ok(out.includes('3.14159265'), out);
+});
+
 test('a sheet cell and head show every digit of a number, as React does', () => {
   const out = toPlainText([{ type: 'sheet', snapshot: { head: [2.71828182], rows: [[3.14159265]] } }]);
   assert.ok(out.includes('3.14159265'), out);

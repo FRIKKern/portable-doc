@@ -11,10 +11,11 @@ export const TOO_DEEP = 'Nested too deep to show';
 export const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const asList = (v) => (Array.isArray(v) ? v : []);
 
-/** A string as is, a finite number as its digits, anything else as ''. */
+/** A string as is, a finite number as every one of its digits (React's str), anything else as ''.
+ * A writer that rounds a figure on purpose (stat, chart, heatmap) calls fmtNum itself. */
 export function str(v) {
   if (typeof v === 'string') return v;
-  if (typeof v === 'number' && Number.isFinite(v)) return fmtNum(v);
+  if (typeof v === 'number' && Number.isFinite(v)) return numberText(v);
   return '';
 }
 
