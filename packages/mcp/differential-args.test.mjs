@@ -24,3 +24,18 @@ test('differential.mjs refuses a bad case count, a zero seed, an unknown flag an
     fs.rmSync(empty, { recursive: true });
   }
 });
+
+test('vectors.mjs refuses a flag and a third argument with exit 2 and its usage, before any Elixir runs', () => {
+  const vectors = fileURLToPath(new URL('./vectors.mjs', import.meta.url));
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-vectors-args-'));
+  try {
+    for (const args of [['--help'], ['-h'], [path.join(empty, 'no-checkout'), 'out.json', 'extra']]) {
+      const r = spawnSync(process.execPath, [vectors, ...args], { encoding: 'utf8', env: { PATH: empty }, timeout: 30_000 });
+      assert.equal(r.status, 2, args.join(' '));
+      assert.equal(r.stderr, 'usage: node packages/mcp/vectors.mjs <barkpark checkout> [out.json]\n', args.join(' '));
+      assert.equal(r.stdout, '', args.join(' '));
+    }
+  } finally {
+    fs.rmSync(empty, { recursive: true });
+  }
+});

@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import { answer, elixirAnswers, portable, sourceCommit } from './test/elixir.mjs';
 
-const [barkpark, out = new URL('./test/batch-vectors.json', import.meta.url)] = process.argv.slice(2);
-if (!barkpark) {
+const args = process.argv.slice(2);
+const [barkpark, out = new URL('./test/batch-vectors.json', import.meta.url)] = args;
+if (!barkpark || args.length > 2 || args.some((a) => a.startsWith('-'))) {
   console.error('usage: node packages/mcp/vectors.mjs <barkpark checkout> [out.json]');
   process.exit(2);
 }
