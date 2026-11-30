@@ -772,11 +772,13 @@ const divider: Emit = () =>
 const image: Emit = (b) => {
   const rawSrc = str(b.src).trim()
   if (rawSrc === '') return '' // asset-less image = editor scaffolding, skip on read
-  const w = b.width
-  const h = b.height
-  let dims = ''
-  if (w !== null && w !== undefined) dims += ` width="${escapeAttr(str(w) || stringOf(w))}"`
-  if (h !== null && h !== undefined) dims += ` height="${escapeAttr(str(h) || stringOf(h))}"`
+  // A width or height whose text is blank ('', '  ', NaN) is left out, never written as width="".
+  const dim = (name: string, v: unknown): string => {
+    if (v === null || v === undefined) return ''
+    const text = str(v) || stringOf(v)
+    return text.trim() === '' ? '' : ` ${name}="${escapeAttr(text)}"`
+  }
+  const dims = dim('width', b.width) + dim('height', b.height)
   // Mirrors walk.ex's `:article` image/2: the reader shell progressively enhances
   // ONLY images carrying this hook, so a Paper's chrome images never become
   // lightbox triggers. This registry renders the :article surface exclusively —
