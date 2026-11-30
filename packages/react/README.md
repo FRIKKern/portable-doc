@@ -40,8 +40,10 @@ except `value` (its first argument) and `className`:
   already has. A callback that throws adds nothing.
 - `wikilink`: opt-in renderer for core wikilink nodes and marks.
 
-Override, wikilink and inline object callbacks return trusted HTML: the renderer
-does not escape what they return, so they must escape any author data they emit.
+`blocks` emitters, override, wikilink and inline object callbacks return trusted
+HTML: the renderer does not escape what they return, so they must escape any
+author data they emit. The main entry exports the renderer's own helpers for
+this: `escapeHtml` for text and `escapeAttr` for attribute values.
 
 For documents with schema fields or transclusions, register the opt-in renderers.
 
