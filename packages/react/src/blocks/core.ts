@@ -1173,7 +1173,7 @@ const statusLegend: Emit = (_b, ctx) => {
   // manifest thought states are excluded (see inline.tsx LEGEND_ROLES).
   const rows = LEGEND_ROLES.map((r) => {
     const name = escapeHtml(ctx.t(labelForRole(r.role)))
-    const meaning = ctx.t(meaningForRole(r.role))
+    const meaning = escapeHtml(ctx.t(meaningForRole(r.role)))
     return `<div class="bp-legend__r">${glyphHtml(r.role, ctx)}<span class="bp-legend__n">${name}</span><span class="bp-legend__d">${meaning}</span></div>`
   }).join('')
   return `<div class="bp-legend">${rows}</div>`
