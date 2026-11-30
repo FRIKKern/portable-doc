@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 30 changes · Image leaves out a width or height with no text instead of writing width=""
+- **Today** · 38 changes · A UTF-16 file is refused with a plain message, not bad JSON at column 1
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
