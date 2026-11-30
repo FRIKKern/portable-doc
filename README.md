@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 374 changes · An unplaced roadmap calls the tasks emitter as the Emit it is, so the React package type-checks
+- **Today** · 375 changes · The React test holds a blank ingress rendering nothing, as 4662a2e made it
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
