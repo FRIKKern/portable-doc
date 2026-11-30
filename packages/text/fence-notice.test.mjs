@@ -101,3 +101,17 @@ test('no valid fence is too deep only once its old names fold: the bound stays u
   assert.equal(walkDepth({ blocks: currentNames([chain]) }), deepestBlock + foldLevels);
   assert.ok(deepestBlock + foldLevels <= MAX_VALUE_DEPTH, `a fold now reaches ${deepestBlock + foldLevels} levels: add a row for a fence too deep only once its old names fold`);
 });
+
+// The address fix names the forms a fence may use; each must splice, and `//host`, which it
+// names as refused, must stay code with the notice.
+test('every address form the fence_unsafe_address fix names splices, and //host does not', () => {
+  const linked = (href) => JSON.stringify([{ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href }] }] }]);
+  for (const href of ['https://a.example', 'mailto:a@a.example', 'tel:1', '/a', '#a', '?a', './a', '../a']) {
+    const { blocks, notices } = readMarkdown(`${fence(linked(href))}\n`);
+    assert.deepEqual(notices, [], href);
+    assert.equal(blocks[0].content[0].marks[0].href, href);
+  }
+  const { blocks, notices } = readMarkdown(`${fence(linked('//host'))}\n`);
+  assert.deepEqual(blocks, [{ type: 'code', value: linked('//host') }]);
+  assert.deepEqual(notices.map((n) => n.code), ['fence_unsafe_address']);
+});
