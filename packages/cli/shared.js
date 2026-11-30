@@ -10,6 +10,28 @@ import { shown } from './words.js';
 /** A usage error: the CLI prints the message and the command's usage, and exits 2. */
 export class UsageError extends Error {}
 
+/** Edit distance between two strings (insert, delete or change one character). */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** The name in `names` closest to `word`, within 2 edits, or undefined when none is that close. */
+export function closest(word, names) {
+  let best;
+  let bestDistance = 3;
+  for (const name of names) {
+    const d = distance(word, name);
+    if (d < bestDistance) [best, bestDistance] = [name, d];
+  }
+  return best;
+}
+
 /**
  * Split a command's arguments into { files, opts }, or throw UsageError. `flags` maps each
  * flag to its option name, with a trailing "=" when the flag takes a value. A value option
@@ -30,7 +52,11 @@ export function parseArgs(flags, args) {
     }
     const [flag, inline] = arg.startsWith('--') && arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, undefined];
     const spec = Object.hasOwn(flags, flag) ? flags[flag] : undefined;
-    if (!spec) throw new UsageError(`unknown option ${shown(flag)}`);
+    if (!spec) {
+      // Only long flags get a hint: every short flag is within 2 edits of every other.
+      const near = flag.startsWith('--') ? closest(flag, Object.keys(flags).filter((f) => f.startsWith('--'))) : undefined;
+      throw new UsageError(`unknown option ${shown(flag)}${near === undefined ? '' : `\nDid you mean ${near}?`}`);
+    }
     if (!spec.endsWith('=')) {
       if (inline !== undefined) throw new UsageError(`${flag} takes no value`);
       opts[spec] = true;

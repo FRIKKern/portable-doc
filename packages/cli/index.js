@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import { BUILT_IN, loadCommands } from './registry.js';
-import { UsageError } from './shared.js';
+import { UsageError, closest } from './shared.js';
 import { shown } from './words.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
@@ -23,26 +23,9 @@ A doc is a blocks array or { "blocks": [...] }.
 Options: --help, --version. Run "portable-doc <command> --help" for its options.`;
 }
 
-/** Edit distance between two strings (insert, delete or change one character). */
-function distance(a, b) {
-  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    row = next;
-  }
-  return row[b.length];
-}
-
 /** The command name closest to `word`, within 2 edits, or undefined when none is that close. */
 export function closestCommand(word, commands) {
-  let best;
-  let bestDistance = 3;
-  for (const name of commands.keys()) {
-    const d = distance(word, name);
-    if (d < bestDistance) [best, bestDistance] = [name, d];
-  }
-  return best;
+  return closest(word, commands.keys());
 }
 
 /**
