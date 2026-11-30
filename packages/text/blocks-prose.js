@@ -27,8 +27,9 @@ export function body(b) {
 function heading(b, ctx) {
   const t = ctx.inline(body(b), { oneLine: true });
   if (t === '' || !ctx.md) return t;
-  const n = Number(b.level);
-  const level = Number.isInteger(n) && n >= 1 && n <= 6 ? n : 2;
+  // A safe integer or an all-digit string from 1 to 6, else 2: '0x3', true, [3], ' 3 ' are 2.
+  const n = typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level;
+  const level = Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
   return `${'#'.repeat(level)} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}`;
 }
 
