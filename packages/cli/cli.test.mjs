@@ -335,6 +335,17 @@ test('import turns Markdown from a file or stdin into a doc that validate accept
   assert.equal(fs.readFileSync(file, 'utf8'), md);
 });
 
+test('import lists on stderr what it kept as code, a portabledoc fence that is not JSON among them, and still exits 0', async () => {
+  const file = write('fence.md', 'Intro\n\n```portabledoc\n[{"type": "divider"\n```\n');
+  const r = await call(['import', file]);
+  assert.equal(r.status, 0);
+  assert.equal(JSON.parse(r.stdout).blocks[1].type, 'code');
+  assert.match(r.stderr, /^.*fence\.md:3: fence_not_json at \/blocks\/1: write the fence as a JSON array of blocks\n$/);
+  const json = await call(['import', file, '--json']);
+  assert.deepEqual([json.status, json.stderr, JSON.parse(json.stdout).notices.map((n) => n.code)], [0, '', ['fence_not_json']]);
+  assert.equal((await call(['import'], 'plain text\n')).stderr, '');
+});
+
 test('a reader that stops early (| head -1) ends the command quietly with its own exit code: render 0, validate of a bad doc 1, diff of different docs 1', () => {
   const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
   const headOne = (args) => {

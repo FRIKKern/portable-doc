@@ -2,7 +2,7 @@
 // `portable-doc import`: turn a Markdown file into a doc.
 
 import fs from 'node:fs';
-import { fromMarkdown } from '@portable-doc/text';
+import { readMarkdown } from '@portable-doc/text';
 import { UsageError, jsonText, parseArgs, read, sameFile } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -13,7 +13,9 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
-  --json                print { ok, file, doc } (with -o, { ok, file, output }), or { ok, file, error }
+  --json                print { ok, file, doc, notices } (with -o, { ok, file, output, notices }), or { ok, file, error }
+Each notice (a fence kept as code, text cut by the work budget, an old name dropped) goes to stderr
+as file:line: code at path: fix. They do not change the exit.
 Exit: 0 imported, 2 usage error, unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json' };
@@ -31,7 +33,9 @@ export async function run(args, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const doc = { blocks: fromMarkdown(input.text) };
+  const { blocks, notices } = readMarkdown(input.text);
+  const doc = { blocks };
+  const noticeLine = (n) => `${input.name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
   if (output !== undefined) {
     try {
       fs.writeFileSync(output, jsonText(doc));
@@ -39,8 +43,11 @@ export async function run(args, io) {
       return fail(shown(output), { kind: 'write', message: `cannot write: ${shown(error.message)}` });
     }
   }
-  if (opts.json) io.stdout(jsonText({ ok: true, file: input.name, ...(output === undefined ? { doc } : { output: shown(output) }) }));
-  else if (output === undefined) io.stdout(jsonText(doc));
+  if (opts.json) io.stdout(jsonText({ ok: true, file: input.name, ...(output === undefined ? { doc } : { output: shown(output) }), notices }));
+  else {
+    if (notices.length) io.stderr(notices.map(noticeLine).join(''));
+    if (output === undefined) io.stdout(jsonText(doc));
+  }
   return 0;
 }
 
@@ -56,5 +63,8 @@ that \`validate\` accepts. The rules, and what each Markdown form becomes, are
 \`fromMarkdown\`'s in [\`@portable-doc/text\`](../text/README.md#from-markdown).
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot
 be read, or an output that cannot be written. \`-o\` works as in render.
-\`--json\` prints \`{ ok, file, doc }\`, or \`{ ok, file, output }\` with \`-o\`,
-and \`{ ok: false, file, error }\` when a file cannot be read or written.`;
+What the import keeps as code or text instead (a \`portabledoc\` fence that is
+not blocks, lines cut by the work budget, an old name dropped) is one line each
+on stderr, \`file:line: code at path: fix\`, and the exit stays 0.
+\`--json\` prints \`{ ok, file, doc, notices }\`, or \`{ ok, file, output, notices }\`
+with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or written.`;

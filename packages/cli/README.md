@@ -211,8 +211,11 @@ that `validate` accepts. The rules, and what each Markdown form becomes, are
 `fromMarkdown`'s in [`@portable-doc/text`](../text/README.md#from-markdown).
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot
 be read, or an output that cannot be written. `-o` works as in render.
-`--json` prints `{ ok, file, doc }`, or `{ ok, file, output }` with `-o`,
-and `{ ok: false, file, error }` when a file cannot be read or written.
+What the import keeps as code or text instead (a `portabledoc` fence that is
+not blocks, lines cut by the work budget, an old name dropped) is one line each
+on stderr, `file:line: code at path: fix`, and the exit stays 0.
+`--json` prints `{ ok, file, doc, notices }`, or `{ ok, file, output, notices }`
+with `-o`, and `{ ok: false, file, error }` when a file cannot be read or written.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI
