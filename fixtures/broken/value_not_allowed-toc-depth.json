@@ -1,0 +1,16 @@
+{
+  "expect": [
+    {
+      "code": "value_not_allowed",
+      "path": "/blocks/0/depth"
+    }
+  ],
+  "doc": {
+    "blocks": [
+      {
+        "type": "toc",
+        "depth": 7
+      }
+    ]
+  }
+}
