@@ -85,6 +85,11 @@ export async function transcript(live) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const live = process.argv.includes('--live') ? { BARKPARK_URL: process.env.BARKPARK_URL, BARKPARK_TOKEN: process.env.BARKPARK_TOKEN } : null;
+  const missing = live ? Object.keys(live).filter((key) => !live[key]) : [];
+  if (missing.length) {
+    console.error(`transcript --live needs ${missing.join(' and ')}; LIVE.md left as it was`);
+    process.exit(2);
+  }
   const out = fileURLToPath(new URL(live ? 'LIVE.md' : 'TRANSCRIPT.md', import.meta.url));
   fs.writeFileSync(out, await transcript(live));
   console.log(`wrote ${out}`);
