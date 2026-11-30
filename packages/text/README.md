@@ -4,9 +4,11 @@ A PortableDoc document as Markdown or as plain text: for LLM prompts, the
 plain-text part of an email, search indexes, readable diffs and terminals.
 And back: GFM Markdown as PortableDoc blocks. Every block type in
 [`spec/blocks.schema.json`](../../spec/blocks.schema.json) has a handler,
-aliases included. Plain JavaScript. `toMarkdown` and `toPlainText` use
-nothing else; `fromMarkdown` uses [markdown-it](https://github.com/markdown-it/markdown-it)
+aliases included. Plain JavaScript. `fromMarkdown` uses [markdown-it](https://github.com/markdown-it/markdown-it)
 15.0.3 (MIT, pinned) and [`@portable-doc/validate`](../validate/CODES.md).
+`toMarkdown` and `toPlainText` stop at validate's depth limits (`MAX_DEPTH`,
+`MAX_VALUE_DEPTH`), and their round-trip mode reads its own output back
+through `fromMarkdown`, so it uses markdown-it too.
 
 Not yet on npm. Inside this repo it is the `@portable-doc/text` workspace.
 
