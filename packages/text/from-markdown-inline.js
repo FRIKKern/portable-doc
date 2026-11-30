@@ -121,6 +121,32 @@ const GAP = new RegExp(`^</?(?:br|pre|${[
 ].join('|')})(?=[\\s/>])`);
 
 /**
+ * Where the tag opened at lt ends: its '>', skipping a quoted attribute value (title="a>b"), as a
+ * browser does. A quote left open falls back to the first '>' after it. -1 if there is none. Linear:
+ * lastQuote holds the last index of each quote mark, so an open quote never scans to the end twice.
+ */
+function tagEnd(s, lt, lastQuote) {
+  let j = lt + 1;
+  while (j < s.length) {
+    const c = s[j];
+    if (c === '>') return j;
+    if (c === '=') {
+      j += 1;
+      while (j < s.length && /\s/.test(s[j])) j += 1;
+      const q = s[j];
+      if (q === '"' || q === "'") {
+        const close = j < lastQuote[q] ? s.indexOf(q, j + 1) : -1;
+        if (close === -1) return s.indexOf('>', j + 1);
+        j = close + 1;
+      }
+      continue;
+    }
+    j += 1;
+  }
+  return -1;
+}
+
+/**
  * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
  * decoded. A backslash in HTML is literal, so Markdown's backslash escapes stay as typed. A <br>
  * or a block tag leaves a space between the words on each side, so they never glue. Linear.
@@ -136,6 +162,7 @@ export function visibleText(html) {
     gap = false;
     out += chunk;
   };
+  const lastQuote = { '"': s.lastIndexOf('"'), "'": s.lastIndexOf("'") };
   let i = 0;
   while (i < s.length) {
     const lt = s.indexOf('<', i);
@@ -150,7 +177,7 @@ export function visibleText(html) {
       i = end + 3;
       continue;
     }
-    const gt = s.indexOf('>', lt + 1);
+    const gt = tagEnd(s, lt, lastQuote);
     if (gt === -1) {
       put(s.slice(lt));
       break;

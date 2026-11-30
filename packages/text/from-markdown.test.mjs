@@ -221,6 +221,11 @@ test('an HTML block\'s <br> and block tags keep its words apart', () => {
   assert.deepEqual(fromMarkdown('<div>a<b>c</b>d</div>'), [{ type: 'paragraph', content: [t('acd')] }]);
 });
 
+test('a quoted attribute value holding > stays inside its tag', () => {
+  assert.deepEqual(fromMarkdown('<div><span title="a>b">c</span></div>'), [{ type: 'paragraph', content: [t('c')] }]);
+  assert.deepEqual(fromMarkdown("<div><span title = 'a>b'>c</span></div>"), [{ type: 'paragraph', content: [t('c')] }]);
+});
+
 test('raw HTML keeps its backslashes and decodes only its entities', () => {
   assert.deepEqual(fromMarkdown('<div>a\\_b &amp; c</div>'), [{ type: 'paragraph', content: [t('a\\_b & c')] }]);
 });
