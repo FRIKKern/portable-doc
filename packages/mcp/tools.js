@@ -110,8 +110,12 @@ function checkArgs(tool, args) {
   return size;
 }
 
+// What a refused doc held, as validate's not_a_doc says it: a string is clipped like a name.
+const show = (v) => (isMap(v) ? 'an object' : typeof v === 'string' ? JSON.stringify(clip(v)) : JSON.stringify(v));
+const held = (doc) => (!isMap(doc) ? show(doc) : Object.hasOwn(doc, 'blocks') ? `blocks ${show(doc.blocks)}` : 'no blocks');
+
 function checkDoc(doc, size) {
-  if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) throw bad('doc must be an object with a blocks array, or a blocks array');
+  if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) throw bad(`doc must be an object with a blocks array, or a blocks array, got ${held(doc)}`);
   if (size.over === 'depth') throw bad(`the doc or ops nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`);
 }
 
