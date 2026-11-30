@@ -223,9 +223,14 @@ that `validate` accepts. The rules, and what each Markdown form becomes, are
 `fromMarkdown`'s in [`@portable-doc/text`](../text/README.md#from-markdown).
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot
 be read, or an output that cannot be written. `-o` works as in render.
-What the import keeps as code or text instead (a `portabledoc` fence that is
-not blocks, lines cut by the work budget, an old name dropped) is one line each
-on stderr, `file:line: code at path: fix`, and the exit stays 0.
+What the import keeps or changes is one notice each on stderr,
+`file:line: code at path: fix`, and the exit stays 0: lines cut by the work
+budget or a line limit (`import_work_spent`), the cut runs past the cap as one
+(`import_line_notices_capped`), text after a nested list split into a new item
+(`list_item_split`), a fence's old name dropped (`old_name_dropped`), a
+`portabledoc` fence that is not blocks kept as code or text, levels nested past
+the limits kept as text (`nesting_kept_as_text`), and the whole text kept as
+one code block when the import fell back (`import_fell_back`).
 `--json` prints `{ ok, file, doc, notices }`, or `{ ok, file, output, notices }`
 with `-o`, and `{ ok: false, file, error }` when a file cannot be read or written.
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
