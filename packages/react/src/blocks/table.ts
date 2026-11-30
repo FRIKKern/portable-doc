@@ -73,7 +73,9 @@ const table: Emit = (b, ctx) => {
   const typeAt = (c: unknown) => (isMap(c) && c.type != null ? stringOf(c.type) : undefined)
   const types = Array.from({ length: Math.max(columns.length, cols.length) }, (_, j) => typeAt(columns[j]) ?? typeAt(cols[j]) ?? '')
   const cls = (base: string, i: number) => {
-    const m = COL_MOD[types[i] ?? '']
+    // Own keys only: a type like 'constructor' is a text column, not Object.prototype's.
+    const t = types[i] ?? ''
+    const m = Object.hasOwn(COL_MOD, t) ? COL_MOD[t] : undefined
     return m ? `${base} ${base}${m}` : base
   }
   // head is opt-in (`head`, or its old name `header`, through the alias table).
