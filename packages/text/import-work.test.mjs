@@ -191,3 +191,11 @@ test('limits left out come from IMPORT_WORK: a budget alone still names its noti
   const huge = `${X(100_000, '- ')}a0\n\nb0\n\n${X(300, '> ')}c0`;
   assert.deepEqual(readMarkdown(huge, { lineBytes: 1_000_000 }).notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 5 }]);
 });
+
+test('the fall-back notice counts lines as markdown-it does: CRLF and a lone CR end a line', () => {
+  // A symbol budget throws at the plan's first budget check, inside the read: the read falls back.
+  const planted = { budget: Symbol('a planted throw') };
+  for (const md of ['a\rb\rc', 'a\r\nb\r\nc\r\n', 'a\rb\nc\r']) {
+    assert.deepEqual(readMarkdown(md, planted).notices, [{ code: 'import_fell_back', path: '/blocks/0', line: 1, lines: 3 }], JSON.stringify(md));
+  }
+});

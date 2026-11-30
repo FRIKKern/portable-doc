@@ -6,7 +6,7 @@
 
 import { MAX_DEPTH, MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/validate';
 import { everyBlockAllowed } from './fence-blocks.js';
-import { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, planText } from './import-work.js';
+import { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, normalize, planText } from './import-work.js';
 import { attr, flattenText, inline, langOf, merge, parser, text, tree, visibleText, WORDS_ONLY } from './from-markdown-inline.js';
 import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
@@ -546,9 +546,9 @@ export function readMarkdown(markdown, given) {
   } catch {
     // fall through: the text as one code block
   }
-  // The last resort keeps the text whole, and always says so.
+  // The last resort keeps the text whole, and always says so; its lines end as markdown-it ends them, a lone CR too.
   const blocks = md.trim() === '' ? [] : [codeBlock(md)];
-  const notice = { code: IMPORT_FELL_BACK, path: blocks.length ? '/blocks/0' : '/blocks', line: 1, lines: md.replace(/\n$/, '').split('\n').length };
+  const notice = { code: IMPORT_FELL_BACK, path: blocks.length ? '/blocks/0' : '/blocks', line: 1, lines: normalize(md).replace(/\n$/, '').split('\n').length };
   return { blocks, notices: [notice], work: plan.work };
 }
 
