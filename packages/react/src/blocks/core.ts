@@ -193,16 +193,16 @@ const codeTabs: Emit = (b) => {
 // Mirrors compose_block(api-endpoint) (compose.ex): a method badge + path
 // line, then a params table (name/in/type/required) — byte-identical to
 // the Elixir _raw clause. No method and no path is the honest empty state.
-function apiEndpointParamRow(param: unknown): string {
+function apiEndpointParamRow(param: unknown, ctx: RenderCtx): string {
   if (!isMap(param)) return ''
   const required = param.required === true || stringOf(param.required).trim().toLowerCase() === 'true'
   return (
     `<tr><td>${escapeHtml(str(param.name))}</td><td>${escapeHtml(str(param.in))}</td>` +
-    `<td>${escapeHtml(str(param.type))}</td><td>${required ? 'Yes' : 'No'}</td></tr>`
+    `<td>${escapeHtml(str(param.type))}</td><td>${escapeHtml(ctx.t(required ? 'Yes' : 'No'))}</td></tr>`
   )
 }
 
-const apiEndpoint: Emit = (b) => {
+const apiEndpoint: Emit = (b, ctx) => {
   const method = str(b.method).toUpperCase()
   const path = str(b.path)
   if (method === '' && path === '') return ''
@@ -228,8 +228,8 @@ const apiEndpoint: Emit = (b) => {
     params.length === 0
       ? ''
       : `<table class="bp-api-endpoint__params">` +
-        `<thead><tr><th>Name</th><th>In</th><th>Type</th><th>Required</th></tr></thead>` +
-        `<tbody>${params.map(apiEndpointParamRow).join('')}</tbody></table>`
+        `<thead><tr>${['Name', 'In', 'Type', 'Required'].map((w) => `<th>${escapeHtml(ctx.t(w))}</th>`).join('')}</tr></thead>` +
+        `<tbody>${params.map((p) => apiEndpointParamRow(p, ctx)).join('')}</tbody></table>`
 
   return `<div class="bp-api-endpoint">${head}${paramsHtml}</div>`
 }
