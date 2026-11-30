@@ -119,6 +119,15 @@ describe('over stdio with the SDK client', () => {
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
   });
 
+  test('every tool is read-only and idempotent; only render reaches the network', async () => {
+    const { tools } = await client.listTools(undefined, REQUEST);
+    for (const t of tools) {
+      assert.equal(t.annotations?.readOnlyHint, true, t.name);
+      assert.equal(t.annotations?.idempotentHint, true, t.name);
+      assert.equal(t.annotations?.openWorldHint, t.name === 'render', t.name);
+    }
+  });
+
   test('the schemas state the limits the handlers enforce', async () => {
     const byName = Object.fromEntries((await client.listTools(undefined, REQUEST)).tools.map((t) => [t.name, t]));
     assert.equal(byName.explain.inputSchema.properties.errors.maxItems, MAX_ERRORS);

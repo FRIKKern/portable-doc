@@ -12,16 +12,22 @@ export const MAX_OPS = 100;
 const MAX_PATH = 10_000;
 
 const DOC = { description: 'A PortableDoc: an object with a blocks array, or a blocks array', type: ['object', 'array'] };
+// Nothing is stored: every tool returns a new value. Only render reaches out, to BARKPARK_URL for html.
+const LOCAL = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
+const NETWORK = { ...LOCAL, openWorldHint: true };
+
 const VALIDATE_DOC = { description: 'Any JSON value. Invalid PortableDoc shapes are returned as validator diagnostics.' };
 
 export const TOOLS = [
   {
     name: 'validate',
+    annotations: LOCAL,
     description: `Check a PortableDoc against the synced spec. Returns { ok: true } or { ok: false, errors: [{ code, path, message }] }, with at most ${MAX_ERRORS} errors and, when there were more, more: how many were left out.`,
     inputSchema: { type: 'object', properties: { doc: VALIDATE_DOC }, required: ['doc'], additionalProperties: false },
   },
   {
     name: 'explain',
+    annotations: LOCAL,
     description: 'Turn validate errors into plain words: where in the doc, and why the code refuses it. Pass the doc too to name the blocks.',
     inputSchema: {
       type: 'object',
@@ -43,6 +49,7 @@ export const TOOLS = [
   },
   {
     name: 'apply_ops',
+    annotations: LOCAL,
     description: 'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics: append-block, insert-after, patch-block, replace-block, remove-block, move-block, patch-card-body, patch-table-cells, patch-table-structure.',
     inputSchema: {
       type: 'object',
@@ -53,6 +60,7 @@ export const TOOLS = [
   },
   {
     name: 'render',
+    annotations: NETWORK,
     description: "Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. A local render validates first: a broken doc is a tool error with the validator's errors.",
     inputSchema: {
       type: 'object',
@@ -67,6 +75,7 @@ export const TOOLS = [
   },
   {
     name: 'blocks',
+    annotations: LOCAL,
     description: "The block types a PortableDoc can hold, read from the synced spec. No argument: every type with its tier and its own fields, plus the aliases. { type }: that type's fields (type, required, enum and limits where the spec has them) and the golden example block.",
     inputSchema: {
       type: 'object',
