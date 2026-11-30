@@ -524,4 +524,9 @@ describe('the bin run in a terminal', () => {
     assert.equal(stdout, '');
     assert.match(stderr, /takes no arguments/);
   });
+
+  test('a bad BARKPARK_TIMEOUT_MS is warned about on stderr at startup', () => {
+    const { stderr } = spawnSync(process.execPath, [BIN], { input: '', encoding: 'utf8', timeout: HANG_MS, env: { ...process.env, BARKPARK_TIMEOUT_MS: '0' } });
+    assert.match(stderr, /^portable-doc-mcp: BARKPARK_TIMEOUT_MS "0"/m);
+  });
 });
