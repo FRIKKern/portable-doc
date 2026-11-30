@@ -110,7 +110,7 @@ export function textLeafValue(n: Record<string, unknown>): string {
  * of them. The twins are `api/lib/barkpark/portable_doc/render/compose.ex`
  * `code_source/1` and `internal/pdrender/code.go` `codeSource`, and all three
  * answer to ONE fixture: `api/test/support/fixtures/code-source-aliases.json`
- * (read here by `tests/code-source-aliases.parity.test.ts`).
+ * (read by a Barkpark parity test; that guard does not run in this repo).
  *
  * WHICH KEY: `value` is the current name and `code`, `content`, `text` its old names, in that
  * order, all read through the one alias table (`packages/text/alias-table.js`, the shape of
@@ -220,7 +220,7 @@ const ROLE_BY_NAME: Record<string, StatusRole> = Object.fromEntries(
  * sentinel" rather than from a second hand-maintained role-name list (the old
  * MANIFEST_LADDER set was a duplicate of STATUS_ROLES' manifest rows, and a
  * duplicate list is a drift surface; rpu-backlog-role-ladder-drift-guard).
- * tests/status-manifest-parity.test.ts pins LEGEND_ROLES ≡ the manifest's
+ * A Barkpark test (not run in this repo) pins LEGEND_ROLES ≡ the manifest's
  * roles array — order, glyph, spinner, label, meaning.
  * Everything else (roleOf, glyphHtml, the board columns) already resolves all
  * nine roles via ROLE_BY_NAME — only the legend key is manifest-scoped. */
@@ -455,8 +455,8 @@ export function inlineText(nodes: unknown): string {
  * Twins: `Render.Inline.inline_code_source/1`
  * (api/lib/barkpark/portable_doc/render/inline.ex) and `inlineCodeSource`
  * (internal/pdrender/inline.go). All three answer to ONE fixture,
- * `api/test/support/fixtures/inline-code-source.json`, read here by
- * `tests/inline-code-source.parity.test.ts`. */
+ * `api/test/support/fixtures/inline-code-source.json`, read by a Barkpark
+ * parity test (the guard lives in Barkpark and does not run here). */
 export function inlineCodeSource(node: Record<string, unknown>): string {
   const { name, value } = readItem(node, 'inline:code', 'value')
   return name === 'value' ? str(value) : inlineText(value)
@@ -492,8 +492,8 @@ export function inlineCodeSource(node: Record<string, unknown>): string {
  * Twins: `Render.Inline.unwrap_block_wrappers/1`
  * (api/lib/barkpark/portable_doc/render/inline.ex) and `unwrapBlockWrappers`
  * (internal/pdrender/inline.go). All three answer to ONE fixture,
- * `api/test/support/fixtures/inline-block-wrapper.json`, read here by
- * `tests/inline-block-wrapper.parity.test.ts`. */
+ * `api/test/support/fixtures/inline-block-wrapper.json`, read by a Barkpark
+ * parity test (the guard lives in Barkpark and does not run here). */
 export function unwrapBlockWrappers(nodes: unknown[]): unknown[] {
   // Pre-scan so the overwhelmingly common wrapper-free run keeps its own array
   // instead of allocating a copy on every inline run in the document.

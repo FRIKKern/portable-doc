@@ -23,15 +23,15 @@ const MERGE_AREA_CAP = 10_000
 //
 // This is a MIRROR of `Barkpark.Plugins.Sheets.Engine.error_values/0`
 // (@canonical capability:engine-error-vocabulary). WHAT ACTUALLY HOLDS IT:
-// `tests/sheet-error-vocabulary.test.ts` in THIS package, which deep-equals the
-// set below against `web/__tests__/fixtures/engine-errors.json`. That fixture
+// a vitest guard in Barkpark's copy of this package (it does not run in this
+// repo), which deep-equals the set below against `web/__tests__/fixtures/engine-errors.json`. That fixture
 // is in turn pinned to `Engine.error_values/0` by
 // api/test/barkpark/sheets_parity_test.exs. So the chain has two links and only
 // ONE of them can block a merge:
 //
 //   Engine.error_values/0  ──[sheets_parity_test.exs, runs under `Elixir gate`,
 //                            REQUIRED + unfiltered]──► engine-errors.json
-//   engine-errors.json     ──[this package's vitest guard, runs under `js-tests`,
+//   engine-errors.json     ──[Barkpark's vitest guard, runs under `js-tests`,
 //                            which publishes NO required context]──► ERROR_VALUES
 //
 // DO NOT read the second link as "neither side can drift alone" — an earlier

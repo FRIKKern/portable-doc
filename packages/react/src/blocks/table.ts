@@ -16,8 +16,8 @@
 // bytes are identical to a table carrying no spec. Head cells keep the legacy
 // body in every column type and inherit alignment only — same as both twins.
 // The type set and the delta glyphs are recorded once, for all three engines, in
-// api/test/support/fixtures/table-col-types.json; tests/table-typed-cols.test.ts
-// reads that file rather than re-typing it.
+// api/test/support/fixtures/table-col-types.json; a Barkpark test reads that
+// file rather than re-typing it (the guard lives in Barkpark, not here).
 
 import type { RenderCtx } from './chrome'
 import { type Block, asList, escapeHtml, isMap, renderCell } from '../inline'

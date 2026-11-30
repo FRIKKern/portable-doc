@@ -140,8 +140,8 @@ function statHtml(block: unknown, ctx: RenderCtx): string {
   // --peace). Only the value moves — label, body and rule keep the page voice,
   // so the number carries the judgement and the tile does not become a coloured
   // box. Off-vocabulary or absent → the bare class, byte-identical to before.
-  // MIRROR of data_viz.ex stat_html/1; tests/stat-verdict.parity.test.ts holds
-  // the two halves together.
+  // MIRROR of data_viz.ex stat_html/1; a Barkpark parity test holds the two
+  // halves together (it does not run in this repo).
   const verdictMod = VERDICTS.includes(displayString(get(block, 'verdict')))
     ? ` bp-stat__v--${displayString(get(block, 'verdict'))}`
     : ''
