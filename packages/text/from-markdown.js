@@ -20,7 +20,8 @@ export const FENCE_TYPES = new Set([
   'heading', 'paragraph', 'list', 'code', 'table', 'callout', 'divider', 'diagram',
   'chart', 'stat', 'stats', 'heatmap', 'pullquote', 'eyebrow',
 ]);
-const TONES = new Set(['info', 'success', 'warning', 'danger', 'neutral']);
+// The tones the renderer draws: React's callout and the text writer's CALLOUT_TONES, with info.
+const TONES = new Set(['info', 'success', 'warning', 'danger', 'neutral', 'loss', 'peace']);
 const TONE_ALIASES = { note: 'info', warn: 'warning', error: 'danger' };
 const LISTS = new Set(['bullet_list', 'ordered_list']);
 

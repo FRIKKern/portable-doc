@@ -575,3 +575,8 @@ test('an empty code block is a real block: toMarkdown writes its empty fence, wi
   assert.equal(toMarkdown([{ type: 'code', value: '', lang: 'py' }]).trim(), '```py\n```');
   assert.equal(toPlainText([{ type: 'code', value: '' }]).trim(), '');
 });
+
+test('import reads > [!loss] and > [!peace] as the callout tones the renderer draws', () => {
+  assert.deepEqual(fromMarkdown('> [!loss] x'), [{ type: 'callout', tone: 'loss', content: [t('x')] }]);
+  assert.deepEqual(fromMarkdown('> [!peace] x'), [{ type: 'callout', tone: 'peace', content: [t('x')] }]);
+});

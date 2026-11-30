@@ -140,7 +140,8 @@ marks become `strong`, `em`, `strikethrough`, `code` and `link` nodes, in a
 heading's `content` as in a paragraph's, a
 bullet list with `[ ]` or `[x]` items is a checklist, an ordered list keeps
 its `start`, a fence keeps the first word of its info string as `lang`, `>`
-is a quote and `> [!tone]` a callout, `---` a divider. A callout's first
+is a quote and `> [!tone]` a callout (`loss` and `peace` among its tones, as
+the renderer draws them), `---` a divider. A callout's first
 paragraph is its `content`, and every block after it in the quote is read
 into its `slots.body`. Two fences do more:
 
