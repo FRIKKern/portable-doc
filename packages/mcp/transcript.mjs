@@ -85,7 +85,14 @@ export async function transcript(live) {
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
-  const live = process.argv.includes('--live') ? { BARKPARK_URL: process.env.BARKPARK_URL, BARKPARK_TOKEN: process.env.BARKPARK_TOKEN } : null;
+  const args = process.argv.slice(2);
+  const unknown = args.filter((arg) => arg !== '--live');
+  if (unknown.length) {
+    console.error(`transcript: unknown argument ${unknown.join(' ')}; nothing written`);
+    console.error('usage: node packages/mcp/transcript.mjs [--live]');
+    process.exit(2);
+  }
+  const live = args.includes('--live') ? { BARKPARK_URL: process.env.BARKPARK_URL, BARKPARK_TOKEN: process.env.BARKPARK_TOKEN } : null;
   const missing = live ? Object.keys(live).filter((key) => !live[key]) : [];
   if (missing.length) {
     console.error(`transcript --live needs ${missing.join(' and ')}; LIVE.md left as it was`);

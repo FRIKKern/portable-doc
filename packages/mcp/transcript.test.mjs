@@ -26,3 +26,16 @@ test('transcript --live with neither BARKPARK_URL nor BARKPARK_TOKEN exits 2, na
   assert.match(run.stderr, /BARKPARK_TOKEN/);
   assert.equal(fs.statSync(file).mtimeMs, before);
 });
+
+test('transcript with an unknown argument exits 2, names it and leaves TRANSCRIPT.md and LIVE.md alone', () => {
+  const files = ['TRANSCRIPT.md', 'LIVE.md'].map((name) => new URL(name, import.meta.url));
+  const before = files.map((file) => fs.statSync(file).mtimeMs);
+  for (const arg of ['--liv', '--help']) {
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL('transcript.mjs', import.meta.url)), arg], { encoding: 'utf8' });
+    assert.equal(run.status, 2, arg);
+    assert.ok(run.stderr.includes(arg), run.stderr);
+    assert.match(run.stderr, /usage: node packages\/mcp\/transcript\.mjs \[--live\]/);
+    assert.equal(run.stdout, '', arg);
+  }
+  assert.deepEqual(files.map((file) => fs.statSync(file).mtimeMs), before);
+});
