@@ -89,13 +89,29 @@ export function useEditorDoc(initial) {
   return { text, settled, status, take, say };
 }
 
+const EXAMPLE = '#example=';
+
 /**
- * What the page opens on: the doc in a share link in `hash`, else the first example.
+ * What the page opens on: the example named by `#example=<id>` in `hash` (as a docs-site
+ * block page links to), else the doc in a share link, else the first example.
  * { text, exampleId, status, broken }: `broken` when the link could not be opened.
  */
 export async function opening(examples, hash) {
   const first = examples[0];
   const start = enter('example', first, '');
+  if (hash.startsWith(EXAMPLE)) {
+    let id;
+    try {
+      id = decodeURIComponent(hash.slice(EXAMPLE.length));
+    } catch {
+      id = hash.slice(EXAMPLE.length);
+    }
+    const named = examples.find((example) => example.id === id);
+    const picked = named ? enter('example', named, start.text) : null;
+    if (picked?.entered) return { text: picked.text, exampleId: named.id, status: picked.status };
+    const why = picked ? picked.error : `There is no example called "${id.slice(0, 60)}"`;
+    return { text: start.text, exampleId: first.id, status: `${why}. Showing ${first.label} instead.`, broken: true };
+  }
   const shared = await enter('link', hash, start.text);
   if (shared.entered) return { text: shared.text, exampleId: '', status: shared.status };
   if (shared.error) return { text: start.text, exampleId: first.id, status: `${shared.error}. Showing ${first.label} instead.`, broken: true };

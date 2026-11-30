@@ -184,6 +184,9 @@ function reportsInOrder() {
   return reports.sort((a, b) => rank(a) - rank(b) || a.renderer.localeCompare(b.renderer));
 }
 
+// The playground's menu holds one example per golden, `block-<type>` (playground/examples.mjs).
+export const tryItTarget = (type) => `playground.html#example=block-${encodeURIComponent(type)}`;
+
 function blockPage(type, definition, spellings, golden, reports, stamp) {
   const required = new Set(definition.required ?? []);
   const fields = Object.entries(definition.properties ?? {}).filter(([name]) => name !== 'type').sort(([a], [b]) => a.localeCompare(b));
@@ -198,7 +201,8 @@ function blockPage(type, definition, spellings, golden, reports, stamp) {
     const status = golden ? (row ? `${row.status}${row.via ? ` (${row.via})` : ''}` : 'no row') : 'no golden';
     return `<tr><td>${escapeHtml(report.renderer)}${report.reference ? ' (reference)' : ''}</td><td>${escapeHtml(report.compare)}</td><td>${escapeHtml(status)}</td></tr>`;
   }).join('');
-  const body = `<h1>${escapeHtml(type)}</h1><p class="stamp">Tier <code>${escapeHtml(definition['x-tier'] ?? 'none')}</code> · pack stamp <code>${stamp}</code></p>${goldenPart}<h2>Fields</h2><table class="fields"><thead><tr><th>Field</th><th>Takes</th><th>Required</th></tr></thead><tbody>${fieldRows}</tbody></table>${spellingList}<h2>Renderers</h2><p>Each renderer's result on this golden, from <code>conformance/</code>.</p><table class="fields"><thead><tr><th>Renderer</th><th>Compared by</th><th>Result</th></tr></thead><tbody>${resultRows}</tbody></table>`;
+  const tryIt = golden ? `<p><a class="try-it" href="../${escapeHtml(tryItTarget(type))}">Try it in the playground</a></p>` : '';
+  const body = `<h1>${escapeHtml(type)}</h1>${tryIt}<p class="stamp">Tier <code>${escapeHtml(definition['x-tier'] ?? 'none')}</code> · pack stamp <code>${stamp}</code></p>${goldenPart}<h2>Fields</h2><table class="fields"><thead><tr><th>Field</th><th>Takes</th><th>Required</th></tr></thead><tbody>${fieldRows}</tbody></table>${spellingList}<h2>Renderers</h2><p>Each renderer's result on this golden, from <code>conformance/</code>.</p><table class="fields"><thead><tr><th>Renderer</th><th>Compared by</th><th>Result</th></tr></thead><tbody>${resultRows}</tbody></table>`;
   return page(type, stamp, body, { base: '../', htmlAttrs: ' data-theme="light"', head: '<link rel="stylesheet" href="../css/paper-surface.css"><link rel="stylesheet" href="../css/code-tokens.css">' });
 }
 
@@ -219,7 +223,7 @@ function writeBlockPages(staging, stamp) {
     const golden = fs.existsSync(goldenFile) ? JSON.parse(fs.readFileSync(goldenFile, 'utf8')) : null;
     const spellings = Object.entries(aliases).filter(([, alias]) => alias['x-alias-of'] === type).sort(([a], [b]) => a.localeCompare(b));
     fs.writeFileSync(path.join(staging, 'blocks', `${type}.html`), blockPage(type, blocks[type], spellings, golden, reports, stamp));
-    return { type, tier: blocks[type]['x-tier'] ?? null, golden: golden ? sha256(goldenFile) : null, unresolvedLocalReferences: golden ? localReferences(golden.expectedHtml) : [] };
+    return { type, tier: blocks[type]['x-tier'] ?? null, golden: golden ? sha256(goldenFile) : null, playground: golden ? tryItTarget(type) : null, unresolvedLocalReferences: golden ? localReferences(golden.expectedHtml) : [] };
   });
   const tiers = [...new Set(pages.map((entry) => entry.tier ?? 'none'))].sort();
   const cards = tiers.map((tier) => {
