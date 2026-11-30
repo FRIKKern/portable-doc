@@ -98,6 +98,23 @@ fromMarkdown('## Plan\n\n- [x] parse\n- [ ] ship');
 //    { content: [{ type: 'text', value: 'ship' }], checked: false } ] }]
 ```
 
+`readMarkdown(markdown, limits?)` is the same import with what it noticed:
+`{ blocks, notices, work }`. `work` is the import's count from the text;
+`limits` defaults to `IMPORT_WORK`. A fence that is not JSON stays code:
+
+```js
+import { readMarkdown } from '@portable-doc/text';
+
+readMarkdown('```portabledoc\nnope\n```');
+// { blocks: [{ type: 'code', value: 'nope' }],
+//   notices: [{ code: 'fence_not_json', path: '/blocks/0', line: 1, lines: 3,
+//               fix: 'write the fence as a JSON array of blocks' }],
+//   work: … }
+```
+
+`BLOCK_TYPES` lists, sorted, every block type (aliases included) that has its
+own text handler; any other type is read as an unknown block.
+
 The rules are Barkpark's `FromMarkdown`: headings keep their level, inline
 marks become `strong`, `em`, `strikethrough`, `code` and `link` nodes, in a
 heading's `content` as in a paragraph's, a
