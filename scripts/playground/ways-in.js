@@ -27,6 +27,27 @@ export const WAYS_IN = Object.freeze({
     const count = made.notices.length;
     return { text: made.text, status: `${said} ${count} ${count === 1 ? 'notice' : 'notices'}, the first ${first.code}${first.line ? ` at line ${first.line}` : ''}.` };
   },
+  /**
+   * A file picked with Open file or dropped on the editor (a File, or anything with name, size and
+   * text()). A .json file goes in as it is; a .md or .markdown file is imported as pasted Markdown;
+   * any other name is JSON when its text starts with { or [, else Markdown.
+   */
+  file: async (file) => {
+    const refused = { error: `${file.name} is too big for the editor (over ${MB} MB)` };
+    if (overCap(file.size ?? 0)) return refused;
+    let text;
+    try {
+      text = await file.text();
+    } catch {
+      return { error: `Could not read ${file.name}` };
+    }
+    if (overCap(text)) return refused;
+    const named = /\.(json|md|markdown)$/i.exec(file.name)?.[1].toLowerCase();
+    const json = named ? named === 'json' : /^\uFEFF?\s*[[{]/.test(text);
+    if (json) return { text, status: `Opened ${file.name} as JSON.` };
+    const made = WAYS_IN.markdown(text);
+    return made.error ? made : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
+  },
   /** A share link in the page's hash, on load and on hashchange. */
   link: async (hash) => {
     let shared;

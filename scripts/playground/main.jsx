@@ -86,6 +86,7 @@ function App({ examples, initial }) {
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
   const tabOut = useRef(false);
+  const fileInput = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
 
@@ -114,6 +115,27 @@ function App({ examples, initial }) {
     setLink('');
     setPasting(false);
     dropHash();
+  };
+  const openFile = async (file) => {
+    if (!file || !(await take('file', file))) return;
+    setExampleId('');
+    setLink('');
+    dropHash();
+  };
+  const pickFile = (event) => {
+    const [file] = event.target.files ?? [];
+    event.target.value = ''; // the same file can be picked again
+    openFile(file);
+  };
+  const hasFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');
+  const dragOver = (event) => {
+    if (hasFiles(event)) event.preventDefault();
+  };
+  const dropFile = (event) => {
+    const [file] = event.dataTransfer?.files ?? [];
+    if (!file) return;
+    event.preventDefault();
+    openFile(file);
   };
   const format = () => {
     const parsed = parseJson(text);
@@ -192,6 +214,8 @@ function App({ examples, initial }) {
         <button type="button" onClick={share}>Share link</button>
         <button type="button" onClick={copyHtml}>Copy HTML</button>
         <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
+        <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
+        <input ref={fileInput} type="file" hidden accept=".json,.md,.markdown,application/json,text/markdown" aria-label="Open a .json or .md file" onChange={pickFile} />
         <span className="pg-status" role="status">{status}</span>
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
@@ -212,8 +236,10 @@ function App({ examples, initial }) {
                 if (take('typed', event.target.value, false)) setExampleId('');
               }}
               onKeyDown={onKeyDown}
+              onDragOver={dragOver}
+              onDrop={dropFile}
             />
-            <p id="pg-keys" className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor.</p>
+            <p id="pg-keys" className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>

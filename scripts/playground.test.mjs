@@ -426,6 +426,15 @@ const DOORS = [
     send: (page, bytes) => void (page.window.location.hash = linkTo(compact(docOf(bytes, compact)))),
     over: refusal(`This link holds a doc too big to open (over ${MB(SMALL)} MB)`), at: 'Opened the doc from the link.', text: (bytes) => compact(docOf(bytes, compact)),
   },
+  {
+    door: 'Open file', way: 'file',
+    send(page, bytes) {
+      const input = page.window.document.querySelector('input[type="file"]');
+      Object.defineProperty(input, 'files', { configurable: true, value: [new File([compact(docOf(bytes, compact))], 'doc.json')] });
+      input.dispatchEvent(new page.window.Event('change', { bubbles: true }));
+    },
+    over: refusal(`doc.json is too big for the editor (over ${MB(SMALL)} MB)`), at: 'Opened doc.json as JSON.', text: (bytes) => compact(docOf(bytes, compact)),
+  },
 ];
 
 /** Send `door` a doc a byte over the cap, then one right at it, checking what the page shows. */
