@@ -21,6 +21,8 @@ MCP client ──stdio──► portable-doc-mcp
 | `render` | `doc`, optional `format`: `html` (default), `markdown`, `text`; optional `mode` for `markdown` only: `readable` (default), `round-trip` | `{ html }`, `{ markdown }` or `{ text }`; `round-trip` gives `{ markdown, lost }`, Markdown that `fromMarkdown` reads back; a broken doc is a tool error `{ error, errors, more }` |
 | `blocks` | optional `type` (a block type or alias) | no `type`: `{ blocks: [{ type, description }], aliases: [{ type, aliasOf, sets }] }`, the description being the tier and the type's own fields (the spec has no prose); with one: `{ type, aliasOf?, sets?, tier, fields: [{ name, type, required, enum?, minimum?, maximum?, description? }], example }`, `aliasOf` and `sets` only for an alias (`h2` gives `aliasOf: 'heading'`, `sets: { level: 2 }`), `example` the golden input or `null` |
 
+Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint: true`: nothing is stored, and the same arguments give the same answer. Only `render` sets `openWorldHint: true`, because with `BARKPARK_URL` set its `html` format posts the doc to Barkpark; the others set it to `false`.
+
 Bad arguments are `InvalidParams` (-32602), and so are an unknown `format` or block `type`, and `tools/call` params that are not `{ name, arguments: {…} }`; `apply_ops` and `render` need a blocks array (`{ blocks: [...] }` or `[...]`), while `validate` accepts any JSON value and returns validator diagnostics for invalid shapes. A refused op, a doc that does not validate and a failed render are tool results with `isError`.
 
 An `apply_ops` refusal's `error` is `{ code, target, op }`, `index` the op refused:
