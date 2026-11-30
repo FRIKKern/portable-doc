@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 179 changes · MCP initialize reports the package version in serverInfo, as --version does
+- **Today** · 180 changes · A test pins differential.mjs refusing a bad case count, a zero seed and an unknown flag
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
