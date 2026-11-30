@@ -342,8 +342,8 @@ Each form is tried bare, as a list item's child and inside a callout. A form of
 a type a fence may not hold must be reported lost, unless its own Markdown
 reads back as it, so a type is kept only once import accepts it.
 
-`node --test packages/text/text.test.mjs packages/text/from-markdown.test.mjs packages/text/round-trip.test.mjs packages/text/round-trip-nesting.test.mjs packages/text/round-trip-list-items.test.mjs packages/text/import-work.test.mjs packages/text/import-work-search.test.mjs packages/text/ordinary-work.test.mjs`
-checks that every spec type has a handler, that every golden renders to clean
+`node --test packages/text/*.test.mjs` runs every text test. Among them, they
+check that every spec type has a handler, that every golden renders to clean
 text, and the import rules, round trip and hostile input. The import-work
 test sweeps 300 seeded documents; `IMPORT_WORK_SWEEP=20000` runs a longer
-sweep (about two minutes).
+sweep (several minutes).
