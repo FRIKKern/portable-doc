@@ -130,6 +130,12 @@ test('a mistyped long flag names the closest flag, or none when nothing is close
   assert.equal(far.status, 2);
   assert.match(far.stderr, /^portable-doc render: unknown option --zzzz\n\n/);
   assert.doesNotMatch(far.stderr, /Did you mean/);
+  const oneDash = await call(['validate', '-json', '-'], '[]');
+  assert.equal(oneDash.status, 2);
+  assert.match(oneDash.stderr, /^portable-doc validate: unknown option -json\nDid you mean --json\?\n\n/);
+  const short = await call(['render', '-x'], '[]');
+  assert.equal(short.status, 2);
+  assert.doesNotMatch(short.stderr, /Did you mean/);
 });
 
 test('an option before the command says options go after it', async () => {

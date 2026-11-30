@@ -53,8 +53,10 @@ export function parseArgs(flags, args) {
     const [flag, inline] = arg.startsWith('--') && arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, undefined];
     const spec = Object.hasOwn(flags, flag) ? flags[flag] : undefined;
     if (!spec) {
-      // Only long flags get a hint: every short flag is within 2 edits of every other.
-      const near = flag.startsWith('--') ? closest(flag, Object.keys(flags).filter((f) => f.startsWith('--'))) : undefined;
+      // Long flags get the nearest long flag. A short flag gets none (every short flag is within
+      // 2 edits of every other), except a long word given one dash, such as -json for --json.
+      const long = Object.keys(flags).filter((f) => f.startsWith('--'));
+      const near = flag.startsWith('--') ? closest(flag, long) : flag.length > 2 && long.includes(`-${flag}`) ? `-${flag}` : undefined;
       throw new UsageError(`unknown option ${shown(flag)}${near === undefined ? '' : `\nDid you mean ${near}?`}`);
     }
     if (!spec.endsWith('=')) {
