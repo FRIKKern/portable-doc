@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 43 changes · An equation nested past the depth limit renders instead of overflowing the stack
+- **Today** · 46 changes · Text tables skip 1x1 spans, so they no longer use up the span budget
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
