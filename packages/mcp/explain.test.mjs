@@ -10,7 +10,7 @@ const broken = fs.readdirSync(brokenDir).filter((f) => f.endsWith('.json')).sort
 
 test('every reason code has its plain words from CODES.md', () => {
   assert.deepEqual([...REFUSED_WHEN.keys()].sort(), [...CODES].sort());
-  assert.match(REFUSED_WHEN.get('duplicate_block_id'), /two blocks in the tree share a non-blank `id`/);
+  assert.match(REFUSED_WHEN.get('duplicate_block_id'), /two blocks in the tree share a non-empty `id`; a whitespace-only `id`/);
 });
 
 test('a CODES.md that lacks a code fails at load, so a new code cannot go unexplained', () => {
