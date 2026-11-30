@@ -299,6 +299,7 @@ test('compile follows the schema it is given, keyword by keyword', () => {
   assert.deepEqual(codes({ blocks: [{ type: 'note', body: [{ type: 'note', text: 1 }] }] }), ['wrong_field_type /blocks/0/body/0/text']);
   assert.deepEqual(codes({ blocks: [{ type: 'pair', left: { id: 'x', type: 'note' }, right: { id: 'x', type: 'note' } }] }), ['duplicate_block_id /blocks/0/right/id']);
   assert.deepEqual(codes({ blocks: [{ type: 'note', 'a/b~c': 1 }] }), []);
+  assert.equal(check({ blocks: [{ type: 'note', tag: 'no' }] }).errors[0].message, 'matches a shape the schema forbids here, got "no"');
 });
 
 test('compile dispatches only exact root type branches and preserves custom allOf semantics', () => {

@@ -274,7 +274,7 @@ export function compile(root) {
     for (const child of allOf) check(value, child, path, out, depth);
     if (node.if && node.then && trial(value, node.if, path, depth).errors.length === 0) check(value, node.then, path, out, depth);
     if (node.anyOf) checkAnyOf(value, node.anyOf, path, out, depth);
-    if (node.not && trial(value, node.not, path, depth).errors.length === 0) out.errors.push(error('value_not_allowed', path, 'matches a shape the schema forbids here'));
+    if (node.not && trial(value, node.not, path, depth).errors.length === 0) out.errors.push(error('value_not_allowed', path, `matches a shape the schema forbids here, got ${show(value)}`));
   }
 
   function checkAnyOf(value, branches, path, out, depth) {
