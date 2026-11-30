@@ -108,7 +108,9 @@ fromMarkdown('## Plan\n\n- [x] parse\n- [ ] ship');
 
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;
-`limits` defaults to `IMPORT_WORK`. A fence that is not JSON stays code:
+`limits` is merged over `IMPORT_WORK`, so each limit left out keeps its
+default: `readMarkdown(text, { lineBytes: 4096 })` sets the line limit and
+keeps the budget. A fence that is not JSON stays code:
 
 ```js
 import { readMarkdown } from '@portable-doc/text';
