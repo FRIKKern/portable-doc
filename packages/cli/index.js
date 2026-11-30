@@ -22,6 +22,28 @@ A file of "-", or no file, reads stdin. A doc is a blocks array or { "blocks": [
 Options: --help, --version. Run "portable-doc <command> --help" for its options.`;
 }
 
+/** Edit distance between two strings (insert, delete or change one character). */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** The command name closest to `word`, within 2 edits, or undefined when none is that close. */
+export function closestCommand(word, commands) {
+  let best;
+  let bestDistance = 3;
+  for (const name of commands.keys()) {
+    const d = distance(word, name);
+    if (d < bestDistance) [best, bestDistance] = [name, d];
+  }
+  return best;
+}
+
 /**
  * Run the command line. `io` is { stdout(text), stderr(text), readStdin(): Promise<string>, stdinIsTTY, stdoutIsTTY }.
  * Resolves to the exit code.
@@ -36,7 +58,9 @@ export async function main(argv, io) {
   if (BUILT_IN.version.includes(name)) return io.stdout(`${VERSION}\n`), 0;
   const command = commands.get(name);
   if (!command) {
-    io.stderr(`portable-doc: unknown command "${shown(name)}"\n\n${mainUsage(commands)}\n`);
+    const near = closestCommand(name, commands);
+    const hint = near === undefined ? '' : `Did you mean ${near}?\n`;
+    io.stderr(`portable-doc: unknown command "${shown(name)}"\n${hint}\n${mainUsage(commands)}\n`);
     return 2;
   }
   if (args.includes('--help') || args.includes('-h')) return io.stdout(`${command.usage}\n`), 0;

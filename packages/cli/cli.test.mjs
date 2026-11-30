@@ -73,6 +73,16 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
   }
 });
 
+test('an unknown command names the closest command, or none when nothing is close', async () => {
+  const typo = await call(['valdiate'], '[]');
+  assert.equal(typo.status, 2);
+  assert.match(typo.stderr, /^portable-doc: unknown command "valdiate"\nDid you mean validate\?\n\nUsage: portable-doc/);
+  const far = await call(['zzzz'], '[]');
+  assert.equal(far.status, 2);
+  assert.doesNotMatch(far.stderr, /Did you mean/);
+  assert.match(far.stderr, /^portable-doc: unknown command "zzzz"\n\nUsage: portable-doc/);
+});
+
 test('render markdown and text match @portable-doc/text, and an invalid doc is refused unless --force', async () => {
   const doc = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/valid/nested-containers.json'), 'utf8'));
   const file = write('doc.json', doc);
