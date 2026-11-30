@@ -54,8 +54,9 @@ its target instead.
   text is its URL, or that points inside the page (`#…`), shows the text only,
   and so does a `mailto:` or `tel:` link whose text is its address.
   Lists use `- ` and `1. `, tables are space-aligned columns under a dashed
-  rule (a column's width counts graphemes, so an accent or emoji sequence is
-  one character; wide CJK characters count as one too), quotes sit in “…”
+  rule (a column's width counts terminal cells per grapheme, so an accent or
+  emoji sequence is one character; a wide CJK character, fullwidth form or
+  picture emoji takes two cells), quotes sit in “…”
   with "— cite" below, a divider is `§`.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
