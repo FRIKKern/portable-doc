@@ -24,7 +24,10 @@ except `value` (its first argument) and `className`:
   the same as its array.
 - `className`: extra class(es) appended to the `bp-paper-surface` root.
 - `strings`: the renderer's chrome words in your language, keyed by the English
-  text. Omitted, chrome renders in English.
+  text. Omitted, chrome renders in English; a missing key keeps its English.
+  Some keys carry `%{name}` slots that the renderer fills after lookup, so keep
+  them in your text: `{ 'Allow %{tool}?': 'Tillat %{tool}?' }`. Values are plain
+  text: write no HTML in them.
 - `inlineObjects`: HTML renderers for inline object types, keyed by type. A type
   without one shows its text in a `bp-inline-object` span.
 - `blocks`: opt-in block emitters for types the core renderer does not ship. They
