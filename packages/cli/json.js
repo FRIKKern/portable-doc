@@ -90,10 +90,10 @@ export function errorOffset(text) {
   }
 }
 
-/** 1-based line and column of an offset; the column counts characters (code points), as editors do. */
+/** 1-based line and column of an offset; \r\n, a lone \r and \n each end a line, and the column counts characters (code points), as editors do. */
 export function lineColumn(text, offset) {
-  const before = text.slice(0, offset);
-  return { line: before.split('\n').length, column: [...before.slice(before.lastIndexOf('\n') + 1)].length + 1 };
+  const lines = text.slice(0, offset).split(/\r\n|\r|\n/);
+  return { line: lines.length, column: [...lines.at(-1)].length + 1 };
 }
 
 /** { ok: true, value } or { ok: false, line, column, message }; blank text has no place, so line and column are null. */
