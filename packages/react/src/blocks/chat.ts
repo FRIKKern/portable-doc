@@ -278,9 +278,12 @@ const chatTodo: Emit = (block, ctx) => {
 
 /* ── chat-thinking ─────────────────────────────────────────────────────────── */
 
-const chatThinking: Emit = (block) => {
+const chatThinking: Emit = (block, ctx) => {
   const tokens = block.tokens
-  const label = typeof tokens === 'number' && Number.isInteger(tokens) ? `thought for ~${numberText(tokens)} tokens` : 'thought'
+  const label =
+    typeof tokens === 'number' && Number.isInteger(tokens)
+      ? ctx.t('thought for ~%{n} tokens', { n: numberText(tokens) })
+      : ctx.t('thought')
   return (
     `<div class="bp-chat-thinking text-xs text-dim" style="font-family: var(--font-mono);">` +
     `<span aria-hidden="true">✻</span> ${escapeHtml(label)}</div>`
