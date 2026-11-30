@@ -223,7 +223,15 @@ function parseRow(c: Cursor): string {
 /** Convert one TeX math source string to a MathML row (no outer <math>). */
 export function texToMathMlRow(tex: string): string {
   const starts: number[] = []
-  return parseRow({ tex, tokens: tokenize(tex, starts), starts, pos: 0, depth: 0 })
+  const c: Cursor = { tex, tokens: tokenize(tex, starts), starts, pos: 0, depth: 0 }
+  // parseRow stops at a closing brace; at top level that brace closes nothing,
+  // so show it as written and parse on rather than drop the rest of the source.
+  let out = parseRow(c)
+  while (c.pos < c.tokens.length) {
+    c.pos++
+    out += '<mo>}</mo>' + parseRow(c)
+  }
+  return out
 }
 
 const equation: Emit = (block, ctx) => {

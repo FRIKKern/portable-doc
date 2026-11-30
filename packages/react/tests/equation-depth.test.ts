@@ -28,4 +28,9 @@ describe('an equation nested past the depth limit', () => {
     )
     expect(render('{'.repeat(MAX_DEPTH) + 'x')).not.toContain('<mtext>')
   })
+
+  it('keeps the source after a stray closing brace', () => {
+    expect(texToMathMlRow('a}b')).toBe('<mi>a</mi><mo>}</mo><mi>b</mi>')
+    expect(render('a}}b')).toContain('<mi>a</mi><mo>}</mo><mo>}</mo><mi>b</mi>')
+  })
 })
