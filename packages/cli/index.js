@@ -43,11 +43,11 @@ export async function main(argv, io) {
   if (BUILT_IN.version.includes(name)) return io.stdout(`${VERSION}\n`), 0;
   const command = commands.get(name);
   if (!command && name.startsWith('-')) {
-    // "--json validate a.json": the options came first; say where they go rather than call --json a command.
+    // "--json validate a.json": the options came first; say where they go, keeping the whole line, rather than call --json a command.
     const end = argv.indexOf('--');
     const at = (end === -1 ? argv : argv.slice(0, end)).findIndex((arg) => commands.has(arg));
     if (at !== -1) {
-      const moved = [argv[at], ...argv.slice(0, at)].map(shown).join(' ');
+      const moved = [argv[at], ...argv.slice(0, at), ...argv.slice(at + 1)].map(shown).join(' ');
       io.stderr(`portable-doc: put options after the command: portable-doc ${moved}\n`);
       return 2;
     }

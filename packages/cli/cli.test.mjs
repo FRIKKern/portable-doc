@@ -120,7 +120,7 @@ test('a mistyped long flag names the closest flag, or none when nothing is close
 test('an option before the command says options go after it', async () => {
   const early = await call(['--json', 'validate', '-'], '[]');
   assert.equal(early.status, 2);
-  assert.equal(early.stderr, 'portable-doc: put options after the command: portable-doc validate --json\n');
+  assert.equal(early.stderr, 'portable-doc: put options after the command: portable-doc validate --json -\n');
   assert.match((await call(['--json', 'zzzz'], '[]')).stderr, /^portable-doc: unknown command "--json"\n/);
 });
 
