@@ -401,6 +401,14 @@ test('a video whose address is refused writes nothing, as the renderer shows non
   }
 });
 
+test('an asciicast with no caption and a refused address writes nothing; a caption is still written', () => {
+  for (const src of [undefined, '', 'javascript:x', '//evil.example/a.cast']) {
+    assert.equal(toMarkdown([{ type: 'asciicast', src }]), '');
+    assert.equal(toPlainText([{ type: 'asciicast', src }]), '');
+  }
+  assert.equal(toPlainText([{ type: 'asciicast', src: 'javascript:x', caption: 'Demo' }]), 'Terminal recording: Demo\n');
+});
+
 test('a diff names its file, language and +N −M tally, not counting header lines, as the renderer does', () => {
   const block = { type: 'diff', file: 'a.js', diff: 'diff --git a/a.js b/a.js\nindex 1..2\n--- a\n+++ b\n-x\n+y\n+z' };
   assert.ok(toPlainText([block]).startsWith('a.js · +2 −1\n'), toPlainText([block]));

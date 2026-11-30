@@ -176,6 +176,8 @@ function diagram(b, ctx) {
 
 function asciicast(b, ctx) {
   const cap = ctx.text(str(b.caption), { oneLine: true });
+  // A blank or refused src (javascript:, //host) renders no player, so with no caption write none.
+  if (cap === '' && safeUrl(b.src) === null) return '';
   const label = linked(ctx, cap || (ctx.md ? 'Terminal recording' : ''), b.src);
   return cap || !ctx.md ? `Terminal recording: ${label}`.trimEnd().replace(/:$/, '') : label;
 }
