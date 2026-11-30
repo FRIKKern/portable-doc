@@ -25,7 +25,7 @@ export async function readme() {
   return text.slice(0, text.indexOf(START)) + block + text.slice(text.indexOf(END) + END.length);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   fs.writeFileSync(FILE, await readme());
   console.log('wrote packages/cli/README.md');
 }

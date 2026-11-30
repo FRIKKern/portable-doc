@@ -23,7 +23,7 @@ export function measure(cases = [...goldenBlocks(new Set(BLOCK_TYPES)), ...write
   return { counts: { gaps: Object.keys(got.gaps).length, textAndBlocks, probed: got.probed.length, oldNames: got.oldNames.length }, ...got };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes('--write')) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)) && process.argv.includes('--write')) {
   const run = measure();
   fs.writeFileSync(PIN, `${JSON.stringify(run, null, 2)}\n`);
   console.log(`wrote ${fileURLToPath(PIN)}: ${JSON.stringify(run.counts)}`);
