@@ -534,8 +534,10 @@ export { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
  * notice and no other. Never throws.
  */
-export function readMarkdown(markdown, limits = IMPORT_WORK) {
+export function readMarkdown(markdown, given) {
   const md = typeof markdown === 'string' ? markdown : '';
+  // What the caller leaves out comes from IMPORT_WORK: a missing budget would never cut, and a missing notice code would name nothing.
+  const limits = { ...IMPORT_WORK, ...given };
   let plan = { work: 0, parts: [], notices: [] };
   try {
     plan = planText(md, limits);

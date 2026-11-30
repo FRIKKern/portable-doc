@@ -181,3 +181,13 @@ test('past the budget, open containers close at the cut line, and the rest of th
   assert.deepEqual(mid.notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/1', line: 59, lines: 66 }, ...kept]);
   assert.match(mid.blocks[1].content[0].value, /^- - .* a58 .* a119 b0 > > .* c0$/);
 });
+
+test('limits left out come from IMPORT_WORK: a budget alone still names its notice, and a line bound alone keeps the budget', () => {
+  const { notices } = readMarkdown('aaaa\nbbbb\ncccc\ndddd', { budget: 10 });
+  assert.ok(notices.length > 0);
+  for (const n of notices) assert.equal(n.code, 'import_work_spent');
+  assert.ok(notices.some((n) => n.rule === 'budget'));
+  // The text past 16,000,000 work from the budget test, with only lineBytes given (its lines are shorter).
+  const huge = `${X(100_000, '- ')}a0\n\nb0\n\n${X(300, '> ')}c0`;
+  assert.deepEqual(readMarkdown(huge, { lineBytes: 1_000_000 }).notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 5 }]);
+});
