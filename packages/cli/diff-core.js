@@ -142,5 +142,5 @@ export function diffDocs(a, b) {
   rows.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
   for (const [, , c] of rows) changes.push(c);
   const count = (kind) => changes.filter((c) => c.kind === kind).length;
-  return { equal: changes.length === 0, summary: { added: count('added'), removed: count('removed'), moved: count('moved'), changed: count('changed') }, changes };
+  return { equal: changes.length === 0, summary: { added: count('added'), removed: count('removed'), moved: count('moved'), changed: count('changed'), doc: docFields.length > 0 }, changes };
 }

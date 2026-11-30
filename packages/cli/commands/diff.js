@@ -117,7 +117,7 @@ export async function run(args, io) {
     return 0;
   }
   const s = result.summary;
-  const docKeys = result.changes.some((c) => c.kind === 'doc') ? ', doc keys changed' : '';
+  const docKeys = s.doc ? ', doc keys changed' : '';
   const lines = [`${head}: ${s.added} added, ${s.removed} removed, ${s.moved} moved, ${s.changed} changed${docKeys}`, ...result.changes.map((c) => blockLine(c, paint))];
   io.stdout(`${lines.join('\n')}\n`);
   return opts.git ? 0 : ok;
@@ -150,8 +150,8 @@ control characters escaped, as in \`validate\`.
 
 Color: \`--color auto\` (the default) colors only on a terminal, and not when
 \`NO_COLOR\` is set; \`always\` and \`never\` force it. \`--json\` is never colored
-and prints \`{ equal, from, to, summary: { added, removed, moved, changed },
-changes }\`. Each change is \`{ kind, type, id, from, to, fields }\`: \`kind\` is
+and prints \`{ equal, from, to, summary: { added, removed, moved, changed, doc },
+changes }\`, with \`doc\` true when the doc's own keys differ. Each change is \`{ kind, type, id, from, to, fields }\`: \`kind\` is
 \`doc\`, \`added\`, \`removed\`, \`moved\` or \`changed\`; \`from\` and \`to\` are 0-based
 positions or \`null\`; \`id\` is \`null\` without one. A field is \`{ path, words }\`
 for text, with \`words\` a list of \`{ op: "=" | "-" | "+", text }\`, or

@@ -58,6 +58,8 @@ test('a long value is clipped on a whole character, never half an emoji', async 
   assert.equal(r.status, 1);
   assert.match(r.stdout, /^.*: 0 added, 0 removed, 0 moved, 0 changed, doc keys changed\n/);
   assert.deepEqual(r.stdout.split('\n').slice(1, -1), [`~ doc: title: ${'a'.repeat(59)}… → New`]);
+  const json = JSON.parse((await call(['diff', '--json', write({ title: 'Old', blocks: [] }), write({ title: 'New', blocks: [] })])).stdout);
+  assert.deepEqual(json.summary, { added: 0, removed: 0, moved: 0, changed: 0, doc: true });
 });
 
 test('a long block type or id is clipped on a whole character, never half an emoji', async () => {
@@ -76,7 +78,7 @@ test('--json parses, is the same for docs whose keys are only reordered, and nev
   assert.equal(r.status, 1);
   assert.doesNotMatch(r.stdout, /\u001b/);
   const out = JSON.parse(r.stdout);
-  assert.deepEqual(out.summary, { added: 1, removed: 0, moved: 1, changed: 1 });
+  assert.deepEqual(out.summary, { added: 1, removed: 0, moved: 1, changed: 1, doc: false });
   assert.deepEqual(out.changes.map((c) => [c.kind, c.type, c.id, c.from, c.to]), [['moved', 'paragraph', 'm', 3, 0], ['changed', 'paragraph', 'p1', 1, 2], ['added', 'callout', 'c', null, 4]]);
   assert.deepEqual(out.changes[1].fields, [{ path: 'text', words: [{ op: '=', text: 'The quick ' }, { op: '-', text: 'brown' }, { op: '+', text: 'red' }, { op: '=', text: ' fox jumps.' }] }]);
   const reordered = write(afterDoc.map((blk) => Object.fromEntries(Object.entries(blk).reverse())));
@@ -97,7 +99,7 @@ test('blocks without ids match by type and content, in order, so an edit and a m
   const a = write([{ type: 'paragraph', text: 'Alpha beta gamma.' }, { type: 'paragraph', text: 'One two three four.' }, { type: 'divider' }, { type: 'paragraph', text: 'Dropped entirely here.' }]);
   const b = write([{ type: 'paragraph', text: 'One two three five.' }, { type: 'divider' }, { type: 'paragraph', text: 'Alpha beta gamma.' }, { type: 'heading', level: 2, text: 'Dropped entirely here.' }]);
   const out = JSON.parse((await call(['diff', '--json', a, b])).stdout);
-  assert.deepEqual(out.summary, { added: 1, removed: 1, moved: 1, changed: 1 });
+  assert.deepEqual(out.summary, { added: 1, removed: 1, moved: 1, changed: 1, doc: false });
   assert.deepEqual(out.changes.map((c) => [c.kind, c.type, c.from, c.to]), [['changed', 'paragraph', 1, 0], ['moved', 'paragraph', 0, 2], ['removed', 'paragraph', 3, null], ['added', 'heading', null, 3]]);
   const text = (await call(['diff', a, b])).stdout;
   assert.match(text, /^~ paragraph at \[0\]: text: One two three \[-four\.-\]\{\+five\.\+\}$/m);
