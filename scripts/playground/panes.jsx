@@ -49,7 +49,7 @@ export function Outputs({ view, onRenderClick }) {
         </div>
         {view.stale ? <span className="pg-stale">last good render</span> : null}
       </div>
-      <div className="pg-render" role="tabpanel" id="pg-panel-render" aria-labelledby="pg-tab-render" hidden={tab !== 'render'} onClick={onRenderClick}>
+      <div className="pg-render" role="tabpanel" id="pg-panel-render" aria-labelledby="pg-tab-render" hidden={tab !== 'render'} tabIndex={0} onClick={onRenderClick}>
         <div className="bp-paper-surface bp-paper-article" dangerouslySetInnerHTML={{ __html: view.html }} />
       </div>
       {Object.entries(sources).map(([id, source]) => (

@@ -234,7 +234,7 @@ test('a doc made from pasted Markdown takes the share-link path: laid out only u
   assert.equal(docFromMarkdown('# Hi').text, tidyJson(JSON.stringify(JSON.parse(docFromMarkdown('# Hi').text)), MAX_DOC_BYTES), 'the default cap is the share links\' MAX_DOC_BYTES');
 });
 
-test('the "last good render" note sits outside the tablist, which holds only tabs', async () => {
+test('the "last good render" note sits outside the tablist, which holds only tabs, and every panel takes focus', async () => {
   const { outputFiles } = buildSync({
     absWorkingDir: root,
     stdin: {
@@ -265,6 +265,9 @@ test('the "last good render" note sits outside the tablist, which holds only tab
   assert.ok(tablist, 'a tablist');
   assert.deepEqual(tablist.replace(/<button[^>]*role="tab"[^>]*>[^<]*<\/button>/g, ''), '', 'nothing in the tablist but tabs');
   assert.ok(html.includes('last good render'), 'the note is still shown');
+  const panels = html.match(/<div[^>]*role="tabpanel"[^>]*>/g) ?? [];
+  assert.equal(panels.length, 4, 'Render, HTML, Markdown and Text panels');
+  for (const panel of panels) assert.match(panel, /tabindex="0"/, `every output panel takes keyboard focus: ${panel}`);
   assert.ok(!render({ html: '', markdown: '', text: '', stale: false }).includes('last good render'));
 });
 
