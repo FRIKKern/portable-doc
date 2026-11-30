@@ -107,7 +107,8 @@ export const kept = (text) => Buffer.byteLength(text) <= KEEP_BYTES;
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = process.argv[2] ? path.resolve(process.argv[2]) : FIXTURES;
   for (const [file, text] of Object.entries(sharedCases())) {
-    if (out === FIXTURES && !kept(text)) continue;
+    // path.resolve drops FIXTURES' trailing slash, so `fixtures` and `fixtures/` match it too.
+    if (path.resolve(out) === path.resolve(FIXTURES) && !kept(text)) continue;
     fs.mkdirSync(path.dirname(path.join(out, file)), { recursive: true });
     fs.writeFileSync(path.join(out, file), text);
   }
