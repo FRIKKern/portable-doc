@@ -16,12 +16,21 @@ export function readerUrl(base) {
   return { url: `${url.origin}${url.pathname.replace(/\/+$/, '')}${RENDER_PATH}` };
 }
 
+// An error answer is quoted to 500 UTF-16 units, at most 1500 UTF-8 bytes; read this much and drop the rest.
+const ERROR_READ_BYTES = 4096;
+
 async function readCapped(response) {
+  const cap = response.ok ? MAX_HTML_BYTES : ERROR_READ_BYTES;
   const chunks = [];
   let size = 0;
+  // Leaving the loop early (break or throw) cancels the rest of the body.
   for await (const chunk of response.body ?? []) {
+    if (size + chunk.length > cap) {
+      if (response.ok) throw new Error(`the reader answered more than ${MAX_HTML_BYTES} bytes`);
+      chunks.push(chunk.subarray(0, cap - size));
+      break;
+    }
     size += chunk.length;
-    if (size > MAX_HTML_BYTES) throw new Error(`the reader answered more than ${MAX_HTML_BYTES} bytes`);
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');

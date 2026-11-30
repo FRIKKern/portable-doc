@@ -366,6 +366,7 @@ describe('render failures are tool errors, never a hang', () => {
       [{ status: 302, raw: '' }, /failed/],
       [{ status: 204, raw: '' }, /answered 204 without an html string/],
       [{ raw: JSON.stringify({ html: 'x'.repeat(MAX_HTML_BYTES) }) }, new RegExp(`more than ${MAX_HTML_BYTES} bytes`)],
+      [{ status: 502, raw: 'x'.repeat(MAX_HTML_BYTES + 1) }, /answered 502: x{500}/],
     ]) {
       const reader = await startFakeReader(options);
       try {
