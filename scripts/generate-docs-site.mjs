@@ -115,6 +115,8 @@ function rejectSymlinkPath(target) {
   for (const part of target.slice(parsed.root.length).split(path.sep).filter(Boolean)) {
     current = path.join(current, part);
     if (!fs.existsSync(current)) break;
+    // System links right under the root (macOS /tmp and /var into /private) are not the user's.
+    if (path.dirname(current) === parsed.root) continue;
     if (fs.lstatSync(current).isSymbolicLink()) throw new Error(`refusing symlinked output path ${current}`);
   }
 }
