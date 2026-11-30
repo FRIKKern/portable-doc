@@ -864,12 +864,13 @@ const asciicast: Emit = (b) => {
 // client JS. An asset-less video (no `src`) renders nothing — the `image`
 // precedent (editor scaffolding, skipped). `captions` is filtered to maps.
 const video: Emit = (b) => {
-  const src = str(b.src).trim()
-  if (src === '') return ''
-
   // A blank or refused address (javascript:, //host) would write "#" — the
-  // browser would fetch the page itself as the poster or as WebVTT — so drop it.
+  // browser would fetch the page itself as the video, the poster or WebVTT —
+  // so drop it; a video without a usable src renders nothing.
   const usable = (v: string) => v !== '' && (safeUrl(v) !== '#' || v === '#')
+
+  const src = str(b.src).trim()
+  if (!usable(src)) return ''
 
   const poster = str(b.poster).trim()
   const posterAttr = usable(poster) ? ` poster="${safeUrl(poster)}"` : ''

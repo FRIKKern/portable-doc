@@ -1191,6 +1191,11 @@ describe('video block', () => {
     expect(html).not.toContain('poster=')
     expect(html).not.toContain('<track')
   })
+
+  it('renders nothing when the video src is refused, as for a blank src', () => {
+    expect(renderPortableDocument([{ type: 'video', src: 'javascript:x' }])).toBe('')
+    expect(renderPortableDocument([{ type: 'video', src: '//evil/demo.mp4' }])).toBe('')
+  })
 })
 
 // field-number (B085) — the React leg of the cross-surface fields row
