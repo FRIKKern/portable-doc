@@ -181,8 +181,9 @@ function asciicast(b, ctx) {
 }
 
 function video(b, ctx) {
-  if (str(b.src).trim() === '') return '';
-  return linked(ctx, 'Video', str(b.src).trim());
+  // A blank or refused address (javascript:, //host) renders no video, so write none.
+  const url = safeUrl(str(b.src).trim());
+  return url === null ? '' : ctx.link('Video', url);
 }
 
 const action = (b, ctx) => ctx.start(linked(ctx, ctx.text(str(b.label), { oneLine: true }), str(b.href)));

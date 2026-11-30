@@ -373,3 +373,10 @@ test('a diagram or figure caption with a blank line stays one emphasised line in
   assert.ok(toMarkdown([{ type: 'diagram', source: 'graph TD', caption: 'a\n\nb' }]).trimEnd().endsWith('\n\n*a b*'));
   assert.ok(toMarkdown([{ type: 'figure', caption: 'a\n\nb' }]).includes('*a b*'));
 });
+
+test('a video whose address is refused writes nothing, as the renderer shows none', () => {
+  for (const src of ['javascript:x', '//evil.example/a.mp4']) {
+    assert.equal(toMarkdown([{ type: 'video', src }]), '');
+    assert.equal(toPlainText([{ type: 'video', src }]), '');
+  }
+});
