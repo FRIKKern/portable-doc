@@ -23,7 +23,9 @@ function chatToolDiff(b, ctx) {
   if (!lines.length) return '';
   const added = lines.filter((l) => l.op === '+').length;
   const removed = lines.filter((l) => l.op === '-').length;
-  const verb = typeof input.content === 'string' && !('old_string' in input) && !Array.isArray(input.edits) ? 'Write' : 'Edit';
+  // The verb follows the branch diffLines took: rows from edits or old/new strings are an Edit, else a Write.
+  const edited = (Array.isArray(input.edits) && input.edits.length > 0) || (typeof input.old_string === 'string' && typeof input.new_string === 'string');
+  const verb = edited ? 'Edit' : 'Write';
   const file = str(input.file_path);
   const name = file.trim() ? `${ctx.md ? ctx.code(file) : file} ` : '';
   const head = `${verb} ${name}(+${added} −${removed})`;

@@ -255,6 +255,12 @@ test('a tool diff with a blank file path leaves the name out, not an empty code 
   assert.ok(toPlainText(doc).startsWith('Write (+1 −0)'));
 });
 
+test('a tool diff whose rows come from content says Write, even with an empty edits list or a stray old_string', () => {
+  assert.ok(toPlainText([{ type: 'chat-tool-diff', input: { file_path: 'a', content: 'x\ny', edits: [] } }]).startsWith('Write a (+2 −0)'));
+  assert.ok(toPlainText([{ type: 'chat-tool-diff', input: { file_path: 'a', content: 'x', old_string: null } }]).startsWith('Write a (+1 −0)'));
+  assert.ok(toPlainText([{ type: 'chat-tool-diff', input: { file_path: 'a', old_string: 'x', new_string: 'y' } }]).startsWith('Edit a (+1 −1)'));
+});
+
 test('an in-progress todo keeps the renderer\'s active_form line under its item', () => {
   const doc = [{ type: 'chat-todo', todos: [{ content: 'Run tests', status: 'in_progress', active_form: 'Running tests' }, { content: 'Ship', active_form: 'Shipping' }] }];
   assert.ok(toPlainText(doc).includes('→ Running tests'));
