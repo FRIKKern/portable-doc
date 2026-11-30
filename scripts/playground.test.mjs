@@ -182,6 +182,7 @@ const SIZE_COMPARES = {
   'share.js: at >= bytes.length': [1, 'the inflate stream ends at the end of its input'],
   'share.js: packed.length < plain.length': [1, 'picks the shorter of two links to the same doc'],
   'parse.js: i < text.length': [2, "the JSON reader's cursor against the end of the text"],
+  'parse.js: j < text.length': [2, 'the error locator walks the JSON text to a place; an index, not a size'],
   'main.jsx: url.length > LONG_LINK': [1, 'a note that a share link is long; a URL is ASCII and nothing is refused'],
 };
 
