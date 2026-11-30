@@ -107,16 +107,19 @@ function noteLine(m, ctx, owner) {
 }
 
 const note = (b, ctx) => noteLine(b, ctx);
-const notes = (b, ctx) => ctx.list(asList(b.items).map((it) => ({ head: noteLine(isMap(it) ? it : {}, ctx, 'notes.items[]') })));
+/** List items with a head to show; an item that renders to nothing writes no bare bullet. */
+const shown = (heads) => heads.filter((head) => head !== '').map((head) => ({ head }));
+
+const notes = (b, ctx) => ctx.list(shown(asList(b.items).map((it) => noteLine(isMap(it) ? it : {}, ctx, 'notes.items[]'))));
 
 function cards(b, ctx) {
-  const items = asList(b.items).map((it) => {
+  const heads = asList(b.items).map((it) => {
     const m = isMap(it) ? it : {};
     const title = titled(ctx, str(m.title));
     const text = ctx.text(str(m.text));
-    return { head: [title, text].filter(Boolean).join(' — ') };
+    return [title, text].filter(Boolean).join(' — ');
   });
-  return ctx.list(items);
+  return ctx.list(shown(heads));
 }
 
 function card(b, ctx) {
@@ -137,7 +140,7 @@ function nodeLine(n, ctx) {
   return [head, rest.join(' · ')].filter(Boolean).join(' — ');
 }
 
-const pipeline = (b, ctx) => ctx.list(asList(b.nodes).map((n) => ({ head: nodeLine(isMap(n) ? n : {}, ctx) })), { ordered: true });
+const pipeline = (b, ctx) => ctx.list(shown(asList(b.nodes).map((n) => nodeLine(isMap(n) ? n : {}, ctx))), { ordered: true });
 
 function stage(b, ctx) {
   const field = (name) => {

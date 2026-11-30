@@ -204,6 +204,12 @@ test('embeds that cycle or double stay small; huge inputs still render; a code l
   assert.equal(toMarkdown([{ type: 'code', lang: 'js onerror=x', value: 'x' }]), '```js\nx\n```\n');
 });
 
+test('notes, cards and pipelines skip an item with nothing to show', () => {
+  assert.equal(toPlainText([{ type: 'notes', items: [{}, { label: 'A' }] }]), '- A:\n');
+  assert.equal(toPlainText([{ type: 'cards', items: [{}, { title: 'B' }, 'x'] }]), '- B\n');
+  assert.equal(toPlainText([{ type: 'pipeline', nodes: [{}, { title: 'C' }] }]), '1. C\n');
+});
+
 test('an embed shows the document it names when one is given, else its target', () => {
   const doc = [{ type: 'embed', target: 'Field notes' }];
   assert.equal(toMarkdown(doc), '↪ Field notes\n');
