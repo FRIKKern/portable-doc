@@ -156,3 +156,21 @@ test('write-shared-cases refuses a flag or a second argument with its usage and 
     assert.deepEqual(fs.readdirSync(cwd), [], `${args.join(' ')} wrote into ${cwd}`);
   }
 });
+
+test('started through a symlinked repo folder, write-shared-cases still writes', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-cases-link-'));
+  const link = path.join(dir, 'repo');
+  const out = path.join(dir, 'out');
+  fs.symlinkSync(root, link, 'dir');
+  fs.mkdirSync(out);
+  try {
+    // Node runs the script at its real path, so an is-main check without realpath skips the write and still exits 0.
+    const run = spawnSync(process.execPath, [path.join(link, 'scripts/write-shared-cases.mjs'), out], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    for (const [file, text] of Object.entries(FILES)) assert.equal(fs.existsSync(path.join(out, file)) && fs.readFileSync(path.join(out, file), 'utf8'), text, `${file} not written`);
+  } finally {
+    fs.unlinkSync(link);
+    fs.rmSync(dir, { recursive: true });
+  }
+});
