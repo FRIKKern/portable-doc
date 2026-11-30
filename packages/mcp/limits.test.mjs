@@ -6,18 +6,9 @@ import { applyOps } from './ops/apply.js';
 import { ensureIds, normalizeRenderShapes } from './ops/persist.js';
 import { project } from './ops/table.js';
 import { callTool } from './tools.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 
 const nest = (levels) => Array.from({ length: levels }).reduce((v) => [v], 0);
-
-// CPU time, not wall time: on a loaded machine wall time measures the queue. 3656 ms of wall was 656 of CPU.
-function underBudget(limitMs, work) {
-  const started = process.cpuUsage();
-  const result = work();
-  const { user, system } = process.cpuUsage(started);
-  const used = Math.round((user + system) / 1000);
-  assert.ok(used < limitMs, `${used} ms of CPU, budget ${limitMs} ms`);
-  return result;
-}
 
 test('the budget fails on work that burns CPU and ignores time spent waiting', () => {
   const spin = (ms) => { const started = process.cpuUsage(); while (process.cpuUsage(started).user < ms * 1000); };
