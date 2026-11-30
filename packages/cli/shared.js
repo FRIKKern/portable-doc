@@ -46,14 +46,21 @@ export function parseArgs(flags, args) {
 }
 
 // The engine's text for a read that failed, in plain words where one is known.
-const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied' };
+const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', UTF16: 'is UTF-16; save it as UTF-8' };
 export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? READ_WORDS[error.code] : shown(error?.message));
+
+/** A file's text as UTF-8; a UTF-16 file (byte order mark FF FE or FE FF) throws code UTF16. */
+export function readUtf8(file) {
+  const bytes = fs.readFileSync(file);
+  if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))) throw Object.assign(new Error('UTF-16'), { code: 'UTF16' });
+  return bytes.toString('utf8');
+}
 
 /** Read one input: { name, text } or { name, failure: { kind: 'read', message } }. */
 export async function read(file, io) {
   const name = file === '-' ? '<stdin>' : shown(file);
   try {
-    const text = file === '-' ? await io.readStdin() : fs.readFileSync(file, 'utf8');
+    const text = file === '-' ? await io.readStdin() : readUtf8(file);
     return { name, text: text.replace(/^﻿/, '') };
   } catch (error) {
     return { name, failure: { kind: 'read', message: readWords(error) } };

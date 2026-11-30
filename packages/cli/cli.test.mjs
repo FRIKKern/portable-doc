@@ -69,6 +69,11 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
   const folder = await call(['validate', tmp]);
   assert.equal(folder.status, 2);
   assert.match(folder.stderr, /: is a folder, not a file$/m);
+  const utf16 = path.join(tmp, 'utf16.json');
+  fs.writeFileSync(utf16, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('[]', 'utf16le')]));
+  const wide = await call(['validate', utf16]);
+  assert.equal(wide.status, 2);
+  assert.match(wide.stderr, /: is UTF-16; save it as UTF-8$/m);
   for (const args of [['frobnicate'], ['validate', '--strict', '-'], ['render', '--format', 'pdf', '-']]) {
     const r = await call(args, '[]');
     assert.equal(r.status, 2, args.join(' '));

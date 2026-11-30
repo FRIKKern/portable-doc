@@ -2,11 +2,10 @@
 // `portable-doc diff`: two docs compared block by block, as one line per block
 // or as JSON. The comparison itself is in ../diff-core.js.
 
-import fs from 'node:fs';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { asDoc, diffDocs } from '../diff-core.js';
 import { parseJson } from '../json.js';
-import { readWords } from '../shared.js';
+import { readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 4;
@@ -57,7 +56,7 @@ async function load(file, io, git) {
   if (git && file === '/dev/null') return { doc: { blocks: [], rest: {} } };
   let text;
   try {
-    text = file === '-' ? await io.readStdin() : fs.readFileSync(file, 'utf8');
+    text = file === '-' ? await io.readStdin() : readUtf8(file);
   } catch (error) {
     return { error: readWords(error) };
   }
