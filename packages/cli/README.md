@@ -27,6 +27,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
 | [`outline [file]`](#outline) | list a doc's headings with their block paths |
+| [`types [type]`](#types) | list the block types, or show one type's fields |
 
 ## Validate
 
@@ -297,6 +298,26 @@ its id when set. `h1` to `h6` count as headings, and the text reads old
 field names as `render --format text` does. `--json` prints the same as a
 list of `{ level, text, path, id }`. A doc without headings prints
 `<file>: no headings` and exits 0; bad JSON exits 2.
+
+## Types
+
+```console
+$ npx portable-doc types callout
+callout: widget
+  collapsed    boolean            optional
+  collapsible  boolean            optional
+  content      inline[]           optional
+  ...
+  slots        { body: block[] }  optional
+  ...
+```
+
+With no type, every block type with its tier, then the aliases and the type
+each stands for. With a type, or an alias such as `h2` (an alias of heading
+with level 2), its fields: name, JSON type, required or optional, and the
+allowed values where the schema names them. The facts come from the synced
+schema, as the MCP `blocks` tool shows them to agents. `--json` prints the
+same for scripts. An unknown type exits 2 and names the closest one.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI
