@@ -118,8 +118,11 @@ export async function decodeShare(hash) {
   if (!hash.startsWith(PREFIX)) return null;
   const [format, data = ''] = hash.slice(PREFIX.length).split(/\.(.*)/s);
   if (format !== 'json' && format !== 'deflate') throw new Error(`This link uses an unknown format "${format.slice(0, 20)}"`);
+  const empty = () => new Error('This link is broken: it holds no doc');
+  if (data === '') throw empty();
   const bytes = fromBase64url(data);
-  if (format === 'json') return utf8(bytes);
-  if (typeof DecompressionStream !== 'function') throw new Error('This browser cannot open compressed links');
-  return utf8(await inflate(bytes));
+  if (format !== 'json' && typeof DecompressionStream !== 'function') throw new Error('This browser cannot open compressed links');
+  const text = utf8(format === 'json' ? bytes : await inflate(bytes));
+  if (text === '') throw empty();
+  return text;
 }
