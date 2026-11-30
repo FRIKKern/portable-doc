@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { main } from '../index.js';
-import { utf8Text } from '../shared.js';
+import { utf8Text, writeWords } from '../shared.js';
 
 const readStdin = async () => {
   const chunks = [];
@@ -17,7 +17,7 @@ process.stdout.on('error', (error) => {
     stdoutClosed = true;
     return;
   }
-  process.stderr.write(`portable-doc: cannot write to stdout: ${error.message}\n`);
+  process.stderr.write(`portable-doc: cannot write to stdout: ${writeWords(error)}\n`);
   process.exit(2);
 });
 const write = (stream) => (text) => void (stream === process.stdout && stdoutClosed ? null : stream.write(text));
