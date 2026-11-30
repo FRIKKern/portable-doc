@@ -18,6 +18,7 @@ const MAX_WHERE = 1_000;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const unescape = (key) => key.replaceAll('~1', '/').replaceAll('~0', '~');
 const plain = (text) => text.replaceAll('`', '');
+const isIndex = (key) => /^(0|[1-9]\d*)$/.test(key);
 const clip = (text) => (text.length > 100 ? `${text.slice(0, 100)}…` : text);
 
 function describe(block) {
@@ -32,26 +33,39 @@ export function where(path, doc) {
   const words = [];
   let node = doc;
   // Without a doc, a leading index can only come from a bare blocks array.
-  let parentKey = Array.isArray(doc) || doc === undefined ? 'blocks' : null;
+  const rootIsBlocks = Array.isArray(doc) || doc === undefined;
+  const holders = [];
   for (const [i, key] of keys.entries()) {
+    holders.push(node);
     if (i === 0 && key === 'blocks' && !Array.isArray(doc)) {
       node = doc?.blocks;
-      parentKey = key;
       continue;
     }
-    const index = /^(0|[1-9]\d*)$/.test(key) ? Number(key) : null;
+    const index = isIndex(key) ? Number(key) : null;
     if (Array.isArray(node) || (node === undefined && index !== null)) {
       const child = Array.isArray(node) ? node[index ?? -1] : undefined;
-      const noun = ['blocks', 'children'].includes(parentKey) ? 'block' : 'item';
+      const noun = holdsBlocks(keys, holders, i, rootIsBlocks) ? 'block' : 'item';
       words.push(index === null ? `"${clip(key)}"` : `${noun} ${index + 1}${describe(child)}`);
       node = child;
     } else {
       words.push(`field "${clip(key)}"`);
       node = isMap(node) && Object.hasOwn(node, key) ? node[key] : undefined;
     }
-    parentKey = key;
   }
   return tail(words) || 'the blocks array';
+}
+
+// The arrays the schema fills with blocks ($ref '#'): blocks, children, a card or
+// callout slot (slots/<name>), and a cell of a columns block (columns/<n>).
+function holdsBlocks(keys, holders, i, rootIsBlocks) {
+  const parent = i > 0 ? keys[i - 1] : rootIsBlocks ? 'blocks' : null;
+  if (['blocks', 'children'].includes(parent)) return true;
+  if (i < 2) return false;
+  const grand = keys[i - 2];
+  const owner = holders[i - 2];
+  if (grand === 'slots') return !isIndex(parent);
+  if (grand === 'columns') return isIndex(parent) && (!isMap(owner) || owner.type === undefined || owner.type === 'columns');
+  return false;
 }
 
 function tail(words) {
