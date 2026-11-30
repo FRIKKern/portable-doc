@@ -229,7 +229,7 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 #!/bin/sh
 # .git/hooks/pre-commit: refuse a commit with an invalid doc in it.
 # -z and xargs -0 keep any file name whole; -r skips the run when no doc is staged.
-git diff --cached --name-only --diff-filter=ACM -z -- 'docs/*.json' |
+git diff --cached --name-only --diff-filter=ACMR -z -- 'docs/*.json' |
   xargs -0 -r npx portable-doc validate --
 ```
 
