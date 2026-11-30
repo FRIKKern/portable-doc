@@ -6,7 +6,12 @@ import { SCHEMA_TYPES } from './block-forms.mjs';
 import { goldenBlocks } from './golden-reads.mjs';
 import { toMarkdown } from './index.js';
 
-const RUNS = Number(process.argv[2] ?? 7);
+const arg = process.argv[2] ?? '7';
+if (!/^[1-9]\d*$/.test(arg)) {
+  console.error('usage: node packages/text/bench-round-trip.mjs [runs]');
+  process.exit(1);
+}
+const RUNS = Number(arg);
 const REP = 10;
 const blocks = goldenBlocks(new Set(SCHEMA_TYPES)).map(({ block }) => block);
 const MODES = { readable: undefined, 'round-trip': { mode: 'round-trip' } };
