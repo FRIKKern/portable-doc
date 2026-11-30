@@ -26,6 +26,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`preview <file>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
+| [`outline [file]`](#outline) | list a doc's headings with their block paths |
 
 ## Validate
 
@@ -274,6 +275,22 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 (with `output` too when the `-o` file cannot be written; `file` is always the input).
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
+
+## Outline
+
+```console
+$ npx portable-doc outline guide.json
+h1 Guide  /blocks/0  id guide
+  h2 Install  /blocks/3
+    h3 On a Mac  /blocks/5/blocks/1
+```
+
+Every heading, nested ones too (in a section, a callout's body, a tab), in
+document order, indented by its level, with the block path to edit it at and
+its id when set. `h1` to `h6` count as headings, and the text reads old
+field names as `render --format text` does. `--json` prints the same as a
+list of `{ level, text, path, id }`. A doc without headings prints
+`<file>: no headings` and exits 0; bad JSON exits 2.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI
