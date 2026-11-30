@@ -23,9 +23,13 @@ A doc is a blocks array or { "blocks": [...] }.
 Options: --help (-h), --version (-v). Run "portable-doc help <command>" or "portable-doc <command> --help" for its options.`;
 }
 
-/** The command name closest to `word`, within 2 edits, or undefined when none is that close. */
+/** The command name (or, for a dashed word, built-in option) closest to `word`, within 2 edits, or undefined when none is that close. */
 export function closestCommand(word, commands) {
-  return closest(word, commands.keys());
+  if (!word.startsWith('-')) return closest(word, commands.keys());
+  // A dashed word is held against the built-in options, as parseArgs does a command's flags:
+  // a long word gets the nearest long option, a short one none, except -version for --version.
+  const long = Object.values(BUILT_IN).flat().filter((w) => w.startsWith('--'));
+  return word.startsWith('--') ? closest(word, long) : word.length > 2 && long.includes(`-${word}`) ? `-${word}` : undefined;
 }
 
 /**

@@ -149,6 +149,16 @@ test('an option before the command says options go after it', async () => {
   assert.match((await call(['--json', 'zzzz'], '[]')).stderr, /^portable-doc: unknown command "--json"\n/);
 });
 
+test('a mistyped top-level option names the closest of --help and --version', async () => {
+  const typo = await call(['--verison'], '[]');
+  assert.equal(typo.status, 2);
+  assert.match(typo.stderr, /^portable-doc: unknown command "--verison"\nDid you mean --version\?\n\nUsage: portable-doc/);
+  assert.match((await call(['--hlep'], '[]')).stderr, /\nDid you mean --help\?\n/);
+  assert.match((await call(['-version'], '[]')).stderr, /\nDid you mean --version\?\n/);
+  assert.doesNotMatch((await call(['--zzzz'], '[]')).stderr, /Did you mean/);
+  assert.doesNotMatch((await call(['-x'], '[]')).stderr, /Did you mean/);
+});
+
 test('render markdown and text match @portable-doc/text, and an invalid doc is refused unless --force', async () => {
   const doc = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/valid/nested-containers.json'), 'utf8'));
   const file = write('doc.json', doc);
