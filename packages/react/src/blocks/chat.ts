@@ -342,11 +342,12 @@ function chatCardBody(text: unknown): string {
 }
 
 // One question row: the prompt over its option chips (labels only). Twin of
-// components.ex chat_question_item_html/1.
+// components.ex chat_question_item_html/1. A blank or non-text option is left
+// out, as plain text does, so no empty chip; none left means no chip row.
 function chatQuestionItem(q: unknown): string {
   const m = isMap(q) ? q : {}
   const question = str(m.question)
-  const options = asList(m.options)
+  const options = asList(m.options).map(str).filter((opt) => opt !== '')
   let chips = ''
   if (options.length > 0) {
     const rendered = options
@@ -354,7 +355,7 @@ function chatQuestionItem(q: unknown): string {
         (opt) =>
           `<span style="display: inline-block; padding: 0 6px; margin: 2px 4px 0 0; ` +
           `border: 1px solid var(--border-muted); border-radius: 4px;">` +
-          `${escapeHtml(str(opt))}</span>`,
+          `${escapeHtml(opt)}</span>`,
       )
       .join('')
     chips = `<div style="margin: 2px 0 0 12px;">${rendered}</div>`
