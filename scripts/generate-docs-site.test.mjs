@@ -225,6 +225,8 @@ test('the command line takes --out=<dir> and refuses unknown flags in one line',
   const out = path.join(tmp, 'cli-site');
   const wrote = spawnSync(process.execPath, [script, `--out=${out}`], { encoding: 'utf8' });
   assert.equal(wrote.status, 0, wrote.stderr);
+  assert.ok(wrote.stdout.startsWith(`wrote ${out}:`), wrote.stdout);
+  assert.ok(!wrote.stdout.includes('../'), wrote.stdout);
   assert.ok(fs.existsSync(path.join(out, 'index.html')));
   for (const args of [['--bogus'], ['--output', out], ['--out']]) {
     const refused = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
