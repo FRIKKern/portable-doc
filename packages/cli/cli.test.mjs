@@ -107,6 +107,16 @@ test('an unknown command names the closest command, or none when nothing is clos
   assert.match(far.stderr, /^portable-doc: unknown command "zzzz"\n\nUsage: portable-doc/);
 });
 
+test('a mistyped long flag names the closest flag, or none when nothing is close', async () => {
+  const typo = await call(['render', '--fromat', 'text'], '[]');
+  assert.equal(typo.status, 2);
+  assert.match(typo.stderr, /^portable-doc render: unknown option --fromat\nDid you mean --format\?\n\n/);
+  const far = await call(['render', '--zzzz'], '[]');
+  assert.equal(far.status, 2);
+  assert.match(far.stderr, /^portable-doc render: unknown option --zzzz\n\n/);
+  assert.doesNotMatch(far.stderr, /Did you mean/);
+});
+
 test('an option before the command says options go after it', async () => {
   const early = await call(['--json', 'validate', '-'], '[]');
   assert.equal(early.status, 2);
