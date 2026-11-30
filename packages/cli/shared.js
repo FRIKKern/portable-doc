@@ -12,7 +12,8 @@ export class UsageError extends Error {}
 
 /**
  * Split a command's arguments into { files, opts }, or throw UsageError. `flags` maps each
- * flag to its option name, with a trailing "=" when the flag takes a value.
+ * flag to its option name, with a trailing "=" when the flag takes a value. A value option
+ * given twice (under any of its flags) is a usage error; a repeated boolean flag is harmless.
  */
 export function parseArgs(flags, args) {
   const files = [];
@@ -37,7 +38,9 @@ export function parseArgs(flags, args) {
     }
     const value = inline ?? args[++i];
     if (value === undefined || value === '' || (inline === undefined && value.startsWith('-') && value !== '-')) throw new UsageError(`${flag} needs a value`);
-    opts[spec.slice(0, -1)] = value;
+    const name = spec.slice(0, -1);
+    if (Object.hasOwn(opts, name)) throw new UsageError(`${flag} given twice`);
+    opts[name] = value;
   }
   return { files, opts };
 }

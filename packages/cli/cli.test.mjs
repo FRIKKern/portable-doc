@@ -136,6 +136,18 @@ test('explain --json carries the doc text once escaped: parsed, it is what expla
   assert.ok(error.explanation.includes(`${error.message}.`), error.explanation);
 });
 
+test('a value flag given twice exits 2 and names the flag; a repeated boolean flag is harmless', async () => {
+  const file = write('twice.json', [{ type: 'paragraph', text: 'Once' }]);
+  for (const [args, flag] of [[['render', file, '--format', 'html', '--format', 'text'], '--format'], [['render', file, '--format=text', '--format=markdown'], '--format'], [['render', file, '-o', path.join(tmp, 'a.txt'), '--output', path.join(tmp, 'b.txt')], '--output']]) {
+    const r = await call(args);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, new RegExp(`${flag} given twice`));
+    assert.match(r.stderr, /Usage: portable-doc render/);
+  }
+  assert.equal(fs.existsSync(path.join(tmp, 'b.txt')), false);
+  assert.equal((await call(['render', file, '--format', 'text', '--force', '--force'])).stdout, 'Once\n');
+});
+
 test('render -o - writes to stdout, and -o never takes a flag or the input file', async () => {
   const file = write('self.json', [{ type: 'paragraph', text: 'Keep me' }]);
   const before = fs.readFileSync(file, 'utf8');
