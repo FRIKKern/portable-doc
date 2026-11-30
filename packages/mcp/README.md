@@ -78,7 +78,7 @@ BARKPARK_URL=https://barkpark.example BARKPARK_TOKEN=<ingest token> node package
 
 `BARKPARK_TOKEN` is the instance ingest token or an admin API token; it goes only into the render request's `Authorization` header and must be printable ASCII with no spaces. The token is never echoed in an error. The URL appears only when a request fails (`the reader at <url> failed: …`), as origin, path and the render route, with query and hash dropped; a `BARKPARK_URL` carrying a user or password is refused before any request. Barkpark validates before it renders (a broken doc comes back as its 422 with every violation) and stores nothing. It meters the route per token like its other POSTs; a 429 comes back as a tool error carrying Barkpark's retry hint.
 
-`BARKPARK_TIMEOUT_MS` (a whole number from 1 to 60000, default 10000) bounds a remote render. At startup the server names on stderr, one line each, a timeout it ignores and a `BARKPARK_URL` it refuses. Only `render` with `BARKPARK_URL` touches the network.
+`BARKPARK_TIMEOUT_MS` (a whole number from 1 to 60000, default 10000) bounds a remote render. At startup the server names on stderr, one line each, a timeout it ignores, a `BARKPARK_URL` it refuses, and a `BARKPARK_URL` set with `BARKPARK_TOKEN` missing or not printable ASCII (the token itself is never echoed). Only `render` with `BARKPARK_URL` touches the network.
 
 ## Prove it
 
