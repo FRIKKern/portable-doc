@@ -190,6 +190,7 @@ export function handlers(config) {
 export async function callTool(config, name, args) {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw new McpError(ErrorCode.InvalidParams, `no tool ${JSON.stringify(String(name).slice(0, 100))}; tools: ${TOOLS.map((t) => t.name).join(', ')}`);
-  const size = checkArgs(tool, args ?? {});
-  return handlers(config)[name](args, size);
+  const given = args ?? {};
+  const size = checkArgs(tool, given);
+  return handlers(config)[name](given, size);
 }

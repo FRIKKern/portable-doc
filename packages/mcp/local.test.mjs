@@ -92,6 +92,8 @@ describe('with no Barkpark server', () => {
     assert.deepEqual(list.blocks.map((b) => b.type), Object.keys(spec.blocks).sort());
     for (const b of list.blocks) assert.match(b.description, /^(element|widget|section)\b/, b.type);
     assert.deepEqual(list.aliases.map((a) => [a.type, a.aliasOf]), Object.entries(spec.aliases).map(([k, v]) => [k, v['x-alias-of']]).sort());
+    const bare = await client.callTool({ name: 'blocks' }, undefined, REQUEST);
+    assert.deepEqual(bare.structuredContent, list, 'tools/call with no arguments field answers the same list');
     const callout = (await call(client, 'blocks', { type: 'callout' })).structuredContent;
     assert.equal(callout.tier, 'widget');
     assert.deepEqual(callout.example, golden('callout'));
