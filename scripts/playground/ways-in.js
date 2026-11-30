@@ -17,11 +17,15 @@ const pretty = (value) => JSON.stringify(value, null, 2);
 export const WAYS_IN = Object.freeze({
   /** JSON typed or pasted into the editor, or the editor's own JSON formatted. Going in clears any message. */
   typed: (text) => (overCap(text) ? { error: `The doc is too big for the editor (over ${MB} MB)` } : { text, status: '' }),
-  /** Markdown pasted in the Markdown box: its doc's JSON. */
+  /** Markdown pasted in the Markdown box: its doc's JSON, and in the status how many notices the import gave and the first one's code. */
   markdown: (markdown) => {
     const made = docFromMarkdown(markdown);
     if (made.error) return { error: made.error };
-    return { text: made.text, status: `Made a doc of ${made.blocks} ${made.blocks === 1 ? 'block' : 'blocks'} from the Markdown.` };
+    const said = `Made a doc of ${made.blocks} ${made.blocks === 1 ? 'block' : 'blocks'} from the Markdown.`;
+    const [first] = made.notices;
+    if (!first) return { text: made.text, status: said };
+    const count = made.notices.length;
+    return { text: made.text, status: `${said} ${count} ${count === 1 ? 'notice' : 'notices'}, the first ${first.code}${first.line ? ` at line ${first.line}` : ''}.` };
   },
   /** A share link in the page's hash, on load and on hashchange. */
   link: async (hash) => {

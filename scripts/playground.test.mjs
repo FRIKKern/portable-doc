@@ -220,6 +220,14 @@ test('the bundle carries the HTML, Markdown and text views, and pasted Markdown 
   for (const odd of ['', '<script>alert(1)</script>', '>'.repeat(5000)]) assert.deepEqual(validate(parseJson(docFromMarkdown(odd).text).value), { ok: true }, odd.slice(0, 20));
 });
 
+test('pasted Markdown whose import keeps a fence as code says so: one notice, and the status names its code', () => {
+  const markdown = 'Intro\n\n```portabledoc\n[{"type": "divider"\n```\n';
+  const made = docFromMarkdown(markdown);
+  assert.deepEqual(made.notices.map((n) => [n.code, n.line]), [['fence_not_json', 3]]);
+  assert.equal(waysIn.WAYS_IN.markdown(markdown).status, 'Made a doc of 2 blocks from the Markdown. 1 notice, the first fence_not_json at line 3.');
+  assert.equal(waysIn.WAYS_IN.markdown('# Hi').status, 'Made a doc of 1 block from the Markdown.');
+});
+
 test('a doc made from pasted Markdown takes the share-link path: laid out only under the cap, and refused past it', () => {
   const markdown = Array.from({ length: 300 }, (_, i) => `- item ${i}\n  - nested ${i}`).join('\n');
   const compact = JSON.stringify({ blocks: (() => { const { text } = docFromMarkdown(markdown); return JSON.parse(text).blocks; })() });
