@@ -1159,12 +1159,10 @@ describe('PortableDoc — the type-keyed renderer', () => {
       ).toBe('<p>Store meaning; render rhythm.</p>')
     })
 
-    it('role paragraphs (ingress/pullquote/eyebrow) are untouched by the sweep', () => {
-      // Narrow by design: only the plain `paragraph` scaffold shape is the
-      // Enter,Enter artifact; role blocks are deliberate authored structure.
-      expect(renderPortableDocument([{ type: 'ingress', content: [] }])).toBe(
-        '<p class="bp-role-ingress"></p>',
-      )
+    it('a blank role paragraph (ingress/pullquote/eyebrow) renders nothing, as a blank paragraph does', () => {
+      // 4662a2e: a role block with no words draws no empty box; role-paragraph-blank.test.ts
+      // holds the whitespace-only cases.
+      expect(renderPortableDocument([{ type: 'ingress', content: [] }])).toBe('')
     })
   })
 })
