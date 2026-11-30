@@ -52,6 +52,13 @@ function sources(ctx, items, dflt, isDatum) {
 
 /* ── stat / stats ── */
 
+/** Mirrors the React renderer's dots rule: `of` a whole number 1..50, `on` whole. */
+const MAX_DOTS = 50;
+function wholeNum(v) {
+  const t = typeof v === 'string' ? v.trim() : v;
+  return Number.isInteger(t) ? t : typeof t === 'string' && /^[+-]?\d+$/.test(t) ? +t : null;
+}
+
 /** "71/118 units — label (2 of 10)", the number in bold. */
 function statHead(m, ctx) {
   const value = shown(get(m, 'value'));
@@ -60,9 +67,9 @@ function statHead(m, ctx) {
   const unit = shown(get(m, 'unit'));
   const figure = ctx.bold(one(ctx, value)) + (denom ? `/${one(ctx, denom)}` : '') + (unit ? ` ${one(ctx, unit)}` : '');
   const dots = get(m, 'dots');
-  const of = Number(get(dots, 'of'));
-  const on = Number(get(dots, 'on'));
-  const dotsText = Number.isInteger(of) && of >= 1 && Number.isInteger(on) ? ` (${Math.min(Math.max(on, 0), of)} of ${of})` : '';
+  const of = wholeNum(get(dots, 'of'));
+  const on = wholeNum(get(dots, 'on'));
+  const dotsText = of !== null && of >= 1 && of <= MAX_DOTS && on !== null ? ` (${Math.min(Math.max(on, 0), of)} of ${of})` : '';
   const label = shown(get(m, 'label'));
   return figure + (label ? ` — ${one(ctx, label)}` : '') + dotsText;
 }

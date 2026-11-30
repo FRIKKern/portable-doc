@@ -297,3 +297,12 @@ test('a chart names an unlabelled series by its place among the series with poin
   assert.ok(out.includes('series 1'), out);
   assert.ok(!out.includes('series 2'), out);
 });
+
+test('stat dots count shows only when React draws them: whole numbers, of 1 to 50', () => {
+  const text = (dots) => toPlainText([{ type: 'stat', value: '7', label: 'runs', dots }]);
+  for (const dots of [{ of: '0x5', on: 1 }, { of: 60, on: 1 }, { of: 5, on: '' }, { of: 0, on: 0 }, { of: 2.5, on: 1 }]) {
+    assert.ok(!text(dots).includes(' of '), JSON.stringify(dots));
+  }
+  assert.ok(text({ of: ' 50 ', on: '+3' }).includes('(3 of 50)'));
+  assert.ok(text({ of: 5, on: 9 }).includes('(5 of 5)'));
+});
