@@ -64,9 +64,9 @@ export async function run(args, io) {
   };
   if (input.failure) return fail(input.name, input.failure);
   const front = frontMatter(input.text);
-  const read = readMarkdown(front.keys ? front.body : input.text);
-  const blocks = read.blocks;
-  const notices = front.keys ? read.notices.map((n) => ({ ...n, line: n.line + front.lines })) : read.notices;
+  const parsed = readMarkdown(front.keys ? front.body : input.text);
+  const blocks = parsed.blocks;
+  const notices = front.keys ? parsed.notices.map((n) => ({ ...n, line: n.line + front.lines })) : parsed.notices;
   if (front.lines && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front.keys ?? {};
   const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
