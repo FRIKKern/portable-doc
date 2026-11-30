@@ -173,6 +173,8 @@ function closes(line, at, fence) {
  */
 export function planText(markdown, limits = IMPORT_WORK) {
   const lines = normalize(markdown).split('\n');
+  // A text that ends with a newline splits to a last "" that markdown-it never reads as a line.
+  const counted = lines.at(-1) === '' ? lines.length - 1 : lines.length;
   const parts = [];
   const notices = [];
   // One notice per run of cut lines: a line cut right after the last one cut extends its run.
@@ -235,7 +237,7 @@ export function planText(markdown, limits = IMPORT_WORK) {
       flush();
       const rest = lines.slice(n).join('\n').replace(/\s+/g, ' ').trim();
       if (rest) parts.push({ plain: rest, rule: 'budget', line: n });
-      notices.push({ rule: 'budget', line: n + 1, lines: lines.length - n });
+      if (n < counted) notices.push({ rule: 'budget', line: n + 1, lines: counted - n });
     }
     work += cost;
     if (spent) continue;
