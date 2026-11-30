@@ -74,8 +74,8 @@ export const blockSchema: Readonly<Record<string, unknown>>;
 
 /**
  * Builds a validator from a block schema shaped like `blockSchema`. Throws an
- * Error, naming the culprit and its location, when the schema uses a keyword or
- * type it cannot follow, a non-primitive const or enum value, or a $ref that
- * does not resolve.
+ * Error, naming the culprit and its location, when the schema has a node that
+ * is not an object, a keyword or type it cannot follow, an enum that is not an
+ * array, a non-primitive const or enum value, or a $ref that does not resolve.
  */
 export function compile(schema: object): (doc: unknown) => Result;
