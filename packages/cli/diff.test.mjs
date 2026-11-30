@@ -202,22 +202,25 @@ function readmeRepo(driver) {
   return { repo, env, git, diff: (...args) => spawnSync('git', ['-C', repo, 'diff', ...args], { env, encoding: 'utf8' }) };
 }
 
-test('the README external diff driver: seven arguments, a new file, a rename, a broken side, and always exit 0 so git goes on', () => {
+test('the README external diff driver: seven arguments, a new file, a rename, a broken side, a path starting with -, and always exit 0 so git goes on', () => {
   const { repo, env, git, diff } = readmeRepo('portable-doc');
   const put = (name, value) => fs.writeFileSync(path.join(repo, name), typeof value === 'string' ? value : JSON.stringify(value));
   put('notes.pd.json', before);
   put('old-name.pd.json', [p('r', 'Renamed only.')]);
   put('b-broken.pd.json', [p('k', 'Fine for now.')]);
+  put('-dash.pd.json', [p('d', 'Dash before.')]);
   git('add', '.');
   git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one');
   put('notes.pd.json', JSON.stringify(afterDoc, null, 2));
   put('new.pd.json', [p('a', 'Hello.')]);
   put('b-broken.pd.json', '{"blocks": [');
+  put('-dash.pd.json', [p('d', 'Dash before.'), p('e', 'Dash added.')]);
   git('mv', 'old-name.pd.json', 'z-new-name.pd.json');
   git('add', '.');
   const r = diff('--cached');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^portable-doc diff a\/b-broken\.pd\.json b\/b-broken\.pd\.json: b\/b-broken\.pd\.json: bad JSON at line 1, column 13: the text ends too early\n/m);
+  assert.match(r.stdout, /^portable-doc diff a\/-dash\.pd\.json b\/-dash\.pd\.json: 1 added, 0 removed, 0 moved, 0 changed\n\+ paragraph e at \[1\]\n/m);
   assert.match(r.stdout, /^portable-doc diff a\/new\.pd\.json b\/new\.pd\.json: 1 added, 0 removed, 0 moved, 0 changed\n\+ paragraph a at \[0\]\n/m);
   assert.match(r.stdout, /^portable-doc diff a\/notes\.pd\.json b\/notes\.pd\.json: 1 added, 0 removed, 1 moved, 1 changed\n> paragraph m: moved \[3\] → \[0\]\n/m);
   assert.match(r.stdout, /^portable-doc diff a\/old-name\.pd\.json b\/z-new-name\.pd\.json: the same blocks; only the JSON layout differs\n/m);
@@ -231,15 +234,18 @@ test('the README external diff driver: seven arguments, a new file, a rename, a 
   assert.deepEqual([paged.stdout.split('\n').length, paged.stderr, fs.readFileSync(code, 'utf8').trim()], [2, '', '0']);
 });
 
-test('the README textconv driver: git diffs the rendered text, and shows the raw file when it does not parse', () => {
+test('the README textconv driver: git diffs the rendered text, also for a path starting with -, and shows the raw file when it does not parse', () => {
   const { repo, git, diff } = readmeRepo('portable-doc-text');
   fs.writeFileSync(path.join(repo, 'notes.pd.json'), JSON.stringify(before));
+  fs.writeFileSync(path.join(repo, '-dash.pd.json'), JSON.stringify([p('d', 'Dash before.')]));
   git('add', '.');
   git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one');
   fs.writeFileSync(path.join(repo, 'notes.pd.json'), JSON.stringify(afterDoc, null, 2));
+  fs.writeFileSync(path.join(repo, '-dash.pd.json'), JSON.stringify([p('d', 'Dash after.')], null, 2));
   const r = diff();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^-The quick brown fox jumps\.\n\+The quick red fox jumps\.$/m);
+  assert.match(r.stdout, /^-Dash before\.\n\+Dash after\.$/m);
   fs.writeFileSync(path.join(repo, 'notes.pd.json'), '{"blocks": [\n');
   const broken = diff();
   assert.equal(broken.status, 0, broken.stderr);

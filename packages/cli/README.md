@@ -162,14 +162,14 @@ rendered text, and on the raw file when it does not parse:
 
 ```sh
 echo '*.pd.json diff=portable-doc-text' >> .gitattributes
-git config diff.portable-doc-text.textconv "sh -c 'npx portable-doc render --format text --force \"\$1\" 2>/dev/null || cat \"\$1\"' -"
+git config diff.portable-doc-text.textconv "sh -c 'npx portable-doc render --format text --force -- \"\$1\" 2>/dev/null || cat -- \"\$1\"' -"
 ```
 
 An external diff driver prints this command's block diff instead:
 
 ```sh
 echo '*.pd.json diff=portable-doc' >> .gitattributes
-git config diff.portable-doc.command 'npx portable-doc diff --git'
+git config diff.portable-doc.command 'npx portable-doc diff --git --'
 ```
 
 git runs a driver command with seven arguments (`path old-file old-hex
