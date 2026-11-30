@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { CallToolResultSchema, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_ARGS_DEPTH, MAX_NODES } from './limits.js';
-import { MAX_HTML_BYTES, render } from './render.js';
+import { MAX_BODY_BYTES, MAX_HTML_BYTES, render } from './render.js';
 import { MAX_MESSAGE_BYTES } from './stdio.js';
 import { MAX_OPS } from './tools.js';
 import { FAKE_TOKEN, readerHtml, startFakeReader } from './test/fake-reader.mjs';
@@ -280,6 +280,19 @@ describe('render failures are tool errors, never a hang', () => {
         toolError(answer, /BARKPARK_URL (is not a URL|must not carry a user or password)/);
         assert.ok(!JSON.stringify(answer).includes(FAKE_TOKEN), base);
       }
+      assert.equal(reader.requests.length, 0);
+    } finally {
+      await reader.close();
+    }
+  });
+
+  test(`a doc over the reader's ${MAX_BODY_BYTES}-byte body cap is refused by name and sends nothing`, async () => {
+    const reader = await startFakeReader();
+    try {
+      const doc = { blocks: [{ id: 'p', type: 'paragraph', text: 'x'.repeat(3 * 1024 * 1024) }] };
+      const answer = await render(doc, { base: reader.base, token: FAKE_TOKEN, timeoutMs: HANG_MS });
+      assert.equal(answer.ok, false);
+      assert.match(answer.error, new RegExp(`over the reader's ${MAX_BODY_BYTES}-byte body cap; local formats have no such cap`));
       assert.equal(reader.requests.length, 0);
     } finally {
       await reader.close();

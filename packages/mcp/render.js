@@ -1,5 +1,7 @@
 export const RENDER_PATH = '/v1/plugins/bulldocs/render';
 export const MAX_HTML_BYTES = 8 * 1024 * 1024;
+// The reader route refuses a body over 2 MiB (decision 0006); refuse it here, before the round trip.
+export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 export function readerUrl(base) {
   if (!base) return { error: 'render needs BARKPARK_URL, the Barkpark base URL whose reader renders the doc' };
@@ -31,6 +33,10 @@ export async function render(doc, { base, token, timeoutMs }) {
   if (!token) return { ok: false, error: 'render needs BARKPARK_TOKEN, a Barkpark ingest token or admin API token' };
   if (!/^[\x21-\x7e]+$/.test(token)) return { ok: false, error: 'BARKPARK_TOKEN must be printable ASCII with no spaces or line breaks' };
   const body = JSON.stringify({ blocks: Array.isArray(doc) ? doc : doc.blocks });
+  const bytes = Buffer.byteLength(body);
+  if (bytes > MAX_BODY_BYTES) {
+    return { ok: false, error: `the doc is ${bytes} bytes as JSON, over the reader's ${MAX_BODY_BYTES}-byte body cap; local formats have no such cap` };
+  }
   try {
     const response = await fetch(target.url, {
       method: 'POST',
