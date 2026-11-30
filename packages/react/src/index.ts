@@ -7,6 +7,7 @@ export type {
   BlockAttributes,
   CoreBlockRenderer,
   PortableDocProps,
+  PortableDocument,
 } from './PortableDoc'
 export type { ChromeStrings, RenderCtx } from './blocks/chrome'
 export { escapeHtml, escapeAttr } from './inline'

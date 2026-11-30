@@ -627,6 +627,15 @@ describe('PortableDoc — the type-keyed renderer', () => {
     expect(renderToStaticMarkup(<PortableDoc value={null} />)).toContain('class="bp-paper-surface"')
   })
 
+  it('renders a whole { blocks } document the same as its block array', () => {
+    const paragraph: Block = { type: 'paragraph', content: [{ type: 'text', value: 'hi' }] }
+    expect(renderPortableDocument({ blocks: [paragraph] })).toBe(renderPortableDocument([paragraph]))
+    expect(renderPortableDocument({ blocks: [paragraph] })).toContain('<p>hi</p>')
+    expect(renderToStaticMarkup(<PortableDoc value={{ blocks: [paragraph] }} />)).toBe(
+      renderToStaticMarkup(<PortableDoc value={[paragraph]} />),
+    )
+  })
+
   it('paper-links prefers resolved metadata while keeping authored editorial context', () => {
     const html = renderPortableDocument([
       {

@@ -36,9 +36,15 @@ import { type ChromeStrings, type RenderCtx, makeCtx } from './blocks/chrome'
 export type { Block, Inline, InlineObjectRenderer, WikilinkRenderer } from './inline'
 export type { BlockAttributes, CoreBlockRenderer } from './blocks/chrome'
 
+/** A whole document: `{ blocks }`, the shape validate, the CLI and the playground use. */
+export interface PortableDocument {
+  blocks: Block[]
+}
+
 export interface PortableDocProps {
-  /** The type-keyed PortableDocument block array (Barkpark's block grammar). */
-  value: Block[] | null | undefined
+  /** The type-keyed PortableDocument block array (Barkpark's block grammar), or a
+   * whole `{ blocks }` document, which renders the same as its array. */
+  value: Block[] | PortableDocument | null | undefined
   /** Extra class(es) appended to the `bp-paper-surface` root. */
   className?: string
   /**
@@ -88,7 +94,7 @@ export function PortableDoc({ value, className, ...options }: PortableDocProps) 
  * cross-surface parity harness can compare it against the Elixir/Go golden.
  */
 export function renderPortableDocument(
-  value: Block[] | null | undefined,
+  value: Block[] | PortableDocument | null | undefined,
   options: Omit<PortableDocProps, 'value' | 'className'> = {},
 ): string {
   const ctx = makeCtx(options.strings)
@@ -96,7 +102,12 @@ export function renderPortableDocument(
   ctx.blockOverrides = options.blockOverrides
   ctx.blockAttributes = options.blockAttributes
   const notice = ctx.t('Nested too deep to show')
-  const blocks = Array.isArray(value) ? value.map((b) => capDepth(b, notice)) : []
+  const list = Array.isArray(value)
+    ? value
+    : value && typeof value === 'object' && Array.isArray(value.blocks)
+      ? value.blocks
+      : []
+  const blocks = list.map((b) => capDepth(b, notice))
   return withWikilinkRenderer(options.wikilink, () =>
     withInlineObjects(options.inlineObjects, () =>
       withTooDeepNotice(notice, () => renderBlocks(blocks, ctx)),

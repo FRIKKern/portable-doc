@@ -19,7 +19,9 @@ string rather than a React element.
 `PortableDoc` takes these props; `renderPortableDocument` takes the same ones
 except `value` (its first argument) and `className`:
 
-- `value`: the type-keyed PortableDocument block array.
+- `value`: the type-keyed PortableDocument block array, or a whole `{ blocks }`
+  document (the shape `validate`, the CLI and the playground use), which renders
+  the same as its array.
 - `className`: extra class(es) appended to the `bp-paper-surface` root.
 - `strings`: the renderer's chrome words in your language, keyed by the English
   text. Omitted, chrome renders in English.
