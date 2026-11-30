@@ -186,6 +186,9 @@ function rawTag(node, skipping) {
   return skipping ?? (m[3] ? null : name);
 }
 
+// A <br>, <br/> or <br /> tag is a hard break: "\n", as a hardbreak is.
+const isBr = (node) => node.type === 'html_inline' && /^<br\s*\/?>$/i.test(str(node.tok.content).trim());
+
 function leafText(node) {
   switch (node.type) {
     case 'softbreak': return ' ';
@@ -272,8 +275,10 @@ export function flattenText(nodes, count = undefined, { words = false, spans = u
       stack.push(node.type === 'link' ? new LinkEnd(node, out.length) : LEAVE);
       for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
     } else if (node.children.length) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
-    else if (node.type === 'html_inline') skipping = rawTag(node, skipping);
-    else if (!skipping) out += leafText(node);
+    else if (node.type === 'html_inline') {
+      if (!skipping && isBr(node)) out += '\n';
+      skipping = rawTag(node, skipping);
+    } else if (!skipping) out += leafText(node);
   }
   return out;
 }
@@ -338,8 +343,8 @@ function inlineNode(node, level, past) {
       const label = imageAlt(node) || imageSrc(node);
       return link(attr(node, 'src'), label ? [text(label)] : []);
     }
-    // An inline tag is dropped; the text around it is a token of its own.
-    case 'html_inline': return [];
+    // An inline tag is dropped, but a <br> is a hard break; the text around it is a token of its own.
+    case 'html_inline': return isBr(node) ? [text('\n')] : [];
     default: return node.children.length ? inner() : [text(str(node.tok.content))];
   }
 }
@@ -354,6 +359,7 @@ export function inline(nodes, level, past = undefined) {
   let skipping = null;
   for (const n of asList(nodes)) {
     if (n.type === 'html_inline') {
+      if (!skipping && isBr(n)) out.push(text('\n'));
       skipping = rawTag(n, skipping);
       continue;
     }

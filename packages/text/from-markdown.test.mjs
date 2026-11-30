@@ -200,6 +200,12 @@ test('an HTML block\'s line wraps import as spaces, not hard breaks', () => {
   assert.deepEqual(fromMarkdown('<div>\none\ntwo\n</div>'), [{ type: 'paragraph', content: [t('one two')] }]);
 });
 
+test('an inline <br> imports as a hard break, not as glued words', () => {
+  for (const br of ['<br>', '<br/>', '<br />', '<BR>']) {
+    assert.deepEqual(fromMarkdown(`foo${br}bar`), [{ type: 'paragraph', content: [t('foo\nbar')] }]);
+  }
+});
+
 // Each core type has a Markdown form that toMarkdown writes and fromMarkdown reads back.
 const ROUND_TRIP = ['heading', 'paragraph', 'list', 'code', 'table', 'blockquote', 'divider', 'diagram'];
 // These have no Markdown form of their own; they travel in a portabledoc fence.
