@@ -1151,6 +1151,18 @@ describe('PortableDoc — the type-keyed renderer', () => {
     })
   })
 })
+// field-image: safeUrl already returns the attribute-escaped URL, so the src
+// is escaped once — a query `&` is written `&amp;`, never `&amp;amp;`.
+describe('field-image block', () => {
+  it('escapes an & in its URL once', () => {
+    const html = renderPortableDocument([
+      { type: 'field-image', label: 'Cover', value: '/a.png?w=1&h=2' },
+    ])
+    expect(html).toContain('src="/a.png?w=1&amp;h=2"')
+    expect(html).not.toContain('&amp;amp;')
+  })
+})
+
 // field-number (B085) — the React leg of the cross-surface fields row
 // (pbw-fix-field-number-react). Twin semantics pinned against compose.ex
 // field_number_text/1 and internal/pdrender/fields.go fieldNumberRenderer:

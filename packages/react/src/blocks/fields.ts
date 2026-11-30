@@ -111,7 +111,7 @@ export const fieldEmitters: Record<string, Emit> = {
     return row(
       b,
       src
-        ? `<img class="bp-field__img" src="${ea(safeUrl(src))}" alt="${ea(s(b.label))}">`
+        ? `<img class="bp-field__img" src="${safeUrl(src)}" alt="${ea(s(b.label))}">`
         : `<span class="bp-field__none">${eh(ctx.t('No image'))}</span>`,
     )
   },
