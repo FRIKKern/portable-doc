@@ -500,7 +500,7 @@ const filetree: Emit = (b) => {
 
 const byline: Emit = (b) => {
   const items = b.items
-  const text = Array.isArray(items) ? items.map((i) => str(i)).join(' · ') : str(b.text)
+  const text = Array.isArray(items) ? items.map((i) => str(i)).filter(Boolean).join(' · ') : str(b.text)
   return `<p class="bp-role-byline">${escapeHtml(text)}</p>`
 }
 
