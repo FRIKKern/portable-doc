@@ -148,7 +148,7 @@ function tagEnd(s, lt, lastQuote) {
 
 /**
  * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
- * decoded. A backslash in HTML is literal, so Markdown's backslash escapes stay as typed. A <br>
+ * decoded. A '<' that opens no tag (1 < 2) stays as text. A backslash in HTML is literal, so Markdown's backslash escapes stay as typed. A <br>
  * or a block tag leaves a space between the words on each side, so they never glue. Linear.
  */
 export function visibleText(html) {
@@ -171,6 +171,11 @@ export function visibleText(html) {
       break;
     }
     put(s.slice(i, lt));
+    if (!/[a-z/!?]/.test(lower[lt + 1] ?? '')) {
+      put('<'); // '1 < 2': a '<' not followed by a letter, '/', '!' or '?' is text, as in a browser
+      i = lt + 1;
+      continue;
+    }
     if (lower.startsWith('<!--', lt)) {
       const end = s.indexOf('-->', lt + 4);
       if (end === -1) break;

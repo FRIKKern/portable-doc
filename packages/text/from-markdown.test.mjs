@@ -226,6 +226,10 @@ test('a quoted attribute value holding > stays inside its tag', () => {
   assert.deepEqual(fromMarkdown("<div><span title = 'a>b'>c</span></div>"), [{ type: 'paragraph', content: [t('c')] }]);
 });
 
+test('a bare < in raw HTML stays as text with the words after it', () => {
+  assert.deepEqual(fromMarkdown('<div>1 < 2 and 3 > 2</div>'), [{ type: 'paragraph', content: [t('1 < 2 and 3 > 2')] }]);
+});
+
 test('raw HTML keeps its backslashes and decodes only its entities', () => {
   assert.deepEqual(fromMarkdown('<div>a\\_b &amp; c</div>'), [{ type: 'paragraph', content: [t('a\\_b & c')] }]);
 });
