@@ -61,6 +61,8 @@ test('share links round-trip a doc, compressed or not, and bad JSON says its lin
   await assert.rejects(decodeShare('#doc=zip.AAAA'), /unknown format "zip"/);
   assert.deepEqual(parseJson('{\n  "blocks": [\n    { "type": "x", }\n  ]\n}').error, { line: 3, column: 20, message: 'unexpected "}"' });
   assert.deepEqual(parseJson('[1, 2').error, { line: 1, column: 6, message: 'the text ends too early' });
+  assert.deepEqual(parseJson('').error, { line: null, column: null, message: 'the JSON is empty' });
+  assert.deepEqual(parseJson('  \n').error, { line: null, column: null, message: 'the JSON is empty' });
   assert.equal(parseJson('['.repeat(50_000) + ']'.repeat(50_000)).ok, true);
 });
 

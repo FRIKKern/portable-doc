@@ -107,8 +107,10 @@ export function lineColumn(text, offset) {
   return { line, column: offset - before.lastIndexOf('\n') };
 }
 
-// { ok: true, value } or { ok: false, error: { line, column, message } }.
+// { ok: true, value } or { ok: false, error: { line, column, message } }; line and column are null for blank text.
 export function parseJson(text) {
+  // Blank text is an empty editor, not a cut doc: no place to point at.
+  if (!/\S/.test(text)) return { ok: false, error: { line: null, column: null, message: 'the JSON is empty' } };
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch (error) {
