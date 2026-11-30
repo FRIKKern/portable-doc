@@ -1450,11 +1450,13 @@ function taskDetail(b: Block, ctx: RenderCtx): string {
   // papers rail
   {
     const rows = asList(t.papers)
+      .map((p) => str(p))
+      .filter((p) => p !== '')
     if (rows.length) {
       const shown = rows.slice(0, 10)
       const extra = rows.length - shown.length
       const body = shown
-        .map((p) => `<div class="bp-rail__r bp-rail__paper">▸ ${escapeHtml(str(p))}</div>`)
+        .map((p) => `<div class="bp-rail__r bp-rail__paper">▸ ${escapeHtml(p)}</div>`)
         .join('')
       const more = extra <= 0 ? '' : `<div class="bp-rail__more">${escapeHtml(ctx.t('… and %{n} more', { n: extra }))}</div>`
       sections.push(
