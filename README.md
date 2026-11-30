@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 340 changes · A blank eyebrow, ingress or pullquote renders nothing, as a blank paragraph does
+- **Today** · 342 changes · The schema-places list no longer names the tool diff's content as unfilled
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
