@@ -200,6 +200,10 @@ test('an HTML block\'s line wraps import as spaces, not hard breaks', () => {
   assert.deepEqual(fromMarkdown('<div>\none\ntwo\n</div>'), [{ type: 'paragraph', content: [t('one two')] }]);
 });
 
+test('raw HTML keeps its backslashes and decodes only its entities', () => {
+  assert.deepEqual(fromMarkdown('<div>a\\_b &amp; c</div>'), [{ type: 'paragraph', content: [t('a\\_b & c')] }]);
+});
+
 test('an inline <br> imports as a hard break, not as glued words', () => {
   for (const br of ['<br>', '<br/>', '<br />', '<BR>']) {
     assert.deepEqual(fromMarkdown(`foo${br}bar`), [{ type: 'paragraph', content: [t('foo\nbar')] }]);

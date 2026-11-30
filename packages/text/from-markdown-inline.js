@@ -108,7 +108,13 @@ export function tree(tokens, count = undefined) {
 
 export const attr = (node, name) => str(node.tok.attrGet?.(name));
 
-/** The visible text of raw HTML: tags, comments, scripts and styles dropped, entities decoded. Linear. */
+// A character reference, as markdown-it matches one (lib/common/utils.mjs).
+const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
+
+/**
+ * The visible text of raw HTML: tags, comments, scripts and styles dropped, entities
+ * decoded. A backslash in HTML is literal, so Markdown's backslash escapes stay as typed. Linear.
+ */
 export function visibleText(html) {
   const s = str(html);
   const lower = s.toLowerCase();
@@ -142,7 +148,7 @@ export function visibleText(html) {
     }
     i = gt + 1;
   }
-  return parser.utils.unescapeAll(out);
+  return out.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref));
 }
 
 export const text = (value) => ({ type: 'text', value });
