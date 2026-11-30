@@ -60,6 +60,10 @@ its target instead.
   picture emoji takes two cells; a line break inside a cell is a space),
   quotes sit in “…”
   with "— cite" below, a divider is `§`.
+  `toPlainText(doc, { width: 72 })` wraps paragraphs, list items (hanging under
+  the marker), quotes and callouts at that many terminal cells (20 to 1000, else
+  a TypeError), breaking only at spaces, so a long word or URL stays whole;
+  tables, code and diffs are never wrapped. Markdown ignores `width`.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,

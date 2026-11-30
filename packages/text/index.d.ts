@@ -16,6 +16,12 @@ export interface TextOptions {
    * Markdown, one way.
    */
   mode?: 'readable' | 'round-trip';
+  /**
+   * toPlainText only: wrap paragraphs, list items (with a hanging indent), quotes and callouts
+   * at this many terminal cells, a whole number from 20 to 1000. A word or URL longer than that
+   * stays whole; tables, code, diagrams and diffs are never wrapped. Absent: no wrapping.
+   */
+  width?: number;
 }
 
 /**
@@ -53,7 +59,8 @@ export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;
 /**
  * The document as plain text: no markup, links as "text (url)", lists with
  * "- " and "1. ", tables as space-aligned columns. Same ending rule as
- * toMarkdown. Never throws.
+ * toMarkdown. Throws a TypeError only for a `width` that is not a whole number
+ * from 20 to 1000; otherwise never throws.
  */
 export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
 

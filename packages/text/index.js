@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // @portable-doc/text: a PortableDoc document as Markdown or as plain text.
 
-import { MAX_DEPTH, TOO_DEEP, codeSpan, escInline, escLineStart, isMap, listOut, mdUrl, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, codeSpan, escInline, escLineStart, isMap, listOut, mdUrl, str, wrapText } from './util.js';
 import { renderInline } from './inline.js';
 import { proseHandlers, unknown } from './blocks-prose.js';
 import { layoutHandlers } from './blocks-layout.js';
@@ -19,21 +19,25 @@ export const FENCE_TYPES = Object.freeze([...FENCE_TYPE_SET].sort());
 
 // `state` is shared by the whole render: the embeds being expanded and how many
 // have been, so a document that embeds itself, or doubles its embeds level by
-// level, stays small.
-function makeCtx(md, options, depth, state) {
+// level, stays small. `width` is plain text's line length in terminal cells for prose
+// (0: no wrapping); `narrow(n)` is the context for blocks indented n cells.
+function makeCtx(md, options, depth, state, width = 0) {
   const ctx = {
     md,
     options,
     depth,
     state,
+    width,
+    wrap: (s) => (width ? wrapText(s, width) : s),
+    narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
     inline: (nodes, o) => renderInline(nodes, md, o),
     text: (s, o) => renderInline(str(s), md, o),
     // A string as one line that starts a line: escaped so it cannot open a block.
     line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
-    list: (items, o) => listOut(md ? items.map((i) => ({ ...i, head: ctx.start(i.head ?? '') })) : items, o),
-    blocks: (list) => renderBlocks(list, makeCtx(md, options, depth + 1, state)),
+    list: (items, o) => listOut(md ? items.map((i) => ({ ...i, head: ctx.start(i.head ?? '') })) : items, { ...o, wrap: width }),
+    blocks: (list) => renderBlocks(list, makeCtx(md, options, depth + 1, state, width)),
     bold: (t) => (md && t !== '' ? `**${t}**` : t),
     code: (s) => (md ? codeSpan(s) : s),
     url: mdUrl,
@@ -99,9 +103,17 @@ function renderBlocks(list, ctx) {
 /** A doc's blocks: the array itself, or `blocks` of an object. */
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 
-function render(doc, md, options) {
+/** Plain text's `width` option: absent, or a whole number of cells from 20 to 1000. */
+function widthOf(options) {
+  const w = isMap(options) ? options.width : undefined;
+  if (w === undefined) return 0;
+  if (!Number.isInteger(w) || w < 20 || w > 1000) throw new TypeError('toPlainText: width must be a whole number from 20 to 1000');
+  return w;
+}
+
+function render(doc, md, options, width = 0) {
   const blocks = blocksOf(doc);
-  const out = renderBlocks(blocks, makeCtx(md, isMap(options) ? options : {}, 0, { open: [], expanded: 0 }));
+  const out = renderBlocks(blocks, makeCtx(md, isMap(options) ? options : {}, 0, { open: [], expanded: 0 }, width));
   return out === '' ? '' : `${out}\n`;
 }
 
@@ -115,5 +127,6 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
 export const toMarkdown = (doc, options) =>
   isMap(options) && options.mode === 'round-trip' ? roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options)) : render(doc, true, options);
 
-/** The document as readable plain text: no markup, links as "text (url)". */
-export const toPlainText = (doc, options) => render(doc, false, options);
+/** The document as readable plain text: no markup, links as "text (url)". With `{ width }`,
+ * paragraphs, list items, quotes and callouts wrap at that many terminal cells. */
+export const toPlainText = (doc, options) => render(doc, false, options, widthOf(options));

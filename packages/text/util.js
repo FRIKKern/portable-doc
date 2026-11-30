@@ -159,13 +159,15 @@ export const paras = (...parts) => parasOf(parts);
  * first paragraph, `body` what nests under it (indented to the item's content
  * column), `loose` puts a blank line before the body.
  */
-export function listOut(items, { ordered = false, start = 1, task = false } = {}) {
+export function listOut(items, { ordered = false, start = 1, task = false, wrap = 0 } = {}) {
   return items
     .map((item, i) => {
       const marker = ordered ? `${start + i}.` : '-';
       const width = marker.length + 1;
       const box = task ? (item.checked ? '[x] ' : '[ ] ') : '';
-      const [first = '', ...rest] = (item.head ?? '').split('\n');
+      // With `wrap`, the head wraps so its first line, behind marker and box, fits; the rest hang under it.
+      const head = wrap ? wrapText(item.head ?? '', wrap - width - box.length) : item.head ?? '';
+      const [first = '', ...rest] = head.split('\n');
       let out = `${marker} ${box}${first}`.trimEnd();
       if (rest.length) out += '\n' + indent(rest.join('\n'), width);
       if (item.body && item.body.trim() !== '') out += (item.loose ? '\n\n' : '\n') + indent(item.body, width);
@@ -194,6 +196,41 @@ const width = (s) => {
   for (const { segment } of graphemes.segment(s)) n += cells(segment);
   return n;
 };
+
+/** The width a list's items indent their bodies by: its widest marker and a space. */
+export const listIndent = (count, { ordered = false, start = 1 } = {}) =>
+  ordered ? Math.max(`${start}.`.length, `${start + Math.max(count - 1, 0)}.`.length) + 1 : 2;
+
+/**
+ * Each line of `text` broken at spaces into lines of at most `max` terminal cells. A word
+ * longer than that (a URL) stays whole on its own line; the spaces at a break go.
+ */
+export function wrapText(text, max) {
+  const limit = Math.max(max, 1);
+  return text
+    .split('\n')
+    .map((line) => {
+      if (width(line) <= limit) return line;
+      const parts = line.split(/( +)/); // words at even indices, the space runs between at odd
+      const out = [];
+      let cur = parts[0];
+      let n = width(cur);
+      for (let i = 2; i < parts.length; i += 2) {
+        const w = width(parts[i]);
+        if (cur.trim() !== '' && n + parts[i - 1].length + w > limit) {
+          out.push(cur);
+          cur = parts[i];
+          n = w;
+        } else {
+          cur += parts[i - 1] + parts[i];
+          n += parts[i - 1].length + w;
+        }
+      }
+      out.push(cur);
+      return out.map((l) => l.trimEnd()).join('\n');
+    })
+    .join('\n');
+}
 
 /**
  * A table. Markdown: a GFM table (pipes in cells escaped; an empty header row

@@ -3,7 +3,7 @@
 // buttons. Each handler takes (block, ctx) and returns a string ('' = nothing).
 
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, capitalize, fence, isMap, nonblank, paras, quote, safeUrl, str } from './util.js';
+import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -35,12 +35,12 @@ function heading(b, ctx) {
 
 const headingAt = (level) => (b, ctx) => heading({ ...b, level }, ctx);
 
-const paragraph = (b, ctx) => ctx.inline(body(b));
+const paragraph = (b, ctx) => ctx.wrap(ctx.inline(body(b)));
 
 function pullquote(b, ctx) {
   const t = ctx.inline(body(b));
   if (t === '') return '';
-  return ctx.md ? quote(t) : `“${t}”`;
+  return ctx.md ? quote(t) : ctx.wrap(`“${t}”`);
 }
 
 function blockquote(b, ctx) {
@@ -48,7 +48,7 @@ function blockquote(b, ctx) {
   const cite = ctx.text(nonblank(fieldOf(b, 'cite')));
   if (t === '' && cite === '') return '';
   if (ctx.md) return quote(paras(t, cite && `— ${cite}`));
-  return [t && `“${t}”`, cite && `— ${cite}`].filter(Boolean).join('\n');
+  return ctx.wrap([t && `“${t}”`, cite && `— ${cite}`].filter(Boolean).join('\n'));
 }
 
 const byline = (b, ctx) =>
@@ -83,10 +83,11 @@ function list(b, ctx) {
   const ordered = b.ordered === true;
   const task = b.task === true;
   const start = ordered && !task && Number.isInteger(b.start) ? b.start : 1;
+  const inner = ctx.narrow(listIndent(asList(b.items).length, { ordered, start }));
   const items = asList(b.items).map((item) => ({
     head: ctx.inline(itemContent(item)),
     checked: isMap(item) && item.checked === true,
-    body: ctx.blocks(listChildren(item)),
+    body: inner.blocks(listChildren(item)),
   }));
   return ctx.list(items, { ordered, start, task });
 }
@@ -109,7 +110,8 @@ function callout(b, ctx) {
   const head = ctx.md ? `**${label}:**` : `${label}:`;
   const after = (inner) => (inner === '' ? head.replace(/:(\**)$/, '$1') : /\n/.test(inner) ? `${head}\n\n${inner}` : `${head} ${inner}`);
   // Its content after the label, then each block of its body: a callout imported from Markdown carries both.
-  const out = content === '' ? after(rest) : paras(after(content), rest);
+  // Plain text wraps the label and content; the body's blocks wrap (or not) by their own kind.
+  const out = content === '' ? after(rest) : paras(ctx.md ? after(content) : ctx.wrap(after(content)), rest);
   return ctx.md ? quote(out) : out;
 }
 

@@ -3,7 +3,7 @@
 // notes, pipelines, tables of contents, file trees, diffs, embeds.
 
 import { stringOf } from './number-text.js';
-import { asList, codeSpan, fence, isMap, maxOf, nonblank, paras, parasOf, str, tableOut } from './util.js';
+import { asList, codeSpan, fence, isMap, listIndent, maxOf, nonblank, paras, parasOf, str, tableOut } from './util.js';
 import { body, bodyOf, linked } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 
@@ -63,11 +63,12 @@ function footnote(b, ctx) {
 }
 
 function steps(b, ctx) {
-  const items = asList(b.steps)
+  const kept = asList(b.steps)
     .filter(isMap)
     .map((s) => ({ title: str(s.title), blocks: asList(itemOf(s, 'steps.steps[]', 'blocks')) }))
-    .filter((s) => s.title !== '' || s.blocks.length)
-    .map((s) => ({ head: titled(ctx, s.title), body: ctx.blocks(s.blocks), loose: s.title !== '' }));
+    .filter((s) => s.title !== '' || s.blocks.length);
+  const inner = ctx.narrow(listIndent(kept.length, { ordered: true }));
+  const items = kept.map((s) => ({ head: titled(ctx, s.title), body: inner.blocks(s.blocks), loose: s.title !== '' }));
   return ctx.list(items, { ordered: true });
 }
 
