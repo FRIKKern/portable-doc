@@ -256,6 +256,11 @@ test('task-detail leaves out a priority with no digits, as the renderer does', (
   assert.ok(toPlainText([{ type: 'task-detail', title: 'T', priority: 'p2', status: 'done' }]).includes('done · P2'));
 });
 
+test('roadmap escapes an unknown status and a scale label in Markdown, as it does the title', () => {
+  const md = toMarkdown([{ type: 'roadmap', scale: ['[a](b)'], snapshot: [{ title: 'T', left: 0, status: '*x*' }] }]);
+  assert.ok(md.includes('- T — \\*x\\* — \\[a\\](b)'), md);
+});
+
 test('unknown block types never throw and show only their text', () => {
   const doc = [{ type: 'mystery', text: 'Kept text' }, { type: 'mystery', data: { a: 1 } }, null, 42];
   assert.equal(toMarkdown(doc), 'Kept text\n');

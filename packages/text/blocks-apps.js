@@ -304,7 +304,7 @@ function roadmap(b, ctx) {
   const items = rows.map((r) => {
     const when = placeable(r) ? period(r, scale) : 'not scheduled';
     const title = one(ctx, draft(r) + str(r.title));
-    return { head: [r.phase_row === true || r.phase_row === 'true' ? ctx.bold(title) : title, statusText(r.status), when].filter(Boolean).join(' — ') };
+    return { head: [r.phase_row === true || r.phase_row === 'true' ? ctx.bold(title) : title, one(ctx, statusText(r.status)), one(ctx, when)].filter(Boolean).join(' — ') };
   });
   return paras(scale.length ? ctx.line(scale.join(' · ')) : '', ctx.list(items));
 }
