@@ -59,7 +59,8 @@ function textWords(blocks) {
   const out = [];
   const visit = (x, key, path, owner) => {
     if (typeof x === 'string') {
-      if (key === 'type') return;
+      // A node's name: `type`, and Portable Text's `_type` under an open field.
+      if (key === 'type' || key === '_type') return;
       const values = enumOf(owner, key);
       if (values && values.some((v) => wordsIn(v).length)) throw new Error(`${path}: the enum field ${key} has no label check`);
       if (!values) for (const w of wordsIn(x)) out.push([w, key, path]);

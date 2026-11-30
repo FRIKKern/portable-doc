@@ -537,10 +537,11 @@ export { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
  */
 export function readMarkdown(markdown, given) {
   const md = typeof markdown === 'string' ? markdown : '';
-  // What the caller leaves out comes from IMPORT_WORK: a missing budget would never cut, and a missing notice code would name nothing.
-  const limits = { ...IMPORT_WORK, ...given };
   let plan = { work: 0, parts: [], notices: [] };
   try {
+    // What the caller leaves out comes from IMPORT_WORK: a missing budget would never cut, and a missing notice code would name nothing.
+    // Filled in here, inside the try: reading a given limit may throw, and the import never does.
+    const limits = { ...IMPORT_WORK, ...given };
     plan = planText(md, limits);
     const read = readPlan(plan, limits);
     if (read) return { blocks: read.blocks, notices: read.notices, work: plan.work };

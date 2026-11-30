@@ -773,7 +773,7 @@ const image: Emit = (b) => {
   const rawSrc = str(b.src).trim()
   if (rawSrc === '') return '' // asset-less image = editor scaffolding, skip on read
   // A width or height whose text is blank ('', '  ', NaN) is left out, never written as width="".
-  const dim = (name: string, v: unknown): string => {
+  const dim = (name: 'width' | 'height', v: unknown): string => {
     if (v === null || v === undefined) return ''
     const text = str(v) || stringOf(v)
     return text.trim() === '' ? '' : ` ${name}="${escapeAttr(text)}"`

@@ -53,7 +53,8 @@ test('field changes, marks in inline content, removed blocks and envelope keys e
 });
 
 test('a long value is clipped on a whole character, never half an emoji', async () => {
-  const r = await call(['diff', write({ title: `${'a'.repeat(59)}😀 more`, blocks: [] }), write({ title: 'New', blocks: [] })]);
+  // One word, so it prints as a value, clipped, not as a word diff.
+  const r = await call(['diff', write({ title: `${'a'.repeat(59)}😀more`, blocks: [] }), write({ title: 'New', blocks: [] })]);
   assert.equal(r.status, 1);
   assert.match(r.stdout, /^.*: 0 added, 0 removed, 0 moved, 0 changed, doc keys changed\n/);
   assert.deepEqual(r.stdout.split('\n').slice(1, -1), [`~ doc: title: ${'a'.repeat(59)}… → New`]);
