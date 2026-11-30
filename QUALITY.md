@@ -43,4 +43,10 @@
   | the round-trip types section of `packages/text/README.md` | `node packages/text/scripts/write-readme.mjs` |
   | the command sections of `packages/cli/README.md` | `node packages/cli/readme.mjs` |
   | `packages/mcp/TRANSCRIPT.md` | `node packages/mcp/transcript.mjs` |
+  | `packages/mcp/LIVE.md` | `BARKPARK_URL=… BARKPARK_TOKEN=… node packages/mcp/transcript.mjs --live` |
+  | `packages/mcp/test/patch-elixir.json` | `node packages/mcp/differential.mjs ../barkpark 5000 11 packages/mcp/test/patch-elixir.json` |
+  | `packages/mcp/test/batch-elixir.json` | `node packages/mcp/differential.mjs ../barkpark 5000 11 packages/mcp/test/batch-elixir.json --batch` |
+  | `packages/mcp/test/intents-elixir.json` | `node packages/mcp/differential.mjs ../barkpark 5000 11 packages/mcp/test/intents-elixir.json --intents` |
+  | `packages/mcp/test/normalize-elixir.json` | `node packages/mcp/differential.mjs ../barkpark 5000 11 packages/mcp/test/normalize-elixir.json --normalize` |
+  | `packages/mcp/test/batch-vectors.json` | `node packages/mcp/vectors.mjs ../barkpark` |
   | the kept shared cases under `fixtures/` | `node scripts/write-shared-cases.mjs` |
