@@ -126,7 +126,9 @@ function App({ examples, initial }) {
     setLink(url);
     const copied = await copyText(url);
     const long = url.length > LONG_LINK ? ' It is long; some apps cut links this long.' : '';
-    setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${long}`);
+    const where = parsed.ok ? '' : parsed.error.line ? `line ${parsed.error.line}, column ${parsed.error.column}: ` : '';
+    const broken = parsed.ok ? '' : ` The JSON does not parse (${where}${parsed.error.message}); the link opens it as typed.`;
+    setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${long}${broken}`);
   };
   const copyHtml = async () => {
     const from = view.stale ? ' of the last good render' : '';
