@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 353 changes · The playground opens a .json or .md file from disk, by Open file or by dropping it on the editor
+- **Today** · 361 changes · portable-doc types lists the block types, and one type's fields, in the terminal
 - **Last week** · 1 change
 - **This month** · 99 changes, 101 milestones closed
 - **Last month** · 3 changes, 5 milestones closed
