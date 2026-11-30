@@ -1201,7 +1201,8 @@ const statusLegend: Emit = (_b, ctx) => {
   return `<div class="bp-legend">${rows}</div>`
 }
 
-function noteItemHtml(item: unknown, owner?: string): string {
+// `skipEmpty`: a notes item with no label, lead or body writes no blank bp-note.
+function noteItemHtml(item: unknown, owner?: string, skipEmpty = false): string {
   const m = isMap(item) ? item : {}
   const label = escapeHtml(str(m.label))
   // Swept sibling of the heading/list content[] defect: the note body read
@@ -1210,20 +1211,21 @@ function noteItemHtml(item: unknown, owner?: string): string {
   const text = renderInlines(owner ? inlineOf(m as Block, owner) : paragraphInline(m as Block))
   const lead = str(m.lead).trim()
   const leadHtml = lead === '' ? '' : `<b>${escapeHtml(lead)}</b> `
+  if (skipEmpty && label === '' && leadHtml === '' && text === '') return ''
   return `<div class="bp-note"><span class="bp-note__k">${label}</span><div class="bp-note__d">${leadHtml}${text}</div></div>`
 }
 
 const notes: Emit = (b) => {
   const items = asList(b.items)
-  if (items.length === 0) return ''
-  return `<div class="bp-notes">${items.map((item) => noteItemHtml(item, 'notes.items[]')).join('')}</div>`
+  const inner = items.map((item) => noteItemHtml(item, 'notes.items[]', true)).join('')
+  if (inner === '') return ''
+  return `<div class="bp-notes">${inner}</div>`
 }
 
 const note: Emit = (b) => noteItemHtml(b)
 
 const cards: Emit = (b) => {
   const items = asList(b.items)
-  if (items.length === 0) return ''
   const inner = items
     .map((it) => {
       const m = isMap(it) ? it : {}
@@ -1233,9 +1235,12 @@ const cards: Emit = (b) => {
       const toneCls = ['info', 'ok', 'warn', 'danger'].includes(tone) ? ` bp-card--${tone}` : ''
       const titleHtml = title === '' ? '' : `<div class="bp-card__t">${title}</div>`
       const textHtml = text === '' ? '' : `<div class="bp-card__d">${text}</div>`
+      // An item with neither title nor text writes no empty bp-card shell.
+      if (titleHtml === '' && textHtml === '') return ''
       return `<div class="bp-card${toneCls}">${titleHtml}${textHtml}</div>`
     })
     .join('')
+  if (inner === '') return ''
   return `<div class="bp-cards">${inner}</div>`
 }
 
@@ -1272,6 +1277,15 @@ function pnodeSource(node: Record<string, unknown>): [string, string] {
   return ['', '']
 }
 
+// A pipeline node with no kind, title, detail, files or source text has nothing to show.
+function pnodeShown(n: Record<string, unknown>): boolean {
+  const s = n.source
+  return (
+    [n.kind, n.title, n.detail, n.files].some((v) => str(v) !== '') ||
+    (typeof s === 'string' && s !== '')
+  )
+}
+
 function pnodeCell(n: Record<string, unknown>): string {
   const k = escapeHtml(str(n.kind))
   const t = escapeHtml(str(n.title))
@@ -1287,9 +1301,11 @@ function pnodeCell(n: Record<string, unknown>): string {
 
 const pipeline: Emit = (b) => {
   const nodes = asList(b.nodes)
+    .map((n) => (isMap(n) ? n : {}))
+    .filter(pnodeShown)
   if (nodes.length === 0) return ''
   const cells = nodes
-    .map((n) => pnodeCell(isMap(n) ? n : {}))
+    .map(pnodeCell)
     .join(`<span class="bp-pipe__arr">→</span>`)
   return `<div class="bp-pipe-scroll"><div class="bp-pipe">${cells}</div></div>`
 }
