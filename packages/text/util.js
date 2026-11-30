@@ -206,7 +206,7 @@ export const STATUS_ROLES = [
   ['considering', 'considering', 'a candidate being weighed'],
   ['researching', 'researching', 'under active investigation'],
 ];
-const STATUS_TO_ROLE = {
+export const STATUS_TO_ROLE = {
   open: 'open', ready: 'ready', in_progress: 'progress', blocked: 'blocked', done: 'done',
   closed: 'done', cancelled: 'cancel', considering: 'considering', researching: 'researching',
 };
