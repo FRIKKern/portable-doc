@@ -60,8 +60,10 @@ its target instead.
   with "— cite" below, a divider is `§`.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
-  `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `===`
-  or a table delimiter row at the start of a line. A `!` right before a link
+  `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,
+  `===` or a table delimiter row at the start of a line. A `//` before a
+  letter or digit, and not after one (nor after `_`, `:` or `/`), is written
+  `/\/`, so a reader that links bare URLs cannot link it. A `!` right before a link
   is written `\!`, so `![` cannot open an image. A table cell's `|` is
   escaped, and so are `&` and backslash in a link URL. Plain text is never
   escaped.
