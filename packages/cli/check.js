@@ -32,14 +32,17 @@ function jsonFiles(folder) {
   return found.sort();
 }
 
-/** Check each file (stdin when none) and print the results. `command` is 'validate' or 'explain'. */
-export async function check(command, files, opts, io) {
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
-  if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
-  if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
+/**
+ * Check each file (stdin when none) and print the results. `command` is 'validate' or 'explain'.
+ * `loaded`, when given, is the inputs already loaded ({ name, doc } or { name, failure }), and `files` is not read.
+ */
+export async function check(command, files, opts, io, loaded) {
+  const inputs = loaded ?? (files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-']);
+  if (!loaded && inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
+  if (!loaded && !files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const results = [];
   for (const file of inputs) {
-    const input = await load(file, io);
+    const input = loaded ? file : await load(file, io);
     if (input.failure) {
       results.push({ file: input.name, ok: false, failure: input.failure });
       continue;

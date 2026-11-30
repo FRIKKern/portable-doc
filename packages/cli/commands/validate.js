@@ -1,25 +1,57 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc validate`: check docs against the PortableDoc schema.
 
+import { spawnSync } from 'node:child_process';
 import { check } from '../check.js';
-import { parseArgs } from '../shared.js';
+import { parseArgs, parseDoc, readWords, utf8Text } from '../shared.js';
+import { shown } from '../words.js';
 
 export const order = 1;
-export const synopsis = '[file...]';
+export const synopsis = '[file...] [--staged]';
 export const summary = 'check docs against the PortableDoc schema';
 export const usage = `Usage: portable-doc validate [file...] [--json]
+       portable-doc validate --staged [-- pathspec...] [--json]
 
 A folder is checked whole: every .json file under it, dot folders and node_modules skipped.
 Prints one line per error: "file: code at /path: message".
 Past 1,000 errors in a doc the rest are counted, not listed: "file: N more errors, not listed".
-  --json   print the results as JSON
-Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON.`;
+  --json     print the results as JSON
+  --staged   check the staged version of each added, copied, modified or renamed .json file,
+             read from the git index; the files given are git pathspecs. Nothing staged: no output, exit 0.
+Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, or --staged outside a git checkout.`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--staged': 'staged' };
+
+const git = (args) => spawnSync('git', args, { maxBuffer: 1 << 30 });
+
+/** The staged .json files under `pathspecs`, each read from the index: { name, doc } or { name, failure }; null outside a git checkout. */
+function stagedDocs(pathspecs) {
+  if (git(['rev-parse', '--is-inside-work-tree']).stdout?.toString().trim() !== 'true') return null;
+  const listed = git(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z', '--', ...pathspecs]);
+  if (listed.status !== 0) return null;
+  const paths = listed.stdout.toString('utf8').split('\0').filter((p) => p.endsWith('.json'));
+  return paths.map((p) => {
+    const name = shown(p);
+    // Paths from diff are relative to the top of the checkout, as ":path" is.
+    const blob = git(['show', `:${p}`]);
+    if (blob.status !== 0) return { name, failure: { kind: 'read', message: 'cannot be read from the git index' } };
+    try {
+      return parseDoc(name, utf8Text(blob.stdout).replace(/^\uFEFF/, ''));
+    } catch (error) {
+      return { name, failure: { kind: 'read', message: readWords(error) } };
+    }
+  });
+}
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  return check('validate', files, opts, io);
+  if (!opts.staged) return check('validate', files, opts, io);
+  const loaded = stagedDocs(files);
+  if (!loaded) {
+    io.stderr('portable-doc validate: --staged needs a git checkout, and this folder is not in one\n');
+    return 2;
+  }
+  return check('validate', [], opts, io, loaded);
 }
 
 export const readme = `## Validate
@@ -57,4 +89,15 @@ Exit codes, the same for \`explain\`:
 |---|---|
 | 0 | every doc is valid |
 | 1 | some doc is invalid |
-| 2 | a usage error, a file that cannot be read, or bad JSON (with its line and column) |`;
+| 2 | a usage error, a file that cannot be read, or bad JSON (with its line and column) |
+
+\`--staged\` checks what git will commit: each added, copied, modified or
+renamed \`.json\` file in the index, read from the index, not the working tree,
+named by its path from the top of the checkout. Files given after \`--\` are
+git pathspecs. Nothing staged prints nothing and exits 0; outside a git
+checkout it exits 2. As a pre-commit hook:
+
+\`\`\`console
+$ npx portable-doc validate --staged -- 'docs/*.json'
+docs/notes.json: ok
+\`\`\``;

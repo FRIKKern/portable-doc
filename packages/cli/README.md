@@ -20,7 +20,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 
 | Command | What it does |
 |---|---|
-| [`validate [file...]`](#validate) | check docs against the PortableDoc schema |
+| [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`render [file]`](#render) | print a doc as html, markdown or text |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -63,6 +63,17 @@ Exit codes, the same for `explain`:
 | 0 | every doc is valid |
 | 1 | some doc is invalid |
 | 2 | a usage error, a file that cannot be read, or bad JSON (with its line and column) |
+
+`--staged` checks what git will commit: each added, copied, modified or
+renamed `.json` file in the index, read from the index, not the working tree,
+named by its path from the top of the checkout. Files given after `--` are
+git pathspecs. Nothing staged prints nothing and exits 0; outside a git
+checkout it exits 2. As a pre-commit hook:
+
+```console
+$ npx portable-doc validate --staged -- 'docs/*.json'
+docs/notes.json: ok
+```
 
 ## Explain
 

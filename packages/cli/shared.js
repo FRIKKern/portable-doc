@@ -106,7 +106,11 @@ export async function read(file, io) {
 export async function load(file, io) {
   const input = await read(file, io);
   if (input.failure) return input;
-  const { name, text } = input;
+  return parseDoc(input.name, input.text);
+}
+
+/** Parse a doc's text: { name, doc } or { name, failure: { kind: 'json', message, line?, column? } }. */
+export function parseDoc(name, text) {
   const parsed = parseJson(text);
   if (parsed.ok) return { name, doc: parsed.value };
   const { line, column } = parsed;
