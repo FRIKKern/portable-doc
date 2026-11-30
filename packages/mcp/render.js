@@ -16,15 +16,19 @@ export function readerUrl(base) {
   return { url: `${url.origin}${url.pathname.replace(/\/+$/, '')}${RENDER_PATH}` };
 }
 
+// An error page is quoted only in part, so read its head and cancel the rest; its status then survives any size.
+const ERROR_HEAD_BYTES = 4096;
+
 async function readCapped(response) {
   const chunks = [];
   let size = 0;
   for await (const chunk of response.body ?? []) {
     size += chunk.length;
-    if (size > MAX_HTML_BYTES) throw new Error(`the reader answered more than ${MAX_HTML_BYTES} bytes`);
     chunks.push(chunk);
+    if (!response.ok && size >= ERROR_HEAD_BYTES) break;
+    if (size > MAX_HTML_BYTES) throw new Error(`the reader answered more than ${MAX_HTML_BYTES} bytes`);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks).subarray(0, response.ok ? undefined : ERROR_HEAD_BYTES).toString('utf8');
 }
 
 export async function render(doc, { base, token, timeoutMs }) {
