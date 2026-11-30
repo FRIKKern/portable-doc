@@ -541,9 +541,13 @@ export function readMarkdown(markdown, given) {
   try {
     // What the caller leaves out comes from IMPORT_WORK: a missing budget would never cut, and a missing notice code would name nothing.
     // A limit given as undefined counts as left out, so an options object built from an unset variable keeps the default.
+    // So does a budget that is not a number or is NaN (Number() of an unset variable): 'work > NaN' is never true, so it would never cut.
     // Filled in here, inside the try: reading a given limit may throw, and the import never does.
     const limits = { ...IMPORT_WORK };
-    for (const [key, value] of Object.entries(given ?? {})) if (value !== undefined) limits[key] = value;
+    for (const [key, value] of Object.entries(given ?? {})) {
+      if (value === undefined || (key === 'budget' && (typeof value !== 'number' || Number.isNaN(value)))) continue;
+      limits[key] = value;
+    }
     plan = planText(md, limits);
     const read = readPlan(plan, limits);
     if (read) return { blocks: read.blocks, notices: read.notices, work: plan.work };

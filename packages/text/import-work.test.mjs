@@ -192,6 +192,11 @@ test('limits left out come from IMPORT_WORK: a budget alone still names its noti
   assert.deepEqual(readMarkdown(huge, { lineBytes: 1_000_000 }).notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 5 }]);
   // A budget given as undefined (an options object built from an unset variable) is left out too.
   assert.deepEqual(readMarkdown(huge, { budget: undefined, lineBytes: 1_000_000 }).notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 5 }]);
+  // So is a budget that is NaN (Number() of an unset variable) or not a number: it cuts where IMPORT_WORK's budget does.
+  for (const budget of [NaN, '10', null]) {
+    assert.deepEqual(readMarkdown(huge, { budget, lineBytes: 1_000_000 }).notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 5 }], String(budget));
+  }
+  assert.deepEqual(readMarkdown('a\nb', { budget: NaN }), readMarkdown('a\nb'));
 });
 
 test('the budget notice ends at the text\'s last line: a final newline adds no line to it', () => {
@@ -203,8 +208,8 @@ test('the budget notice ends at the text\'s last line: a final newline adds no l
 });
 
 test('the fall-back notice counts lines as markdown-it does: CRLF and a lone CR end a line', () => {
-  // A symbol budget throws at the plan's first budget check, inside the read: the read falls back.
-  const planted = { budget: Symbol('a planted throw') };
+  // A budget whose read throws throws inside the read: the read falls back.
+  const planted = { get budget() { throw new Error('a planted throw'); } };
   for (const md of ['a\rb\rc', 'a\r\nb\r\nc\r\n', 'a\rb\nc\r']) {
     assert.deepEqual(readMarkdown(md, planted).notices, [{ code: 'import_fell_back', path: '/blocks/0', line: 1, lines: 3 }], JSON.stringify(md));
   }
