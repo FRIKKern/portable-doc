@@ -20,6 +20,10 @@ export type Result = { ok: true } | { ok: false; errors: ValidationError[]; more
 
 export const CODES: readonly Code[];
 
+/**
+ * The deepest blocks may nest, counting a top-level block as level 1: 100. A
+ * block past it is too_deep, and nothing inside it is checked.
+ */
 export const MAX_DEPTH: number;
 
 /**
@@ -53,4 +57,10 @@ export function validate(doc: unknown): Result;
 /** The PortableDoc block schema (spec/blocks.schema.json) that `validate` checks against. Deep-frozen. */
 export const blockSchema: Readonly<Record<string, unknown>>;
 
+/**
+ * Builds a validator from a block schema shaped like `blockSchema`. Throws an
+ * Error, naming the culprit and its location, when the schema uses a keyword or
+ * type it cannot follow, a non-primitive const or enum value, or a $ref that
+ * does not resolve.
+ */
 export function compile(schema: object): (doc: unknown) => Result;
