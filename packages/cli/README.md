@@ -247,3 +247,5 @@ changing a command, run `node packages/cli/readme.mjs` to rewrite the
 sections; `npm run check` fails while they differ.
 
 `node --test packages/cli/*.test.mjs` runs the bin against the fixtures and a live preview.
+The html render and preview tests need the built React renderer, so run
+`npm run react:build` once first, or use `npm test`, which builds it.
