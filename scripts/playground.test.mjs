@@ -83,6 +83,8 @@ test('a share link refuses a doc too big to open, packed or plain, and a damaged
   await assert.rejects(decodeShare(`#doc=deflate.${Buffer.from('not deflate at all, just text').toString('base64url')}`), /^Error: This link is damaged: its compressed doc does not unpack$/);
   await assert.rejects(decodeShare(`#doc=json.${Buffer.from([0xff, 0xfe]).toString('base64url')}`), /not valid UTF-8/);
   await assert.rejects(decodeShare('#doc=json.A'), /^Error: This link is broken: it was cut short$/);
+  await assert.rejects(decodeShare('#doc=json.'), /^Error: This link is broken: it holds no doc$/);
+  await assert.rejects(decodeShare('#doc=deflate.'), /^Error: This link is broken: it holds no doc$/);
   await assert.rejects(decodeShare(`#doc=json.${Buffer.from('a longer doc text!').toString('base64url')}A`), /^Error: This link is broken: it was cut short$/);
 });
 
