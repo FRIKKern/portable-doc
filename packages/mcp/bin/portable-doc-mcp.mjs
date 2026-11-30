@@ -35,6 +35,8 @@ if (args.length > 0) {
 }
 
 const { createServer } = await import('../index.js');
+const { configWarnings } = await import('../warnings.js');
+for (const line of configWarnings()) process.stderr.write(`portable-doc-mcp: ${line}\n`);
 const { BoundedStdioTransport } = await import('../stdio.js');
 const server = createServer();
 server.onerror = (error) => process.stderr.write(`portable-doc-mcp: ${error.message}\n`);

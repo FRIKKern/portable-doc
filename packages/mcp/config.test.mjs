@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RENDER_TIMEOUT_MS, configFromEnv } from './index.js';
+import { configWarnings } from './warnings.js';
 import { readerUrl } from './render.js';
 
 test('BARKPARK_TIMEOUT_MS takes a whole number of ms from 1 to 60000; anything else is the default', () => {
@@ -31,4 +32,18 @@ test('BARKPARK_URL: missing, not a URL, not http, with a user or password (never
   assert.equal(readerUrl('https://h.example').url, 'https://h.example/v1/plugins/bulldocs/render');
   assert.equal(readerUrl('https://h.example/w/a/p/b//').url, 'https://h.example/w/a/p/b/v1/plugins/bulldocs/render');
   assert.equal(readerUrl('http://h.example:4000/?x=1#y').url, 'http://h.example:4000/v1/plugins/bulldocs/render');
+});
+
+test('configWarnings names each ignored timeout and refused URL, one line each, never echoing the URL', () => {
+  assert.deepEqual(configWarnings({}), []);
+  assert.deepEqual(configWarnings({ BARKPARK_TIMEOUT_MS: '', BARKPARK_URL: '' }), []);
+  assert.deepEqual(configWarnings({ BARKPARK_TIMEOUT_MS: '60000', BARKPARK_URL: 'https://h.example' }), []);
+  for (const value of ['0', '1.5', 'abc', '60001']) {
+    assert.deepEqual(configWarnings({ BARKPARK_TIMEOUT_MS: value }), [`BARKPARK_TIMEOUT_MS ${JSON.stringify(value)} is not a whole number from 1 to 60000; using ${RENDER_TIMEOUT_MS}`], value);
+  }
+  const [line, ...rest] = configWarnings({ BARKPARK_URL: 'https://user:secret9f3a@h.example' });
+  assert.deepEqual(rest, []);
+  assert.match(line, /must not carry a user or password.*html renders will fail/);
+  assert.doesNotMatch(line, /secret9f3a/);
+  assert.equal(configWarnings({ BARKPARK_TIMEOUT_MS: 'abc', BARKPARK_URL: 'not a url' }).length, 2);
 });
