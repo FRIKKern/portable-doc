@@ -312,6 +312,12 @@ test('a field-number shows every digit of its value, as React does', () => {
   assert.ok(toPlainText([{ type: 'field-number', label: 'Total', value: '1234.5678', unit: 'kg' }]).includes('1234.5678 kg'));
 });
 
+test('a sheet cell and head show every digit of a number, as React does', () => {
+  const out = toPlainText([{ type: 'sheet', snapshot: { head: [2.71828182], rows: [[3.14159265]] } }]);
+  assert.ok(out.includes('3.14159265'), out);
+  assert.ok(out.includes('2.71828182'), out);
+});
+
 test('a fractional stat of a million or more keeps its whole digits', () => {
   const out = toPlainText([{ type: 'stat', value: 1234567.5, label: 'total' }]);
   assert.ok(out.includes('1234568') || out.includes('1234567.5'), out);

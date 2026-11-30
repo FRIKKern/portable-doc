@@ -365,7 +365,8 @@ function table(b, ctx) {
 
 function sheet(b, ctx) {
   const snap = isMap(b.snapshot) ? b.snapshot : {};
-  const text = (v) => one(ctx, typeof v === 'string' ? v : typeof v === 'number' ? fmtNum(v) : '');
+  // Every digit, as React's sheet shows it: numberText, not fmtNum's six significant digits.
+  const text = (v) => one(ctx, typeof v === 'string' ? v : typeof v === 'number' ? numberText(v) : '');
   const head = asList(snap.head).map(text);
   const rows = asList(snap.rows).map((r) => asList(r));
   const merges = asList(snap.merges).filter(
