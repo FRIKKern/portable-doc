@@ -141,6 +141,13 @@ describe('over stdio with the SDK client', () => {
     assert.match(byName.validate.description, new RegExp(`at most ${MAX_ERRORS} errors`));
   });
 
+  test("render's mode has no default, since html and text refuse any mode", async () => {
+    const byName = Object.fromEntries((await client.listTools(undefined, REQUEST)).tools.map((t) => [t.name, t]));
+    const mode = byName.render.inputSchema.properties.mode;
+    assert.equal(Object.hasOwn(mode, 'default'), false);
+    assert.match(mode.description, /^markdown only: leave it out for readable/);
+  });
+
   test('validate, explain, apply_ops and render work on a sample doc', async () => {
     assert.deepEqual((await call(client, 'validate', { doc: SAMPLE })).structuredContent, { ok: true });
     const broken = { blocks: [{ type: 'heading', level: 0, text: 'x' }] };

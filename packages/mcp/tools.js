@@ -76,7 +76,7 @@ export const TOOLS = [
       properties: {
         doc: DOC,
         format: { type: 'string', enum: FORMATS, default: 'html', description: 'html, markdown or text' },
-        mode: { type: 'string', enum: MODES, default: 'readable', description: 'markdown only: readable, or round-trip for Markdown that reads back' },
+        mode: { type: 'string', enum: MODES, description: 'markdown only: leave it out for readable, or round-trip for Markdown that reads back' },
       },
       required: ['doc'],
       additionalProperties: false,
