@@ -111,6 +111,15 @@ test('color only on a TTY or with --color always; usage and read errors exit 2',
   assert.doesNotMatch((await call(['diff', a, b])).stdout, /\u001b/);
   assert.match((await call(['diff', a, b], { tty: true })).stdout, /\u001b\[31m\[-brown-\]\u001b\[0m/);
   assert.doesNotMatch((await call(['diff', '--color=never', a, b], { tty: true })).stdout, /\u001b/);
+  const noColor = process.env.NO_COLOR;
+  process.env.NO_COLOR = '1';
+  try {
+    assert.doesNotMatch((await call(['diff', a, b], { tty: true })).stdout, /\u001b/, 'NO_COLOR turns off auto color on a terminal');
+    assert.match((await call(['diff', '--color', 'always', a, b], { tty: true })).stdout, /\u001b\[31m\[-brown-\]\u001b\[0m/, '--color always still colors under NO_COLOR');
+  } finally {
+    if (noColor === undefined) delete process.env.NO_COLOR;
+    else process.env.NO_COLOR = noColor;
+  }
   for (const args of [['diff', a], ['diff', a, path.join(tmp, 'missing.json')], ['diff', a, write('{')], ['diff', a, write('{"blocks":3}')], ['diff', '--color', 'pink', a, b]]) {
     const r = await call(args);
     assert.equal(r.status, 2, args.join(' '));
