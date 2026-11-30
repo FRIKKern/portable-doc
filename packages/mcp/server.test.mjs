@@ -303,6 +303,8 @@ describe('render failures are tool errors, never a hang', () => {
   test('a reader that errors, answers no html, answers junk, redirects, is too big, is gone, or is slow', async () => {
     for (const [options, pattern] of [
       [{ status: 500 }, /answered 500: .*fake reader answers 500/],
+      [{ status: 429, headers: { 'retry-after': '7' } }, /answered 429 \(retry after 7\): .*fake reader answers 429/],
+      [{ status: 500, headers: { 'retry-after': '7' } }, /answered 500: /],
       [{ raw: '{"nohtml":1}' }, /answered 200 without an html string/],
       [{ raw: 'not json' }, /answered 200 without an html string/],
       [{ status: 302, raw: '' }, /failed/],

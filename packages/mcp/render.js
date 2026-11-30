@@ -50,7 +50,12 @@ export async function render(doc, { base, token, timeoutMs }) {
     try {
       parsed = JSON.parse(text);
     } catch {}
-    if (!response.ok) return { ok: false, error: `the reader answered ${response.status}: ${text.slice(0, 500)}` };
+    if (!response.ok) {
+      // A rate limiter sends its hint as Retry-After (seconds or a date); keep it in the error.
+      const retry = response.status === 429 ? response.headers.get('retry-after')?.trim().slice(0, 100) : '';
+      const hint = retry ? ` (retry after ${retry})` : '';
+      return { ok: false, error: `the reader answered ${response.status}${hint}: ${text.slice(0, 500)}` };
+    }
     if (typeof parsed?.html !== 'string') return { ok: false, error: `the reader answered ${response.status} without an html string` };
     return { ok: true, html: parsed.html };
   } catch (e) {

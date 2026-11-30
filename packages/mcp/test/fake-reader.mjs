@@ -16,7 +16,7 @@ export function readerHtml(blocks) {
   return parts.includes(undefined) ? null : parts.join('');
 }
 
-export async function startFakeReader({ status, delayMs = 0, raw, token = FAKE_TOKEN } = {}) {
+export async function startFakeReader({ status, delayMs = 0, raw, token = FAKE_TOKEN, headers = {} } = {}) {
   const requests = [];
   const timers = new Set();
   const server = http.createServer((req, res) => {
@@ -25,7 +25,7 @@ export async function startFakeReader({ status, delayMs = 0, raw, token = FAKE_T
     req.on('end', () => {
       requests.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
       const reply = (code, value) => {
-        res.writeHead(code, { 'content-type': 'application/json' });
+        res.writeHead(code, { 'content-type': 'application/json', ...headers });
         res.end(typeof value === 'string' ? value : JSON.stringify(value));
       };
       const timer = setTimeout(() => {
