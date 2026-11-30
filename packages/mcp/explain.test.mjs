@@ -42,6 +42,10 @@ test('a location is at most 1000 characters: long keys, types and ids are cut at
   const long = 'k'.repeat(5000);
   assert.equal(where(`/blocks/0/${long}`, { blocks: [{ type: long, id: long }] }), `block 1 (${'k'.repeat(100)}…, id "${'k'.repeat(100)}…") › field "${'k'.repeat(100)}…"`);
   assert.equal(where(`/blocks/0/x/${long}`, { blocks: [{ x: [] }] }), `block 1 › field "x" › "${'k'.repeat(100)}…"`);
+  const emoji = `${'a'.repeat(99)}😀 more`;
+  const at = where('/blocks/0', { blocks: [{ type: emoji, id: emoji }] });
+  assert.equal(at, `block 1 (${'a'.repeat(99)}…, id "${'a'.repeat(99)}…")`);
+  assert.ok(at.isWellFormed());
   const deep = where('/0'.repeat(4999), []);
   assert.ok(deep.length <= 1000, `${deep.length}`);
   assert.ok(deep.startsWith('… › item 1 › '), deep.slice(0, 40));

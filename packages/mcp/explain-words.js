@@ -19,7 +19,8 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const unescape = (key) => key.replaceAll('~1', '/').replaceAll('~0', '~');
 const plain = (text) => text.replaceAll('`', '');
 const isIndex = (key) => /^(0|[1-9]\d*)$/.test(key);
-const clip = (text) => (text.length > 100 ? `${text.slice(0, 100)}…` : text);
+// Cut at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
+const clip = (text) => (text.length > 100 ? `${text.slice(0, /[\ud800-\udbff]/.test(text[99]) && /[\udc00-\udfff]/.test(text[100]) ? 99 : 100)}…` : text);
 
 function describe(block) {
   if (!isMap(block)) return '';

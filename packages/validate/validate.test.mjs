@@ -158,6 +158,13 @@ test('a long shown string is cut at 100 characters, so a 1 MB type or id gives a
   assert.equal(validate({ blocks: [{ type: 'z'.repeat(100) }] }).errors.find((e) => e.code === 'unknown_block_type').message, `"${'z'.repeat(100)}" is not a PortableDoc block type`);
 });
 
+test('a long shown string is cut on a whole character, never half an emoji', () => {
+  const type = `${'a'.repeat(99)}😀 more`;
+  const err = validate({ blocks: [{ type }] }).errors.find((e) => e.code === 'unknown_block_type');
+  assert.equal(err.message, `"${'a'.repeat(99)}…" is not a PortableDoc block type`);
+  assert.ok(err.message.isWellFormed());
+});
+
 const wellFormed = (r) =>
   r.ok === true ? Object.keys(r).length === 1
     : r.ok === false && r.errors.length > 0 && r.errors.every((e) => CODES.includes(e.code) && /^(\/.*)?$/.test(e.path) && typeof e.message === 'string' && e.message.length > 0);

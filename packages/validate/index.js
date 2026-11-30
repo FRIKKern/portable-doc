@@ -58,7 +58,8 @@ const pointer = (path, key) => `${path}/${String(key).replaceAll('~', '~0').repl
 const unescape = (key) => key.replaceAll('~1', '/').replaceAll('~0', '~');
 const error = (code, path, message) => ({ code, path, message });
 // A shown string stops at 100 characters, as explain clips, so a 1 MB type or id is not repeated whole in a message.
-const clip = (text) => (text.length > 100 ? `${text.slice(0, 100)}…` : text);
+// The cut backs off one unit rather than split a surrogate pair, so it never leaves half an emoji.
+const clip = (text) => (text.length > 100 ? `${text.slice(0, /[\ud800-\udbff]/.test(text[99]) && /[\udc00-\udfff]/.test(text[100]) ? 99 : 100)}…` : text);
 const show = (v) => (isObject(v) ? 'an object' : Array.isArray(v) ? 'an array' : typeof v === 'bigint' ? `${v}n` : typeof v === 'number' && !Number.isFinite(v) ? String(v) : JSON.stringify(typeof v === 'string' ? clip(v) : v));
 
 const TOO_DEEP_VALUE = `values nest deeper than ${MAX_VALUE_DEPTH} levels`;
