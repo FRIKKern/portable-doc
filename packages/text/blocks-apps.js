@@ -62,7 +62,7 @@ function chatQuestion(b, ctx) {
     const m = isMap(q) ? q : {};
     const options = asList(m.options).map(str).filter(Boolean);
     return { head: one(ctx, str(m.question) + (options.length ? ` (${options.join(' / ')})` : '')) };
-  });
+  }).filter((q) => q.head);
   return paras(chatHead(ctx, 'Question', present(b, 'approval_status', 'pending')), questions.length ? ctx.list(questions) : 'no question');
 }
 

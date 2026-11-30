@@ -249,6 +249,13 @@ test('an in-progress todo keeps the renderer\'s active_form line under its item'
   assert.ok(!toPlainText(doc).includes('Shipping'));
 });
 
+test('a chat-question skips a question with nothing to show instead of a bare bullet', () => {
+  const lines = toPlainText([{ type: 'chat-question', questions: [null, { question: 'Q' }] }]).split('\n');
+  assert.ok(lines.includes('- Q'));
+  assert.ok(!lines.some((l) => /^\s*-\s*$/.test(l)));
+  assert.ok(toPlainText([{ type: 'chat-question', questions: [null, {}] }]).includes('no question'));
+});
+
 test('task-detail leaves out a priority with no digits, as the renderer does', () => {
   const lines = toPlainText([{ type: 'task-detail', title: 'T', priority: 'high', status: 'done' }]).split('\n');
   assert.ok(lines.includes('done'));
