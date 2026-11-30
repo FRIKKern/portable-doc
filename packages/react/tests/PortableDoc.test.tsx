@@ -1163,6 +1163,17 @@ describe('field-image block', () => {
   })
 })
 
+// video: a caption with no (or a blank) src is skipped, never <track src="#">.
+describe('video block', () => {
+  it('skips a caption entry that has no src', () => {
+    const html = renderPortableDocument([
+      { type: 'video', src: 'https://ex.com/demo.mp4', captions: [{ lang: 'en' }, { lang: 'nb', src: '  ' }] },
+    ])
+    expect(html).toContain('<video')
+    expect(html).not.toContain('<track')
+  })
+})
+
 // field-number (B085) — the React leg of the cross-surface fields row
 // (pbw-fix-field-number-react). Twin semantics pinned against compose.ex
 // field_number_text/1 and internal/pdrender/fields.go fieldNumberRenderer:

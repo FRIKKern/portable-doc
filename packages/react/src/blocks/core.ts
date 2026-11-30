@@ -873,6 +873,8 @@ const video: Emit = (b) => {
 
   const tracks = asList(b.captions)
     .filter(isMap)
+    // A blank caption src would write src="#" — the browser would fetch the page as WebVTT.
+    .filter((c) => str(c.src).trim() !== '')
     .map((c) => {
       const lang = str(c.lang)
       const trackSrc = str(c.src)
