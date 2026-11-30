@@ -23,8 +23,10 @@ export function refusedWhen(code) {
 }
 
 /** Text from a doc, a file name or an argument, safe to print: control
- * characters (C0, DEL, C1) shown as \\u escapes, so they never reach a terminal. */
-export const shown = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+ * characters (C0, DEL, C1), bidi overrides and isolates (U+202A-U+202E,
+ * U+2066-U+2069) and line and paragraph separators (U+2028-U+2029) shown as
+ * \\u escapes, so they never reach a terminal to reorder or split a line. */
+export const shown = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** `s` cut to `max` UTF-16 units plus `…`, backing off one unit rather than

@@ -145,7 +145,7 @@ test('html says what to install or build when the React renderer cannot load', (
 
 test('explain and validate print doc text, file names and arguments with control characters escaped', async () => {
   const controls = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
-  const file = write('esc\u001b]0;t\u0007.json', [{ type: '\u001b[31mred\u009b' }, { type: 'heading', level: 9, text: 'x' }]);
+  const file = write('esc\u001b]0;t\u0007.json', [{ type: '\u001b[31mred\u009b' }, { type: 'rtl\u202egnp\u2028x' }, { type: 'heading', level: 9, text: 'x' }]);
   const outs = [
     await call(['explain', file]),
     await call(['validate', file]),
@@ -155,6 +155,8 @@ test('explain and validate print doc text, file names and arguments with control
   ];
   for (const r of outs) assert.doesNotMatch(r.stdout + r.stderr, controls);
   assert.match(outs[0].stdout, /in the \\u001b\[31mred\\u009b block at \/0/);
+  for (const r of [outs[0], outs[1]]) assert.doesNotMatch(r.stdout + r.stderr, /[\u2028-\u202e\u2066-\u2069]/);
+  assert.match(outs[1].stdout, /rtl\\u202egnp\\u2028x/);
   assert.equal(JSON.parse(outs[2].stdout).files[0].errors[0].code, 'unknown_block_type');
 });
 
