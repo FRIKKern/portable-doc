@@ -173,6 +173,13 @@ test('a link with a disallowed scheme renders as its text only', () => {
   assert.equal(toMarkdown([{ type: 'image', src: 'javascript:x', alt: 'Cover' }]), 'Cover\n');
 });
 
+test('a leaf with two link marks links the first, as the HTML anchor does; a refused first links nothing', () => {
+  const a = { type: 'link', href: 'https://a.example' };
+  const b = { type: 'link', href: 'https://b.example' };
+  assert.equal(toMarkdown([{ type: 'paragraph', content: [text('x', [a, b])] }]), '[x](https://a.example)\n');
+  assert.equal(toMarkdown([{ type: 'paragraph', content: [text('x', [{ type: 'link', href: 'javascript:x' }, b])] }]), 'x\n');
+});
+
 test('plain text writes an image address once when the alt is that address', () => {
   const src = 'https://e.example/a.png';
   assert.equal(toPlainText([{ type: 'image', src, alt: src }]), `Image: ${src}\n`);

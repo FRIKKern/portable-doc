@@ -59,6 +59,8 @@ function leafMarks(node, inherited) {
   let code = false;
   const own = [];
   const raw = asList(node.marks);
+  // Only the first link mark links, as the HTML renderer makes it the anchor; a refused address links nowhere.
+  const firstLink = raw.findIndex((m) => markName(m) === 'link');
   for (let i = raw.length - 1; i >= 0; i--) {
     const m = raw[i];
     switch (markName(m)) {
@@ -67,8 +69,8 @@ function leafMarks(node, inherited) {
       case 'strike': case 's': case 'strikethrough': own.unshift(STRIKE); break;
       case 'code': code = true; break;
       case 'link': {
-        const l = link(markAttr(m, 'href'));
-        if (l && !hasLink(inherited) && !hasLink(own)) own.unshift(l);
+        const l = i === firstLink ? link(markAttr(m, 'href')) : null;
+        if (l && !hasLink(inherited)) own.unshift(l);
         break;
       }
       case 'wikilink': text = markAttr(m, 'alias') || text; break;
