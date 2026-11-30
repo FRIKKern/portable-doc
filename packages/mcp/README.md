@@ -55,7 +55,7 @@ Set `BARKPARK_URL` to send `format: html` to Barkpark's reader instead (`markdow
 BARKPARK_URL=https://barkpark.example BARKPARK_TOKEN=<ingest token> node packages/mcp/bin/portable-doc-mcp.mjs
 ```
 
-`BARKPARK_TOKEN` is the instance ingest token or an admin API token; it goes only into the render request's `Authorization` header and must be printable ASCII with no spaces. Neither variable is ever echoed in an error; a `BARKPARK_URL` carrying a user or password is refused. Barkpark validates before it renders (a broken doc comes back as its 422 with every violation) and stores nothing. It meters the route per token like its other POSTs; a 429 comes back as a tool error carrying Barkpark's retry hint.
+`BARKPARK_TOKEN` is the instance ingest token or an admin API token; it goes only into the render request's `Authorization` header and must be printable ASCII with no spaces. The token is never echoed in an error. The URL appears only when a request fails (`the reader at <url> failed: …`), as origin, path and the render route, with query and hash dropped; a `BARKPARK_URL` carrying a user or password is refused before any request. Barkpark validates before it renders (a broken doc comes back as its 422 with every violation) and stores nothing. It meters the route per token like its other POSTs; a 429 comes back as a tool error carrying Barkpark's retry hint.
 
 `BARKPARK_TIMEOUT_MS` (default 10000) bounds a remote render. Only `render` with `BARKPARK_URL` touches the network.
 
