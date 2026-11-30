@@ -8,8 +8,9 @@ CI. Plain JavaScript; it uses
 
 Not yet on npm. Inside this repo, after `npm ci`, run it as `npx portable-doc`.
 
-A file can be a blocks array or `{ "blocks": [...] }`. A file of `-`, or no
-file at all, reads stdin.
+A file can be a blocks array or `{ "blocks": [...] }`. For `validate`,
+`explain`, `render` and `import`, a file of `-`, or no file at all, reads
+stdin; `diff` takes `-` for one side, and `preview` needs a real file.
 
 <!-- commands:start -->
 <!-- Built from commands/*.js by `node packages/cli/readme.mjs`; `npm run check` fails when this part is stale. -->

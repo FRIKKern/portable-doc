@@ -18,7 +18,8 @@ export function mainUsage(commands) {
 Commands:
 ${lines.join('\n')}
 
-A file of "-", or no file, reads stdin. A doc is a blocks array or { "blocks": [...] }.
+validate, explain, render and import read stdin for a file of "-", or no file; diff takes "-" for one side.
+A doc is a blocks array or { "blocks": [...] }.
 Options: --help, --version. Run "portable-doc <command> --help" for its options.`;
 }
 
