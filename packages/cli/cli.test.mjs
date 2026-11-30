@@ -103,6 +103,13 @@ test('an unknown command names the closest command, or none when nothing is clos
   assert.match(far.stderr, /^portable-doc: unknown command "zzzz"\n\nUsage: portable-doc/);
 });
 
+test('an option before the command says options go after it', async () => {
+  const early = await call(['--json', 'validate', '-'], '[]');
+  assert.equal(early.status, 2);
+  assert.equal(early.stderr, 'portable-doc: put options after the command: portable-doc validate --json\n');
+  assert.match((await call(['--json', 'zzzz'], '[]')).stderr, /^portable-doc: unknown command "--json"\n/);
+});
+
 test('render markdown and text match @portable-doc/text, and an invalid doc is refused unless --force', async () => {
   const doc = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/valid/nested-containers.json'), 'utf8'));
   const file = write('doc.json', doc);
