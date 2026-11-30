@@ -60,7 +60,8 @@ its target instead.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `===`
-  or a table delimiter row at the start of a line. A table cell's `|` is
+  or a table delimiter row at the start of a line. A `!` right before a link
+  is written `\!`, so `![` cannot open an image. A table cell's `|` is
   escaped, and so are `&` and backslash in a link URL. Plain text is never
   escaped.
 - **Old names.** A field may still be stored under an old name: a heading's
