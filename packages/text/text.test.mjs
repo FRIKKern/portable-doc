@@ -286,3 +286,9 @@ test('a toc reads a fractional or hex heading level as level 1, as React does', 
   assert.equal(toMarkdown(got), toMarkdown(want));
   assert.ok(toPlainText(got).includes('2.1. H2'));
 });
+
+test('a chart names an unlabelled series by its place among the series with points, as React does', () => {
+  const out = toPlainText([{ type: 'chart', series: [{ points: [] }, { points: [1] }] }]);
+  assert.ok(out.includes('series 1'), out);
+  assert.ok(!out.includes('series 2'), out);
+});

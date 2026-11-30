@@ -151,8 +151,9 @@ function heatmap(b, ctx) {
 
 function chart(b, ctx) {
   const series = asList(get(b, 'series'))
-    .map((s, i) => ({ label: shown(get(s, 'label')) || `series ${i + 1}`, points: numbers(get(s, 'points')) }))
-    .filter((s) => s.points.length);
+    .map((s) => ({ label: shown(get(s, 'label')), points: numbers(get(s, 'points')) }))
+    .filter((s) => s.points.length)
+    .map((s, i) => ({ ...s, label: s.label || `series ${i + 1}` }));
   if (!series.length) return noData('chart');
   const kind = shown(get(b, 'kind')) === 'bars' ? 'bar chart' : 'line chart';
   const caption = shown(get(b, 'caption'));
