@@ -42,7 +42,12 @@ function toBase64url(bytes) {
 function fromBase64url(text) {
   if (!/^[A-Za-z0-9_-]*$/.test(text)) throw new Error('This link is broken: it has characters a share link never has');
   if (overCap(Math.floor((text.length * 3) / 4))) throw tooBig(); // base64: 4 characters carry 3 bytes
-  const binary = atob(text.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (text.length % 4)) % 4));
+  let binary;
+  try {
+    binary = atob(text.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (text.length % 4)) % 4));
+  } catch {
+    throw new Error('This link is broken: it was cut short'); // one character over a whole base64 group
+  }
   return Uint8Array.from(binary, (c) => c.charCodeAt(0));
 }
 
