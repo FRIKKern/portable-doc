@@ -83,7 +83,7 @@ export async function transcript(live) {
   return lines.join('\n') + '\n';
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const live = process.argv.includes('--live') ? { BARKPARK_URL: process.env.BARKPARK_URL, BARKPARK_TOKEN: process.env.BARKPARK_TOKEN } : null;
   const missing = live ? Object.keys(live).filter((key) => !live[key]) : [];
   if (missing.length) {
