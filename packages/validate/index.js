@@ -188,11 +188,14 @@ export function compile(root) {
     }, new Map())
     : null;
 
+  // The JSON type of a const or enum value; typeof calls null an object.
+  const kindOf = (v) => (v === null ? 'null' : typeof v);
+
   const accepts = (node, value) => {
     const target = deref(node);
     if (target.type) return [].concat(target.type).some((t) => TYPES[t](value));
     const options = 'const' in target ? [target.const] : target.enum;
-    return !options || options.some((option) => typeof option === typeof value);
+    return !options || options.some((option) => (option === null ? value === null : kindOf(option) === typeof value));
   };
 
   // The JSON types the branches take, in branch order: each branch's type, or the type of its const or enum values.
@@ -200,7 +203,7 @@ export function compile(root) {
     const types = new Set();
     for (const branch of branches) {
       const target = deref(branch);
-      const options = target.type ? [].concat(target.type) : ('const' in target ? [target.const] : target.enum ?? []).map((v) => (v === null ? 'null' : typeof v));
+      const options = target.type ? [].concat(target.type) : ('const' in target ? [target.const] : target.enum ?? []).map(kindOf);
       for (const type of options) types.add(type);
     }
     return [...types];

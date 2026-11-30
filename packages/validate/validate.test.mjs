@@ -413,6 +413,12 @@ test('ids count only where a block was accepted, and pointers escape ~ and /', (
   assert.deepEqual(check({ blocks: [{ id: 'x', type: 'box', 'a/b~c': [7] }] }).errors.map((e) => e.path), ['/blocks/0/a~1b~0c/0']);
 });
 
+test('an anyOf null const fits only null, not an object', () => {
+  const check = compile({ type: 'object', properties: { type: { const: 'box' }, v: { anyOf: [{ const: null }, { type: 'string' }] } } });
+  assert.deepEqual(check([{ type: 'box', v: {} }]).errors.map((e) => `${e.code} ${e.message}`), ['wrong_field_type no allowed shape takes an object; expected null or string']);
+  assert.deepEqual(check([{ type: 'box', v: null }]), { ok: true });
+});
+
 test('compile refuses a schema it cannot follow', () => {
   const block = (extra) => ({ ...tiny, definitions: { ...tiny.definitions, blocks: { ...tiny.definitions.blocks, note: { ...tiny.definitions.blocks.note, ...extra } } } });
   assert.throws(() => compile(block({ additionalProperties: false })), /unsupported schema keyword additionalProperties at #\/definitions\/blocks\/note/);
