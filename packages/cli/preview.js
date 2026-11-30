@@ -264,7 +264,7 @@ export async function preview(files, opts, io, { load, renderHtml, UsageError, s
     return io.stderr(`portable-doc preview: ${error.message}\n`), 2;
   }
   const probe = await renderHtml([]);
-  if (probe.missing || stylesheet() === null) return io.stderr(`portable-doc: ${probe.missing ?? 'html needs @portable-doc/react built; run "npm run react:build" in the repo'}\n`), 2;
+  if (probe.missing || stylesheet() === null) return io.stderr(`portable-doc preview: ${probe.missing ?? 'html needs @portable-doc/react built; run "npm run react:build" in the repo'}\n`), 2;
   const first = await load(file, io);
   if (first.failure?.kind === 'read') return io.stderr(`${first.name}: ${first.failure.message}\n`), 2;
 

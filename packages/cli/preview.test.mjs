@@ -178,7 +178,7 @@ test('preview refuses stdin, a missing file and a bad port, and says what to bui
     assert.equal((await run(args)).code, 2, args.join(' '));
   }
   const unbuilt = await run(['preview', docFile('[]'), '--port', '0'], ['@portable-doc/react']);
-  assert.deepEqual([unbuilt.code, /run "npm run react:build"/.test(unbuilt.err)], [2, true], unbuilt.err);
+  assert.deepEqual([unbuilt.code, /^portable-doc preview: html needs .*run "npm run react:build"/.test(unbuilt.err)], [2, true], unbuilt.err);
 });
 
 // In process, with a stand-in doc and renderer: enough to reach the server and the watcher.
