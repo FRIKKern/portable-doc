@@ -16,6 +16,26 @@ export function Article() {
 Use `renderPortableDocument(blocks)` when a framework needs the inner HTML
 string rather than a React element.
 
+`PortableDoc` takes these props; `renderPortableDocument` takes the same ones
+except `value` (its first argument) and `className`:
+
+- `value`: the type-keyed PortableDocument block array.
+- `className`: extra class(es) appended to the `bp-paper-surface` root.
+- `strings`: the renderer's chrome words in your language, keyed by the English
+  text. Omitted, chrome renders in English.
+- `inlineObjects`: HTML renderers for inline object types, keyed by type. A type
+  without one shows its text in a `bp-inline-object` span.
+- `blocks`: opt-in block emitters for types the core renderer does not ship. They
+  never replace a core type.
+- `blockOverrides`: opt-in replacements for registered core block types;
+  `renderDefault` keeps a replacement composable.
+- `blockAttributes`: extra escaped `data-*` or `aria-*` attributes for each
+  block's emitted root.
+- `wikilink`: opt-in renderer for core wikilink nodes and marks.
+
+Override, wikilink and inline object callbacks return trusted HTML: the renderer
+does not escape what they return, so they must escape any author data they emit.
+
 For documents with schema fields or transclusions, register the opt-in renderers.
 
 ```tsx
