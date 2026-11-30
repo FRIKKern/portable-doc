@@ -150,7 +150,12 @@ function emit(leaves, md) {
       if (stack.some((s) => s.key === m.key)) continue;
       if (m.url !== undefined) {
         // A "!" with an even run of backslashes before it is bare, and "![" opens an image.
-        if (md && /(^|[^\\])(\\\\)*!$/.test(out)) out = out.slice(0, -1) + '\\!';
+        // Read back from the end only: a regex on all of `out` per link is quadratic in a long paragraph.
+        if (md && out.endsWith('!')) {
+          let k = out.length - 1;
+          while (k > 0 && out[k - 1] === '\\') k--;
+          if ((out.length - 1 - k) % 2 === 0) out = out.slice(0, -1) + '\\!';
+        }
         if (md) out += '[';
         stack.push({ ...m, start: out.length });
       } else {
