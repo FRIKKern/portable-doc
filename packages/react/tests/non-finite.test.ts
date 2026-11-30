@@ -26,6 +26,17 @@ describe('a number that is not finite renders nothing', () => {
     }
   })
 
+  it('as a task-detail dependency count: no deps line and no Dependencies label', () => {
+    for (const bad of [NaN, Infinity, -Infinity]) {
+      const out = html({ type: 'task-detail', title: 'T', blocks: bad, blocked_by: bad } as unknown as Block)
+      expect(out, String(bad)).toContain('T')
+      expect(out, String(bad)).not.toContain('blocks')
+      expect(out, String(bad)).not.toContain('blocked by')
+      expect(out, String(bad)).not.toContain('Dependencies')
+    }
+    expect(html({ type: 'task-detail', title: 'T', blocks: 2 } as unknown as Block)).toContain('blocks 2 tasks')
+  })
+
   it('a finite number keeps its digits in the same places', () => {
     expect(html({ type: 'table', columns: [{ key: 'kk', label: 7 }], rows: [{ kk: 'c' }] } as Block)).toContain('<th><span>7</span></th>')
     expect(html({ type: 'paragraph', content: [{ type: 'code', children: -1.5 }] } as Block)).toBe('<p><code>-1.5</code></p>')

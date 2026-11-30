@@ -1428,8 +1428,8 @@ function taskDetail(b: Block, ctx: RenderCtx): string {
   }
   // deps
   {
-    const blocks = typeof t.blocks === 'number' ? t.blocks : 0
-    const blocked = typeof t.blocked_by === 'number' ? t.blocked_by : 0
+    const blocks = typeof t.blocks === 'number' && Number.isFinite(t.blocks) ? t.blocks : 0
+    const blocked = typeof t.blocked_by === 'number' && Number.isFinite(t.blocked_by) ? t.blocked_by : 0
     const words = [
       blocks > 0
         ? blocks === 1
