@@ -298,8 +298,11 @@ function markAttr(m: unknown, key: string): string {
 }
 
 /** Fold a mark list around an already-escaped text value, right-to-left so the
- * first mark ends up OUTERMOST. Mirrors Inline.apply_marks/3 + Walk emission. */
-function applyMarks(escaped: string, marks: unknown[]): string {
+ * first mark ends up OUTERMOST. Mirrors Inline.apply_marks/3 + Walk emission.
+ * HTML forbids an anchor inside an anchor: under a link (`insideLink`) every link
+ * mark is a span, and otherwise only the first (outermost) link mark is an `<a>`. */
+function applyMarks(escaped: string, marks: unknown[], insideLink = false): string {
+  const anchorAt = insideLink ? -1 : marks.findIndex((m) => markName(m) === 'link')
   let acc = escaped
   let bare = true // acc is still un-wrapped text (code is leaf-only, per apply_mark)
   for (let i = marks.length - 1; i >= 0; i--) {
@@ -335,7 +338,7 @@ function applyMarks(escaped: string, marks: unknown[]): string {
         break
       case 'link': {
         const href = markAttr(m, 'href')
-        acc = `<a href="${safeUrl(href)}">${acc}</a>`
+        acc = i === anchorAt ? `<a href="${safeUrl(href)}">${acc}</a>` : `<span>${acc}</span>`
         bare = false
         break
       }
@@ -541,8 +544,8 @@ export function renderInline(node: Inline, depth = 0, insideLink = false): strin
       // The marks that fit under the depth limit are drawn; past them the word is
       // kept and the notice follows (cutMarks).
       return (
-        cutMarks(value, marks, MAX_DEPTH - depth) ||
-        (marks.length ? applyMarks(value, marks) : value)
+        cutMarks(value, marks, MAX_DEPTH - depth, insideLink) ||
+        (marks.length ? applyMarks(value, marks, insideLink) : value)
       )
     }
     case 'strong':
@@ -658,9 +661,9 @@ let tooDeepNotice = 'Nested too deep to show'
 
 // A text with more marks than fit (`fit`, under the depth limit): the marks that
 // fit around the word, then the notice. '' when every mark fits.
-const cutMarks = (value: string, marks: unknown[], fit: number): string =>
+const cutMarks = (value: string, marks: unknown[], fit: number, insideLink = false): string =>
   marks.length > fit
-    ? `<span>${applyMarks(value, marks.slice(0, Math.max(fit, 0)))} ${escapeHtml(tooDeepNotice)}</span>`
+    ? `<span>${applyMarks(value, marks.slice(0, Math.max(fit, 0)), insideLink)} ${escapeHtml(tooDeepNotice)}</span>`
     : ''
 
 // A wrapper's children: a bare list itself, a node's `children` list (none when it

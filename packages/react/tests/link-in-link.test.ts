@@ -1,0 +1,40 @@
+import { describe, it, expect } from 'vitest'
+import { renderPortableDocument } from '../src'
+
+const para = (children: unknown[]) => [{ type: 'paragraph', id: 'p1', content: children }]
+const anchors = (html: string) => (html.match(/<a[\s>]/g) ?? []).length
+
+// HTML forbids an anchor inside an anchor; a link mark under a link writes a span.
+describe('a link never nests inside a link', () => {
+  it('a link node whose child text carries a link mark renders one <a>', () => {
+    const html = renderPortableDocument(
+      para([
+        {
+          type: 'link',
+          href: 'https://example.com/outer',
+          children: [{ type: 'text', value: 'tea', marks: [{ type: 'link', attrs: { href: 'https://example.com/inner' } }] }],
+        },
+      ]),
+    )
+    expect(anchors(html)).toBe(1)
+    expect(html).toContain('href="https://example.com/outer"')
+    expect(html).toContain('tea')
+  })
+
+  it('a text with two link marks renders one <a>, for the first mark', () => {
+    const html = renderPortableDocument(
+      para([
+        {
+          type: 'text',
+          value: 'tea',
+          marks: [
+            { type: 'link', attrs: { href: 'https://example.com/first' } },
+            { type: 'link', attrs: { href: 'https://example.com/second' } },
+          ],
+        },
+      ]),
+    )
+    expect(anchors(html)).toBe(1)
+    expect(html).toContain('href="https://example.com/first"')
+  })
+})
