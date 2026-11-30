@@ -89,7 +89,12 @@ const headingAtLevel =
 // `<p class="bp-role-eyebrow"></p>`. The `text` path is byte-identical (the
 // fallback only fires when `content` is absent/empty), so the golden parity
 // fixture is untouched.
-const eyebrow: Emit = (b) => `<p class="bp-role-eyebrow">${renderInlines(paragraphInline(b))}</p>`
+// A blank run renders nothing, as a blank paragraph does (spacing doctrine).
+const eyebrow: Emit = (b) => {
+  const inline = paragraphInline(b)
+  if (isBlankParagraphRun(inline)) return ''
+  return `<p class="bp-role-eyebrow">${renderInlines(inline)}</p>`
+}
 
 // scaffy:add-block-type Tabs MARK:js-emitter-tabs
 // Mirrors compose_block(tabs) (compose.ex, :article leg): a tab strip
@@ -506,7 +511,11 @@ const byline: Emit = (b) => {
   return `<p class="bp-role-byline">${escapeHtml(text)}</p>`
 }
 
-const ingress: Emit = (b) => `<p class="bp-role-ingress">${renderInlines(paragraphInline(b))}</p>`
+const ingress: Emit = (b) => {
+  const inline = paragraphInline(b)
+  if (isBlankParagraphRun(inline)) return ''
+  return `<p class="bp-role-ingress">${renderInlines(inline)}</p>`
+}
 
 // The reader-synthesised pre-gate badge (#17199). It is NEVER stored: Elixir's
 // `Content.Papers.PreGateRegister.annotate/3` mints it into the block stream a
@@ -562,9 +571,13 @@ const paragraph: Emit = (b) => {
 }
 
 // Pullquote is a PdParagraph with _role pullquote + italic:true → the role class
-// plus the inline italic author mark (walk.ex paragraph/3).
-const pullquote: Emit = (b) =>
-  `<p class="bp-role-pullquote" style="font-style:italic">${renderInlines(paragraphInline(b))}</p>`
+// plus the inline italic author mark (walk.ex paragraph/3); a blank run renders
+// nothing, as a blank paragraph does.
+const pullquote: Emit = (b) => {
+  const inline = paragraphInline(b)
+  if (isBlankParagraphRun(inline)) return ''
+  return `<p class="bp-role-pullquote" style="font-style:italic">${renderInlines(inline)}</p>`
+}
 
 // An ordered list's first number: the block's integer `start` when it is not 1,
 // else null (numbering from 1). Mirrors compose.ex list_start/1 + walk.ex
