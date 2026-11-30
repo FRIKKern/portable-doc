@@ -134,6 +134,8 @@ test('the spec page renders SPEC.md: its tables, its diagram as code and its lin
   assert.match(spec, /<table>[\s\S]*<td><code>spec\/blocks\.schema\.json<\/code><\/td>/);
   assert.match(spec, /<pre><code>today \(until R4\.2\)/);
   assert.ok(!spec.includes('<pre class="spec">'));
+  assert.equal(spec.match(/<h1[\s>]/g)?.length, 1, 'spec.html should hold exactly one h1');
+  assert.ok(spec.includes('<h2>Spec</h2>'), "SPEC.md's own title not rendered one level down");
 });
 
 test('describeType says what a schema node takes', () => {

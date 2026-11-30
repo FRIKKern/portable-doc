@@ -24,6 +24,7 @@ const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).dige
 const repoFileUrl = 'https://github.com/FRIKKern/portable-doc/blob/main/';
 
 // SPEC.md as HTML, raw HTML off; a repo-relative link points at that file on GitHub, since the site holds no copy of it.
+// Headings sit one level down, so the page's own h1 stays the only one.
 export function renderSpec(markdown) {
   const md = new MarkdownIt({ html: false });
   const linkOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
@@ -32,6 +33,12 @@ export function renderSpec(markdown) {
     if (href && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(href)) tokens[idx].attrSet('href', new URL(href, repoFileUrl).href);
     return linkOpen(tokens, idx, options, env, self);
   };
+  for (const rule of ['heading_open', 'heading_close']) {
+    md.renderer.rules[rule] = (tokens, idx, options, env, self) => {
+      tokens[idx].tag = `h${Math.min(Number(tokens[idx].tag.slice(1)) + 1, 6)}`;
+      return self.renderToken(tokens, idx, options);
+    };
+  }
   return md.render(markdown);
 }
 
