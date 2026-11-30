@@ -15,7 +15,7 @@ import { CUT, CUT_GENERATED, WORK, WORK_GENERATED } from '../fixtures/text-work/
 import { depthsOf, linesOf } from '../fixtures/text-work/rule-reader.mjs';
 import { CUT_RULES, RULES } from '../fixtures/text-work/rules.mjs';
 import { allForms } from '../packages/text/block-forms.mjs';
-import { planText } from '../packages/text/import-work.js';
+import { IMPORT_WORK, planText } from '../packages/text/import-work.js';
 import { currentNames } from '../packages/text/current-names.js';
 import { fromMarkdown, readMarkdown, toMarkdown } from '../packages/text/index.js';
 
@@ -36,7 +36,7 @@ function workCases() {
     let cut = null;
     depths.forEach((d, i) => {
       work += (d + 1) * (2 + Buffer.byteLength(lines[i]));
-      if (cut === null && work > 16_000_000) cut = i;
+      if (cut === null && work > IMPORT_WORK.budget) cut = i;
     });
     if (work !== planText(markdown, { budget: Infinity, lineBytes: null }).work) throw new Error(`the rules and planText disagree on the work of ${name}`);
     return { depths, work, cut, lines: lines.length };
