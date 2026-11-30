@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-import fs from 'node:fs';
-
 const HELP = `portable-doc-mcp: a Model Context Protocol server for PortableDoc, over stdio.
 
 Usage: portable-doc-mcp [--help | --version]
@@ -26,7 +24,8 @@ if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
   process.exit(0);
 }
 if (args.length === 1 && args[0] === '--version') {
-  process.stdout.write(`${JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}\n`);
+  const { VERSION } = await import('../index.js');
+  process.stdout.write(`${VERSION}\n`);
   process.exit(0);
 }
 if (args.length > 0) {

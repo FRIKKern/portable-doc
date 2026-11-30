@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { TOOLS, callTool } from './tools.js';
@@ -7,6 +8,9 @@ export { applyOp, applyOps } from './ops/apply.js';
 
 const ToolCall = CallToolRequestSchema.pick({ method: true }).loose();
 
+/** The package version, as the bin's --version prints it and initialize reports it. */
+export const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
+
 export const RENDER_TIMEOUT_MS = 10_000;
 
 export function configFromEnv(env = process.env) {
@@ -15,7 +19,7 @@ export function configFromEnv(env = process.env) {
 }
 
 export function createServer(config = configFromEnv()) {
-  const server = new Server({ name: 'portable-doc', version: '0.0.0' }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'portable-doc', version: VERSION }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
   server.setRequestHandler(ToolCall, (request) => callTool(config, request.params.name, request.params.arguments));
   return server;

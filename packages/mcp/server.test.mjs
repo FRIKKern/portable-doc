@@ -113,6 +113,12 @@ describe('over stdio with the SDK client', () => {
     await reader.close();
   });
 
+  test('initialize reports the package name and version, as --version prints it', () => {
+    const { version } = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8'));
+    assert.equal(client.getServerVersion().name, 'portable-doc');
+    assert.equal(client.getServerVersion().version, version);
+  });
+
   test('lists five tools, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
     assert.deepEqual(tools.map((t) => t.name), ['validate', 'explain', 'apply_ops', 'render', 'blocks']);
