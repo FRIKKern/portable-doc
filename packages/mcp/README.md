@@ -85,7 +85,7 @@ BARKPARK_URL=https://barkpark.example BARKPARK_TOKEN=<ingest token> node package
 | What | Command |
 |---|---|
 | Ops goldens, server, local render and `blocks`, explain, transcript, 5,000 recorded answers each from `patch.ex`, its batch fold, the intents and the normalizer, and the nine batch duplicate vectors | `npm run check` |
-| The SDK client runs the tools on one doc, one render through the reader and one local | `node packages/mcp/transcript.mjs` → [`TRANSCRIPT.md`](TRANSCRIPT.md) |
+| The SDK client runs the tools on one doc: one render through the reader, two local Markdown renders (step 6, and step 8 as round-trip with what it lost) and a `blocks` lookup (step 7) | `node packages/mcp/transcript.mjs` → [`TRANSCRIPT.md`](TRANSCRIPT.md) |
 | Steps 0–5 against a real Barkpark (one render call); [`LIVE.md`](LIVE.md) was recorded 2026-11-02, before the `blocks` tool, the local Markdown render (step 6), the block lookup (step 7) and the round-trip Markdown render (step 8), so rerun this with a live token to bring it level with `TRANSCRIPT.md` | `BARKPARK_URL=… BARKPARK_TOKEN=… node packages/mcp/transcript.mjs --live` → [`LIVE.md`](LIVE.md) |
 | The six Patch ops against Barkpark's own Elixir | `node packages/mcp/differential.mjs ../barkpark 20000` |
 | Re-record the answers `npm run check` replays | `node packages/mcp/differential.mjs ../barkpark 5000 11 packages/mcp/test/patch-elixir.json` |
