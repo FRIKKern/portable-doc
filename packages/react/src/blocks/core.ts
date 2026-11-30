@@ -828,12 +828,16 @@ const figure: Emit = (b, ctx) => {
   return `<figure style="margin:var(--bp-air-figure, 1.6rem) 0 0;margin-inline:var(--bp-evidence-pull, 0px);width:var(--bp-evidence-width, 100%);box-sizing:border-box;overflow-x:auto">${childHtml}${articleFigcaption(caption)}</figure>`
 }
 
+// A blank source writes no `<pre class="mermaid">` (Mermaid would draw its own
+// error for empty text), like `code` above; with no caption either, no figure.
 const diagram: Emit = (b) => {
   const source = str(b.source)
   const caption = str(b.caption)
+  const blank = source.trim() === ''
+  if (blank && caption === '') return ''
   return (
     `<figure class="bp-diagram" style="margin:var(--bp-air-figure, 1.6rem) 0 0;margin-inline:var(--bp-evidence-pull, 0px);width:var(--bp-evidence-width, 100%);box-sizing:border-box;padding:1.2rem;border:1px solid;border-radius:4px;overflow-x:auto">` +
-    `<pre class="mermaid">${encodeMermaid(source)}</pre>` +
+    (blank ? '' : `<pre class="mermaid">${encodeMermaid(source)}</pre>`) +
     articleFigcaption(caption) +
     `</figure>`
   )
