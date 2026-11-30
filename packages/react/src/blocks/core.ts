@@ -956,7 +956,7 @@ function paperLinkCard(ref: PaperLinkRef, ctx: RenderCtx): string {
       : `<span class="bp-plink__desc" style="display:block;margin-top:0.42rem;line-height:1.55">${escapeHtml(ref.description)}</span>`
   const reason =
     ref.reason !== '' && normalizedCopy(ref.reason) !== normalizedCopy(ref.description)
-      ? `<span class="bp-plink__reason" style="display:block;margin-top:0.65rem;font-size:0.88rem;line-height:1.45"><strong>${ctx.t('Why it matters:')}</strong> ${escapeHtml(ref.reason)}</span>`
+      ? `<span class="bp-plink__reason" style="display:block;margin-top:0.65rem;font-size:0.88rem;line-height:1.45"><strong>${escapeHtml(ctx.t('Why it matters:'))}</strong> ${escapeHtml(ref.reason)}</span>`
       : ''
   const metadataParts = [ref.eventType, ref.rev === '' ? '' : ctx.t('rev %{n}', { n: ref.rev }), ref.updatedAt].filter(Boolean)
   const metadata =
@@ -1134,7 +1134,7 @@ const terminal: Emit = (b, ctx) => {
   const body = renderBlocks(kids, ctx)
   const live =
     b.live === true || b.live === 'true' || b.live === 'live'
-      ? `<span class="bp-term__live">${ctx.t('live')}</span>`
+      ? `<span class="bp-term__live">${escapeHtml(ctx.t('live'))}</span>`
       : ''
   const foot = footer === '' ? '' : `<div class="bp-term__foot">${escapeHtml(footer)}</div>`
   return (
@@ -1509,12 +1509,12 @@ function laneGeometry(m: Record<string, unknown>, span: RoadmapSpan | null): [nu
 
 const roadmap: Emit = (b, ctx) => {
   const rows = asList(b.snapshot)
-  if (rows.length === 0) return `<div class="bp-tasks bp-tasks--empty">${ctx.t('No roadmap items.')}</div>`
+  if (rows.length === 0) return `<div class="bp-tasks bp-tasks--empty">${escapeHtml(ctx.t('No roadmap items.'))}</div>`
   const span = roadmapSpan(b.start, b.end)
   // NOT ONE row has geometry: say so, then list the items (never drop them).
   if (!rows.some((r) => isMap(r) && placeable(r, span)))
     return (
-      `<div class="bp-tasks bp-tasks--empty">${ctx.t(ROADMAP_UNPLACED_COPY)}</div>` +
+      `<div class="bp-tasks bp-tasks--empty">${escapeHtml(ctx.t(ROADMAP_UNPLACED_COPY))}</div>` +
       renderBlock({ type: 'tasks', snapshot: rows }, ctx)
     )
   // today is a YYYY-MM-DD date, drawn at its place in the block's start–end span (roadmap-span.ts);
@@ -1543,7 +1543,7 @@ const roadmap: Emit = (b, ctx) => {
       const body = placed
         ? `<span class="bp-rm__bar bp-rm__bar--${role}"${markStyle(left, width)}></span>` +
           roadmapMarks(truthy(m.note), truthy(m.milestone), left, width)
-        : `<span class="bp-rm__unplaced">${ctx.t(ROADMAP_LANE_UNPLACED_COPY)}</span>`
+        : `<span class="bp-rm__unplaced">${escapeHtml(ctx.t(ROADMAP_LANE_UNPLACED_COPY))}</span>`
       return `<div class="${cls}"><span class="bp-rm__lbl">${draftHtml(m, ctx)}${title}</span><div class="bp-rm__track">${body}${today}</div></div>`
     })
     .join('')
