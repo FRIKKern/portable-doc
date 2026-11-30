@@ -74,6 +74,17 @@ test('bad JSON, a missing file, an unknown command or flag all exit 2', async ()
   const wide = await call(['validate', utf16]);
   assert.equal(wide.status, 2);
   assert.match(wide.stderr, /: is UTF-16; save it as UTF-8$/m);
+  // Stdin holding UTF-16 bytes, either byte order, gets the same refusal from validate and diff; so does a UTF-16 file given to diff.
+  for (const bytes of [fs.readFileSync(utf16), Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from('[]', 'utf16le').swap16()])]) {
+    for (const args of [['validate', '-'], ['diff', '-', utf16]]) {
+      const piped = run(args, bytes);
+      assert.equal(piped.status, 2, args.join(' '));
+      assert.match(piped.stderr, /^<stdin>: is UTF-16; save it as UTF-8$/m, args.join(' '));
+    }
+  }
+  const wideDiff = run(['diff', write('plain.json', '[]'), utf16]);
+  assert.equal(wideDiff.status, 2);
+  assert.match(wideDiff.stderr, /is UTF-16; save it as UTF-8$/m);
   for (const args of [['frobnicate'], ['validate', '--strict', '-'], ['render', '--format', 'pdf', '-']]) {
     const r = await call(args, '[]');
     assert.equal(r.status, 2, args.join(' '));

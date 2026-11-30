@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { main } from '../index.js';
+import { utf8Text } from '../shared.js';
 
 const readStdin = async () => {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
-  return Buffer.concat(chunks).toString('utf8');
+  return utf8Text(Buffer.concat(chunks));
 };
 // A reader that stops early (`| head`, a pager quit) closes stdout. The rest of
 // the output is dropped, quietly, and the command still exits with its own code:

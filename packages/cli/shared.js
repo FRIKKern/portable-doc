@@ -75,12 +75,14 @@ export function parseArgs(flags, args) {
 const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', UTF16: 'is UTF-16; save it as UTF-8' };
 export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? READ_WORDS[error.code] : shown(error?.message));
 
-/** A file's text as UTF-8; a UTF-16 file (byte order mark FF FE or FE FF) throws code UTF16. */
-export function readUtf8(file) {
-  const bytes = fs.readFileSync(file);
+/** Bytes as UTF-8 text; UTF-16 bytes (byte order mark FF FE or FE FF) throw code UTF16. Used for files and stdin alike. */
+export function utf8Text(bytes) {
   if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))) throw Object.assign(new Error('UTF-16'), { code: 'UTF16' });
   return bytes.toString('utf8');
 }
+
+/** A file's text as UTF-8; a UTF-16 file throws code UTF16. */
+export const readUtf8 = (file) => utf8Text(fs.readFileSync(file));
 
 /** Read one input: { name, text } or { name, failure: { kind: 'read', message } }. */
 export async function read(file, io) {
