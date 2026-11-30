@@ -109,13 +109,16 @@ function isWithin(parent, child) {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
+// A link the user made on the path is refused. Links right under the root are the system's own
+// (macOS /tmp and /var point into /private), so the walk lets those through.
 function rejectSymlinkPath(target) {
   const parsed = path.parse(target);
   let current = parsed.root;
   for (const part of target.slice(parsed.root.length).split(path.sep).filter(Boolean)) {
+    const top = current === parsed.root;
     current = path.join(current, part);
     if (!fs.existsSync(current)) break;
-    if (fs.lstatSync(current).isSymbolicLink()) throw new Error(`refusing symlinked output path ${current}`);
+    if (!top && fs.lstatSync(current).isSymbolicLink()) throw new Error(`refusing symlinked output path ${current}`);
   }
 }
 

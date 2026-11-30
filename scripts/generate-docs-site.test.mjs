@@ -187,6 +187,17 @@ test('existing and symlinked destinations fail closed without touching their fil
   assert.deepEqual(fs.readdirSync(tmp).filter((name) => name.startsWith('.portable-doc-docs-site-')), []);
 });
 
+test('a site builds under the unresolved os.tmpdir(), whose top folder is a system link on macOS', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-site-tmpdir-'));
+  try {
+    const out = path.join(base, 'site');
+    assert.equal(generateDocsSite(out).fixtures, 4);
+    assert.ok(fs.existsSync(path.join(out, 'index.html')));
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test('an owned output rejects extra or modified files and preserves them', () => {
   const out = path.join(tmp, 'owned');
   generateDocsSite(out);
