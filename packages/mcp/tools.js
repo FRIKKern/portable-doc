@@ -17,7 +17,7 @@ const VALIDATE_DOC = { description: 'Any JSON value. Invalid PortableDoc shapes 
 export const TOOLS = [
   {
     name: 'validate',
-    description: 'Check a PortableDoc against the synced spec. Returns { ok: true } or { ok: false, errors: [{ code, path, message }] }, with at most 1000 errors and, when there were more, more: how many were left out.',
+    description: `Check a PortableDoc against the synced spec. Returns { ok: true } or { ok: false, errors: [{ code, path, message }] }, with at most ${MAX_ERRORS} errors and, when there were more, more: how many were left out.`,
     inputSchema: { type: 'object', properties: { doc: VALIDATE_DOC }, required: ['doc'], additionalProperties: false },
   },
   {
@@ -28,9 +28,10 @@ export const TOOLS = [
       properties: {
         errors: {
           type: 'array',
+          maxItems: MAX_ERRORS,
           items: {
             type: 'object',
-            properties: { code: { type: 'string', enum: [...CODES] }, path: { type: 'string' }, message: { type: 'string' } },
+            properties: { code: { type: 'string', enum: [...CODES] }, path: { type: 'string', maxLength: MAX_PATH }, message: { type: 'string' } },
             required: ['code', 'path'],
           },
         },
@@ -45,7 +46,7 @@ export const TOOLS = [
     description: 'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics: append-block, insert-after, patch-block, replace-block, remove-block, move-block, patch-card-body, patch-table-cells, patch-table-structure.',
     inputSchema: {
       type: 'object',
-      properties: { doc: DOC, ops: { type: 'array', items: { type: 'object' } } },
+      properties: { doc: DOC, ops: { type: 'array', maxItems: MAX_OPS, items: { type: 'object' } } },
       required: ['doc', 'ops'],
       additionalProperties: false,
     },

@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { CallToolResultSchema, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_NODES } from './limits.js';
-import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { MAX_ERRORS, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { MAX_BODY_BYTES, MAX_HTML_BYTES, render } from './render.js';
 import { MAX_MESSAGE_BYTES } from './stdio.js';
 import { MAX_OPS } from './tools.js';
@@ -117,6 +117,13 @@ describe('over stdio with the SDK client', () => {
     const { tools } = await client.listTools(undefined, REQUEST);
     assert.deepEqual(tools.map((t) => t.name), ['validate', 'explain', 'apply_ops', 'render', 'blocks']);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
+  });
+
+  test('the schemas state the limits the handlers enforce', async () => {
+    const byName = Object.fromEntries((await client.listTools(undefined, REQUEST)).tools.map((t) => [t.name, t]));
+    assert.equal(byName.explain.inputSchema.properties.errors.maxItems, MAX_ERRORS);
+    assert.equal(byName.apply_ops.inputSchema.properties.ops.maxItems, MAX_OPS);
+    assert.match(byName.validate.description, new RegExp(`at most ${MAX_ERRORS} errors`));
   });
 
   test('validate, explain, apply_ops and render work on a sample doc', async () => {
