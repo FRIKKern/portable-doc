@@ -15,6 +15,6 @@ export function underBudget(limitMs, work) {
 
 /** Fail when `usedMicros` of CPU time (measured anywhere: this process, or a child that reports its own) is `limitMs` or more. */
 export function withinBudget(limitMs, usedMicros, what = '') {
-  const used = Math.round(usedMicros / 1000);
-  assert.ok(used < limitMs, `${what ? `${what}: ` : ''}${used} ms of CPU, budget ${limitMs} ms`);
+  const usedMs = usedMicros / 1000;
+  assert.ok(usedMs < limitMs, `${what ? `${what}: ` : ''}${Math.round(usedMs)} ms of CPU, budget ${limitMs} ms`);
 }

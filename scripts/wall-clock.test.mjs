@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { withinBudget } from './lib/cpu-budget.mjs';
 
 // Timing tests measure CPU time (scripts/lib/cpu-budget.mjs), never the wall clock: the
 // gate runs test files side by side, and on a loaded machine wall time measures the queue.
@@ -50,4 +51,10 @@ test('no test outside packages/editor reads the wall clock, except to stop a wai
   assert.ok(files.includes(path.join('packages', 'mcp', 'server.test.mjs')) && files.includes(path.join('packages', 'react', 'tests', 'PortableDoc.test.tsx')), 'the walk reaches the test files');
   const found = files.flatMap((file) => unmarkedClockReads(fs.readFileSync(path.join(root, file), 'utf8')).map((line) => `${file}:${line}`));
   assert.deepEqual(found, [], 'time with underBudget from scripts/lib/cpu-budget.mjs; mark a wait that only stops a hang with "hang deadline"');
+});
+
+test('withinBudget fails exactly at the budget, not on time that rounds up to it', () => {
+  withinBudget(2, 1999);
+  withinBudget(2000, 1999600);
+  assert.throws(() => withinBudget(2, 2000), /2 ms of CPU, budget 2 ms/);
 });
