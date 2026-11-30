@@ -104,7 +104,7 @@ export function sharedCases() {
 /** Whether a generated file is kept in the repository. */
 export const kept = (text) => Buffer.byteLength(text) <= KEEP_BYTES;
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const out = process.argv[2] ? path.resolve(process.argv[2]) : FIXTURES;
   for (const [file, text] of Object.entries(sharedCases())) {
     // path.resolve drops FIXTURES' trailing slash, so `fixtures` and `fixtures/` match it too.

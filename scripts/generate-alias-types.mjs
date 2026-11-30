@@ -7,7 +7,7 @@
 // `npm run alias-types` writes it; read-aliases.test.mjs regenerates it and compares.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import schema from '../spec/blocks.schema.json' with { type: 'json' };
 import { TABLE } from '../packages/text/alias-table.js';
 
@@ -171,7 +171,7 @@ ${spaces.join('\n')}
 `;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   fs.writeFileSync(OUT, aliasTypesSource());
   console.log(`wrote ${path.relative(process.cwd(), OUT)}: ${Object.keys(aliasTypes()).length} names`);
 }

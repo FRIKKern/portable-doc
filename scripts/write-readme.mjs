@@ -5,7 +5,7 @@
 // sentence in the repo is byte-equal to the table's.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { TABLE } from '../packages/text/alias-table.js';
 
 export const READMES = ['packages/text/README.md', 'fixtures/aliases/README.md'];
@@ -37,7 +37,7 @@ export function withRule(text, sentence = ruleSentence()) {
   return `${text.slice(0, from + START.length)}\n${indent}${sentence}\n${indent}${text.slice(to)}`;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   for (const readme of READMES) fs.writeFileSync(path.join(root, readme), withRule(fs.readFileSync(path.join(root, readme), 'utf8')));
   console.log(`wrote the alias rule into ${READMES.join(' and ')}`);
 }
