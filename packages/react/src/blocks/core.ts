@@ -843,8 +843,13 @@ const diagram: Emit = (b) => {
 // hook). Attribute-escaped, NOT `safeUrl` — a poster is a timestamp, not a URL.
 // `rows` mirrors the Elixir renderer's compact-player contract: only integer
 // terminal heights from 6 through 40 reach the DOM.
+// A blank or refused src (javascript:, //host) would write data-cast-src="#" and
+// the player would fetch the page itself as a cast, so — like image and video —
+// an asciicast without a usable src renders nothing.
 const asciicast: Emit = (b) => {
   const src = str(b.src)
+  const bare = src.trim()
+  if (bare === '' || (safeUrl(bare) === '#' && bare !== '#')) return ''
   const caption = str(b.caption)
   const poster = str(fieldOf(b, 'posterAt')).trim()
   const posterAttr = poster === '' ? '' : ` data-cast-poster="${escapeAttr(poster)}"`

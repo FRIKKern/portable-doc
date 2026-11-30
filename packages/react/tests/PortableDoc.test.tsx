@@ -1077,6 +1077,13 @@ describe('PortableDoc — the type-keyed renderer', () => {
       expect(html).toContain('data-cast-src="https://ex.com/c.cast" data-cast-rows="18" style=')
     })
 
+    it('an asciicast with a blank or refused src renders nothing, never data-cast-src="#"', () => {
+      for (const src of ['', '   ', 'javascript:x', '//evil/demo.cast']) {
+        expect(renderPortableDocument([{ type: 'asciicast', src, caption: 'rec' }])).toBe('')
+      }
+      expect(renderPortableDocument([{ type: 'asciicast', caption: 'rec' }])).toBe('')
+    })
+
     it('invalid asciicast rows are omitted like the Elixir renderer', () => {
       for (const rows of [5, 41, 18.5, '18']) {
         const html = renderPortableDocument([
