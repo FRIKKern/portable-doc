@@ -301,7 +301,8 @@ back and compares, never by a list of types.
 - Otherwise it goes in a portabledoc fence, when import splices that fence
   (`checkFence`, the importer's own rule).
 - Otherwise it is written readably and listed in `lost` as
-  `{ path, id, type, reason }`.
+  `{ path, id, type, reason }`, with a `fix` when the reason is
+  `old_name_dropped`.
 - A block whose neighbour changes how it reads, such as an emphasised
   paragraph right after a diagram, is fenced.
 - A fence reusing an earlier fence's id is lost, as import would keep it back.

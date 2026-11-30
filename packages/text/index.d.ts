@@ -24,13 +24,16 @@ export interface TextOptions {
  * reason is the fence's (`type`: a type a fence may not hold, here or nested; `address`: an
  * address import does not allow; `invalid`; `depth`; `id`: an id an earlier fence used;
  * `count`), or `changed` (the fence reads back different), `neighbours` (the blocks around
- * it change how it reads) or `not-a-block`. It is written readably.
+ * it change how it reads), `not-a-block` or `old_name_dropped` (folding an old name into the
+ * current one loses a value; `fix` then says how to keep it). It is written readably.
  */
 export interface LostBlock {
   path: string;
   id: string | null;
   type: string | null;
-  reason: 'type' | 'address' | 'invalid' | 'depth' | 'id' | 'count' | 'changed' | 'neighbours' | 'not-a-block';
+  reason: 'type' | 'address' | 'invalid' | 'depth' | 'id' | 'count' | 'changed' | 'neighbours' | 'not-a-block' | 'old_name_dropped';
+  /** Only with `old_name_dropped`: how to keep the value the fold drops. */
+  fix?: string;
 }
 
 /** Every block type, aliases included, that has its own text handler. */
