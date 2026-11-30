@@ -300,16 +300,16 @@ const chatThinking: Emit = (block, ctx) => {
 
 // The card status word — pending, or a terminal decision glyph. Twin of
 // components.ex chat_status_label/1 (the block's own read-only badge).
-function chatStatusLabel(status: string): string {
+function chatStatusLabel(status: string, ctx: RenderCtx): string {
   switch (status) {
     case 'pending':
-      return 'pending'
+      return ctx.t('pending')
     case 'allowed':
-      return '✓ allowed'
+      return ctx.t('✓ allowed')
     case 'denied':
-      return '⊘ denied'
+      return ctx.t('⊘ denied')
     case 'canceled':
-      return '— canceled'
+      return ctx.t('— canceled')
     default:
       return status
   }
@@ -324,12 +324,12 @@ function chatStatusLabel(status: string): string {
 // viewport. `overflow-wrap: anywhere` is the guard a shrink-to-fit box needs
 // (only `anywhere` reduces the intrinsic width the box is sized from);
 // `min-width: 0` lets the flex item shrink below its content size at all.
-function chatCardHeader(title: string, status: string): string {
+function chatCardHeader(title: string, status: string, ctx: RenderCtx): string {
   return (
     `<div style="display: flex; gap: 6px; align-items: baseline;">` +
     `<span style="font-weight: 600; min-width: 0; overflow-wrap: anywhere;">${escapeHtml(title)}</span>` +
     `<span class="text-dim" style="margin-left: auto; min-width: 0; overflow-wrap: anywhere;">` +
-    `${escapeHtml(chatStatusLabel(status))}</span></div>`
+    `${escapeHtml(chatStatusLabel(status, ctx))}</span></div>`
   )
 }
 
@@ -365,42 +365,42 @@ function chatQuestionItem(q: unknown): string {
   )
 }
 
-const chatApproval: Emit = (block) => {
+const chatApproval: Emit = (block, ctx) => {
   // Map.get defaults fire on an ABSENT key (Elixir), so keep a present-but-empty
   // value rather than substituting the fallback.
   const tool = block.tool_name == null ? 'tool' : str(block.tool_name)
   const status = block.approval_status == null ? 'pending' : str(block.approval_status)
   // Elixir title branch (NOT Go's pending||empty): pending → "Allow <tool>?".
-  const title = status === 'pending' ? `Allow ${tool}?` : tool
+  const title = status === 'pending' ? ctx.t('Allow %{tool}?', { tool }) : tool
   return (
     `<div class="bp-chat-approval text-xs" style="font-family: var(--font-mono);">` +
-    chatCardHeader(title, status) +
+    chatCardHeader(title, status, ctx) +
     chatCardBody(block.summary) +
     `</div>`
   )
 }
 
-const chatQuestion: Emit = (block) => {
+const chatQuestion: Emit = (block, ctx) => {
   const questions = asList(block.questions)
   const status = block.approval_status == null ? 'pending' : str(block.approval_status)
   const body =
     questions.length === 0
-      ? `<div class="text-dim" style="padding-left: 12px;">⎿ no question</div>`
+      ? `<div class="text-dim" style="padding-left: 12px;">${escapeHtml(ctx.t('⎿ no question'))}</div>`
       : questions.map(chatQuestionItem).join('')
   return (
     `<div class="bp-chat-question text-xs" style="font-family: var(--font-mono);">` +
-    chatCardHeader('Question', status) +
+    chatCardHeader(ctx.t('Question'), status, ctx) +
     body +
     `</div>`
   )
 }
 
-const chatPlan: Emit = (block) => {
-  const title = block.title == null ? 'Proposed plan' : str(block.title)
+const chatPlan: Emit = (block, ctx) => {
+  const title = block.title == null ? ctx.t('Proposed plan') : str(block.title)
   const status = block.approval_status == null ? 'pending' : str(block.approval_status)
   return (
     `<div class="bp-chat-plan text-xs" style="font-family: var(--font-mono);">` +
-    chatCardHeader(title, status) +
+    chatCardHeader(title, status, ctx) +
     chatCardBody(block.preview) +
     `</div>`
   )
