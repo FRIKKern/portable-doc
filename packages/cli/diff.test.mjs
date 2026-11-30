@@ -168,6 +168,14 @@ test('an empty side says the input is empty, with no line or column', async () =
   assert.doesNotMatch(r.stderr, /bad JSON|line \d/);
 });
 
+test('a folder side says in plain words it is a folder, as validate does', async () => {
+  const folder = fs.mkdtempSync(path.join(tmp, 'side-'));
+  const r = await call(['diff', write(before), folder]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /: is a folder, not a file$/m);
+  assert.doesNotMatch(r.stderr, /EISDIR/);
+});
+
 test('diff options are parsed as for every other command', async () => {
   const [a, b] = [write(before), write(afterDoc)];
   for (const [args, message] of [[['diff', '--json=1', a, b], '--json takes no value'], [['diff', a, b, '--color'], '--color needs a value'], [['diff', '--nope', a, b], 'unknown option --nope']]) {
