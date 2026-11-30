@@ -50,7 +50,14 @@ export const TOOLS = [
   {
     name: 'apply_ops',
     annotations: LOCAL,
-    description: 'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics: append-block, insert-after, patch-block, replace-block, remove-block, move-block, patch-card-body, patch-table-cells, patch-table-structure.',
+    description:
+      'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics. Each op is an object with op and these fields: ' +
+      'append-block { block }; insert-after { afterId, block }; patch-block { id, patch } (patch: an object of fields to set); ' +
+      'replace-block { id, block }; remove-block { id }; move-block { id, after } (after: a top-level block id, or null for the top); ' +
+      'patch-card-body { id, content } (content: the card body inline nodes); ' +
+      'patch-table-cells { id, shape, cells } (cells: [{ area: head or body, row, column, content }] in order); ' +
+      'patch-table-structure { id, shape, action } (action: add-row, add-column, add-header, remove-header, or remove-row, up-row, down-row, remove-column, left-column, right-column with :index, such as remove-row:2). ' +
+      "shape is the table's current shape; an edit against any other is refused.",
     inputSchema: {
       type: 'object',
       properties: { doc: DOC, ops: { type: 'array', maxItems: MAX_OPS, items: { type: 'object' } } },
