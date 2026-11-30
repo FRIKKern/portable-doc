@@ -112,7 +112,10 @@ function App({ examples, initial }) {
   };
   const format = () => {
     const parsed = parseJson(text);
-    if (!parsed.ok) return setStatus(`Cannot format: line ${parsed.error.line}, column ${parsed.error.column}: ${parsed.error.message}.`);
+    if (!parsed.ok) {
+      const where = parsed.error.line ? `line ${parsed.error.line}, column ${parsed.error.column}: ` : '';
+      return setStatus(`Cannot format: ${where}${parsed.error.message}.`);
+    }
     if (take('typed', pretty(parsed.value))) setStatus('Formatted.');
   };
   const share = async () => {
