@@ -18,8 +18,8 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
-or html asked for before @portable-doc/react is built, 3 rendered with --round-trip but some blocks
-not kept (listed on stderr).`;
+html asked for before @portable-doc/react is built, or an output that cannot be written, 3 rendered
+with --round-trip but some blocks not kept (listed on stderr).`;
 
 const flags = { '--format': 'format=', '--round-trip': 'roundTrip', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 const FORMATS = ['html', 'markdown', 'text'];
