@@ -266,7 +266,7 @@ export function glyphHtml(name: string, ctx: RenderCtx): string {
  * row carrying `draft === true` — and nothing else — gets the chip; a published
  * row gets '' and stays byte-identical. Twin of components.ex draft_html/1. */
 export function draftHtml(r: Record<string, unknown>, ctx: RenderCtx): string {
-  return r.draft === true ? `<span class="bp-draft">${ctx.t('DRAFT')}</span> ` : ''
+  return r.draft === true ? `<span class="bp-draft">${escapeHtml(ctx.t('DRAFT'))}</span> ` : ''
 }
 
 /* ── inline rendering (D4) ─────────────────────────────────────────────────────

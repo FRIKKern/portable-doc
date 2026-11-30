@@ -78,12 +78,12 @@ function boardCol(role: string, label: string, rows: Block[], ctx: RenderCtx): s
       return `<div class="bp-bcard">${glyphHtml(rowRole, ctx)}<span class="bp-bcard__t">${draftHtml(m, ctx)}${title}</span>${metaHtml}</div>`
     })
     .join('')
-  return `<div class="bp-board__col bp-board__col--${role}"><div class="bp-board__head"><span class="bp-board__label">${label}</span><span class="bp-board__count">${numberText(rows.length)}</span></div><div class="bp-board__cards">${cards}</div></div>`
+  return `<div class="bp-board__col bp-board__col--${role}"><div class="bp-board__head"><span class="bp-board__label">${escapeHtml(label)}</span><span class="bp-board__count">${numberText(rows.length)}</span></div><div class="bp-board__cards">${cards}</div></div>`
 }
 
 const taskBoard: Emit = (b, ctx) => {
   const rows = asList<Block>(b.snapshot)
-  if (rows.length === 0) return `<div class="bp-tasks bp-tasks--empty">${ctx.t('No tasks yet.')}</div>`
+  if (rows.length === 0) return `<div class="bp-tasks bp-tasks--empty">${escapeHtml(ctx.t('No tasks yet.'))}</div>`
   const byRole: Record<string, Block[]> = {}
   for (const r of rows) {
     const role = roleOf(isMap(r) ? r.status : undefined)
@@ -112,9 +112,9 @@ function momentumHtml(rows: Block[], ctx: RenderCtx): string {
   const pct = Math.round((done / total) * 100)
   return (
     `<div class="bp-momentum"><div class="bp-momentum__row">` +
-    `<span class="bp-momentum__i">${glyphHtml('progress', ctx)}<b>${numberText(prog)}</b> ${ctx.t('in flight')}</span>` +
-    `<span class="bp-momentum__i bp-g--ready">${glyphHtml('ready', ctx)}<b>${numberText(ready)}</b> ${ctx.t('ready')}</span>` +
-    `<span class="bp-momentum__i bp-g--done">${glyphHtml('done', ctx)}<b>${numberText(done)}</b> ${ctx.t('done')}</span>` +
+    `<span class="bp-momentum__i">${glyphHtml('progress', ctx)}<b>${numberText(prog)}</b> ${escapeHtml(ctx.t('in flight'))}</span>` +
+    `<span class="bp-momentum__i bp-g--ready">${glyphHtml('ready', ctx)}<b>${numberText(ready)}</b> ${escapeHtml(ctx.t('ready'))}</span>` +
+    `<span class="bp-momentum__i bp-g--done">${glyphHtml('done', ctx)}<b>${numberText(done)}</b> ${escapeHtml(ctx.t('done'))}</span>` +
     `<span class="bp-momentum__grow"></span>` +
     `<span class="bp-momentum__pct">${numberText(pct)}%</span></div>` +
     `<div class="bp-momentum__track"><span class="bp-momentum__fill"${styleAttr([styleOf('width', pct, { after: '%' })])}></span></div></div>`
@@ -171,7 +171,7 @@ function phaseHtml(name: string | null, rows: Block[], ctx: RenderCtx): string {
 
 const tasks: Emit = (b, ctx) => {
   const rows = asList<Block>(b.snapshot)
-  if (rows.length === 0) return `<div class="bp-tasks bp-tasks--empty">${ctx.t('No tasks yet.')}</div>`
+  if (rows.length === 0) return `<div class="bp-tasks bp-tasks--empty">${escapeHtml(ctx.t('No tasks yet.'))}</div>`
   const title = str(b.title).trim()
   const titleHtml = title === '' ? '' : `<div class="bp-tasks__title">${escapeHtml(title)}</div>`
   const body = groupRows(rows)
