@@ -126,7 +126,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
             if (r.html) state.body = r.html;
             else problems.push([r.missing]);
           } catch (error) {
-            problems.push([`${state.title}: the renderer failed: ${shown(error?.message ?? error)}`]);
+            problems.push([`${input.name}: the renderer failed: ${shown(error?.message ?? error)}`]);
           }
         }
         state.problems = problems;

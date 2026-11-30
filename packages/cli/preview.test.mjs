@@ -221,6 +221,20 @@ test("a watcher error keeps the doc's own problems on the page, unchanged", asyn
   }
 });
 
+test('a renderer that throws is named by the path as given, as read and JSON problems are', async () => {
+  const file = docFile(heading('Throws'));
+  const renderHtml = async () => {
+    throw new Error('boom');
+  };
+  const session = await startPreview({ ...fakes, renderHtml, file, port: 0, watch: () => Object.assign(new EventEmitter(), { close() {} }) });
+  try {
+    const html = await page(session.url);
+    assert.ok(html.includes(`<p>${file}: the renderer failed: boom</p>`), html);
+  } finally {
+    await session.close();
+  }
+});
+
 test("the page's CSP forbids framing it: frame-ancestors 'none'", async () => {
   const session = await startPreview({ ...fakes, file: docFile(heading('Framed')), port: 0 });
   try {
