@@ -172,6 +172,11 @@ test('a link right after "!" stays a link, not an image', () => {
   }
 });
 
+test('non-ASCII whitespace in a link URL is percent-encoded as UTF-8 bytes', () => {
+  const doc = [{ type: 'paragraph', content: [text('x', [{ type: 'link', href: 'https://e.com/a\u3000b\u2028c\u00a0d e' }])] }];
+  assert.equal(toMarkdown(doc), '[x](https://e.com/a%E3%80%80b%E2%80%A8c%C2%A0d%20e)\n');
+});
+
 test('a link with no label shows its URL escaped like any text', () => {
   const doc = [{ type: 'action', label: '', href: 'https://a.example/[x](javascript:alert(1))<img>' }];
   assert.equal(toMarkdown(doc), '[https://a.example/\\[x\\](javascript:alert(1))\\<img>](https://a.example/[x]%28javascript:alert%281%29%29%3Cimg%3E)\n');

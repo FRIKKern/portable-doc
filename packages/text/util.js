@@ -76,11 +76,12 @@ function hexOf(code) {
 }
 
 /** A URL as a Markdown link destination: spaces, brackets and controls
- * encoded; `&` and `\` backslash-escaped, so a parser decodes no entity
- * (`/&#47;host` must stay a path, not become `//host`). */
+ * encoded (non-ASCII whitespace as its UTF-8 bytes, so U+3000 is
+ * `%E3%80%80`, not `%3000`); `&` and `\` backslash-escaped, so a parser
+ * decodes no entity (`/&#47;host` must stay a path, not become `//host`). */
 export const mdUrl = (url) =>
   url
-    .replace(/[\s()<>\x00-\x1f\x7f]/g, (c) => '%' + hexOf(c.charCodeAt(0)))
+    .replace(/[\s()<>\x00-\x1f\x7f]/g, (c) => (c > '\x7f' ? encodeURIComponent(c) : '%' + hexOf(c.charCodeAt(0))))
     .replace(/[&\\]/g, '\\$&');
 
 /** The largest of a list of numbers, or `floor`. A loop, so a long list
