@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { READMES, ruleSentence, withRule } from './write-readme.mjs';
@@ -39,5 +41,19 @@ test('the rule is cut from the _comment only where it runs once from its first w
   assert.equal(withRule('a\n  <!-- alias-rule:start -->\n  old\n  <!-- alias-rule:end -->\nb\n', 'S.'), 'a\n  <!-- alias-rule:start -->\n  S.\n  <!-- alias-rule:end -->\nb\n');
   for (const bad of ['a\n<!-- alias-rule:start -->\nold\n<!-- alias-rule:end -->\nstray\n<!-- alias-rule:end -->\n', 'a\n<!-- alias-rule:end -->\n<!-- alias-rule:start -->\n', 'a\n<!-- alias-rule:start -->\n<!-- alias-rule:start -->\n<!-- alias-rule:end -->\n', 'a\n<!-- alias-rule:start -->\n', 'a\n']) {
     assert.throws(() => withRule(bad, 'S.'), /needs exactly one <!-- alias-rule:start --> and one <!-- alias-rule:end -->, start first/);
+  }
+});
+
+test('started through a symlinked repo folder, the script still runs and writes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'write-readme-link-'));
+  const link = path.join(dir, 'repo');
+  fs.symlinkSync(root, link, 'dir');
+  try {
+    // execFileSync throws on a non-zero exit, so reaching the assert means it exited 0.
+    const out = execFileSync(process.execPath, [path.join(link, 'scripts/write-readme.mjs')], { encoding: 'utf8' });
+    assert.match(out, /wrote the alias rule/);
+  } finally {
+    fs.unlinkSync(link);
+    fs.rmdirSync(dir);
   }
 });
