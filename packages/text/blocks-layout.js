@@ -185,9 +185,18 @@ const verbatim = (ctx, source, lang) => (source.trim() === '' ? '' : ctx.md ? fe
 
 const filetree = (b, ctx) => paras(verbatim(ctx, str(b.text), ''), ctx.text(str(b.legend)));
 
+// A row's op by the renderer's rule (react blocks/core.ts diffLineRow): git
+// header lines ('+++ ', '--- ', 'diff --git ', 'index ') are never counted.
+const diffOp = (line) => (/^(\+\+\+ |--- |diff --git |index )/.test(line) ? '' : line[0] === '+' || line[0] === '-' ? line[0] : '');
+
 function diff(b, ctx) {
   const file = str(b.file).trim();
-  return paras(file && (ctx.md ? codeSpan(file) : file), verbatim(ctx, str(b.diff), 'diff'));
+  const lang = str(b.lang).trim();
+  const source = str(b.diff);
+  const ops = source === '' ? [] : source.replace(/\n$/, '').split('\n').map(diffOp);
+  const tally = source.trim() === '' ? '' : `+${ops.filter((o) => o === '+').length} −${ops.filter((o) => o === '-').length}`;
+  const head = [file && (ctx.md ? codeSpan(file) : file), lang, tally].filter(Boolean).join(' · ');
+  return paras(head, verbatim(ctx, source, 'diff'));
 }
 
 /* ── references to other documents ── */

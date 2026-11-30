@@ -380,3 +380,9 @@ test('a video whose address is refused writes nothing, as the renderer shows non
     assert.equal(toPlainText([{ type: 'video', src }]), '');
   }
 });
+
+test('a diff names its file, language and +N −M tally, not counting header lines, as the renderer does', () => {
+  const block = { type: 'diff', file: 'a.js', diff: 'diff --git a/a.js b/a.js\nindex 1..2\n--- a\n+++ b\n-x\n+y\n+z' };
+  assert.ok(toPlainText([block]).startsWith('a.js · +2 −1\n'), toPlainText([block]));
+  assert.ok(toMarkdown([{ ...block, lang: 'js' }]).startsWith('`a.js` · js · +2 −1\n'), toMarkdown([{ ...block, lang: 'js' }]));
+});
