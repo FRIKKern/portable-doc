@@ -11,7 +11,16 @@ export type Code =
 
 export interface ValidationError {
   code: Code;
+  /**
+   * A JSON pointer into the doc, such as `/blocks/2/level`; `''` is the doc
+   * root. A duplicate id is reported at each later use, `/blocks/1/id`, not
+   * at the first.
+   */
   path: string;
+  /**
+   * Plain words for a person. A string value it shows is clipped at 100
+   * characters, then `…`, never cutting an emoji in half.
+   */
   message: string;
 }
 
@@ -53,6 +62,12 @@ export interface WalkDepthOptions {
  */
 export function walkDepth(root: unknown, options?: WalkDepthOptions): number;
 
+/**
+ * Checks a doc, a blocks array or an object with a `blocks` array, against
+ * `blockSchema` and returns every error found, up to MAX_ERRORS. Keeps no
+ * state between calls and never throws for a JSON value, a BigInt or a cycle;
+ * only a getter that throws can make it throw.
+ */
 export function validate(doc: unknown): Result;
 /** The PortableDoc block schema (spec/blocks.schema.json) that `validate` checks against. Deep-frozen. */
 export const blockSchema: Readonly<Record<string, unknown>>;
