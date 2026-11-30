@@ -286,8 +286,8 @@ export function compile(root) {
   }
 
   return function validate(doc) {
-    if (!Array.isArray(doc) && !isObject(doc)) return { ok: false, errors: [error('not_a_doc', '', 'a doc is an object with a blocks array, or a blocks array')] };
-    if (isObject(doc) && !Array.isArray(doc.blocks)) return { ok: false, errors: [error('not_a_doc', '/blocks', 'blocks must be an array')] };
+    if (!Array.isArray(doc) && !isObject(doc)) return { ok: false, errors: [error('not_a_doc', '', `a doc is an object with a blocks array, or a blocks array, got ${doc === undefined ? 'none' : show(doc)}`)] };
+    if (isObject(doc) && !Array.isArray(doc.blocks)) return { ok: false, errors: [error('not_a_doc', '/blocks', `blocks must be an array, got ${Object.hasOwn(doc, 'blocks') ? show(doc.blocks) : 'none'}`)] };
     const base = Array.isArray(doc) ? '' : '/blocks';
     const out = { errors: capped(), ids: [], stopped: [] };
     const blocks = Array.isArray(doc) ? doc : doc.blocks;
