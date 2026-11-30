@@ -30,10 +30,12 @@ function viewOf(text, previous) {
   const blocks = blocksOf(parsed.value);
   const result = validate(parsed.value);
   const checks = result.ok ? [] : explain(result.errors, parsed.value);
+  // Past MAX_ERRORS validate only counts the rest; the page counts them too.
+  const more = result.ok ? 0 : (result.more ?? 0);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), blocks: blocks.length, checks, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), blocks: blocks.length, checks, more, parseError: null, renderError: null, stale: false };
   } catch (error) {
-    return { ...previous, checks, parseError: null, renderError: plainWords(error), stale: true };
+    return { ...previous, checks, more, parseError: null, renderError: plainWords(error), stale: true };
   }
 }
 
@@ -58,10 +60,12 @@ function Checks({ view }) {
   if (view.checks.length === 0) {
     return <>{notice}<div className="pg-banner pg-ok" data-state="valid"><strong>Valid.</strong> {view.blocks} {view.blocks === 1 ? 'block' : 'blocks'}, no errors.</div></>;
   }
+  const more = view.more ?? 0;
+  const count = view.checks.length + more;
   return (
     <>
       {notice}
-      <div className="pg-banner pg-bad" data-state="invalid"><strong>{view.checks.length} {view.checks.length === 1 ? 'error' : 'errors'}.</strong> The renderer still draws what it can.</div>
+      <div className="pg-banner pg-bad" data-state="invalid"><strong>{count} {count === 1 ? 'error' : 'errors'}.</strong> The renderer still draws what it can.</div>
       <ol className="pg-errors">
         {view.checks.map((check, index) => (
           <li key={`${index}:${check.path}`}>
@@ -69,6 +73,7 @@ function Checks({ view }) {
             <p>{check.text}</p>
           </li>
         ))}
+        {more > 0 ? <li className="pg-errors-more">{more} more {more === 1 ? 'error' : 'errors'}, not listed</li> : null}
       </ol>
     </>
   );
@@ -76,7 +81,7 @@ function Checks({ view }) {
 
 function App({ examples, initial }) {
   const { text, settled, status, take, say: setStatus } = useEditorDoc(initial);
-  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [] }));
+  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0 }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);

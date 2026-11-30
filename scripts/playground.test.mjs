@@ -490,6 +490,17 @@ test('Share link on broken JSON names the line and column and says the link open
   assert.equal(page.window.document.querySelector('[role="status"]').textContent, said, 'the role=status region says it');
 });
 
+test('past MAX_ERRORS the Check banner counts every error and the list ends with how many were not listed', async () => {
+  const many = { id: 'many', group: 'Block types', label: 'Many errors', doc: { blocks: Array(1003).fill(5) } };
+  const page = await mountPage({ cap: MAX_DOC_BYTES, examples: [many] });
+  const { document } = page.window;
+  const banner = () => document.querySelector('.pg-banner[data-state="invalid"] strong')?.textContent;
+  await page.until(() => banner() === '1003 errors.', () => `"1003 errors.", not "${banner()}"`);
+  const items = document.querySelectorAll('.pg-errors > li');
+  assert.equal(items.length, 1001, '1000 listed errors and the not-listed line');
+  assert.equal(items[items.length - 1].textContent, '3 more errors, not listed');
+});
+
 test("opening another doc's link by hash drops the share box, which showed the old doc's link", async () => {
   const page = await mountPage({ examples: [TINY] });
   Object.defineProperty(page.window.navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
