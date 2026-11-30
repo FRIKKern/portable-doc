@@ -14,7 +14,7 @@ the file changes. A broken doc shows explain's words above the last version that
   --port <n>   the port (default 4317, or any free one when that is taken; 0 picks one)
   --open       open the page in the system browser
 Runs until Ctrl-C, which waits up to PORTABLE_DOC_CLOSE_GRACE_MS (default 1000) for each tab to take its end.
-Exit: 0 stopped, 2 usage error, bad PORTABLE_DOC_CLOSE_GRACE_MS, unreadable file, port in use, or @portable-doc/react not built.`;
+Exit: 0 stopped, 2 usage error, bad PORTABLE_DOC_CLOSE_GRACE_MS, unreadable file, a folder that cannot be watched, port in use, or @portable-doc/react not built.`;
 
 const flags = { '--port': 'port=', '--open': 'open' };
 
@@ -44,6 +44,8 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   and HEAD for \`/\`, \`/paper-surface.css\` and \`/events\` (the reload stream, GET
   only), with \`127.0.0.1\` or \`localhost\` as the host. Anything else is a 404.
   No other site may frame the page.
+- If the file's folder cannot be watched at start, it says \`cannot watch
+  <folder> for changes\` and exits 2.
 - If the file can no longer be watched, the page says so above the last
   render, and the server keeps running.
 - \`--open\` opens the page with \`open\` (macOS), \`cmd /c start\` (Windows) or

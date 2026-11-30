@@ -197,6 +197,8 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   and HEAD for `/`, `/paper-surface.css` and `/events` (the reload stream, GET
   only), with `127.0.0.1` or `localhost` as the host. Anything else is a 404.
   No other site may frame the page.
+- If the file's folder cannot be watched at start, it says `cannot watch
+  <folder> for changes` and exits 2.
 - If the file can no longer be watched, the page says so above the last
   render, and the server keeps running.
 - `--open` opens the page with `open` (macOS), `cmd /c start` (Windows) or
