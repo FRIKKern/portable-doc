@@ -52,7 +52,7 @@ The housekeeping job keeps this list on main; a branch that changes it fails `np
 |---|---|
 | Why, plan, steps, rules Z1–Z10 | Paper [`portabledoc-plan`](https://guerrilla.barkpark.cloud/papers/portabledoc-plan) |
 | Milestones | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
-| The journeys (the spec of "works") | [`JOURNEYS.md`](JOURNEYS.md) |
+| The journeys (the spec of "works") and the quality bar | [`JOURNEYS.md`](JOURNEYS.md), [`QUALITY.md`](QUALITY.md) |
 | The format spec | [`SPEC.md`](SPEC.md) |
 | The spec, as JSON Schema (synced from Barkpark, never edited here) | [`spec/`](spec/), source in [`SOURCE.json`](SOURCE.json) ([0003](docs/decisions/0003-pull-sync.md)) |
 | The goldens every renderer must pass, stamped (synced the same way) | [`goldens/`](goldens/) |
@@ -63,7 +63,6 @@ The housekeeping job keeps this list on main; a branch that changes it fails `np
 | The `portable-doc` command: validate, explain, render, diff, import and preview files, in a hook or CI | [`packages/cli/`](packages/cli/README.md) |
 | The React renderer; code highlighting and accessible reader tabs | [`packages/react/`](packages/react/README.md), [`packages/code/`](packages/code/README.md) |
 | The docs site (spec, block types, golden pages, host gallery) and its playground, built into `dist/docs-site/` by `npm run docs:site` | [`scripts/generate-docs-site.mjs`](scripts/generate-docs-site.mjs), [`scripts/playground/`](scripts/playground/) |
-| The quality bar | [`QUALITY.md`](QUALITY.md) |
 | How we work, and the commands to run | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md) |
 | Decisions | [`docs/decisions/`](docs/decisions/), one page each |
 | What the move touches, in numbers | [`docs/SCOPE.md`](docs/SCOPE.md) |
