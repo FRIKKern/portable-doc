@@ -12,13 +12,15 @@ export function shiftLines(area, outdent) {
   const { selectionStart: start, selectionEnd: end, value } = area;
   if (!outdent && start === end) return insert(area, '  ');
   const from = value.lastIndexOf('\n', start - 1) + 1;
-  const block = value.slice(from, end);
+  // A last line the selection only touches at column 0 is not selected, as in code editors.
+  const stop = start < end && value[end - 1] === '\n' ? end - 1 : end;
+  const block = value.slice(from, stop);
   const next = block.split('\n').map((line) => (outdent ? line.replace(/^ {1,2}/, '') : `  ${line}`)).join('\n');
   if (next === block) return;
-  area.setSelectionRange(from, end);
+  area.setSelectionRange(from, stop);
   insert(area, next);
   if (start === end) area.setSelectionRange(from + next.length, from + next.length);
-  else area.setSelectionRange(from, from + next.length);
+  else area.setSelectionRange(from, from + next.length + (end - stop));
 }
 
 // The Clipboard API where allowed, else the old copy command. True when copied.
