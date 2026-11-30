@@ -72,7 +72,7 @@ test('round-trip mode fences a block in a callout that its neighbour there would
 });
 
 test('a callout its own line cannot hold (a title, an unknown tone, no content) is kept by a fence of the whole', () => {
-  for (const block of [{ ...callout([p('b')]), title: 'T' }, callout([p('b')], 'loss'), { type: 'callout', tone: 'info', slots: { body: [p('b')] } }]) {
+  for (const block of [{ ...callout([p('b')]), title: 'T' }, callout([p('b')], 'mystery'), { type: 'callout', tone: 'info', slots: { body: [p('b')] } }]) {
     const { markdown, lost } = toMarkdown([block], ROUND_TRIP);
     assert.deepEqual(lost, []);
     assert.equal(markdown, toMarkdown([{ type: 'code', lang: 'portabledoc', value: JSON.stringify([block]) }]));
@@ -81,12 +81,12 @@ test('a callout its own line cannot hold (a title, an unknown tone, no content) 
 
 test('a callout round-trip mode cannot keep is written as the readable writer writes it, at the top and in a body', () => {
   const image = { type: 'image', src: 'https://example.com/a.png' };
-  for (const block of [{ ...callout([image]), title: 'T' }, callout([image], 'loss')]) {
+  for (const block of [{ ...callout([image]), title: 'T' }, callout([image], 'mystery')]) {
     const { markdown, lost } = toMarkdown([block], ROUND_TRIP);
     assert.deepEqual(lost, [{ path: '/blocks/0', id: null, type: 'callout', reason: 'type' }]);
     assert.equal(markdown, toMarkdown([block]));
   }
-  const inner = callout([image], 'loss', [t('In')]);
+  const inner = callout([image], 'mystery', [t('In')]);
   const { markdown, lost } = toMarkdown([callout([inner])], ROUND_TRIP);
   assert.deepEqual(lost, [{ path: '/blocks/0/slots/body/0', id: null, type: 'callout', reason: 'type' }]);
   assert.equal(markdown, `> [!info] Note\n>\n${toMarkdown([inner]).trimEnd().split('\n').map((l) => `> ${l}`).join('\n')}\n`);
