@@ -29,6 +29,7 @@ export const OWN = {
   'packages/react/src/inline.tsx MAX_DEPTH': { why: "a copy pinned equal to validate's MAX_DEPTH: the React package does not depend on validate", pinned: MAX_DEPTH },
   'packages/react/src/inline.tsx MAX_VALUE_DEPTH': { why: "a copy pinned equal to validate's MAX_VALUE_DEPTH, how deep the words under a cut wrapper are read: the React package does not depend on validate", pinned: MAX_VALUE_DEPTH },
   'packages/mcp/catalog.js MAX_NEST': { why: "not the format's depth: how many levels of schema object properties the tool catalog spells out" },
+  'packages/cli/commands/types.js MAX_NEST': { why: "not the format's depth: how many levels of schema object properties `portable-doc types` spells out, as the MCP catalog does" },
   'packages/mcp/limits.js ARGS_LEVEL': { why: "not the format's depth: the one level the arguments object wraps a doc in" },
 };
 
