@@ -1178,6 +1178,14 @@ describe('field-image block', () => {
     expect(html).toContain('src="/a.png?w=1&amp;h=2"')
     expect(html).not.toContain('&amp;amp;')
   })
+
+  it('shows No image when its address is refused', () => {
+    const html = renderPortableDocument([
+      { type: 'field-image', label: 'Cover', value: 'javascript:x' },
+    ], { blocks: fieldBlocks })
+    expect(html).toContain('<span class="bp-field__none">No image</span>')
+    expect(html).not.toContain('<img')
+  })
 })
 
 // video: a caption with no (or a blank) src is skipped, never <track src="#">.

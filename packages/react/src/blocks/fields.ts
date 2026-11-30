@@ -108,10 +108,13 @@ export const fieldEmitters: Record<string, Emit> = {
   'field-reference': (b) => row(b, `<span>${eh(shown(b, '_ref_title'))}</span>`),
   'field-image': (b, ctx) => {
     const src = media(b.value ?? '')
+    // A refused address (javascript:, //host) would write src="#" and load the
+    // page itself as the image, so it shows as no image, like an empty value.
+    const url = src ? safeUrl(src) : '#'
     return row(
       b,
-      src
-        ? `<img class="bp-field__img" src="${safeUrl(src)}" alt="${ea(s(b.label))}">`
+      src && (url !== '#' || src.trim() === '#')
+        ? `<img class="bp-field__img" src="${url}" alt="${ea(s(b.label))}">`
         : `<span class="bp-field__none">${eh(ctx.t('No image'))}</span>`,
     )
   },
