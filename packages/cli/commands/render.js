@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, errorLine, isRenderable, load, moreLine, parseArgs, renderHtml, sameFile } from '../shared.js';
+import { UsageError, errorLine, isRenderable, load, moreLine, parseArgs, renderHtml, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 3;
@@ -54,7 +54,7 @@ export async function run(args, io) {
   try {
     fs.writeFileSync(output, out);
   } catch (error) {
-    return io.stderr(`${shown(output)}: cannot write: ${shown(error.message)}\n`), 2;
+    return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
   return done();
 }

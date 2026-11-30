@@ -261,13 +261,14 @@ test('render and import exit 2 and say "cannot write" when -o is a folder; impor
     const r = await call(args);
     assert.equal(r.status, 2, args.join(' '));
     assert.equal(r.stdout, '', args.join(' '));
-    assert.match(r.stderr, /: cannot write: /, args.join(' '));
+    assert.match(r.stderr, /: cannot write: is a folder, not a file\n$/, args.join(' '));
+    assert.doesNotMatch(r.stderr, /EISDIR/, args.join(' '));
   }
   const json = await call(['import', md, '-o', folder, '--json']);
   assert.equal(json.status, 2);
   const result = JSON.parse(json.stdout);
   assert.deepEqual([result.ok, result.error.kind], [false, 'write']);
-  assert.match(result.error.message, /^cannot write: /);
+  assert.equal(result.error.message, 'cannot write: is a folder, not a file');
 });
 
 test('--json results parse, and explain adds the rule each error breaks', async () => {

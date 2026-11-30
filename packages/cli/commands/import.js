@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import { readMarkdown } from '@portable-doc/text';
-import { UsageError, jsonText, parseArgs, read, sameFile } from '../shared.js';
+import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 6;
@@ -41,7 +41,7 @@ export async function run(args, io) {
     try {
       fs.writeFileSync(output, jsonText(doc));
     } catch (error) {
-      return fail(shown(output), { kind: 'write', message: `cannot write: ${shown(error.message)}` });
+      return fail(shown(output), { kind: 'write', message: `cannot write: ${writeWords(error)}` });
     }
   }
   if (opts.json) io.stdout(jsonText({ ok: true, file: input.name, ...(output === undefined ? { doc } : { output: shown(output) }), notices }));
