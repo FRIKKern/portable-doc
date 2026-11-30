@@ -545,3 +545,24 @@ test('Tab on whole selected lines indents only them, not the line the selection 
     window.close();
   }
 });
+
+test('Shift+Tab with no selection outdents the whole caret line, the caret staying on its text', () => {
+  const { window } = new JSDOM('<!doctype html><textarea></textarea>');
+  window.document.execCommand = () => false;
+  const saved = { Event: globalThis.Event };
+  Object.assign(globalThis, { document: window.document, Event: window.Event });
+  try {
+    const area = window.document.querySelector('textarea');
+    for (const [at, caret] of [[0, 0], [1, 0], [2, 0], [3, 1]]) {
+      area.value = 'x\n  a\ny';
+      area.setSelectionRange(2 + at, 2 + at);
+      shiftLines(area, true);
+      assert.equal(area.value, 'x\na\ny', `caret at ${at}`);
+      assert.deepEqual([area.selectionStart, area.selectionEnd], [2 + caret, 2 + caret], `caret at ${at}`);
+    }
+  } finally {
+    delete globalThis.document;
+    Object.assign(globalThis, saved);
+    window.close();
+  }
+});
