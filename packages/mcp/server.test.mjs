@@ -119,9 +119,9 @@ describe('over stdio with the SDK client', () => {
     assert.equal(client.getServerVersion().version, version);
   });
 
-  test('lists nine tools, each with an input schema', async () => {
+  test('lists ten tools, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
-    assert.deepEqual(tools.map((t) => t.name), ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find']);
+    assert.deepEqual(tools.map((t) => t.name), ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find', 'section']);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
   });
 
@@ -294,7 +294,7 @@ describe('over stdio with the SDK client', () => {
   });
 
   test('the server still answers after every bad call', async () => {
-    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, 9);
+    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, 10);
   });
 });
 

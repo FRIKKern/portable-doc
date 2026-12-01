@@ -15,6 +15,7 @@ MCP client ──stdio──► portable-doc-mcp
                         import_markdown ─► @portable-doc/text readMarkdown ─► { doc: { title?, meta?, blocks }, notices }
                         upgrade    ─► @portable-doc/text currentNames ─► { doc, changes, dropped }
                         find       ─► each block's toPlainText ─► { matches: [{ id, type, path, snippet }], more? }
+                        section    ─► a top-level heading to the next one of its level or higher ─► { blocks, from, to }
 ```
 
 | Tool | Takes | Gives |
@@ -28,6 +29,7 @@ MCP client ──stdio──► portable-doc-mcp
 | `import_markdown` | `markdown` (a string) | `{ doc: { title?, meta?, blocks }, notices }`, the same import as `portable-doc import`: a doc `validate` accepts, its title and meta from plain front matter, and one notice `{ code, path, line, lines?, fix? }` for each thing the import kept or changed (such as `fence_not_json` for a `portabledoc` fence that is not JSON); a `markdown` that is not a string is `InvalidParams` |
 | `upgrade` | `doc` | `{ doc, changes, dropped }`, as `portable-doc upgrade` writes it: the doc with each field stored under an old name (a heading's `text`, a code block's `code`, ...) moved to its current name, `changes` `[{ path, from, to }]` for each object whose keys moved, as `portable-doc upgrade --json` lists them, and `dropped` `[{ path, name, field }]` for each value that lost to the current name; a doc with no old names gives `changes: []` and the doc as it was; a `doc` that is not a doc is `InvalidParams` |
 | `find` | `doc`, `text` (the words) | `{ matches: [{ id, type, path, snippet }] }`: each block, nested ones too (in a list item, a section, a callout's body), whose plain text holds `text`, case-insensitive and with any run of whitespace as one space, in document order, a block that holds others before them; `id` is the block's id or `null`, `path` its JSON pointer, `snippet` up to 80 characters of its text around the first hit, never cutting an emoji; at most 100 matches, with `more` counting the rest; an empty or blank `text` is `InvalidParams` |
+| `section` | `doc`, `id` (a top-level heading's id, or its JSON pointer `/blocks/<n>`) | `{ blocks, from, to }`: the heading and each block after it up to the next heading of the same or a higher level (`h1` to `h6` count by their level), `from` the heading's top-level index and `to` the index after the last block, as `slice` takes them, so a doc too big for one reply is read a section at a time; an `id` that names no top-level heading (a paragraph, a nested heading, a pointer past the end) is `InvalidParams` naming it |
 
 Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint: true`: nothing is stored, and the same arguments give the same answer. Only `render` sets `openWorldHint: true`, because with `BARKPARK_URL` set its `html` format posts the doc to Barkpark; the others set it to `false`.
 
