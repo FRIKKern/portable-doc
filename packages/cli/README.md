@@ -17,7 +17,7 @@ $ npx portable-doc preview my-doc.json
 A file can be a blocks array or `{ "blocks": [...] }`. These commands read
 stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `format`, `explain`, `render`, `import`, `outline`, `toc`, `tree`, `stats`,
-`find`, `words`, `excerpt`, `get`, `set`, `links`, `relink`, `replace`, `lint`,
+`find`, `words`, `excerpt`, `get`, `set`, `links`, `images`, `relink`, `replace`, `lint`,
 `upgrade`,
 `ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
 real file.
@@ -51,6 +51,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
+| [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
@@ -1036,6 +1037,33 @@ relative links there are a usage error.
 instead, `near` the did-you-mean address or `null`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds `errors: [{ file,
 message }]` and exits 2.
+
+## Images
+
+```console
+$ npx portable-doc images --sizes guide.json
+./img/hero.png  The harbour at dawn  (no size)  file 1600x900  /blocks/0
+https://example.com/map.jpg  Map  640x480  file (not read)  /blocks/3/child
+```
+
+Every image a doc holds, nested blocks too: each `image`, `figure` with a
+`src` and `field-image`, with its src, its alt (a field-image's label), the
+width and height the block sets and its block path. Give a folder, or more than
+one file, and each doc's images are listed under its name. `--json` prints rows
+of `{ file, path, type, src, alt, width, height }`.
+
+`--check` looks up each local src (`./img/hero.png`, `../a.png`) from the doc's
+folder and prints `<file>: missing <src> at <block path>` for each file that is
+not there, and the run exits 1, so a renamed or forgotten image fails CI before
+it ships. URLs, `/` paths and `data:` are skipped and counted on the summary
+line; `--root site` looks up each `/` path from that folder, as `links` does.
+`--check --json` prints `{ missing: [{ file, src, path }], checked, skipped }`.
+
+Pages jump while an image loads when it has no width and height. `--sizes`
+reads each local file's real size from its PNG, JPEG, GIF or WebP header and
+shows it next to the block's (`fileWidth` and `fileHeight` with `--json`);
+`--sizes --write` sets `width` and `height` from the file on each image block
+that sets neither, in place, and leaves a block that sets either as it is.
 
 ## Relink
 
