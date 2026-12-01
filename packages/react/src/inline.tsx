@@ -45,6 +45,8 @@ export function escapeHtml(s: unknown): string {
 /** Attribute escape — same rule as escapeHtml (Render.Util.escape_attr). */
 export const escapeAttr = escapeHtml
 
+import { resolveHref } from './url-resolver'
+
 const ALLOWED_SCHEME = /^(?:https?|mailto|tel):/i
 const IN_DOC = /^(#|\?|\.\/|\.\.\/)/
 
@@ -60,7 +62,8 @@ const URL_STRIPPED = /[\t\n\r]/g
  * of `Render.Util.safe_url/1` (twin of web/lib/safe-href.ts & pdrender sanitizeURL).
  * Permitted: allowlisted scheme, root-relative `/…` (NOT protocol-relative
  * `//host`), or scheme-less in-doc `#`/`?`/`./`/`../` forms. */
-export function safeUrl(href: unknown): string {
+export function safeUrl(raw: unknown): string {
+  const href = resolveHref(raw)
   if (typeof href !== 'string') return '#'
   // Remove the URL parser's own deletions FIRST and everywhere, not just at the
   // head: `/<TAB>/evil.example` is not a path segment named "<TAB>", it is the
