@@ -24,7 +24,7 @@ test('standalone page starts with <!doctype html> and holds the title', async ()
   // The same page portable-doc render --standalone writes, the stylesheet inline.
   const css = stylesheet();
   assert.ok(css);
-  assert.equal(html, standalonePage({ title: 'Harbour notes', css, body: (await renderHtml(DOC)).html }));
+  assert.equal(html, standalonePage({ title: 'Harbour notes', css, body: (await renderHtml(DOC, { headingIds: true })).html }));
   assert.ok(html.includes(String(css).slice(0, 200)));
 });
 
