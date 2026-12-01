@@ -90,11 +90,14 @@ export async function run(args, io) {
   if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
   if ([opts.write, opts.output !== undefined, opts.check].filter(Boolean).length > 1) throw new UsageError('give one of -o, --write and --check');
   if (files.length === 1 && (files[0] === '-' || !isFolder(files[0]))) return tocOne(files[0], opts, io, false);
-  return tocMany(files, opts, io, (file, inFolder) => tocOne(file, opts, io, inFolder));
+  return tocMany(files, opts, io, (file, inFolder, many) => tocOne(file, opts, io, inFolder, many));
 }
 
-/** toc on one file: its exit code, or null for a doc from a folder that has no toc block (left alone). */
-async function tocOne(file, opts, io, inFolder) {
+/**
+ * toc on one file: its exit code, or null for a doc from a folder that has no toc block (left alone).
+ * --check names a stale doc on stdout, as format --check does; over many docs it is quiet about current ones.
+ */
+async function tocOne(file, opts, io, inFolder, many = false) {
   if (opts.write && file === '-') throw new UsageError('--write rewrites a file, so it needs a file, not stdin');
   if (file === '-' && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.write ? file : opts.output === undefined || opts.output === '-' ? null : opts.output;
@@ -110,8 +113,8 @@ async function tocOne(file, opts, io, inFolder) {
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const { path, changed } = writeToc(blocks, { depth: opts.depth === undefined ? undefined : Number(opts.depth), numbered: Boolean(opts.numbered) });
   if (opts.check) {
-    if (changed) return io.stderr(`${input.name}: toc out of date at ${shown(path)}; run portable-doc toc --write\n`), 1;
-    return io.stdout(`${input.name}: toc up to date\n`), 0;
+    if (changed) return io.stdout(`${input.name}: toc out of date at ${shown(path)}; run portable-doc toc --write\n`), 1;
+    return inFolder || many ? 0 : (io.stdout(`${input.name}: toc up to date\n`), 0);
   }
   const result = validate(input.doc);
   if (!result.ok) {
@@ -136,6 +139,8 @@ $ npx portable-doc toc guide.json --write
 guide.json: wrote the toc at /blocks/1
 $ npx portable-doc toc guide.json --check
 guide.json: toc up to date
+$ npx portable-doc toc --check docs/
+docs/notes.json: toc out of date at /blocks/2; run portable-doc toc --write
 \`\`\`
 
 Keeps a doc's \`toc\` block in step with its headings. The items of the first
@@ -149,7 +154,7 @@ doc must validate, else its errors are listed, nothing is written and it exits
 1. Without \`-o\` or \`--write\` it prints the doc; \`--write\` rewrites the file,
 laid out as \`format\` lays it out. \`--check\` writes nothing and exits 1 when
 the block is missing or out of date, for CI. Both take many files and
-folders (\`toc --check docs/\`): each doc out of date is named, and a
-folder's docs with no \`toc\` block are left alone. A doc whose repeated key or
-inexact number a rewrite would change is refused (exit 2), as \`merge\`
-refuses it.`;
+folders (\`toc --check docs/\`): each doc out of date is named on stdout,
+current ones are not, and a folder's docs with no \`toc\` block are left
+alone. A doc whose repeated key or inexact number a rewrite would change is
+refused (exit 2), as \`merge\` refuses it.`;

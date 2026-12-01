@@ -6,7 +6,7 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 /**
- * Run `one(file, inFolder)` on each file, a folder standing for every .json file under it.
+ * Run `one(file, inFolder, many)` on each file (`many` when there is more than one), a folder standing for every .json file under it.
  * `one` returns an exit code, or null for a folder's doc with no toc block, which is left alone.
  * Returns the worst exit code; nothing checked at all is exit 2, as a check with nothing to check fails.
  */
@@ -17,7 +17,7 @@ export async function tocMany(files, opts, io, one) {
   let code = 0;
   let done = 0;
   for (const { file, inFolder } of inputs) {
-    const result = await one(file, inFolder);
+    const result = await one(file, inFolder, inputs.length > 1);
     if (result === null) continue;
     done++;
     code = Math.max(code, result);

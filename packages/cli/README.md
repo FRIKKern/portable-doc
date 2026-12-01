@@ -672,6 +672,8 @@ $ npx portable-doc toc guide.json --write
 guide.json: wrote the toc at /blocks/1
 $ npx portable-doc toc guide.json --check
 guide.json: toc up to date
+$ npx portable-doc toc --check docs/
+docs/notes.json: toc out of date at /blocks/2; run portable-doc toc --write
 ```
 
 Keeps a doc's `toc` block in step with its headings. The items of the first
@@ -685,10 +687,10 @@ doc must validate, else its errors are listed, nothing is written and it exits
 1. Without `-o` or `--write` it prints the doc; `--write` rewrites the file,
 laid out as `format` lays it out. `--check` writes nothing and exits 1 when
 the block is missing or out of date, for CI. Both take many files and
-folders (`toc --check docs/`): each doc out of date is named, and a
-folder's docs with no `toc` block are left alone. A doc whose repeated key or
-inexact number a rewrite would change is refused (exit 2), as `merge`
-refuses it.
+folders (`toc --check docs/`): each doc out of date is named on stdout,
+current ones are not, and a folder's docs with no `toc` block are left
+alone. A doc whose repeated key or inexact number a rewrite would change is
+refused (exit 2), as `merge` refuses it.
 
 ## Tree
 
