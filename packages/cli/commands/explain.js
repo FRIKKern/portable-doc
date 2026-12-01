@@ -7,14 +7,15 @@ import { parseArgs } from '../shared.js';
 export const order = 2;
 export const synopsis = '[file...]';
 export const summary = 'the same, with each error explained in full';
-export const usage = `Usage: portable-doc explain [file...] [--json]
+export const usage = `Usage: portable-doc explain [file...] [--json | --github]
 
 Like validate (a folder checks every .json file under it), with where each error is, what is wrong and the rule it breaks.
 Past 1,000 errors in a doc the rest are counted, not listed: "file: N more errors, not listed".
-  --json   print the results as JSON
+  --json     print the results as JSON
+  --github   print each error, explained, as a GitHub Actions annotation
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--github': 'github' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -36,4 +37,5 @@ broken.json: 2 errors
 Each error gets the block it sits in, the validator's message and the rule it
 breaks, from the "Refused when" column of \`CODES.md\`. \`--json\` adds
 \`explanation\` and \`refusedWhen\` to each error; the doc's text in them is
-escaped once, by JSON itself.`;
+escaped once, by JSON itself. \`--github\` puts each explanation in a GitHub
+Actions annotation, titled with its code, as \`validate --github\` does.`;

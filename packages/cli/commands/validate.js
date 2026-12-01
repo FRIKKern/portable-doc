@@ -9,18 +9,19 @@ import { shown } from '../words.js';
 export const order = 1;
 export const synopsis = '[file...] [--staged]';
 export const summary = 'check docs against the PortableDoc schema';
-export const usage = `Usage: portable-doc validate [file...] [--json]
-       portable-doc validate --staged [-- pathspec...] [--json]
+export const usage = `Usage: portable-doc validate [file...] [--json | --github]
+       portable-doc validate --staged [-- pathspec...] [--json | --github]
 
 A folder is checked whole: every .json file under it, dot folders and node_modules skipped.
 Prints one line per error: "file: code at /path: message".
 Past 1,000 errors in a doc the rest are counted, not listed: "file: N more errors, not listed".
   --json     print the results as JSON
+  --github   print each error as a GitHub Actions annotation: ::error file=<file>,title=<code>::<path>: <message>
   --staged   check the staged version of each added, copied, modified or renamed .json file,
              read from the git index; the files given are git pathspecs. Nothing staged: no output, exit 0.
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, or --staged outside a git checkout.`;
 
-const flags = { '--json': 'json', '--staged': 'staged' };
+const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged' };
 
 const git = (args) => spawnSync('git', args, { maxBuffer: 1 << 30 });
 
@@ -82,6 +83,18 @@ scripts, with \`more\` only when errors were left out. A file that cannot be
 loaded has \`error: { kind, message, line, column }\`: \`kind\` is \`"read"\` for
 a file that cannot be read or \`"json"\` for bad JSON, and \`line\` and \`column\`
 are there only for bad JSON whose place is known.
+
+\`--github\` prints each error as a GitHub Actions annotation, so a pull
+request shows it on the file. A file that cannot be loaded gets one annotation,
+with its line and column when known; a valid doc prints \`file: ok\`. In the
+message \`%\`, CR and LF are escaped, and in \`file\` and \`title\` also \`:\`
+and \`,\`, as GitHub's workflow commands ask. It cannot be given with \`--json\`.
+
+\`\`\`console
+$ npx portable-doc validate --github content/
+content/notes.json: ok
+::error file=content/broken.json,title=unknown_block_type::/blocks/1/type: "nope" is not a PortableDoc block type
+\`\`\`
 
 Exit codes, the same for \`explain\`:
 

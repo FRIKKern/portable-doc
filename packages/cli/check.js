@@ -32,11 +32,23 @@ export function jsonFiles(folder) {
   return found.sort();
 }
 
+// GitHub workflow command escapes: % CR LF in the message, and also : and , in a property.
+// Other control characters are then shown as \uXXXX, as in the terminal.
+const ghData = (s) => shown(String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'));
+const ghProp = (s) => ghData(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
+
+/** One GitHub Actions `::error` line (no newline): `props` is { file, title, line, col }, unset ones left out. */
+export function githubError(props, message) {
+  const set = Object.entries(props).filter(([, v]) => v !== undefined && v !== '');
+  return `::error ${set.map(([k, v]) => `${k}=${ghProp(v)}`).join(',')}::${ghData(message)}`;
+}
+
 /**
  * Check each file (stdin when none) and print the results. `command` is 'validate' or 'explain'.
  * `loaded`, when given, is the inputs already loaded ({ name, doc } or { name, failure }), and `files` is not read.
  */
 export async function check(command, files, opts, io, loaded) {
+  if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   const inputs = loaded ?? (files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-']);
   if (!loaded && inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!loaded && !files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -59,6 +71,18 @@ export async function check(command, files, opts, io, loaded) {
       return more ? { file, ok, errors: list, more } : { file, ok, errors: list };
     });
     io.stdout(jsonText({ ok: code === 0, files }));
+    return code;
+  }
+  if (opts.github) {
+    for (const r of results) {
+      if (r.failure) io.stdout(`${githubError({ file: r.file, title: r.failure.kind, line: r.failure.line, col: r.failure.column }, r.failure.message)}\n`);
+      else if (r.ok) io.stdout(`${r.file}: ok\n`);
+      else {
+        const lines = r.errors.map((e) => githubError({ file: r.file, title: e.code }, command === 'explain' ? explainError(e, r.doc, String).join('\n') : `${e.path || '(root)'}: ${e.message}`));
+        if (r.more) lines.push(githubError({ file: r.file }, `${r.more} more ${r.more === 1 ? 'error' : 'errors'}, not listed`));
+        io.stdout(lines.map((l) => `${l}\n`).join(''));
+      }
+    }
     return code;
   }
   for (const r of results) {
