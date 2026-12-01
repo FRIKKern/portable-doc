@@ -19,7 +19,7 @@ export const synopsis = '<a> <b>';
 export const summary = 'compare two docs block by block';
 export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown | --stat | --text] [--ignore-ids] [--color auto|always|never]
        portable-doc diff <file.json> --rev <ref> [--json | --markdown | --stat | --text] [--ignore-ids]
-       portable-doc diff <old-folder> <new-folder> [--json | --markdown] [--ignore-ids]
+       portable-doc diff <old-folder> <new-folder> [--json | --markdown | --stat] [--ignore-ids]
        portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>
 
 Compares two docs block by block. One line per block that differs:
@@ -31,13 +31,13 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
   --text            print a unified line diff of the two docs' plain text, as a reader sees it; prints
                     nothing when the text is the same; each side at most 20,000 lines
   --ignore-ids      match and compare blocks without their ids (nested blocks too), for a doc whose ids
-                    were regenerated; not with --stat or --git
+                    were regenerated; not with --git
   --rev <ref>       compare the one file with the same path at a git commit; not there: all added
   --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
                     and when a side cannot be read, is bad JSON, is nested deeper than 1,000 levels
                     or is not a doc, so git goes on to the next file
-Two folders: one line per .json doc added (+), removed (-) or changed (~, with its counts), by path.
+Two folders: one line per .json doc added (+), removed (-), moved (>, old → new) or changed (~), by path.
 Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, unknown ref, bad JSON,
 JSON nested deeper than 1,000 levels, or not a doc.`;
 
@@ -54,7 +54,7 @@ function parse(args) {
   if (opts.text && (opts.json || opts.markdown || opts.stat || opts.git)) throw new UsageError(`--text cannot go with ${opts.json ? '--json' : opts.markdown ? '--markdown' : opts.stat ? '--stat' : '--git'}`);
   if (opts.markdown && (opts.json || opts.git)) throw new UsageError(`--markdown cannot go with ${opts.json ? '--json' : '--git'}`);
   if (opts.stat && (opts.json || opts.markdown || opts.git)) throw new UsageError(`--stat cannot go with ${opts.json ? '--json' : opts.markdown ? '--markdown' : '--git'}`);
-  if (opts.ignoreIds && (opts.stat || opts.git)) throw new UsageError(`--ignore-ids cannot go with ${opts.stat ? '--stat' : '--git'}`);
+  if (opts.ignoreIds && opts.git) throw new UsageError('--ignore-ids cannot go with --git');
   if (!COLORS.includes(opts.color)) throw new UsageError(`--color must be auto, always or never, not "${shown(opts.color)}"`);
   if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== (opts.rev ? 1 : 2)) throw new UsageError(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : opts.rev ? 'give one file with --rev' : 'give two files');
   if (opts.rev && (opts.git || files[0] === '-')) throw new UsageError(opts.git ? '--rev cannot go with --git' : '--rev compares a file, not stdin');
@@ -269,8 +269,8 @@ key order or layout are the same.
 compare, nested blocks too, so a doc whose ids were regenerated (re-imported
 from Markdown, upgraded, saved by an editor) shows only its content changes.
 Blocks then match by content (rule 2 below) and print by position,
-\`paragraph at [2]\`. It goes with the plain listing, \`--json\` and
-\`--markdown\`, not with \`--stat\` or \`--git\` (exit 2).
+\`paragraph at [2]\`. It goes with the plain listing, \`--json\`,
+\`--markdown\` and \`--stat\`, not with \`--git\` (exit 2).
 
 How blocks are matched, so that a move never shows as a remove plus an add:
 
