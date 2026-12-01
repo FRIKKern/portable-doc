@@ -424,6 +424,9 @@ back and compares, never by a list of types.
 - A block whose neighbour changes how it reads, such as an emphasised
   paragraph right after a diagram, is fenced.
 - A fence reusing an earlier fence's id is lost, as import would keep it back.
+- A heading with an id is written as `## Install {#install}`, which import
+  reads back as its id. One whose id import would not take (a space or a brace
+  in it) is fenced; one reusing an earlier heading's or fence's id is lost.
 - A callout is written as a `> [!tone]` quote with each block of its body
   inside, decided the same way, so one that cannot be kept is listed under its
   own path (`/blocks/0/slots/body/1`); a callout that line cannot hold (a
