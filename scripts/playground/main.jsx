@@ -10,7 +10,7 @@ import { embedBlocks } from '../../packages/react/src/embed.ts';
 import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, lineColumn, parseJson, rangeOfPointer } from './parse.js';
-import { encodeShare } from './share.js';
+import { isExampleHash, shareHashOf } from './share.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
@@ -171,7 +171,7 @@ function App({ examples, initial }) {
     const parsed = parseJson(text);
     let hash;
     try {
-      hash = await encodeShare(parsed.ok ? JSON.stringify(parsed.value) : text);
+      hash = await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId));
     } catch (error) {
       return setStatus(`${error.message}.`);
     }
@@ -186,7 +186,8 @@ function App({ examples, initial }) {
     const long = url.length > LONG_LINK ? ' It is long; some apps cut links this long.' : '';
     const where = parsed.ok ? '' : parsed.error.line ? `line ${parsed.error.line}, column ${parsed.error.column}: ` : '';
     const broken = parsed.ok ? '' : ` The JSON does not parse (${where}${parsed.error.message}); the link opens it as typed.`;
-    setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${long}${broken}`);
+    const kind = isExampleHash(hash) ? ' It is an example link: it opens the example as it ships.' : '';
+    setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${kind}${long}${broken}`);
   };
   const copyHtml = async () => {
     if (!view.html) return setStatus('Nothing to copy: there is no rendered HTML yet.');
