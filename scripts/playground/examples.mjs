@@ -1,12 +1,28 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CODES } from '@portable-doc/validate';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const read = (...parts) => JSON.parse(fs.readFileSync(path.join(root, ...parts), 'utf8'));
 
-// The playground's example menu: two starter docs, then one doc per golden block
-// type holding that golden's input. The first entry is what the page opens on.
+// The id of the Mistakes example for a reason code; codes.html links to it as #example=<id>.
+export const mistakeExampleId = (code) => `code-${code}`;
+
+// One broken fixture per reason code: the first fixtures/broken/<code>-*.json by name, for
+// each code in CODES (mixed-three-codes.json names no code). [code, file name] pairs, by code.
+export function mistakeFixtures(names = fs.readdirSync(path.join(root, 'fixtures', 'broken'))) {
+  const first = new Map();
+  for (const name of names.filter((file) => /^[a-z_]+-.*\.json$/.test(file)).sort()) {
+    const code = name.slice(0, name.indexOf('-'));
+    if (CODES.includes(code) && !first.has(code)) first.set(code, name);
+  }
+  return [...first].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+// The playground's example menu: two starter docs, one doc per golden block type
+// holding that golden's input, then one broken doc per reason code that has a
+// fixture. The first entry is what the page opens on.
 export function playgroundExamples() {
   const starters = [
     { id: 'starter', group: 'Start here', label: 'A tour of the format', doc: read('scripts', 'playground', 'starter.json') },
@@ -16,5 +32,6 @@ export function playgroundExamples() {
     const golden = read('goldens', 'blocks', file);
     return { id: `block-${golden.type}`, group: 'Block types', label: golden.type, doc: { blocks: [golden.input] } };
   });
-  return [...starters, ...goldens];
+  const mistakes = mistakeFixtures().map(([code, name]) => ({ id: mistakeExampleId(code), group: 'Mistakes', label: code, doc: read('fixtures', 'broken', name).doc }));
+  return [...starters, ...goldens, ...mistakes];
 }
