@@ -448,7 +448,13 @@ Every heading, nested ones too (in a section, a callout's body, a tab), in
 document order, indented by its level, with the block path to edit it at and
 its id when set. `h1` to `h6` count as headings, and the text reads old
 field names as `render --format text` does. `--json` prints the same as a
-list of `{ level, text, path, id }`. A doc without headings prints
+list of `{ level, text, path, id }`.
+
+`--markdown` prints a table of contents to paste into a page: a nested list
+of links, `- [Install](#install)`, two spaces deeper per level below the top
+level present. Each anchor is the id `render --format html --heading-ids`
+gives the heading: its own `id`, else a slug of its text, `-2`, `-3` for
+repeats. A doc without headings prints
 `<file>: no headings` and exits 0; bad JSON exits 2.
 
 ## Tree

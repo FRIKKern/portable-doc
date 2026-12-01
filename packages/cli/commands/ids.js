@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import { toPlainText } from '@portable-doc/text';
+import { slug } from '../anchors.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { UsageError, isRenderable, load, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
@@ -38,12 +39,7 @@ function blocks(doc) {
   return out;
 }
 
-/** Letters and digits of any script, lowercased; every other run one dash, as rendered heading anchors read. */
-export const slug = (text) =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-+|-+$/g, '');
+export { slug };
 
 /** Put `id` on `b` right after its type, its other keys after in their order. */
 function setId(b, id) {
