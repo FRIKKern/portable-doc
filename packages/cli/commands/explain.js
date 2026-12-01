@@ -48,4 +48,4 @@ Actions annotation, titled with its code, as \`validate --github\` does.
 section per invalid doc with its errors as a numbered list, then a line counting
 the valid and invalid docs; with no errors it prints "Every doc is valid."
 \`--summary\` ends the run with the doc counts and the errors per code, as
-\`validate --summary\` does. \`--quiet\` and \`--max-errors N\` work as they do for \`validate\`.`;
+\`validate --summary\` does; after \`--markdown\` they come as a bulleted list. \`--quiet\` and \`--max-errors N\` work as they do for \`validate\`.`;

@@ -75,3 +75,17 @@ test('explain --markdown cannot go with --json or --github', async () => {
     assert.match(r.stderr, new RegExp(`--markdown cannot be used with ${other}`));
   }
 });
+
+test('explain --markdown --summary ends the report with the doc counts and the errors per code', async () => {
+  const r = await call(['explain', '--markdown', '--summary', mixed]);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, '');
+  const lines = r.stdout.trimEnd().split('\n');
+  assert.deepEqual(lines.slice(-5), [
+    '1 valid doc, 1 invalid doc.',
+    '',
+    '- 2 docs: 1 valid, 1 invalid, 0 unreadable',
+    '- duplicate_block_id 1 in 1 doc',
+    '- unknown_block_type 1 in 1 doc',
+  ]);
+});
