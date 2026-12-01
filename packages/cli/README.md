@@ -48,6 +48,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
+| [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh or fish |
 
 ## Validate
@@ -702,6 +703,22 @@ does. The `-o` folder is made when missing; a file already there stops the
 run before anything is written, unless `--force`. One line per written file.
 Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
 a file already there, or a file that cannot be written.
+
+## Merge
+
+```console
+$ npx portable-doc merge intro.json usage.json -o guide.json
+usage.json: /blocks/2/blocks/0: id intro -> intro-2
+```
+
+Joins chapters kept as separate docs into one: the blocks of each input, in
+order, under the first doc's title, `meta` and other keys. Concatenating by
+hand gives `duplicate_block_id`; here a block id (nested ones too) already
+used by an earlier block gets `-2`, `-3` and so on, and each rename is one
+line on stderr, so the merged doc validates when the inputs do. Without
+`-o` the doc goes to stdout; `-o` never overwrites one of the inputs.
+Exit 2 for a usage error, bad JSON, a file that is not a doc, or a file that
+cannot be written.
 
 ## Completion
 
