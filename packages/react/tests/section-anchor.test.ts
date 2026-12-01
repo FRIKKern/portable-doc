@@ -34,6 +34,18 @@ describe('section option by anchor or block path', () => {
     expect(render('#install', d)).toBe(renderPortableDocument(d.slice(0, 2)))
   })
 
+  it('counts a nested heading before it, as headingIds does', () => {
+    const callout = { type: 'callout', tone: 'info', content: [{ type: 'text', value: 'Note' }], slots: { body: [h('Setup')] } } as Block
+    const d = [callout, h('Setup'), p('top setup')]
+    const ids = [...renderPortableDocument(d, { headingIds: true }).matchAll(/<h[1-6] id="([^"]*)"/g)].map((m) => m[1])
+    expect(ids).toEqual(['setup', 'setup-2'])
+    const want = renderPortableDocument(d.slice(1))
+    expect(want).toContain('top setup')
+    expect(render('#setup-2', d)).toBe(want)
+    expect(render('setup-2', d)).toBe(want)
+    expect(render('#setup', d)).toBe('')
+  })
+
   it('renders nothing for a key that names no heading', () => {
     expect(render('nope')).toBe('')
     expect(render('/blocks/1')).toBe('')

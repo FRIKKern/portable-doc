@@ -4,11 +4,12 @@
 // The `section` option: one top-level heading and the blocks under it, cut as
 // the MCP section tool and `render --section` cut it, so a docs site can make a
 // page per section of one doc. The key names a heading by its `id` first, else by
-// its anchor (`install` or `#install`, as headingIds writes it), else by `/blocks/<n>`.
+// its anchor (`install` or `#install`, as headingIds writes it, counted over every heading of
+// the doc, nested ones too), else by `/blocks/<n>`.
 
-import { type Block, inlineText, str } from './inline'
+import { type Block, str } from './inline'
 import { namesOf, readItem } from '../../text/read-aliases.js'
-import { anchor } from '../../text/heading-anchors.js'
+import { headingAnchorBlocks } from './heading-anchors'
 
 const isHeading = (b: unknown): b is Block =>
   typeof b === 'object' &&
@@ -39,15 +40,15 @@ export function headingInline(b: Block): unknown {
   return text !== '' ? text : []
 }
 
-/** The top-level heading `key` names (its id, else its anchor counted over the top-level
- * headings, else /blocks/<n>) and each block after it up to the next heading of the same
+/** The top-level heading `key` names (its id, else the anchor headingIds writes on it, counted
+ * over every heading of the doc, else /blocks/<n>) and each block after it up to the next heading of the same
  * or a higher level; [] when no top-level heading has it. */
 export function sectionOf(blocks: Block[], key: string): Block[] {
   let from = blocks.findIndex((b) => isHeading(b) && b.id === key)
   if (from === -1) {
-    const seen = new Set<string>()
     const want = key.replace(/^#/, '')
-    from = blocks.findIndex((b) => isHeading(b) && anchor(seen, b.id, inlineText(headingInline(b))) === want)
+    const hit = headingAnchorBlocks(blocks).find(([b, a]) => a.id === want && blocks.includes(b))
+    if (hit) from = blocks.indexOf(hit[0])
   }
   const n = /^\/blocks\/(0|[1-9][0-9]*)$/.exec(key)
   if (from === -1 && n) from = Number(n[1])

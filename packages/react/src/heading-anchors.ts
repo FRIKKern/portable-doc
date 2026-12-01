@@ -49,11 +49,19 @@ export function headingAnchors(
   value: Block[] | PortableDocument | null | undefined,
   options: { idPrefix?: string } = {},
 ): HeadingAnchor[] {
-  const out: HeadingAnchor[] = []
+  return headingAnchorBlocks(value, options).map(([, a]) => a)
+}
+
+/** headingAnchors, each paired with the heading block it was written for; the section option finds a top-level one here. */
+export function headingAnchorBlocks(
+  value: Block[] | PortableDocument | null | undefined,
+  options: { idPrefix?: string } = {},
+): [Block, HeadingAnchor][] {
+  const out: [Block, HeadingAnchor][] = []
   const seen = new Set<string>()
   const record: CoreBlockRenderer = (b, ctx, renderDefault) => {
     const text = inlineText(headingInline(b))
-    out.push({ level: levelOf(b), text, id: anchorOf(b, text, seen, ctx.headingIdPrefix) })
+    out.push([b, { level: levelOf(b), text, id: anchorOf(b, text, seen, ctx.headingIdPrefix) }])
     return renderDefault()
   }
   const blockOverrides = { heading: record, h1: record, h2: record, h3: record }
