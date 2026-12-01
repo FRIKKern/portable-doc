@@ -22,6 +22,9 @@ test('relink --map moves every pair in one run, names an unused pair, and refuse
     const [one, two, map] = [path.join(dir, 'one.json'), path.join(dir, 'two.json'), path.join(dir, 'moves.txt')];
     fs.writeFileSync(one, JSON.stringify(first));
     fs.writeFileSync(two, JSON.stringify(second));
+    // The new addresses are there, b2's #x too, so stderr names only the unused pairs.
+    fs.writeFileSync(path.join(dir, 'a2.json'), JSON.stringify({ blocks: [] }));
+    fs.writeFileSync(path.join(dir, 'b2.json'), JSON.stringify({ blocks: [{ type: 'paragraph', id: 'x', content: [] }] }));
     // ./a.json -> ./a2.json comes first, so the a2 -> a3 pair after it never moves an address twice.
     fs.writeFileSync(map, '# old new\n./a.json ./a2.json\n\n./b.json\t./b2.json\n./a2.json ./a3.json\n./gone.json ./here.json\n');
 

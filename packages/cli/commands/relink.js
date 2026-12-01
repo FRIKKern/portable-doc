@@ -2,6 +2,7 @@
 // `portable-doc relink`: rewrite one address to another across docs, for a page or image that moved.
 
 import fs from 'node:fs';
+import { notThere } from '../address-there.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { readPairs } from '../relink-map.js';
@@ -25,8 +26,11 @@ A folder stands for every .json file under it.
   --map <file>  move many addresses in one run: one old and new pair per line, separated by
             spaces or a tab (blank and # lines skipped); each address takes the first pair that
             matches, and a pair that moved nothing is named on stderr
+A new address that is relative and not there from the doc's folder, or whose #name is not in the doc
+it names, is named on stderr before that doc's places, with the nearest one there when it is close.
   --json    print a JSON list of { file, path, from, to } for each place, with --write of
-            { file, relinked } for each file rewritten, then { errors: [{ file, message }] }
+            { file, relinked } for each file rewritten, then { warnings: [{ file, to, near }] }
+            for each new address not there, then { errors: [{ file, message }] }
             when a file could not be read or was left as it is
 Exit: 0 nothing to relink (with --write: rewritten), 1 without --write: some address to relink,
 2 usage error, unreadable file, bad JSON, or a file that cannot be written.`;
@@ -83,6 +87,7 @@ export async function run(args, io) {
   let found = 0;
   const rows = [];
   const errors = [];
+  const warnings = [];
   const fail = (file, message, text = message) => {
     if (opts.json) errors.push({ file, message });
     else io.stderr(`${file}: ${text}\n`);
@@ -100,6 +105,11 @@ export async function run(args, io) {
       .filter((a) => a.to !== null);
     if (!places.length) continue;
     found += places.length;
+    const missing = Array.from(new Set(places.map((a) => a.to)), (to) => ({ file: input.name, to, there: notThere(file, to) })).filter((w) => w.there);
+    for (const w of missing) {
+      if (opts.json) warnings.push({ file: w.file, to: w.to, near: w.there.near });
+      else io.stderr(`${w.file}: ${shown(w.to)} is not there${w.there.near === null ? '' : ` (did you mean ${shown(w.there.near)}?)`}\n`);
+    }
     if (!opts.write && opts.json) {
       for (const a of places) rows.push({ file: input.name, path: a.path, from: a.href, to: a.to });
       continue;
@@ -126,6 +136,7 @@ export async function run(args, io) {
   }
   if (opts.map) for (const [i, p] of pairs.entries()) if (!hits[i]) io.stderr(`${shown(opts.map)}:${p.line}: nothing links ${opts.prefix ? 'under' : 'to'} ${shown(p.from)}\n`);
   if (opts.json) {
+    if (warnings.length) rows.push({ warnings });
     if (errors.length) rows.push({ errors });
     io.stdout(jsonText(rows));
   } else if (!found && code === 0) io.stdout(opts.map ? `no address matches a pair in ${shown(opts.map)}\n` : `no address ${opts.prefix ? 'starts with' : 'is'} ${shown(pairs[0].from)}\n`);
@@ -192,4 +203,13 @@ Each address takes the first pair that matches, so an address a pair moved
 is not moved again by a later one. With \`--prefix\` every pair is a prefix
 pair. A pair that moved nothing is named on stderr; a line with one word or
 three is a usage error naming its line. The output, \`--json\` rows and exit
-codes are the same as for one pair.`;
+codes are the same as for one pair.
+
+A typo in the new address would break every link at once, so before a
+doc's places \`relink\` names on stderr each new address that is relative
+and not there from that doc's folder, or whose \`#name\` is not in the doc
+it names, as \`links --check\` looks them up, with the nearest one when it
+is close: \`content/notes.json: ./harbour/tide.json is not there (did you
+mean ./harbour/tides.json?)\`. URLs and \`/paths\` are not looked up. With
+\`--json\` they are one more entry, \`{ warnings: [{ file, to, near }] }\`,
+\`near\` null when nothing is close. The exit codes stay the same.`;
