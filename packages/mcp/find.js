@@ -7,6 +7,32 @@ export const SNIPPET = 80;
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
+const SINGLE = /[\u2018\u2019\u201A\u201B\u2032\u02BC]/u;
+const DOUBLE = /[\u201C-\u201F\u2033]/u;
+const DASH = /[\u2010-\u2015\u2212]/u;
+const MARK = /\p{M}/gu;
+
+/**
+ * `text` folded for matching: accents dropped (NFD, combining marks removed), curly quotes and
+ * apostrophes straight, dashes as -. `from[i]` and `to[i]` are where the character that gave
+ * folded unit i starts and ends in `text`, so a hit in `folded` maps back to the original.
+ */
+export function fold(text) {
+  let folded = '';
+  const from = [];
+  const to = [];
+  for (let i = 0; i < text.length; ) {
+    const ch = String.fromCodePoint(text.codePointAt(i));
+    const out = SINGLE.test(ch) ? "'" : DOUBLE.test(ch) ? '"' : DASH.test(ch) ? '-' : ch.normalize('NFD').replace(MARK, '');
+    for (let k = 0; k < out.length; k++) {
+      from.push(i);
+      to.push(i + ch.length);
+    }
+    folded += out;
+    i += ch.length;
+  }
+  return { folded, from, to };
+}
 
 /** At most SNIPPET graphemes of `text` around the hit at `at`, `length` UTF-16 units long; an emoji is never cut. */
 function snippetOf(text, at, length) {
@@ -21,22 +47,27 @@ function snippetOf(text, at, length) {
 }
 
 /**
- * Every block under `blocks` whose plain text holds `words` (case-insensitive, runs of whitespace as one space),
+ * Every block under `blocks` whose plain text holds `words` (case-insensitive, runs of whitespace as one space,
+ * both folded: accents, curly quotes and dashes read as plain ones; the snippet keeps the block's own text),
  * in document order, a block holding others before them: { matches: [{ id, type, path, snippet }], more? },
  * at most MAX_MATCHES, more counting the rest. `words` must hold more than whitespace.
  */
 export function find(blocks, words) {
-  const escaped = oneLine(words).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const needle = fold(oneLine(words)).folded;
+  if (!needle) return { matches: [] };
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(escaped, 'iu');
   const matches = [];
   let more = 0;
   eachBlock(blocks, (b, path) => {
     const text = oneLine(toPlainText([b]));
-    const hit = pattern.exec(text);
+    const { folded, from, to } = fold(text);
+    const hit = pattern.exec(folded);
     if (!hit) return;
     if (matches.length === MAX_MATCHES) return void more++;
     const id = typeof b.id === 'string' && b.id !== '' ? b.id : null;
-    matches.push({ id, type: b.type, path, snippet: snippetOf(text, hit.index, hit[0].length) });
+    const at = from[hit.index];
+    matches.push({ id, type: b.type, path, snippet: snippetOf(text, at, to[hit.index + hit[0].length - 1] - at) });
   });
   return more ? { matches, more } : { matches };
 }
