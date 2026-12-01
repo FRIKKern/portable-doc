@@ -302,6 +302,12 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   A reload keeps the view.
 - A doc with bad JSON or validation errors shows its problems, in the words
   `explain` uses, above the last version that rendered.
+- A Markdown file (`portable-doc preview notes.md`, or `.markdown`) is
+  imported as `import` does on every save and served as that doc. What the
+  import kept or changed (a fence kept as code, nesting kept as text, front
+  matter kept in the blocks) is listed above the page, one `file:line: code at path:
+  fix` line per notice, in the box problems use. A folder lists only its
+  `.json` docs.
 - The server listens on 127.0.0.1 only, on port 4317, or on any free port
   when that one is taken. `--port 0` always picks a free one. It answers GET
   and HEAD for `/` (also with `?view=markdown` or `?view=text`),

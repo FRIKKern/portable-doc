@@ -2,7 +2,8 @@
 // `portable-doc preview`: serve a doc and reload it as the file changes. The
 // server is in ../preview.js, loaded only when this command runs.
 
-import { UsageError, load, parseArgs, renderHtml } from '../shared.js';
+import { UsageError, load, parseArgs, read, renderHtml } from '../shared.js';
+import { convert, noticeLine } from './import.js';
 
 export const order = 5;
 export const synopsis = '<file or folder>';
@@ -11,6 +12,7 @@ export const usage = `Usage: portable-doc preview <file or folder> [--port N] [-
 
 Serves the doc, rendered as render --format html does, on 127.0.0.1 and reloads the page when
 the file changes. A broken doc shows explain's words above the last version that rendered.
+A .md or .markdown file is imported as import does on each save, its notices shown above the page.
 Given a folder, the page lists its .json docs, ok or with their error count, each opening its own preview.
   --port <n>   the port (default 4317, or any free one when that is taken; 0 picks one)
   --open       open the page in the system browser
@@ -19,10 +21,19 @@ Exit: 0 stopped, 130 in a shell when a second Ctrl-C cuts the stop short, 2 usag
 
 const flags = { '--port': 'port=', '--open': 'open' };
 
+/** Load a doc file, or import a .md or .markdown one: { name, doc, notices } with each notice as import prints it. */
+export async function loadPreview(file, io) {
+  if (!/\.(?:md|markdown)$/.test(file)) return load(file, io);
+  const input = await read(file, io);
+  if (input.failure) return input;
+  const { doc, notices } = convert(input.text);
+  return { name: input.name, doc, notices: notices.map((n) => noticeLine(input.name, n).trimEnd()) };
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const { preview } = await import('../preview.js');
-  return preview(files, opts, io, { load, renderHtml, UsageError });
+  return preview(files, opts, io, { load: loadPreview, renderHtml, UsageError });
 }
 
 export const readme = `## Preview
@@ -44,6 +55,12 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   A reload keeps the view.
 - A doc with bad JSON or validation errors shows its problems, in the words
   \`explain\` uses, above the last version that rendered.
+- A Markdown file (\`portable-doc preview notes.md\`, or \`.markdown\`) is
+  imported as \`import\` does on every save and served as that doc. What the
+  import kept or changed (a fence kept as code, nesting kept as text, front
+  matter kept in the blocks) is listed above the page, one \`file:line: code at path:
+  fix\` line per notice, in the box problems use. A folder lists only its
+  \`.json\` docs.
 - The server listens on 127.0.0.1 only, on port 4317, or on any free port
   when that one is taken. \`--port 0\` always picks a free one. It answers GET
   and HEAD for \`/\` (also with \`?view=markdown\` or \`?view=text\`),
