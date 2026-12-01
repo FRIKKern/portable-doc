@@ -28,7 +28,7 @@ test('llms.txt is an llms.txt index: a title, a summary, then one relative link 
 test('llms-full.txt is SPEC.md, then CODES.md with its table', () => {
   const spec = read('SPEC.md');
   const codes = read('packages/validate/CODES.md');
-  const full = llmsFull({ spec, codes });
+  const full = llmsFull({ spec, codes, cli: '', mcp: '' });
   const specHeading = spec.split('\n').find((line) => line.startsWith('# '));
   const table = codes.split('\n').find((line) => line.startsWith('| Code |'));
   assert.ok(specHeading && table);
