@@ -1,0 +1,8 @@
+{
+  "title": "Search without a server",
+  "meta": { "date": "2026-11-05" },
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Search without a server" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "A static site can now search its own pages. The build writes one record per heading section, each with the anchor the rendered page gives that heading, so a result links straight to the place it found the words. Nothing runs on a server: the page loads the index once and searches it as you type." }] }
+  ]
+}

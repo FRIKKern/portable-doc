@@ -1,0 +1,10 @@
+{
+  "title": "Docs as slides",
+  "meta": { "date": "2026-12-01" },
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Docs as slides" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Each top-level section of a doc can now be one slide of a deck that works offline." }] },
+    { "type": "heading", "level": 2, "text": "Keys" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Arrow keys and space move between slides." }] }
+  ]
+}
