@@ -17,13 +17,14 @@ import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
 import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
+import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
 import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
 
 const explain = explainWith(readCodes(codesMarkdown));
-const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() } };
+const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
 const LONG_LINK = 8000;
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = MAC ? 'Cmd' : 'Ctrl';
@@ -311,11 +312,15 @@ function App({ examples, initial }) {
     selectIn(area, at, at);
   };
   // Links in the render open in a new tab, a `#doc=` link too, so a doc cannot swap
-  // out the editor. Only plain in-page anchors stay here.
+  // out the editor. A plain `#name` scrolls the render to its heading; the URL stays put.
   const openLinksElsewhere = (event) => {
     const anchor = event.target.closest?.('a[href]');
     const href = anchor?.getAttribute('href');
-    if (!anchor || (href.startsWith('#') && !href.startsWith('#doc='))) return;
+    const id = anchor ? targetIdOf(href) : null;
+    const heading = id ? document.getElementById(id) : null;
+    if (id) event.preventDefault();
+    if (heading && event.currentTarget.contains(heading)) heading.scrollIntoView({ block: 'start' });
+    if (id || !anchor || (href.startsWith('#') && !href.startsWith('#doc='))) return;
     event.preventDefault();
     window.open(anchor.href, '_blank', 'noopener');
   };
