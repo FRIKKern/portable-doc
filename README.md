@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 264 changes · render takes --links inline|reference|notes, --images alt|none and --front-matter for Markdown and text ([#589](https://github.com/FRIKKern/portable-doc/pull/589))
+- **Today** · 267 changes · The MCP server offers an edit_section prompt that rewrites one section of a doc by its anchor and shows the change ([#591](https://github.com/FRIKKern/portable-doc/pull/591))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
