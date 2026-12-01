@@ -32,12 +32,20 @@ export function refusedWhen(code) {
 export const shown = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-/** `s` cut to `max` UTF-16 units plus `…`, backing off one unit rather than
- * splitting a surrogate pair, so the cut never leaves half an emoji. */
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/** `s` as its graphemes, so a cut between two never splits a flag, a family emoji or an accented letter. */
+export const graphemesOf = (s) => Array.from(segmenter.segment(s), (g) => g.segment);
+
+/** `s` cut to at most `max` UTF-16 units plus `…`, at the last whole grapheme
+ * that fits, so a flag or a family emoji at the edge is kept whole or left out. */
 export function clip(s, max = 60) {
   if (s.length <= max) return s;
-  const split = /[\ud800-\udbff]/.test(s[max - 1]) && /[\udc00-\udfff]/.test(s[max]);
-  return `${s.slice(0, split ? max - 1 : max)}…`;
+  let out = '';
+  for (const { segment } of segmenter.segment(s)) {
+    if (out.length + segment.length > max) break;
+    out += segment;
+  }
+  return `${out}…`;
 }
 
 /** The innermost typed block on a JSON pointer, in words (`the heading block
