@@ -735,6 +735,17 @@ name is a usage error that lists the rules. `--json` prints a list of
 `--json` prints a list of `{ file, problems }`. Exit 1 when any doc has a
 problem, 0 when none; an unreadable file or bad JSON exits 2.
 
+`--fix` first repairs what needs no words from a person: a heading that
+jumps becomes the level after the one before it (h2 then h4 gives h3), and
+the headings under it move up as much, until one at or above its old level;
+an empty paragraph is removed, nested ones too. Each fix is named on stderr,
+`notes.json: fixed heading-jump at /blocks/3: h4 -> h3`. The fixed doc is
+printed (the problems left then go to stderr), written with `-o file`, or
+with `--write` each file that had a fix is rewritten. Then the fixed doc is
+linted, so the exit says what is left: alt text and link words need a
+person. `--ignore` leaves a rule unfixed too. A doc whose repeated key or
+inexact number a rewrite would change is left as it is and exits 2.
+
 ## Upgrade
 
 ```console
