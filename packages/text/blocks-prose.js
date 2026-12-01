@@ -166,6 +166,10 @@ function image(b, ctx) {
   if (src === '') return '';
   const url = safeUrl(src);
   const alt = ctx.text(str(b.alt), { oneLine: true });
+  // images 'alt': the words alone, for a prompt or a text email; 'none': nothing.
+  const images = ctx.options?.images;
+  if (images === 'none') return '';
+  if (images === 'alt') return ctx.md ? ctx.start(alt) : alt;
   if (ctx.md) return url === null ? ctx.start(alt) : `![${alt}](${ctx.url(url)})`;
   // Like a link, an address already shown as the alt is not written twice.
   return [alt ? `Image: ${alt}` : 'Image', url && url !== alt && `(${url})`].filter(Boolean).join(' ');

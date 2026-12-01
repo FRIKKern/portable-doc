@@ -156,6 +156,14 @@ function headingIdsOf(options) {
   return v === true;
 }
 
+/** The `images` option: absent or 'inline' (the default), 'alt' or 'none', else a TypeError. */
+function imagesOf(options, name) {
+  const v = isMap(options) ? options.images : undefined;
+  if (v === undefined) return 'inline';
+  if (v !== 'inline' && v !== 'alt' && v !== 'none') throw new TypeError(`${name}: images must be 'inline', 'alt' or 'none'`);
+  return v;
+}
+
 function render(doc, md, options, width = 0, references = false) {
   const blocks = blocksOf(doc);
   // Each heading anchor written so far (toMarkdown's headingIds), so a repeat takes -2, -3.
@@ -188,12 +196,15 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
  * code are never wrapped; round-trip mode refuses a width.
  * With `{ headingIds: true }` each heading line ends in {#anchor}, the id the React renderer's
  * headingIds gives it, for Hugo, Pandoc and kramdown; round-trip mode refuses it.
+ * With `{ images: 'alt' }` each image is its alt text alone, with no address; 'none' leaves it out
+ * (a figure keeps its caption). 'inline' is the default; round-trip mode refuses the others.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
   const references = referenceLinksOf(options);
   const width = widthOf(options, 'toMarkdown');
   const ids = headingIdsOf(options);
+  const images = imagesOf(options, 'toMarkdown');
   if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options, width, references);
   // Deeper headings would not read back as the same levels.
   if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');
@@ -203,6 +214,8 @@ export const toMarkdown = (doc, options) => {
   if (width) throw new TypeError('toMarkdown: round-trip mode cannot take a width');
   // Import would read {#anchor} as part of the heading's text.
   if (ids) throw new TypeError('toMarkdown: round-trip mode cannot take headingIds');
+  // An image written as its alt, or not at all, would not read back as the image.
+  if (images !== 'inline') throw new TypeError(`toMarkdown: round-trip mode cannot take images: '${images}'`);
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
@@ -213,8 +226,9 @@ export const toMarkdown = (doc, options) => {
  * paragraphs, list items, quotes and callouts wrap at that many terminal cells. With
  * `{ links: 'notes' }` each link is written "text [n]", and "[n] address" under the text, one
  * number per address, as plain-text email does; 'inline' is the default, Markdown's 'reference'
- * is ignored, and any other value is a TypeError. */
-export const toPlainText = (doc, options) => render(doc, false, options, widthOf(options, 'toPlainText'), linkNotesOf(options));
+ * is ignored, and any other value is a TypeError. `{ images: 'alt' }` writes each image as its alt
+ * alone, 'none' leaves it out, as toMarkdown's do. */
+export const toPlainText = (doc, options) => (imagesOf(options, 'toPlainText'), render(doc, false, options, widthOf(options, 'toPlainText'), linkNotesOf(options)));
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 // A word counts when it holds a letter, a digit or a picture, so a lone "-", "§" or "—" is not one.
