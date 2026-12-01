@@ -51,3 +51,17 @@ test('firstDiff cuts each line to 80 characters and is null for equal text', () 
   assert.deepEqual([d.line, d.have.length, d.have.endsWith('…'), d.want], [1, 80, true, '{']);
   assert.equal(firstDiff(laid, laid), null);
 });
+
+test('format --check escapes a bidi override or line separator in the line it shows', async () => {
+  const file = write('bidi.json', '{"title":"left\u202eright\u2028end","blocks":[]}\n');
+  const r = await call(['format', '--check', file]);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, `${file}: not formatted\n  line 1: has {"title":"left\\u202eright\\u2028end","blocks":[]}, want {\n`);
+  assert.doesNotMatch(r.stdout, /[\u202e\u2028]/);
+});
+
+test('firstDiff cuts a long line on whole characters, never between the halves of an emoji', () => {
+  const d = firstDiff(`${'x'.repeat(78)}😀 and more\n`, '{\n');
+  assert.equal(d.have, `${'x'.repeat(78)}😀…`);
+  assert.doesNotMatch(d.have, /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
+});

@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // The first line where a file and its laid-out text differ, for `format --check` to name.
 
+import { shown } from './words.js';
+
 const WIDTH = 80;
 
-/** One line as shown: carriage returns and a byte order mark spelled out, a missing final newline said, cut to 80 characters. */
+/** One line as shown: cut to 80 characters (whole code points, so an emoji is never split), then carriage returns and a
+ * byte order mark spelled out, bidi controls and line separators escaped as every CLI line does (tabs kept), a missing
+ * final newline said. */
 function shownLine(line) {
   if (line === undefined) return '(end of file)';
   const ends = line.endsWith('\n');
-  const text = (ends ? line.slice(0, -1) : line).replace(/\r/g, '\\r').replace(/﻿/g, '\\uFEFF');
-  const cut = text.length > WIDTH ? `${text.slice(0, WIDTH - 1)}…` : text;
-  return ends ? cut : `${cut} (no final newline)`;
+  const text = ends ? line.slice(0, -1) : line;
+  const chars = [...text];
+  const cut = chars.length > WIDTH ? `${chars.slice(0, WIDTH - 1).join('')}…` : text;
+  const safe = cut.replace(/\r/g, '\\r').replace(/\uFEFF/g, '\\uFEFF').split('\t').map(shown).join('\t');
+  return ends ? safe : `${safe} (no final newline)`;
 }
 
 /** { line, have, want } for the first line (1-based) where a and b differ, each line kept with its newline; null when they are equal. */
