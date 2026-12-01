@@ -13,6 +13,7 @@ Tools:
   diff             compare two docs block by block
   blocks           list the block types, or describe one
   import_markdown  turn Markdown into a doc, with notices
+  section          one heading and its blocks, for a doc too big for one reply
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)

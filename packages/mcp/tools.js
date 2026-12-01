@@ -9,6 +9,7 @@ import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
+import { section } from './section.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -126,6 +127,19 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'section',
+    annotations: LOCAL,
+    description:
+      'One section of a PortableDoc: a top-level heading and every block after it, up to the next top-level heading of the same or a higher level (h1 is highest; h1 to h6 count by their level). ' +
+      'Gives { blocks, from, to }: from and to are the top-level indexes of its first and last block. Read a doc too big for one reply a section at a time.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC, id: { type: 'string', description: "A top-level heading's id, or a JSON pointer to one, such as /blocks/3" } },
+      required: ['doc', 'id'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -240,6 +254,15 @@ export function handlers(config) {
       if (typeof args.markdown !== 'string') throw bad('markdown must be a string');
       const { blocks, notices } = readMarkdown(args.markdown);
       return result({ doc: { blocks }, notices }, false, 'import_markdown');
+    },
+    section(args, size) {
+      checkDoc(args.doc, size);
+      if (typeof args.id !== 'string' || args.id === '') throw bad("id must be a heading's id or a JSON pointer such as /blocks/3");
+      const found = section(asDoc(args.doc).blocks, args.id);
+      const named = `id ${JSON.stringify(clip(args.id))}`;
+      if (found.from < 0) throw bad(`${named} names no top-level block; pass a top-level heading's id or /blocks/<n>`);
+      if (!found.blocks) throw bad(`${named} is block ${found.from}, ${typeof found.type === 'string' ? `type ${JSON.stringify(clip(found.type))}` : 'not a typed block'}, not a heading`);
+      return result({ blocks: found.blocks, from: found.from, to: found.to }, false, 'section');
     },
   };
 }
