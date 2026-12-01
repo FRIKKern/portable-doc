@@ -16,21 +16,27 @@ export const isFolder = (file) => {
   }
 };
 
-/** Every .json file under `folder`, sorted; dot folders, node_modules and symlinked folders are skipped. */
-export function jsonFiles(folder) {
+/**
+ * Every file under `folder` whose name ends in one of `endings`, sorted; dot folders, node_modules
+ * and symlinked folders are skipped. None found is a usage error naming `what`.
+ */
+export function filesUnder(folder, endings, what) {
   const found = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const at = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(at);
-      } else if (e.name.endsWith('.json') && (e.isFile() || (e.isSymbolicLink() && !isFolder(at)))) found.push(at);
+      } else if (endings.some((end) => e.name.endsWith(end)) && (e.isFile() || (e.isSymbolicLink() && !isFolder(at)))) found.push(at);
     }
   };
   walk(folder);
-  if (!found.length) throw new UsageError(`no .json file in ${shown(folder)}`);
+  if (!found.length) throw new UsageError(`no ${what} file in ${shown(folder)}`);
   return found.sort();
 }
+
+/** Every .json file under `folder`, sorted, as filesUnder walks. */
+export const jsonFiles = (folder) => filesUnder(folder, ['.json'], '.json');
 
 // GitHub workflow command escapes: % CR LF in the message, and also : and , in a property.
 // Other control characters are then shown as \uXXXX, as in the terminal.
