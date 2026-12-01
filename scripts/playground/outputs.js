@@ -4,8 +4,12 @@ import { readMarkdown, toMarkdown, toPlainText } from '@portable-doc/text';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
 
-/** The doc as Markdown and as plain text, as @portable-doc/text writes them. */
-export const outputsOf = (doc) => ({ markdown: toMarkdown(doc), text: toPlainText(doc) });
+/**
+ * The doc as Markdown and as plain text, as @portable-doc/text writes them, and `roundTrip`:
+ * { markdown, lost }, Markdown that import reads back as the same blocks and each block it
+ * could not keep ({ path, id, type, reason }).
+ */
+export const outputsOf = (doc) => ({ markdown: toMarkdown(doc), text: toPlainText(doc), roundTrip: toMarkdown(doc, { mode: 'round-trip' }) });
 
 /**
  * Markdown as a new doc for the editor, how many blocks it has, and readMarkdown's notices
