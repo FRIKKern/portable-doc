@@ -12,9 +12,9 @@ import { listTypes } from './types.js';
 export const order = 7.6;
 export const synopsis = '<words> [file...]';
 export const summary = 'list the blocks whose text holds the words, with file and block path';
-export const usage = `Usage: portable-doc find <words> [file...] [--type <type>] [--json]
-       portable-doc find --type <type> [words] [file...] [--json]
-       portable-doc find --regex <pattern> [file...] [--type <type>] [--json]
+export const usage = `Usage: portable-doc find <words> [file...] [--type <type>] [--files] [--json]
+       portable-doc find --type <type> [words] [file...] [--files] [--json]
+       portable-doc find --regex <pattern> [file...] [--type <type>] [--files] [--json]
 
 Each block, nested ones too, whose plain text holds the words: case does not count and
 runs of spaces and line breaks count as one space. Quote words that hold a space.
@@ -26,10 +26,13 @@ A folder stands for every .json file under it.
   --regex  match a JavaScript regular expression (u and i flags) instead of the words; every
            argument is then a file or folder. A pattern that does not compile, or that can
            match empty text, is a usage error
-  --json   print the blocks as a JSON list of { file, path, type, snippet }
+  --files  one line per file that has a match instead: the file, a tab and its count of
+           blocks, in file-name order
+  --json   print the blocks as a JSON list of { file, path, type, snippet }; with --files,
+           a list of { file, blocks }
 Exit: 0 found, 1 nothing found, 2 usage error (an unknown type names the closest), unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--type': 'type=', '--regex': 'regex=' };
+const flags = { '--json': 'json', '--type': 'type=', '--regex': 'regex=', '--files': 'files' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const AROUND = 30; // characters of context on each side of the words
@@ -84,6 +87,16 @@ export function find(blocks, words, { type, regex } = {}) {
 const isPath = (arg) => arg === '-' || fs.existsSync(arg);
 
 const line = (r) => `${r.file}  ${shown(r.path)}  ${shown(r.type)}  ${shown(r.snippet)}\n`;
+const fileLine = (r) => `${r.file}\t${r.blocks} ${r.blocks === 1 ? 'block' : 'blocks'}\n`;
+
+/** One { file, blocks } per file among `rows`, with its count of rows, in file-name order. */
+function byFile(rows) {
+  const counts = new Map();
+  for (const r of rows) counts.set(r.file, (counts.get(r.file) ?? 0) + 1);
+  const out = [];
+  for (const [file, blocks] of counts) out.push({ file, blocks });
+  return out.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+}
 
 export async function run(args, io) {
   const { files: all, opts } = parseArgs(flags, args);
@@ -116,7 +129,8 @@ export async function run(args, io) {
     const doc = input.doc;
     for (const r of find(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [], words, { type: opts.type, regex: opts.regex })) rows.push({ file: input.name, ...r });
   }
-  io.stdout(opts.json ? jsonText(rows) : rows.map(line).join(''));
+  const shownRows = opts.files ? byFile(rows) : rows;
+  io.stdout(opts.json ? jsonText(shownRows) : shownRows.map(opts.files ? fileLine : line).join(''));
   return failed ? 2 : rows.length ? 0 : 1;
 }
 
@@ -140,5 +154,10 @@ names the closest one. \`find --regex 'TODO|FIXME' docs\` matches a JavaScript
 regular expression (\`u\` and \`i\` flags) instead of the words, such as
 \`\\d{3}-\\d{4}\` for a phone number; every argument is then a file or folder.
 A pattern that does not compile, or that can match empty text, exits 2.
-\`--json\` prints a list of \`{ file, path, type, snippet }\`. Exit 0 when a
+\`--files\` prints each file that has a match once instead, with a tab and
+its count of blocks, such as \`2 blocks\`, in file-name order, so
+\`find --files TODO docs | cut -f1\` lists the docs to open; it works with
+\`--type\` and \`--regex\` too.
+\`--json\` prints a list of \`{ file, path, type, snippet }\`, or of
+\`{ file, blocks }\` with \`--files\`. Exit 0 when a
 block holds the words, 1 when none does, 2 for an unreadable file or bad JSON.`;
