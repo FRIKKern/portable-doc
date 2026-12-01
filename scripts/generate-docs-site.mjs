@@ -25,14 +25,16 @@ const escapeHtml = (value) => String(value)
 const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const repoFileUrl = 'https://github.com/FRIKKern/portable-doc/blob/main/';
 
-// SPEC.md as HTML, raw HTML off; a repo-relative link points at that file on GitHub, since the site holds no copy of it.
+// SPEC.md (or a package README) as HTML, raw HTML off; a relative link points at that file on GitHub, since the
+// site holds no copy of it, resolved against `folder`, the Markdown file's own folder in the repo ('' for the root).
 // Headings sit one level down, so the page's own h1 stays the only one.
-export function renderSpec(markdown) {
+export function renderSpec(markdown, folder = '') {
+  const base = new URL(folder ? `${folder.replace(/\/+$/, '')}/` : '', repoFileUrl);
   const md = new MarkdownIt({ html: false });
   const linkOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const href = tokens[idx].attrGet('href') ?? '';
-    if (href && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(href)) tokens[idx].attrSet('href', new URL(href, repoFileUrl).href);
+    if (href && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(href)) tokens[idx].attrSet('href', new URL(href, base).href);
     return linkOpen(tokens, idx, options, env, self);
   };
   for (const rule of ['heading_open', 'heading_close']) {
@@ -99,7 +101,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 </style>
 </head>
 <body>
-  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav></header>
+  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav></header>
   <main>${body}</main>
 </body>
 </html>\n`;
@@ -351,6 +353,12 @@ export function generateDocsSite(output = defaultOutput) {
     fs.writeFileSync(path.join(staging, 'index.html'), page('Docs', stamp, indexBody));
     const spec = renderSpec(fs.readFileSync(path.join(root, 'SPEC.md'), 'utf8'));
     fs.writeFileSync(path.join(staging, 'spec.html'), page('Specification', stamp, `<h1>PortableDoc specification</h1><p class="stamp">Pack stamp <code>${stamp}</code></p><article class="spec">${spec}</article>`));
+    const readmes = [['cli', 'Command line', 'packages/cli'], ['mcp', 'MCP server', 'packages/mcp']].map(([name, title, folder]) => {
+      const file = `${folder}/README.md`;
+      const html = renderSpec(fs.readFileSync(path.join(root, file), 'utf8'), folder);
+      fs.writeFileSync(path.join(staging, `${name}.html`), page(title, stamp, `<h1>${escapeHtml(title)}</h1><article class="spec">${html}</article>`));
+      return { page: `${name}.html`, file, sha256: sha256(path.join(root, file)) };
+    });
     const codesFile = path.join(root, 'packages', 'validate', 'CODES.md');
     fs.writeFileSync(path.join(staging, 'codes.html'), page('Reason codes', stamp, codesBody(fs.readFileSync(codesFile, 'utf8'), CODES, brokenFixtures())));
     const buildManifest = {
@@ -362,6 +370,7 @@ export function generateDocsSite(output = defaultOutput) {
       blocks: blockPages.pages,
       playground,
       spec: { file: 'SPEC.md', sha256: sha256(path.join(root, 'SPEC.md')) },
+      readmes,
       codes: { file: 'packages/validate/CODES.md', sha256: sha256(codesFile), codes: [...CODES] },
       hostManifest: { file: 'docs/images/hosts/manifest.json', sha256: sha256(hostManifestFile) },
       hosts: hosts.map(({ id, title, state, source: hostSource }) => ({ id, title, state, source: hostSource })),
