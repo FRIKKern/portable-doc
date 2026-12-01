@@ -431,6 +431,9 @@ back and compares, never by a list of types.
   inside, decided the same way, so one that cannot be kept is listed under its
   own path (`/blocks/0/slots/body/1`); a callout that line cannot hold (a
   title, a tone import does not know) is fenced whole.
+- A footnote that ends the doc is written as `[^1]: The source.` lines, which
+  import reads back into one footnote at the end. One anywhere else, inside a
+  callout, or whose note holds a line break or more than its text, is lost.
 - A list is written as indented items with their blocks inside exactly when
   that reads back as the list. An item's blocks are written in their own
   Markdown, and of those import keeps only nested lists as an item's blocks,
