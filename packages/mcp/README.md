@@ -99,6 +99,7 @@ A client that lists resources can attach the rules to a chat without a tool call
 | Resource | Gives |
 |---|---|
 | `portable-doc://codes` | `{ codes: [{ code, refusedWhen }] }`, the reason codes table from `CODES.md` |
+| `portable-doc://schema` | the draft-07 JSON Schema for a whole doc, as `portable-doc schema` prints it, to attach or to constrain a model's output |
 | `portable-doc://blocks/<type>` | the `blocks` tool's answer for that type: `{ type, tier, fields, example }` |
 
 The list has one `blocks/<type>` per block type; an alias such as `h2` reads too. An unknown uri is `InvalidParams` naming it.
