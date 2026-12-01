@@ -10,14 +10,16 @@ import { shown } from '../words.js';
 export const order = 7;
 export const synopsis = '[file]';
 export const summary = "list a doc's headings with their block paths";
-export const usage = `Usage: portable-doc outline [file] [--json | --markdown]
+export const usage = `Usage: portable-doc outline [file] [--json | --markdown] [--numbered] [--depth N]
 
 Each heading, nested ones too, indented by its level: level, text, block path and id when set.
   --json       print the headings as a JSON list
   --markdown   print a table of contents: a nested list of links to the headings' anchors
+  --numbered   put a section number before each heading: 1, 1.1, 1.2, 2, from the top level present
+  --depth N    list headings down to N levels from the top one present (1 to 6; 1: top level only)
 Exit: 0 listed (a doc without headings says so), 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--markdown': 'markdown' };
+const flags = { '--json': 'json', '--markdown': 'markdown', '--numbered': 'numbered', '--depth': 'depth=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -42,7 +44,22 @@ export function outline(blocks) {
   return out;
 }
 
-const line = (h) => `${'  '.repeat(h.level - 1)}h${h.level} ${h.text === '' ? '(no text)' : shown(h.text)}  ${shown(h.path)}${h.id === null ? '' : `  id ${shown(h.id)}`}\n`;
+/** Each heading's section number, counted from the top level present: 1, 1.1, 1.2, 1.2.1, 2; a skipped level counts 0. */
+export function numbers(headings) {
+  const top = headings.reduce((min, h) => Math.min(min, h.level), Infinity);
+  const counts = [];
+  return headings.map((h) => {
+    const at = h.level - top;
+    while (counts.length < at) counts.push(0);
+    counts.length = at + 1;
+    counts[at] = (counts[at] ?? 0) + 1;
+    return counts.join('.');
+  });
+}
+
+const num = (h) => (h.number === undefined ? '' : `${h.number} `);
+
+const line = (h) => `${'  '.repeat(h.level - 1)}h${h.level} ${num(h)}${h.text === '' ? '(no text)' : shown(h.text)}  ${shown(h.path)}${h.id === null ? '' : `  id ${shown(h.id)}`}\n`;
 
 // Link text with Markdown's link brackets and backslash escaped, on one line.
 const linkText = (text) => text.replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&');
@@ -50,24 +67,35 @@ const linkText = (text) => text.replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&')
 // An anchor as a link target: spaces and parentheses, which would end it, percent-encoded.
 const href = (id) => id.replace(/\s/g, encodeURIComponent).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'));
 
-/** A table of contents: each heading a link to its headingIds anchor, two spaces deeper per level below the top one present. */
-export function toc(headings) {
-  const ids = anchors(headings);
+/**
+ * A table of contents: each heading a link to its headingIds anchor, two spaces deeper per level below the top one present,
+ * its number first when set. `ids` are the anchors of the whole doc's headings, when `headings` leaves some out.
+ */
+export function toc(headings, ids = anchors(headings)) {
   const top = headings.reduce((min, h) => Math.min(min, h.level), Infinity);
-  return headings.map((h, i) => `${'  '.repeat(h.level - top)}- [${linkText(h.text) || ids[i]}](#${href(ids[i])})\n`).join('');
+  return headings.map((h, i) => `${'  '.repeat(h.level - top)}- [${num(h)}${linkText(h.text) || ids[i]}](#${href(ids[i])})\n`).join('');
 }
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.json && opts.markdown) throw new UsageError('give --json or --markdown, not both');
   if (files.length > 1) throw new UsageError('outline takes one file');
+  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const input = await load(files[0] ?? '-', io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   const doc = input.doc;
-  const headings = outline(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
+  const all = outline(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
+  // Numbers and anchors come from every heading, so a shallower list keeps the ones the full doc gives.
+  const nums = opts.numbered ? numbers(all) : null;
+  const ids = anchors(all);
+  const top = all.reduce((min, h) => Math.min(min, h.level), Infinity);
+  const max = opts.depth === undefined ? Infinity : Number(opts.depth);
+  const kept = [];
+  for (let i = 0; i < all.length; i++) if (all[i].level - top < max) kept.push(i);
+  const headings = kept.map((i) => (nums ? { ...all[i], number: nums[i] } : all[i]));
   if (opts.json) return io.stdout(jsonText(headings)), 0;
-  if (opts.markdown && headings.length) return io.stdout(toc(headings)), 0;
+  if (opts.markdown && headings.length) return io.stdout(toc(headings, kept.map((i) => ids[i]))), 0;
   io.stdout(headings.length ? headings.map(line).join('') : `${input.name}: no headings\n`);
   return 0;
 }
@@ -86,6 +114,13 @@ document order, indented by its level, with the block path to edit it at and
 its id when set. \`h1\` to \`h6\` count as headings, and the text reads old
 field names as \`render --format text\` does. \`--json\` prints the same as a
 list of \`{ level, text, path, id }\`.
+
+\`--numbered\` puts a section number before each heading, counted from the top
+level present: \`1\`, \`1.1\`, \`1.2\`, \`1.2.1\`, \`2\` (a skipped level counts
+0), in the list, in the table of contents (\`- [1.2 Install](#install)\`) and
+as \`number\` in each \`--json\` row. \`--depth N\` (1 to 6) lists headings down
+to N levels, the top one present counting as 1; \`--depth 1\` lists only the
+top level. Numbers and anchors stay those of the whole doc.
 
 \`--markdown\` prints a table of contents to paste into a page: a nested list
 of links, \`- [Install](#install)\`, two spaces deeper per level below the top
