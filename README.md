@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 76 changes · The MCP server has a links tool: each address, its words and the JSON pointer of its block, as portable-doc links --json lists them ([#318](https://github.com/FRIKKern/portable-doc/pull/318))
+- **Today** · 77 changes · The MCP server has a stats tool: a doc's blocks by type, words, headings, links, images and reading time, as portable-doc stats --json counts them ([#319](https://github.com/FRIKKern/portable-doc/pull/319))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
