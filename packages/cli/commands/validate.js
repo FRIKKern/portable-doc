@@ -18,10 +18,11 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
   --json     print the results as JSON
   --github   print each error as a GitHub Actions annotation: ::error file=<file>,title=<code>::<path>: <message>
   --staged   check the staged version of each added, copied, modified or renamed .json file,
-             read from the git index; the files given are git pathspecs. Nothing staged: no output, exit 0.
+             read from the git index and named from the current folder; the files given are git pathspecs.
+             Nothing staged: no output, exit 0.
   --since <ref>  check the working-tree version of each .json file added, copied, modified or renamed
-             since the merge base of <ref> and HEAD, uncommitted edits included; the files given are
-             git pathspecs. Nothing changed: no output, exit 0. Cannot go with --staged.
+             since the merge base of <ref> and HEAD, uncommitted edits included, named from the current
+             folder; the files given are git pathspecs. Nothing changed: no output, exit 0. Cannot go with --staged.
   --summary  end with "N docs: M valid, K invalid, J unreadable" and one line per error code, most frequent first
   --quiet    leave out valid docs: no "file: ok" lines, and none in --json's files
   --max-errors <n>  list at most n errors per doc (1 to 1000), the rest counted
@@ -126,9 +127,9 @@ Exit codes, the same for \`explain\`:
 
 \`--staged\` checks what git will commit: each added, copied, modified or
 renamed \`.json\` file in the index, read from the index, not the working tree,
-named by its path from the top of the checkout. Files given after \`--\` are
-git pathspecs. Nothing staged prints nothing and exits 0; outside a git
-checkout it exits 2. As a pre-commit hook:
+named by its path from the current folder, as a plain \`validate\` names it.
+Files given after \`--\` are git pathspecs. Nothing staged prints nothing and
+exits 0; outside a git checkout it exits 2. As a pre-commit hook:
 
 \`\`\`console
 $ npx portable-doc validate --staged -- 'docs/*.json'
@@ -137,10 +138,10 @@ docs/notes.json: ok
 
 \`--since <ref>\` does the same for a pull request: each added, copied,
 modified or renamed \`.json\` file between the merge base of \`<ref>\` and
-\`HEAD\`, uncommitted edits included, read from the working tree. Files given
-after \`--\` are git pathspecs. Nothing changed prints nothing and exits 0; an
-unknown ref, or a folder outside a git checkout, exits 2. It cannot be given
-with \`--staged\`. In a CI step:
+\`HEAD\`, uncommitted edits included, read from the working tree and named
+from the current folder. Files given after \`--\` are git pathspecs. Nothing
+changed prints nothing and exits 0; an unknown ref, or a folder outside a
+git checkout, exits 2. It cannot be given with \`--staged\`. In a CI step:
 
 \`\`\`console
 $ npx portable-doc validate --github --since origin/main -- 'docs/*.json'

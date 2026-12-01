@@ -138,9 +138,9 @@ Exit codes, the same for `explain`:
 
 `--staged` checks what git will commit: each added, copied, modified or
 renamed `.json` file in the index, read from the index, not the working tree,
-named by its path from the top of the checkout. Files given after `--` are
-git pathspecs. Nothing staged prints nothing and exits 0; outside a git
-checkout it exits 2. As a pre-commit hook:
+named by its path from the current folder, as a plain `validate` names it.
+Files given after `--` are git pathspecs. Nothing staged prints nothing and
+exits 0; outside a git checkout it exits 2. As a pre-commit hook:
 
 ```console
 $ npx portable-doc validate --staged -- 'docs/*.json'
@@ -149,10 +149,10 @@ docs/notes.json: ok
 
 `--since <ref>` does the same for a pull request: each added, copied,
 modified or renamed `.json` file between the merge base of `<ref>` and
-`HEAD`, uncommitted edits included, read from the working tree. Files given
-after `--` are git pathspecs. Nothing changed prints nothing and exits 0; an
-unknown ref, or a folder outside a git checkout, exits 2. It cannot be given
-with `--staged`. In a CI step:
+`HEAD`, uncommitted edits included, read from the working tree and named
+from the current folder. Files given after `--` are git pathspecs. Nothing
+changed prints nothing and exits 0; an unknown ref, or a folder outside a
+git checkout, exits 2. It cannot be given with `--staged`. In a CI step:
 
 ```console
 $ npx portable-doc validate --github --since origin/main -- 'docs/*.json'
