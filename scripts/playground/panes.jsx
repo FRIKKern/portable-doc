@@ -1,13 +1,16 @@
 // The playground's output tabs (the live render, then its HTML, Markdown and
-// text) and the box that turns pasted Markdown into a doc.
+// text, and what changed since the doc was opened) and the box that turns pasted
+// Markdown into a doc.
 import { useRef, useState } from 'react';
 import { downloadOf } from './outputs.js';
+import { valueText } from './changes.js';
 
 const TABS = [
   ['render', 'Render'],
   ['html', 'HTML'],
   ['markdown', 'Markdown'],
   ['text', 'Text'],
+  ['changes', 'Changes'],
 ];
 
 const LABELS = Object.fromEntries(TABS);
@@ -22,13 +25,56 @@ function save(file) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+const NO_CHANGES = { state: 'none', line: 'Nothing to compare with.', changes: [], stale: false };
+const SIGN = { added: '+', removed: '-', moved: '>', changed: '~', doc: '~' };
+
+// One changed field: its words with removals struck and additions marked, else old → new.
+function Field({ field }) {
+  return (
+    <li>
+      <code>{field.path || '(value)'}</code>:{' '}
+      {field.words
+        ? field.words.map((word, index) => (word.op === '-' ? <del key={index}>{word.text}</del> : word.op === '+' ? <ins key={index}>{word.text}</ins> : <span key={index}>{word.text}</span>))
+        : <>{valueText(field.from)} → {valueText(field.to)}</>}
+    </li>
+  );
+}
+
+// The Changes tab: one line saying what changed, then each block that differs, as portable-doc diff lists them.
+function Changes({ changes }) {
+  return (
+    <>
+      <p className="pg-round-trip" data-state={`changes-${changes.state}`}>
+        {changes.line}
+        {changes.stale ? ' (from the last JSON that parsed)' : ''}
+      </p>
+      {changes.changes.length === 0 ? null : (
+        <ul className="pg-changes" aria-label="Changed blocks">
+          {changes.changes.map((change, index) => (
+            <li key={index} data-kind={change.kind}>
+              <strong>{SIGN[change.kind]} {change.kind}</strong>{' '}
+              {change.kind === 'doc' ? "the doc's own fields" : <><code>{change.type ?? '(no type)'}</code>{change.id === null ? '' : ` ${change.id}`} {change.kind === 'moved' ? `[${change.from}] → [${change.to}]` : `at [${change.kind === 'removed' ? change.from : change.to}]`}</>}
+              {change.fields.length === 0 ? null : (
+                <ul>
+                  {change.fields.map((field, at) => <Field key={at} field={field} />)}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 /**
  * The live render and the doc's HTML, Markdown and text, one tab each. Arrow keys, Home and
- * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
+ * End move between tabs. Changes lists, from `changes` (changesOf), what differs since the doc was
+ * opened. Download saves the open tab: the doc's `json` on Render, else the
  * tab's output, named after the view's parsed `doc`; `say` puts a line in the status.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S.
  */
-export function Outputs({ view, json, say, onRenderClick, downloadRef }) {
+export function Outputs({ view, changes = NO_CHANGES, json, say, onRenderClick, downloadRef }) {
   const [tab, setTab] = useState('render');
   const buttons = useRef({});
   const choose = (id) => {
@@ -105,6 +151,9 @@ export function Outputs({ view, json, say, onRenderClick, downloadRef }) {
           ) : null}
         </div>
       ))}
+      <div className="pg-source" role="tabpanel" id="pg-panel-changes" aria-labelledby="pg-tab-changes" hidden={tab !== 'changes'} tabIndex={0}>
+        <Changes changes={changes} />
+      </div>
     </section>
   );
 }

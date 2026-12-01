@@ -40,6 +40,7 @@ const style = `<style>
   .pg-source { border: 1px solid var(--pg-line); border-radius: 12px; overflow: auto; max-height: 82vh; background: var(--pg-field); }
   .pg-source > pre { margin: 0; padding: 14px 16px; color: var(--pg-ink); font: .82rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   .pg-round-trip { display: block; margin: 0; padding: 8px 16px; font-size: .8rem; color: var(--pg-muted); } ul.pg-lost { padding-left: 34px; color: var(--pg-ink); }
+  ul.pg-changes { margin: 0; padding: 0 16px 14px 34px; color: var(--pg-ink); line-height: 1.5; overflow-wrap: anywhere; } .pg-changes li + li { margin-top: 6px; } .pg-changes del { color: var(--pg-bad); } .pg-changes ins { color: var(--pg-ok); }
   .pg-paste { margin: 0 0 16px; } .pg-paste > h2 { margin: 0 0 8px; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--pg-muted); }
   .pg-paste .pg-markdown { height: 28vh; min-height: 180px; white-space: pre-wrap; }
   .pg-bar button:disabled { opacity: .5; cursor: default; }

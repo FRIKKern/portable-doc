@@ -14,6 +14,7 @@ import { isExampleHash, shareHashOf } from './share.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
+import { changesOf } from './changes.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
@@ -115,7 +116,7 @@ function Outline({ headings, onJump }) {
 }
 
 function App({ examples, initial }) {
-  const { text, settled, status, undo, take, say: setStatus } = useEditorDoc(initial);
+  const { text, settled, status, undo, base, take, say: setStatus } = useEditorDoc(initial);
   const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
@@ -126,6 +127,9 @@ function App({ examples, initial }) {
   const download = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+  // The Changes tab: the settled doc against the one it was opened from; a doc that does not parse keeps the last result, stale.
+  const [changes, setChanges] = useState(() => changesOf(base, initial.text));
+  useEffect(() => setChanges((previous) => changesOf(base, settled, previous)), [base, settled]);
 
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
@@ -360,7 +364,7 @@ function App({ examples, initial }) {
             <Outline headings={view.outline ?? []} onJump={jump} />
           </section>
         </div>
-        <Outputs view={view} json={text} say={setStatus} onRenderClick={openLinksElsewhere} downloadRef={download} />
+        <Outputs view={view} changes={changes} json={text} say={setStatus} onRenderClick={openLinksElsewhere} downloadRef={download} />
       </div>
     </>
   );
