@@ -104,7 +104,7 @@ function Outline({ headings, onJump }) {
 }
 
 function App({ examples, initial }) {
-  const { text, settled, status, undo, take, say: setStatus } = useEditorDoc(initial);
+  const { text, settled, status, undo, base, take, say: setStatus } = useEditorDoc(initial);
   const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
@@ -349,7 +349,7 @@ function App({ examples, initial }) {
             <Outline headings={view.outline ?? []} onJump={jump} />
           </section>
         </div>
-        <Outputs view={view} json={text} say={setStatus} onRenderClick={openLinksElsewhere} downloadRef={download} />
+        <Outputs view={view} base={base} json={text} say={setStatus} onRenderClick={openLinksElsewhere} downloadRef={download} />
       </div>
     </>
   );

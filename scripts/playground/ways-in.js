@@ -87,7 +87,8 @@ const DEBOUNCE_MS = 200;
  * The editor's doc, held here and nowhere else: the only way to change it is `take(way, input,
  * now = true)`, which enters `input` by `way`, shows the result's status, and puts the text in
  * the editor only when it goes in (rendered at once when `now`, else after DEBOUNCE_MS of
- * quiet). Gives { text, settled, status, undo, take, say }: `say` shows a status of the page's own.
+ * quiet). Gives { text, settled, status, undo, base, take, say }: `say` shows a status of the page's own;
+ * `base` is the text the doc was opened from (the first text, or the last one a way other than typing put in).
  * Each settled text after the first is kept as the draft the next opening restores.
  * A way other than typing that swaps the doc for a different one sets `undo` to the text it
  * replaced (one level); the next typed text, the Undo itself too, clears it.
@@ -97,6 +98,7 @@ export function useEditorDoc(initial) {
   const [settled, setSettled] = useState(initial.text);
   const [status, say] = useState(initial.status ?? '');
   const [undo, setUndo] = useState(null);
+  const [base, setBase] = useState(initial.text);
   const latest = useRef(text);
   latest.current = text;
   const opened = useRef(false);
@@ -116,6 +118,7 @@ export function useEditorDoc(initial) {
     if (offer) saveReplaced(pageStorage(), offer.undo);
     // Typing ends the offer; the same doc coming in again leaves the one already made.
     if (way === 'typed' || offer) setUndo(offer ? offer.undo : null);
+    if (way !== 'typed') setBase(next.text);
     setText(next.text);
     if (now) setSettled(next.text);
     return true;
@@ -125,7 +128,7 @@ export function useEditorDoc(initial) {
     const next = enter(way, input, before);
     return next instanceof Promise ? next.then((n) => apply(way, before, n, now)) : apply(way, before, next, now);
   };
-  return { text, settled, status, undo, take, say };
+  return { text, settled, status, undo, base, take, say };
 }
 
 const EXAMPLE = '#example=';

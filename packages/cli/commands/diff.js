@@ -3,10 +3,12 @@
 // as a Markdown list or as JSON. The comparison itself is in ../diff-core.js.
 
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
-import { asDoc, diffDocs, withoutIds } from '../diff-core.js';
+import { asDoc, diffDocs } from '../diff-core.js';
+import { isMap } from '../diff-shared.js';
 import { jsonFailureText, parseJson } from '../json.js';
 import { UsageError, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
 import { clip, shown } from '../words.js';
+import { eachBlock } from './outline.js';
 
 export const order = 4;
 export const synopsis = '<a> <b>';
@@ -28,6 +30,17 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
                     or is not a doc, so git goes on to the next file
 Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, bad JSON,
 JSON nested deeper than 1,000 levels, or not a doc.`;
+
+/**
+ * The doc with its blocks' ids left out (diff --ignore-ids), so blocks match and compare by content alone:
+ * every top block's, and every nested block's where the schema keeps them (a callout's slots.body too), as outline walks them.
+ */
+function withoutIds(doc) {
+  const blocks = structuredClone(doc.blocks);
+  for (const b of blocks) if (isMap(b)) delete b.id;
+  eachBlock(blocks, (b) => void delete b.id);
+  return { blocks, rest: doc.rest };
+}
 
 const COLORS = ['auto', 'always', 'never'];
 const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };

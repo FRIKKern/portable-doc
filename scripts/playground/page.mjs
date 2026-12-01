@@ -40,6 +40,7 @@ const style = `<style>
   .pg-source { border: 1px solid var(--pg-line); border-radius: 12px; overflow: auto; max-height: 82vh; background: var(--pg-field); }
   .pg-source > pre { margin: 0; padding: 14px 16px; color: var(--pg-ink); font: .82rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   .pg-round-trip { display: block; margin: 0; padding: 8px 16px; font-size: .8rem; color: var(--pg-muted); } ul.pg-lost { padding-left: 34px; color: var(--pg-ink); }
+  .pg-changes ul { padding-left: 18px; } .pg-changes del { color: var(--pg-bad); background: var(--pg-bad-bg); } .pg-changes ins { color: var(--pg-ok); background: var(--pg-ok-bg); text-decoration: none; } .pg-changes li { overflow-wrap: anywhere; }
   .pg-paste { margin: 0 0 16px; } .pg-paste > h2 { margin: 0 0 8px; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--pg-muted); }
   .pg-paste .pg-markdown { height: 28vh; min-height: 180px; white-space: pre-wrap; }
   .pg-bar button:disabled { opacity: .5; cursor: default; }
@@ -59,7 +60,7 @@ export function writePlayground(staging, { page, stamp }) {
   fs.writeFileSync(path.join(staging, 'playground', 'playground.js'), bundle);
   fs.writeFileSync(path.join(staging, 'playground', 'paper-surface.css'), css);
   const head = `<link rel="stylesheet" href="playground/paper-surface.css">${style}<script src="playground/playground.js" defer></script>`;
-  const body = `<h1>Playground</h1><p class="lede">Write a PortableDoc document as JSON, or paste Markdown to start one. It renders with <code>@portable-doc/react</code>, shows as HTML, Markdown and text, and is checked with <code>@portable-doc/validate</code> as you type. Nothing leaves this page.</p><div id="playground"><p>Loading the playground…</p></div><noscript><p>The playground needs JavaScript.</p></noscript><script type="application/json" id="pd-examples">${json(examples)}</script>`;
+  const body = `<h1>Playground</h1><p class="lede">Write a PortableDoc document as JSON, or paste Markdown to start one. It renders with <code>@portable-doc/react</code>, shows as HTML, Markdown and text, lists what changed since you opened it, and is checked with <code>@portable-doc/validate</code> as you type. Nothing leaves this page.</p><div id="playground"><p>Loading the playground…</p></div><noscript><p>The playground needs JavaScript.</p></noscript><script type="application/json" id="pd-examples">${json(examples)}</script>`;
   const html = page('Playground', stamp, body, { head });
   fs.writeFileSync(path.join(staging, 'playground.html'), html);
   return {

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Compare two PortableDoc docs block by block: match the blocks, then name
 // what was added, removed, moved and changed, down to the word or field.
-// Pure: no I/O, no escaping. commands/diff.js prints the result.
+// Pure: no I/O, no escaping, no Node modules (the playground bundles it). commands/diff.js prints the result.
 
 import { toMarkdown } from '@portable-doc/text';
-import { eachBlock } from './commands/outline.js';
 import { inOrder, matchBlocks } from './diff-match.js';
 import { blockId, blockType, canon, isMap } from './diff-shared.js';
 
@@ -20,17 +19,6 @@ export function asDoc(value) {
   if (!isMap(value) || !Array.isArray(value.blocks)) return null;
   const { blocks, ...rest } = value;
   return { blocks, rest };
-}
-
-/**
- * The doc with its blocks' ids left out (diff --ignore-ids), so blocks match and compare by content alone:
- * every top block's, and every nested block's where the schema keeps them (a callout's slots.body too), as outline walks them.
- */
-export function withoutIds(doc) {
-  const blocks = structuredClone(doc.blocks);
-  for (const b of blocks) if (isMap(b)) delete b.id;
-  eachBlock(blocks, (b) => void delete b.id);
-  return { blocks, rest: doc.rest };
 }
 
 // ---- words ----
