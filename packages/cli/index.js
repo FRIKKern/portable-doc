@@ -10,7 +10,7 @@ export const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import
 
 // The commands that read stdin for a file of "-" (and, where the file is optional, for none), in usage order.
 // stdin-usage.test.mjs pipes a doc to every command and holds this list, the usage and the README to it.
-export const STDIN = Object.freeze(['validate', 'format', 'explain', 'render', 'import', 'outline', 'toc', 'tree', 'stats', 'find', 'words', 'excerpt', 'get', 'set', 'links', 'relink', 'replace', 'lint', 'upgrade', 'ids', 'split', 'merge']);
+export const STDIN = Object.freeze(['validate', 'format', 'explain', 'render', 'import', 'outline', 'toc', 'tree', 'stats', 'find', 'words', 'excerpt', 'get', 'set', 'links', 'images', 'relink', 'replace', 'lint', 'upgrade', 'ids', 'split', 'merge']);
 const stdinLine = `${STDIN.slice(0, -1).join(', ')} and ${STDIN.at(-1)} read stdin for a file of "-", or no file where the file is optional; diff takes "-" for one side.`;
 
 /** The top-level usage, with one line per command. */
