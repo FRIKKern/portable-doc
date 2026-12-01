@@ -597,6 +597,12 @@ allowed values where the schema names them. The facts come from the synced
 schema, as the MCP `blocks` tool shows them to agents. `--json` prints the
 same for scripts. An unknown type exits 2 and names the closest one.
 
+`types <type> --example` prints the smallest block of that type that passes
+`validate`: only its required fields, with plain values (a word, the smallest
+number, false, the first allowed value, one text leaf), ready to paste into a
+doc. An alias prints the type it stands for, so `types h2 --example` prints a
+heading with level 2. A type with no such block says so and exits 1.
+
 ## Schema
 
 ```console
