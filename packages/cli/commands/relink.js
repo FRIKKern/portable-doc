@@ -6,7 +6,8 @@ import { notThere } from '../address-there.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { readPairs } from '../relink-map.js';
-import { UsageError, jsonText, load, parseArgs, readUtf8, writeWords } from '../shared.js';
+import { loadDoc } from '../load-doc.js';
+import { UsageError, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { addresses } from './links.js';
 
@@ -33,7 +34,7 @@ it names, is named on stderr before that doc's places, with the nearest one ther
             for each new address not there, then { errors: [{ file, message }] }
             when a file could not be read or was left as it is
 Exit: 0 nothing to relink (with --write: rewritten), 1 without --write: some address to relink,
-2 usage error, unreadable file, bad JSON, or a file that cannot be written.`;
+2 usage error, unreadable file, bad JSON, a file that is not a doc, or one that cannot be written.`;
 
 const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=' };
 
@@ -94,7 +95,7 @@ export async function run(args, io) {
     code = 2;
   };
   for (const file of inputs) {
-    const input = await load(file, io);
+    const input = await loadDoc(file, io);
     if (input.failure) {
       fail(input.name, input.failure.message);
       continue;
@@ -162,8 +163,8 @@ addresses are left alone. Without \`--write\` it names each place (the file,
 the block path, old -> new) and exits 1 when there is one, so a CI step can
 catch a stale link. \`--write\` rewrites each file that has one, laid out as
 \`format\` lays it out, and names it. A folder stands for every \`.json\` file
-under it. Exit 2 for an unreadable file, bad JSON, or a file that cannot be
-written.
+under it. Exit 2 for an unreadable file, bad JSON, a file that is not a doc,
+or one that cannot be written.
 
 When a whole site or folder moves, \`--prefix\` moves every address under
 the old prefix to the new one, keeping the rest of it (path, query,

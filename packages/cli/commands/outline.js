@@ -5,7 +5,8 @@ import { toPlainText } from '@portable-doc/text';
 import { eachBlock, isHeading, levelOf } from '../block-walk.js';
 import { anchors } from '../anchors.js';
 import { isFolder } from '../check.js';
-import { UsageError, jsonText, load, parseArgs } from '../shared.js';
+import { loadDoc } from '../load-doc.js';
+import { UsageError, jsonText, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 import { runFolder } from '../outline-folder.js';
 
@@ -22,7 +23,7 @@ A folder stands for every .json file under it; each doc's headings are listed un
   --numbered   put a section number before each heading: 1, 1.1, 1.2, 2, from the top level present
   --depth N    list headings down to N levels from the top one present (1 to 6; 1: top level only)
   --anchors    end each heading with its #anchor, the id links, get and render --heading-ids use; anchor in --json
-Exit: 0 listed (a doc without headings says so), 2 usage error, unreadable file or bad JSON.`;
+Exit: 0 listed (a doc without headings says so), 2 usage error, unreadable file, bad JSON or not a doc.`;
 
 const flags = { '--json': 'json', '--markdown': 'markdown', '--numbered': 'numbered', '--depth': 'depth=', '--anchors': 'anchors' };
 
@@ -96,7 +97,7 @@ export async function run(args, io) {
   if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   if (files.length && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], opts, io);
-  const input = await load(files[0] ?? '-', io);
+  const input = await loadDoc(files[0] ?? '-', io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   const doc = input.doc;
   const { headings, ids } = pick(outline(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []), opts);
@@ -137,7 +138,7 @@ of links, \`- [Install](#install)\`, two spaces deeper per level below the top
 level present. Each anchor is the id \`render --format html --heading-ids\`
 gives the heading: its own \`id\`, else a slug of its text, \`-2\`, \`-3\` for
 repeats. A doc without headings prints
-\`<file>: no headings\` and exits 0; bad JSON exits 2.
+\`<file>: no headings\` and exits 0; bad JSON or a file that is not a doc exits 2.
 
 Give a folder and each .json doc under it is listed under its name;
 \`--json\` gives \`[{ file, headings }]\`, and \`--markdown\` one contents list for

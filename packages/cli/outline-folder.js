@@ -4,7 +4,8 @@
 import path from 'node:path';
 import { jsonFiles } from './check.js';
 import { line, linkText, outline, pick, toc } from './commands/outline.js';
-import { jsonText, load } from './shared.js';
+import { loadDoc } from './load-doc.js';
+import { jsonText } from './shared.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -37,7 +38,7 @@ export async function runFolder(folder, opts, io) {
   const docs = [];
   let failed = false;
   for (const file of jsonFiles(folder)) {
-    const input = await load(file, io);
+    const input = await loadDoc(file, io);
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);

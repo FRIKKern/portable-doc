@@ -655,7 +655,7 @@ of links, `- [Install](#install)`, two spaces deeper per level below the top
 level present. Each anchor is the id `render --format html --heading-ids`
 gives the heading: its own `id`, else a slug of its text, `-2`, `-3` for
 repeats. A doc without headings prints
-`<file>: no headings` and exits 0; bad JSON exits 2.
+`<file>: no headings` and exits 0; bad JSON or a file that is not a doc exits 2.
 
 Give a folder and each .json doc under it is listed under its name;
 `--json` gives `[{ file, headings }]`, and `--markdown` one contents list for
@@ -776,7 +776,8 @@ its count of blocks, such as `2 blocks`, in file-name order, so
 `--json` prints a list of `{ file, path, type, snippet, under }`, `under`
 the heading's text or `null`, or of
 `{ file, blocks }` with `--files`. Exit 0 when a
-block holds the words, 1 when none does, 2 for an unreadable file or bad JSON.
+block holds the words, 1 when none does, 2 for an unreadable file, bad JSON
+or a file that is not a doc.
 
 ## Words
 
@@ -801,7 +802,7 @@ samples stay out of the list; an alias stands for its type, and an unknown
 type exits 2 and names the closest one. `--min 3` hides words seen fewer than three times.
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
-lists any word, 2 for an unreadable file or bad JSON.
+lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
 
 ## Excerpt
 
@@ -1043,8 +1044,8 @@ addresses are left alone. Without `--write` it names each place (the file,
 the block path, old -> new) and exits 1 when there is one, so a CI step can
 catch a stale link. `--write` rewrites each file that has one, laid out as
 `format` lays it out, and names it. A folder stands for every `.json` file
-under it. Exit 2 for an unreadable file, bad JSON, or a file that cannot be
-written.
+under it. Exit 2 for an unreadable file, bad JSON, a file that is not a doc,
+or one that cannot be written.
 
 When a whole site or folder moves, `--prefix` moves every address under
 the old prefix to the new one, keeping the rest of it (path, query,

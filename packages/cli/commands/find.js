@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import { toPlainText } from '@portable-doc/text';
 import { isFolder, jsonFiles } from '../check.js';
-import { UsageError, closest, jsonText, load, parseArgs } from '../shared.js';
+import { loadDoc } from '../load-doc.js';
+import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 import { eachBlock, isHeading } from './outline.js';
 import { listTypes } from './types.js';
@@ -32,7 +33,8 @@ A folder stands for every .json file under it.
   --json   print the blocks as a JSON list of { file, path, type, snippet, under }, under
            the heading's text or null; with --files,
            a list of { file, blocks }
-Exit: 0 found, 1 nothing found, 2 usage error (an unknown type names the closest), unreadable file or bad JSON.`;
+Exit: 0 found, 1 nothing found, 2 usage error (an unknown type names the closest), unreadable file, bad JSON
+or a file that is not a doc.`;
 
 const flags = { '--json': 'json', '--type': 'type=', '--regex': 'regex=', '--files': 'files' };
 
@@ -126,7 +128,7 @@ export async function run(args, io) {
   const rows = [];
   let failed = false;
   for (const file of inputs) {
-    const input = await load(file, io);
+    const input = await loadDoc(file, io);
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);
@@ -169,4 +171,5 @@ its count of blocks, such as \`2 blocks\`, in file-name order, so
 \`--json\` prints a list of \`{ file, path, type, snippet, under }\`, \`under\`
 the heading's text or \`null\`, or of
 \`{ file, blocks }\` with \`--files\`. Exit 0 when a
-block holds the words, 1 when none does, 2 for an unreadable file or bad JSON.`;
+block holds the words, 1 when none does, 2 for an unreadable file, bad JSON
+or a file that is not a doc.`;
