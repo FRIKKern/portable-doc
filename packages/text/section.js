@@ -17,15 +17,20 @@ function levelOf(b) {
 
 /**
  * The top-level heading whose id is `key`, else whose anchor (its slug, -2, -3 for a repeat, counted over
- * the top-level headings; `textOf` gives a heading's text) is `key`, and each block after it up to the next
- * heading of the same or a higher level, with the index it starts at; { from: 0, blocks: [] } when no
- * top-level heading has it.
+ * the top-level headings; `textOf` gives a heading's text) is `key` with any leading # dropped, else the
+ * heading a /blocks/<n> key points at, and each block after it up to the next heading of the same or a
+ * higher level, with the index it starts at; { from: 0, blocks: [] } when no top-level heading has it.
  */
 export function sectionOf(blocks, key, textOf) {
   let from = blocks.findIndex((b) => isHeading(b) && b.id === key);
   if (from === -1) {
     const seen = new Set();
-    from = blocks.findIndex((b) => isHeading(b) && anchor(seen, b.id, textOf(b)) === key);
+    const slug = key.replace(/^#/, '');
+    from = blocks.findIndex((b) => isHeading(b) && anchor(seen, b.id, textOf(b)) === slug);
+  }
+  if (from === -1) {
+    const n = /^\/blocks\/(0|[1-9][0-9]*)$/.exec(key);
+    if (n && isHeading(blocks[Number(n[1])])) from = Number(n[1]);
   }
   if (from === -1) return { from: 0, blocks: [] };
   const level = levelOf(blocks[from]);

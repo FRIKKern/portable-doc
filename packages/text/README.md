@@ -108,7 +108,8 @@ its target instead.
   default) writes `> **Warning:** text`; any other value is a TypeError, and
   round-trip mode refuses `'github'`.
   `{ section: 'install' }` writes only the top-level heading with id `install`
-  (else with that anchor, as `headingIds` writes it) and the blocks under it, up
+  (else with that anchor, as `headingIds` writes it, `#install` too, else the
+  top-level heading `/blocks/<n>` points at) and the blocks under it, up
   to the next heading of the same or a higher level, as the React renderer's
   `section` option cuts it, in both writers; no such heading writes `''`. With
   `headingIds` its headings keep the anchors the whole doc gives them. A
