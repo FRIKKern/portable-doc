@@ -41,6 +41,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
+| [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
@@ -760,6 +761,27 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file or bad JSON.
+
+## Excerpt
+
+```console
+$ npx portable-doc excerpt guide.json --chars 60
+Getting started Install the package, then open a terminal…
+```
+
+A site's `<meta name="description">`, a feed item or a search result needs a
+doc's first words as one line. `excerpt` prints the first 40 words of the
+doc's readable text, ending in `…` when it cut, as `toExcerpt` from
+`@portable-doc/text` writes it: code, tables, the toc, images and dividers
+are left out, a link keeps its words and a list its items' words.
+`--words N` (1 to 500) and `--chars N` (20 to 1000) set the length; the
+characters count `…` and are graphemes, so the cut falls after a whole word
+and never inside an emoji. Given both, the shorter cut wins; `--chars` alone
+drops the 40-word default. `--section install` excerpts only the blocks
+under the top-level heading with that id or anchor. Give a folder, or more
+than one file, and each doc gets a `file: excerpt` line; `--json` prints a
+list of `{ file, excerpt }`. A doc with no words prints an empty excerpt and
+exits 0; a length out of range exits 2, as does an unreadable file or bad JSON.
 
 ## Get
 
