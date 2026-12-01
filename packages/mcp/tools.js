@@ -15,6 +15,9 @@ import { MAX_HEADING_OFFSET, textOptions } from './render-options.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
 import { fillIds } from '../cli/commands/ids.js';
+import { getBlock } from '../cli/commands/get.js';
+import { anchorKeys, byAnchor } from '../cli/anchor-key.js';
+import { closest } from '../cli/shared.js';
 import { lint as lintDoc } from '../cli/commands/lint.js';
 import { outline } from '../cli/commands/outline.js';
 import { byAddress, links as listLinks } from '../cli/commands/links.js';
@@ -230,6 +233,15 @@ export const TOOLS = [
     },
   },
   {
+    name: 'get',
+    annotations: LOCAL,
+    description:
+      'Read one block of a PortableDoc, nested ones too, as portable-doc get does, so a block that find, outline or links named is read without the whole doc. ' +
+      "key is the block's JSON pointer such as /blocks/3/blocks/1, else a block id, else a heading's anchor in a page link such as install or #install. " +
+      'Gives { block, path }: the block as the doc holds it and its JSON pointer. A key that names no block is InvalidParams, naming the closest path, id or anchor within two edits.',
+    inputSchema: { type: 'object', properties: { doc: DOC, key: { type: 'string', minLength: 1, description: 'A JSON pointer such as /blocks/3/blocks/1, a block id, or a heading anchor such as #install' } }, required: ['doc', 'key'], additionalProperties: false },
+  },
+  {
     name: 'links',
     annotations: LOCAL,
     description:
@@ -440,6 +452,17 @@ export function handlers(config) {
       if (got.ok) return result(got.value, false, 'section');
       const named = JSON.stringify(clip(args.id));
       throw bad(got.type === undefined ? `no top-level block ${named}; section takes a top-level heading's id, anchor or /blocks/<n>` : `${named} is a block of type ${JSON.stringify(clip(got.type))}, not a heading; section takes a top-level heading`);
+    },
+    get(args, size) {
+      checkDoc(args.doc, size);
+      const { key } = args;
+      if (typeof key !== 'string' || key === '') throw bad('key must be a JSON pointer such as /blocks/3/blocks/1, a block id or a heading anchor');
+      const blocks = Array.isArray(args.doc) ? args.doc : args.doc.blocks;
+      let found = getBlock(blocks, key); // As portable-doc get: a pointer, then an id, then a heading's anchor.
+      if (!found.block && !key.startsWith('/')) found = byAnchor(blocks, key) ?? (key.startsWith('#') ? { near: closest(key, anchorKeys(blocks)) } : found);
+      if (found.block) return result({ block: found.block, path: found.path }, false, 'get');
+      const what = key.startsWith('/') ? 'no block at' : key.startsWith('#') ? 'no heading with anchor' : 'no block with id';
+      throw bad(`${what} ${JSON.stringify(clip(key))}${found.near === undefined ? '' : `; Did you mean ${JSON.stringify(clip(found.near))}?`}`);
     },
     links(args, size) {
       checkDoc(args.doc, size);
