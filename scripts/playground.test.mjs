@@ -52,7 +52,7 @@ test('the example menu opens on the starter doc and covers every golden block ty
 test('share links round-trip a doc, compressed or not, and bad JSON says its line and column', async () => {
   const text = JSON.stringify({ blocks: [{ type: 'heading', level: 2, text: 'Blåbær ✓ 🐕' }, ...Array.from({ length: 30 }, (_, i) => ({ type: 'paragraph', content: `line ${i}` }))] });
   const packed = await encodeShare(text);
-  assert.match(packed, /^#doc=deflate\.[A-Za-z0-9_-]+$/);
+  assert.match(packed, /^#doc=pack\.[A-Za-z0-9_-]+$/);
   assert.equal(await decodeShare(packed), text);
   const plain = await encodeShare(text, { compress: false });
   assert.match(plain, /^#doc=json\.[A-Za-z0-9_-]+$/);
@@ -182,7 +182,7 @@ const SIZE_COMPARES = {
   'share.js: i + 1 < text.length': [1, 'utf8Length looks one unit ahead for a surrogate pair'],
   'share.js: i < bytes.length': [1, 'the base64 encoder walks the bytes in chunks'],
   'share.js: at >= bytes.length': [1, 'the inflate stream ends at the end of its input'],
-  'share.js: packed.length < plain.length': [1, 'picks the shorter of two links to the same doc'],
+  'share.js: link.length < best.length': [1, 'picks the shortest of the links to the same doc'],
   'parse.js: i < text.length': [2, "the JSON reader's cursor against the end of the text"],
   'parse.js: j < text.length': [2, 'the error locator walks the JSON text to a place; an index, not a size'],
   'main.jsx: url.length > LONG_LINK': [1, 'a note that a share link is long; a URL is ASCII and nothing is refused'],

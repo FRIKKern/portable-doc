@@ -27,7 +27,7 @@ test('a reformatted example still does', async () => {
 test('an edited example shares #doc=', async () => {
   const edited = JSON.stringify({ blocks: [...heading.doc.blocks, { type: 'divider' }] });
   const hash = await shareHashOf(edited, heading);
-  assert.match(hash, /^#doc=(deflate|json)\./);
+  assert.match(hash, /^#doc=(pack|deflate|json)\./);
   assert.equal(await decodeShare(hash), edited);
   const broken = JSON.stringify(heading.doc).slice(0, -1);
   assert.equal(await decodeShare(await shareHashOf(broken, heading)), broken, 'text that does not parse is carried as typed');
