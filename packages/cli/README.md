@@ -442,6 +442,31 @@ printing why in the diff, since git stops at a driver that exits
 non-zero. `git diff` uses the driver; `git log -p` and `git show` need
 `--ext-diff`.
 
+### Two folders
+
+```console
+$ npx portable-doc diff old/ new/
+~ a.json  2 added, 1 changed
+- c.json
++ d/e.json
+old/ → new/: 1 added, 1 removed, 1 changed
+```
+
+Given two folders, `diff` pairs the `.json` docs under each by their path
+inside the folder (dot folders and `node_modules` skipped, as `validate`
+walks a folder) and prints one line per doc that differs, in path order: `+`
+only in the new folder, `-` only in the old one, `~` in both but different,
+with the counts `--stat` prints. Docs that are the same print nothing. A total
+line follows. `--markdown` prints the total line, a blank line and one bullet
+per doc, `- **changed** a\.json: 2 added, 1 changed`. `--json` prints
+`{ added, removed, changed }`: two lists of paths and a list of `{ path,
+summary }`, with `errors: [{ file, message }]` added when a doc cannot be
+loaded. `--ignore-ids` applies to each pair; `--git`, `--text` and `--stat`
+cannot go with folders, and neither can a folder with a file (exit 2). Folder
+listings are never colored. A doc that cannot be read, is bad JSON or is not a
+doc is named on stderr with why, the other docs are still compared, and the
+exit is 2; else 0 when the folders hold the same docs and 1 when they differ.
+
 ## Preview
 
 ```console

@@ -5,7 +5,9 @@
 
 import { toPlainText } from '@portable-doc/text';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
+import { isFolder } from '../check.js';
 import { asDoc, diffDocs, withoutIds } from '../diff-core.js';
+import { countsLine, diffFolders, readme as foldersReadme } from '../diff-folders.js';
 import { MAX_LINES, lineDiff, linesOf, unified } from '../diff-text.js';
 import { jsonFailureText, parseJson } from '../json.js';
 import { UsageError, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
@@ -15,6 +17,7 @@ export const order = 4;
 export const synopsis = '<a> <b>';
 export const summary = 'compare two docs block by block';
 export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown | --stat | --text] [--ignore-ids] [--color auto|always|never]
+       portable-doc diff <old-folder> <new-folder> [--json | --markdown] [--ignore-ids]
        portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>
 
 Compares two docs block by block. One line per block that differs:
@@ -31,6 +34,7 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
                     and when a side cannot be read, is bad JSON, is nested deeper than 1,000 levels
                     or is not a doc, so git goes on to the next file
+Two folders: one line per .json doc added (+), removed (-) or changed (~, with its counts), by path.
 Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, bad JSON,
 JSON nested deeper than 1,000 levels, or not a doc.`;
 
@@ -147,6 +151,8 @@ function textDiff(sides, names, paint, io) {
 /** Run `portable-doc diff <args>`. Resolves to the exit code. */
 export async function run(args, io) {
   const { files, opts } = parse(args);
+  const folders = opts.git ? 0 : files.filter((f) => f !== '-' && isFolder(f)).length;
+  if (folders) return diffFolders(files, folders, opts, io, (f) => load(f, io));
   const [oldFile, newFile] = opts.git ? [files[1], files[4]] : files;
   // git adds the new path and a rename message after the seven arguments for a renamed file.
   const names = opts.git ? [`a/${shown(files[0])}`, `b/${shown(files[7] ?? files[0])}`] : files.map((f) => (f === '-' ? '<stdin>' : shown(f)));
@@ -165,12 +171,7 @@ export async function run(args, io) {
   const [a, b] = sides.map((side) => (opts.ignoreIds ? withoutIds(side.doc) : side.doc));
   const result = diffDocs(a, b);
   const ok = result.equal ? 0 : 1;
-  if (opts.stat) {
-    const s = result.summary;
-    const parts = ['added', 'removed', 'moved', 'changed'].filter((k) => s[k]).map((k) => `${s[k]} ${k}`);
-    if (s.doc) parts.push('doc keys changed');
-    return io.stdout(`${parts.join(', ') || 'no changes'}\n`), ok;
-  }
+  if (opts.stat) return io.stdout(`${countsLine(result.summary)}\n`), ok;
   if (opts.json) return io.stdout(jsonText({ equal: result.equal, from: names[0], to: names[1], summary: result.summary, changes: result.changes })), opts.git ? 0 : ok;
   if (result.equal) {
     if (opts.git) io.stdout(`${head}: the same blocks; only the JSON layout differs\n`);
@@ -306,4 +307,6 @@ It exits 0 when the docs differ, and also when a side cannot be read, is bad
 JSON, is nested deeper than \`MAX_VALUE_DEPTH\` (1,000) levels or is not a doc,
 printing why in the diff, since git stops at a driver that exits
 non-zero. \`git diff\` uses the driver; \`git log -p\` and \`git show\` need
-\`--ext-diff\`.`;
+\`--ext-diff\`.
+
+${foldersReadme}`;
