@@ -47,7 +47,8 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 - The page is the doc as \`render --format html\` makes it, styled with
   \`@portable-doc/react/paper-surface.css\`. That stylesheet is read from the
   built package, so run \`npm run react:build\` once first, as for html. Light
-  and dark follow the system.
+  and dark follow the system. Headings get the anchors \`--heading-ids\` gives,
+  so a \`#link\` in the doc jumps to its heading, as does \`./other.json#id\` in a folder.
 - Save the file and the page reloads by itself, also when the editor saves by
   renaming a new file over the old one.
 - Render, Markdown and Text at the top of the page switch between the render
