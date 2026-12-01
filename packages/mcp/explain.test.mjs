@@ -34,7 +34,7 @@ test('paths read as blocks and fields, naming each block by type and id when the
   assert.equal(where('/blocks/0/items/0/children/0/items/0', nested), 'block 1 (list) › field "items" › item 1 › field "children" › block 1 (list) › field "items" › item 1');
   const boxes = { blocks: [{ type: 'columns', columns: [[], [{ type: 'image' }]] }, { type: 'card', slots: { body: [{ type: 'paragraph' }] } }, { type: 'table', columns: [['a']] }] };
   assert.equal(where('/blocks/0/columns/1/0', boxes), 'block 1 (columns) › field "columns" › item 2 › block 1 (image)');
-  assert.equal(where('/blocks/1/slots/body/0', boxes), 'block 2 (card) › field "slots" › field "body" › block 1 (paragraph)');
+  assert.equal(where('/blocks/1/slots/body/0', boxes), 'block 2 (card) › body, block 1 (paragraph)');
   assert.equal(where('/blocks/2/columns/0/0', boxes), 'block 3 (table) › field "columns" › item 1 › item 1');
 });
 

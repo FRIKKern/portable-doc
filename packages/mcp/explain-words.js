@@ -21,6 +21,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const unescape = (key) => key.replaceAll('~1', '/').replaceAll('~0', '~');
 const plain = (text) => text.replaceAll('`', '');
 const isIndex = (key) => /^(0|[1-9]\d*)$/.test(key);
+const step = (node, key) => ((isMap(node) || Array.isArray(node)) && Object.hasOwn(node, key) ? node[key] : undefined);
 // Cut at max UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
 const clip = (text, max = 100) => (text.length > max ? `${text.slice(0, /[\ud800-\udbff]/.test(text[max - 1]) && /[\udc00-\udfff]/.test(text[max]) ? max - 1 : max)}…` : text);
 
@@ -38,6 +39,7 @@ export function where(path, doc) {
   // Without a doc, a leading index can only come from a bare blocks array.
   const rootIsBlocks = Array.isArray(doc) || doc === undefined;
   const holders = [];
+  let slot = '';
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
     holders.push(node);
@@ -45,12 +47,20 @@ export function where(path, doc) {
       node = doc?.blocks;
       continue;
     }
+    // A block's slot reads as the block shows it: slots/body/1 is "body, block 2".
+    const box = key === 'slots' && !Array.isArray(node) && isIndex(keys[i + 2] ?? '') && !isIndex(keys[i + 1]) ? step(step(node, key), keys[i + 1]) : null;
+    if (box === undefined || Array.isArray(box)) {
+      holders.push(step(node, key));
+      slot = `${clip(keys[++i])}, `;
+      node = box;
+      continue;
+    }
     const cell = isMap(node) && node.type === 'table' ? cellWords(keys, i) : null;
     if (cell) {
       words.push(cell.word);
       for (let k = 0; k < cell.used; k++) {
         if (k) holders.push(node);
-        node = (isMap(node) || Array.isArray(node)) && Object.hasOwn(node, keys[i + k]) ? node[keys[i + k]] : undefined;
+        node = step(node, keys[i + k]);
       }
       i += cell.used - 1;
       continue;
@@ -59,12 +69,13 @@ export function where(path, doc) {
     if (Array.isArray(node) || (node === undefined && index !== null)) {
       const child = Array.isArray(node) ? node[index ?? -1] : undefined;
       const noun = holdsBlocks(keys, holders, i, rootIsBlocks) ? 'block' : 'item';
-      words.push(index === null ? `"${clip(key)}"` : `${noun} ${index + 1}${describe(child)}`);
+      words.push(index === null ? `"${clip(key)}"` : `${slot}${noun} ${index + 1}${describe(child)}`);
       node = child;
     } else {
       words.push(`field "${clip(key)}"`);
-      node = isMap(node) && Object.hasOwn(node, key) ? node[key] : undefined;
+      node = step(node, key);
     }
+    slot = '';
   }
   return tail(words) || 'the blocks array';
 }
