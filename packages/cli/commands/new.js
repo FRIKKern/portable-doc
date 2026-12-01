@@ -1,27 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc new`: write a small starter doc, one of each common block, to try the other commands on,
-// or with --template a starter shaped for one job (templates.js).
+// or with --template a starter shaped for one job (templates.js), or with --from an existing doc's
+// headings with empty sections (skeleton.js).
 
 import fs from 'node:fs';
-import { UsageError, closest, jsonText, parseArgs, writeWords } from '../shared.js';
+import { UsageError, closest, jsonText, load, parseArgs, writeWords } from '../shared.js';
+import { skeleton } from '../skeleton.js';
 import { TEMPLATES, templateList } from '../templates.js';
 import { shown } from '../words.js';
 
 export const order = 1.2;
 export const synopsis = '[file] [--title T] [--force]';
 export const summary = 'write a starter doc that validates, to try the other commands on';
-export const usage = `Usage: portable-doc new [file] [--title T] [--template NAME] [--force]
+export const usage = `Usage: portable-doc new [file] [--title T] [--template NAME | --from DOC] [--force]
 
 Writes a small doc, { "title", "blocks" } with a heading, a paragraph, a list and a
 callout, to the file, or to stdout for no file or "-". The doc passes validate.
   --title <T>          the doc's title and its heading (default "Untitled")
   --template <NAME>    a starter shaped for the job: guide, changelog or meeting;
                        "list" prints the names with one line each
+  --from <DOC>         copy DOC's headings (level and text, not ids), each with one
+                       empty paragraph to fill in; keeps DOC's title unless --title
   --force              overwrite the file when it exists
-Exit: 0 written, 2 usage error, unknown template (with the closest name), the file
-exists (without --force) or cannot be written.`;
+Exit: 0 written, 2 usage error, unknown template (with the closest name), a --from
+doc that cannot be read or has no headings, the file exists (without --force) or
+cannot be written.`;
 
-const flags = { '--title': 'title=', '--template': 'template=', '--force': 'force' };
+const flags = { '--title': 'title=', '--template': 'template=', '--from': 'from=', '--force': 'force' };
 
 const text = (value) => [{ type: 'text', value }];
 
@@ -48,9 +53,17 @@ function shaped(name, title = 'Untitled') {
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('new takes one file');
+  if (opts.from !== undefined && opts.template !== undefined) throw new UsageError('give --from or --template, not both');
   if (opts.template === 'list') return io.stdout(templateList()), 0;
   const output = files[0] === '-' ? undefined : files[0];
-  const doc = jsonText(opts.template === undefined ? starter(opts.title) : shaped(opts.template, opts.title));
+  let made;
+  if (opts.from !== undefined) {
+    const input = await load(opts.from, io);
+    if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
+    made = skeleton(input.doc, opts.title);
+    if (made === null) return io.stderr(`${input.name}: no headings to copy; --from keeps a doc's headings and empties their sections\n`), 2;
+  } else made = opts.template === undefined ? starter(opts.title) : shaped(opts.template, opts.title);
+  const doc = jsonText(made);
   if (output === undefined) return io.stdout(doc), 0;
   try {
     fs.writeFileSync(output, doc, { flag: opts.force ? 'w' : 'wx' });
@@ -80,4 +93,15 @@ $ npx portable-doc new notes.json --template meeting --title "Weekly"
 contents, two sections with steps and a code block), \`changelog\` (a heading per
 version with added and fixed lists) or \`meeting\` (date, attendees, agenda,
 decisions and actions to check off). \`--template list\` prints the names. An
-unknown name exits 2 with the closest one.`;
+unknown name exits 2 with the closest one.
+
+\`\`\`console
+$ npx portable-doc new release-2.json --from release-1.json --title "Release 2"
+\`\`\`
+
+\`--from\` starts from an existing doc's shape instead: each of its headings,
+nested ones too, in order, with its level and text but not its id, and under
+each one paragraph, \`Write this section.\`. The title is the source's unless
+\`--title\` is given; meta is not copied. The result passes \`validate\`. A
+source with no headings exits 2 and says so; \`--from\` with \`--template\` is
+a usage error.`;
