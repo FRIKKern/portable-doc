@@ -535,8 +535,9 @@ export { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
  * notice and no other. Text that opens with front matter (`---` lines) also gives
- * `front: { lines, keys }`: with keys (each key: plain text) it is left out of the blocks and
- * `keys` holds them; else `keys` is null and it reads as Markdown. Never throws.
+ * `front: { lines, keys }`: with keys (each key: plain text, a list of it, true, false or a plain
+ * decimal, so a value may be a boolean or number, wider than index.d.ts names) it is left out of
+ * the blocks and `keys` holds them; else `keys` is null and it reads as Markdown. Never throws.
  */
 export function readMarkdown(markdown, given) {
   const text = typeof markdown === 'string' ? markdown : '';

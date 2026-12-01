@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Front matter: a first line ---, key: value lines, then a line ---. `lines` counts all of them, so
-// notices can point at the note's own lines. `keys` is set only when each value is a plain string
-// or a list of them (key: [a, b], or key: then - a lines); a number, true, null, another list, a
-// quoted string with escapes, a list as the title, or a repeated key leaves it unset.
+// notices can point at the note's own lines. `keys` is set only when each value is a plain string,
+// a list of them (key: [a, b], or key: then - a lines), true, false or a plain decimal (draft: true,
+// weight: 10, as JSON values); null, yes, 1e3, another list, a quoted string with escapes, a title
+// that is not a string, or a repeated key leaves it unset.
 // readMarkdown leaves front matter with `keys` out of the blocks; round-trip toMarkdown writes it.
 
 const PLAIN = /^(?:"([^"\\]*)"|'((?:[^']|'')*)'|([^\s"'[\]{}>|*&!%@`#,?:-](?:[^#]|(?<=\S)#)*?|[-?:][^\s#](?:[^#]|(?<=\S)#)*?))\s*(?:\s#.*)?$/;
+const BOOL_OR_NUMBER = /^(?:true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?)$/;
 const NOT_STRING = /^(?:~|null|true|false|yes|no|on|off|[-+]?(?:\d[\d_]*(?:\.\d*)?(?:e[-+]?\d+)?|\.\d+|\.inf|\.nan)|0x[\da-f]+|0o[0-7]+)$/i;
 
 /** `text` as a plain string, or undefined. */
@@ -40,9 +42,10 @@ export function frontMatter(text) {
     const m = /^([A-Za-z_][\w-]*):(?:[ \t]+(.*))?$/.exec(line);
     if (!m || keys.some(([k]) => k === m[1])) return found;
     const raw = m[2]?.trim();
-    let value = !raw ? undefined : raw.startsWith('[') ? flow(raw) : scalar(raw);
+    let value = !raw ? undefined : raw.startsWith('[') ? flow(raw) : BOOL_OR_NUMBER.test(raw) ? JSON.parse(raw) : scalar(raw);
     if (!raw) for (value = []; /^[ \t]*-[ \t]/.test(body[i + 1] ?? ''); i++) value.push(scalar(body[i + 1].replace(/^[ \t]*-[ \t]+/, '')));
-    if (value === undefined || (Array.isArray(value) && (m[1] === 'title' || (!raw && !value.length) || value.includes(undefined)))) return found;
+    if (value === undefined || (m[1] === 'title' && typeof value !== 'string')) return found;
+    if (Array.isArray(value) && ((!raw && !value.length) || value.includes(undefined))) return found;
     keys.push([m[1], value]);
   }
   return { ...found, keys: Object.fromEntries(keys) };

@@ -50,7 +50,7 @@ test('plain front matter gives the doc its title and meta, as portable-doc impor
   assert.equal(doc.blocks[0].type, 'heading');
   assert.deepEqual(validate(doc), { ok: true });
   assert.deepEqual(notices, []);
-  const kept = (await callTool({}, 'import_markdown', { markdown: '---\ncount: 3\n---\n# Plan\n' })).structuredContent;
+  const kept = (await callTool({}, 'import_markdown', { markdown: '---\ncount: yes\n---\n# Plan\n' })).structuredContent;
   assert.equal(kept.doc.title, undefined);
   assert.equal(kept.notices[0].code, 'front_matter_kept');
 });

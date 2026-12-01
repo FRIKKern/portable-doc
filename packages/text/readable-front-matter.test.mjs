@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { toMarkdown, toPlainText } from './index.js';
 
-const doc = { title: 'Guide', meta: { date: '2026-12-01', words: 120 }, blocks: [{ type: 'paragraph', text: 'Body.' }] };
+const doc = { title: 'Guide', meta: { date: '2026-12-01', words: { count: 120 } }, blocks: [{ type: 'paragraph', text: 'Body.' }] };
 
 test('readable Markdown opens with the title and each string meta key, as round-trip writes them', () => {
   const md = toMarkdown(doc, { frontMatter: true });
