@@ -1,5 +1,6 @@
 // The docs site's Examples page: one card per examples/<name> folder, with the first paragraph of
-// its README (or its package.json description when it has no README), the command that runs it and
+// its README (or its package.json description when it has no README), the command that runs it from a
+// clone of the repo (the examples use the repo's own packages, so a copied-out folder cannot install) and
 // a link to the folder on GitHub, so a reader finds the setup closest to theirs.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,10 +50,12 @@ export function readExamples(dir = examplesDir) {
 export function examplesBody(entries) {
   const cards = entries.map(({ name, about, command }) => {
     const text = about ? `<p>${escapeHtml(about).replace(/`([^`]+)`/g, '<code>$1</code>')}</p>` : '';
-    const run = command ? `<pre class="source"><code>cd examples/${escapeHtml(name)} &amp;&amp; ${escapeHtml(command)}</code></pre>` : '';
+    const run = command
+      ? `<p>From a clone of the repo, after <code>npm ci</code> at its root:</p><pre class="source"><code>cd examples/${escapeHtml(name)} &amp;&amp; ${escapeHtml(command)}</code></pre>`
+      : '<p>From a clone of the repo, after <code>npm ci</code> at its root, as its README says.</p>';
     return `<article class="card example" id="${escapeHtml(name)}"><h2><a href="#${escapeHtml(name)}">${escapeHtml(name)}</a></h2>${text}${run}<p><a href="${folderUrl}${encodeURIComponent(name)}">examples/${escapeHtml(name)} on GitHub</a></p></article>`;
   }).join('');
-  return `<h1>Examples</h1><p class="lede">${entries.length} examples, each a small working setup in <code>examples/</code>. Find the one closest to yours, copy its folder and run it.</p><section class="grid">${cards}</section>`;
+  return `<h1>Examples</h1><p class="lede">${entries.length} examples, each a small working setup in <code>examples/</code>. They use this repo's own packages, so each runs from a clone of it: <code>git clone https://github.com/FRIKKern/portable-doc &amp;&amp; cd portable-doc &amp;&amp; npm ci</code>, then the command on the card closest to yours.</p><section class="grid">${cards}</section>`;
 }
 
 /** Writes examples.html into `staging` with the site's `page` layout and returns its manifest entry. */
