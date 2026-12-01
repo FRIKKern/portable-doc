@@ -1107,6 +1107,12 @@ blocks: its title, else its file name without `.json`, so the joined guide
 shows where each chapter starts. Its id is a slug of that text, with `-2` when
 an id is taken.
 
+A link from one input to another (`b.json`, `b.json#setup`) is rewritten to
+its place in the merged doc: `#setup`, or `#setup-2` when that id was
+renamed; a bare `b.json` goes to b's `--headings` heading, else to its
+first block (its heading anchor or id). One line each on stderr;
+`--keep-links` leaves them as they are.
+
 ## Completion
 
 ```console

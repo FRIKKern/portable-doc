@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
+import { relinkInputs } from '../merge-links.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
@@ -13,22 +14,25 @@ import { eachBlock } from './outline.js';
 export const order = 9.8;
 export const synopsis = '<file> <file>... [-o file]';
 export const summary = 'join docs into one, renaming block ids that would clash';
-export const usage = `Usage: portable-doc merge <file|folder>... [-o file] [--title t] [--headings [--level n]]
+export const usage = `Usage: portable-doc merge <file|folder>... [-o file] [--title t] [--headings [--level n]] [--keep-links]
 
 Writes one doc whose blocks are each input's blocks in order; the first doc's title, meta and
 other keys are kept. A folder gives every .json under it, sorted by name, leaving out the
 index.json split --index writes (one line on stderr). A block id (nested ones too) already used by an earlier block gets -2, -3,
-and so on; each rename is one line on stderr: <file>: <path>: id <old> -> <new>.
+and so on; each rename is one line on stderr: <file>: <path>: id <old> -> <new>. A link from one input to
+another (b.json#setup) becomes #name, its place in the merged doc (b.json: b's --headings heading, else its first
+block), one line each: <file>: <path>: link <old> -> <new>.
   -o, --output <file>   write the doc to this file, not stdout; never one of the inputs
   --title <t>           the merged doc's title, in place of the first doc's
   --headings            put a heading above each input's blocks: its title, else its file name
                         without .json (stdin with no title gets none); its id is a slug of the text
   --level <n>           the level of those headings, 1 to 6 (default 2)
+  --keep-links          leave links between the inputs as they are
 Exit: 0 written, 2 usage error (fewer than two docs, -o naming an input, --level not 1 to 6),
 unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would
 change, or a file that cannot be written (nothing is written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--title': 'title=' };
+const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--title': 'title=', '--keep-links': 'keepLinks' };
 
 /** Give each block id already used by an earlier block a free -2, -3 suffix: [{ input, path, from, to }]. `used` is shared across inputs. */
 export function renameClashes(blocks, used, input, base = '/blocks') {
@@ -104,13 +108,17 @@ export async function run(args, io) {
   const used = new Set();
   const renames = [];
   const blocks = [];
+  const inputs = [];
   for (const { name, doc, file } of docs) {
     const list = Array.isArray(doc) ? doc : doc.blocks;
     const heading = opts.headings ? titleHeading(file, doc, level, used) : null;
     if (heading) blocks.push(heading);
-    for (const r of renameClashes(list, used, name, Array.isArray(doc) ? '' : '/blocks')) renames.push(r);
+    const base = Array.isArray(doc) ? '' : '/blocks';
+    for (const r of renameClashes(list, used, name, base)) renames.push(r);
     for (const b of list) blocks.push(b);
+    inputs.push({ name, file, list, base, heading });
   }
+  const relinks = opts.keepLinks ? [] : relinkInputs(blocks, inputs, renames);
   const first = docs[0].doc;
   const merged = Array.isArray(first) ? { blocks } : { ...first, blocks };
   if (opts.title !== undefined) merged.title = opts.title;
@@ -124,6 +132,7 @@ export async function run(args, io) {
     }
   }
   if (renames.length) io.stderr(renames.map((r) => `${r.input}: ${shown(r.path)}: id ${shown(r.from)} -> ${shown(r.to)}\n`).join(''));
+  if (relinks.length) io.stderr(relinks.map((r) => `${r.input}: ${shown(r.path)}: link ${shown(r.from)} -> ${shown(r.to)}\n`).join(''));
   return 0;
 }
 
@@ -153,4 +162,10 @@ doc's.
 \`--headings\` puts a heading (level 2, or \`--level n\`) above each input's
 blocks: its title, else its file name without \`.json\`, so the joined guide
 shows where each chapter starts. Its id is a slug of that text, with \`-2\` when
-an id is taken.`;
+an id is taken.
+
+A link from one input to another (\`b.json\`, \`b.json#setup\`) is rewritten to
+its place in the merged doc: \`#setup\`, or \`#setup-2\` when that id was
+renamed; a bare \`b.json\` goes to b's \`--headings\` heading, else to its
+first block (its heading anchor or id). One line each on stderr;
+\`--keep-links\` leaves them as they are.`;
