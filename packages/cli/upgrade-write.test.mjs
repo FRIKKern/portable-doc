@@ -63,8 +63,8 @@ test('upgrade --write lays the file out as format does, so format --check passes
   assert.equal(write.status, 0, write.stderr);
   const text = fs.readFileSync(file, 'utf8');
   assert.ok(text.includes('\\u202e'), text);
-  assert.ok(!text.includes('‮'), text);
-  assert.equal(JSON.parse(text).blocks[0].content, 'Quay ‮ notes');
+  assert.ok(!text.includes('\u202e'), text);
+  assert.equal(JSON.parse(text).blocks[0].content, 'Quay \u202e notes');
 
   const format = await call(['format', '--check', file]);
   assert.equal(format.status, 0, format.stdout + format.stderr);
