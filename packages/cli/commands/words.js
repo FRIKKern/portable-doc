@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc words`: every distinct word in docs' plain text with its count and first places, for spell checks.
+
+import { toPlainText } from '@portable-doc/text';
+import { eachBlock } from '../block-walk.js';
+import { isFolder, jsonFiles } from '../check.js';
+import { UsageError, jsonText, load, parseArgs, readUtf8, readWords } from '../shared.js';
+import { shown } from '../words.js';
+
+export const order = 7.65;
+export const synopsis = '[file...]';
+export const summary = 'list every distinct word in docs with its count and first place, for spell checks';
+export const usage = `Usage: portable-doc words [file...] [--not-in <file>] [--min N] [--json]
+
+Each distinct word of the docs' plain text, most frequent first, then by word: its count, the
+word and the file and block path where it is first seen. A word is a run of letters and digits
+in any script, with single apostrophes or hyphens inside it; case does not count (Unicode case
+folding). A word is counted once, in the innermost block that holds it.
+A folder stands for every .json file under it.
+  --not-in <file>  a file of allowed words, one per line (# starts a comment line); list only
+                   the words not in it, so a project dictionary shows new or misspelled words
+  --min N          hide words seen fewer than N times
+  --json           print a JSON list of { word, count, places }, places up to 5 { file, path }
+Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file or bad JSON.`;
+
+const flags = { '--json': 'json', '--not-in': 'notIn=', '--min': 'min=' };
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const PLACES = 5; // places kept per word in --json
+const WORD = /[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu;
+
+/** A word's key: Unicode case folding (upper then lower, so ß and SS, ς and σ meet), one apostrophe. */
+export const fold = (w) => w.normalize('NFC').replace(/’/g, "'").toUpperCase().toLowerCase();
+
+/** The words of `text`: Map key → { word, count }, word the first form seen, lowercased. */
+function countWords(text) {
+  const out = new Map();
+  for (const [w] of text.matchAll(WORD)) {
+    const key = fold(w);
+    const had = out.get(key);
+    if (had) had.count++;
+    else out.set(key, { word: w.normalize('NFC').toLowerCase(), count: 1 });
+  }
+  return out;
+}
+
+/**
+ * Each block under `blocks` with the words of its own text, in document order: [{ path, words }].
+ * A block's plain text holds its nested blocks' text too, so each nested block's words are taken
+ * off its parent's: a word counts once, in the innermost block.
+ */
+export function blockWords(blocks) {
+  const list = [];
+  const open = []; // the chain of blocks above the one visited: indexes into list
+  eachBlock(blocks, (b, path, depth) => {
+    open.length = Math.min(open.length, depth);
+    list.push({ path, words: countWords(toPlainText([b])), parent: open.length ? open[open.length - 1] : -1 });
+    open.push(list.length - 1);
+  });
+  for (const item of list) {
+    if (item.parent < 0) continue;
+    const parent = list[item.parent].words;
+    for (const [key, { count }] of item.words) {
+      const had = parent.get(key);
+      if (!had) continue;
+      had.count -= count;
+      if (had.count <= 0) parent.delete(key);
+    }
+  }
+  return list.map(({ path, words }) => ({ path, words }));
+}
+
+/** The words of every doc in `docs` ([{ file, blocks }]): [{ word, count, places }], most frequent first, then by word. */
+export function wordList(docs) {
+  const all = new Map();
+  for (const { file, blocks } of docs) {
+    for (const { path, words } of blockWords(blocks)) {
+      for (const [key, { word, count }] of words) {
+        const row = all.get(key) ?? { word, count: 0, places: [] };
+        all.set(key, row);
+        row.count += count;
+        if (row.places.length < PLACES) row.places.push({ file, path });
+      }
+    }
+  }
+  return [...all.values()].sort((a, b) => b.count - a.count || (a.word < b.word ? -1 : a.word > b.word ? 1 : 0));
+}
+
+/** The folded words of an allowed-words file: one per line, blank lines and # comment lines skipped. */
+function allowed(file) {
+  let text;
+  try {
+    text = readUtf8(file);
+  } catch (error) {
+    throw new UsageError(`--not-in ${shown(file)}: ${readWords(error)}`);
+  }
+  const out = new Set();
+  for (const raw of text.replace(/^﻿/, '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line !== '' && !line.startsWith('#')) out.add(fold(line));
+  }
+  return out;
+}
+
+const line = (r) => `${r.count}  ${shown(r.word)}  ${r.places[0].file}:${shown(r.places[0].path)}\n`;
+
+export async function run(args, io) {
+  const { files, opts } = parseArgs(flags, args);
+  let min = 1;
+  if (opts.min !== undefined) {
+    if (!/^[0-9]+$/.test(opts.min) || Number(opts.min) < 1) throw new UsageError(`--min takes a whole number from 1, not "${shown(opts.min)}"`);
+    min = Number(opts.min);
+  }
+  const known = opts.notIn === undefined ? null : allowed(opts.notIn);
+  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
+  if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
+  if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
+  const docs = [];
+  let failed = false;
+  for (const file of inputs) {
+    const input = await load(file, io);
+    if (input.failure) {
+      failed = true;
+      io.stderr(`${input.name}: ${input.failure.message}\n`);
+      continue;
+    }
+    const doc = input.doc;
+    docs.push({ file: input.name, blocks: Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [] });
+  }
+  const rows = wordList(docs).filter((r) => r.count >= min && (known === null || !known.has(fold(r.word))));
+  io.stdout(opts.json ? jsonText(rows) : rows.map(line).join(''));
+  return failed ? 2 : known !== null && rows.length ? 1 : 0;
+}
+
+export const readme = `## Words
+
+\`\`\`console
+$ npx portable-doc words docs --not-in words.txt
+3  harbor  docs/harbour.json:/blocks/2
+1  recieve  docs/visits.json:/blocks/0/slots/body/1
+\`\`\`
+
+Spell checkers do not read PortableDoc JSON, so \`words\` lists each distinct
+word of the docs' plain text, most frequent first: its count, the word, and
+the file and block path where it is first seen. A word is a run of letters and
+digits in any script, with single apostrophes or hyphens inside it, and case
+does not count (Unicode case folding, so \`Harbour\` and \`harbour\` are one
+word). A word is counted once, in the innermost block that holds it. Give a
+folder and every \`.json\` file under it is read. \`--not-in words.txt\` reads
+a file of allowed words, one per line, with \`#\` comment lines, and lists only
+the words not in it, so a team keeps a project dictionary and CI shows new or
+misspelled words. \`--min 3\` hides words seen fewer than three times.
+\`--json\` prints a list of \`{ word, count, places }\`, with up to five
+\`{ file, path }\` places per word. Exit 0 when listed, 1 when \`--not-in\`
+lists any word, 2 for an unreadable file or bad JSON.`;
