@@ -1,0 +1,149 @@
+{
+  "title": "README sync example",
+  "blocks": [
+    {
+      "type": "heading",
+      "level": 1,
+      "content": [
+        {
+          "type": "text",
+          "value": "README sync example"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Keep a repo's README as a PortableDoc. GitHub shows "
+        },
+        {
+          "type": "code",
+          "value": "README.md"
+        },
+        {
+          "type": "text",
+          "value": ", so it is written from "
+        },
+        {
+          "type": "code",
+          "value": "docs/readme.json"
+        },
+        {
+          "type": "text",
+          "value": " and checked in CI, never copied by hand."
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "lang": "sh",
+      "value": "npm run readme             # docs/readme.json -> README.md\nnpm run readme -- --check  # exit 1 naming the first stale line"
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "In CI"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Add the check as a step after install, so a change to the doc without the README fails:"
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "lang": "yaml",
+      "value": "- run: npm run readme -- --check"
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "How it works"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "The script is "
+        },
+        {
+          "type": "link",
+          "href": "./src/readme.mjs",
+          "children": [
+            {
+              "type": "text",
+              "value": "src/readme.mjs"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "value": ": "
+        },
+        {
+          "type": "code",
+          "value": "sync(doc, current)"
+        },
+        {
+          "type": "text",
+          "value": " returns the README text, whether "
+        },
+        {
+          "type": "code",
+          "value": "current"
+        },
+        {
+          "type": "text",
+          "value": " is stale and the first line that differs. The text is a comment line, then "
+        },
+        {
+          "type": "code",
+          "value": "toMarkdown(doc)"
+        },
+        {
+          "type": "text",
+          "value": " with front matter and heading anchors off."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "This README is itself written that way, and "
+        },
+        {
+          "type": "link",
+          "href": "../../scripts/example-readme-sync.test.mjs",
+          "children": [
+            {
+              "type": "text",
+              "value": "scripts/example-readme-sync.test.mjs"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "value": " fails when it is stale."
+        }
+      ]
+    }
+  ]
+}
