@@ -1,5 +1,6 @@
 // Small editor helpers for the playground's plain <textarea>.
 import { currentNames } from '@portable-doc/text';
+import { eachBlock } from '../../packages/cli/block-walk.js';
 import { parseJson } from './parse.js';
 
 // Replace the selection, keeping the browser's undo history where it can.
@@ -61,14 +62,15 @@ const laidOutAs = (text, doc) => {
 
 // The doc's text with `block` added at the end of its blocks, a bare array or { blocks } kept
 // as it is. One-line JSON stays on one line; laid-out JSON keeps its indent. A block id
-// already in the doc gets -2, -3, ... so ids stay unique. { text } or { error } for the status line.
+// already in the doc, nested blocks included, gets -2, -3, ... so ids stay unique. { text } or { error } for the status line.
 export function appendBlock(text, block) {
   const parsed = parseJson(text);
   if (!parsed.ok) return notParsed(parsed.error);
   const doc = parsed.value;
   const blocks = Array.isArray(doc) ? doc : doc && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : null;
   if (!blocks) return { error: 'the doc has no blocks list to add to' };
-  const ids = new Set(blocks.map((item) => item?.id).filter((id) => typeof id === 'string'));
+  const ids = new Set();
+  eachBlock(blocks, (b) => typeof b.id === 'string' && ids.add(b.id));
   let id = block.id;
   if (typeof id === 'string' && ids.has(id)) {
     let n = 2;
