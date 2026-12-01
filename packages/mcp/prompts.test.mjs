@@ -7,7 +7,9 @@ import { createServer } from './index.js';
 import { PROMPTS, getPrompt } from './prompts.js';
 import { TOOLS } from './tools.js';
 
-const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' } };
+const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' }, fix_doc: { doc: '{"blocks":[]}' } };
+const SAFE_PATH = ['apply_ops', 'explain', 'import_markdown', 'render', 'validate'];
+const NAMED = { write_doc: SAFE_PATH, draft_from_markdown: SAFE_PATH, fix_doc: ['apply_ops', 'explain', 'find', 'render', 'upgrade', 'validate'] };
 
 async function connect() {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -16,12 +18,12 @@ async function connect() {
   return client;
 }
 
-test('lists write_doc and draft_from_markdown', async () => {
+test('lists write_doc, draft_from_markdown and fix_doc', async () => {
   const client = await connect();
   try {
     assert.ok(client.getServerCapabilities().prompts);
     const { prompts } = await client.listPrompts();
-    assert.deepEqual(prompts.map((p) => p.name), ['write_doc', 'draft_from_markdown']);
+    assert.deepEqual(prompts.map((p) => p.name), ['write_doc', 'draft_from_markdown', 'fix_doc']);
     assert.deepEqual(prompts[0].arguments, [{ name: 'topic', description: 'What the doc is about', required: true }]);
     assert.deepEqual(prompts[1].arguments.map((a) => [a.name, a.required]), [['markdown', true]]);
     const got = await client.getPrompt({ name: 'write_doc', arguments: ARGS.write_doc });
@@ -41,7 +43,7 @@ test('every tool named in a prompt is in TOOLS', () => {
     const text = getPrompt(prompt.name, ARGS[prompt.name]).messages.map((m) => m.content.text).join('\n');
     const named = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
     // No skip-pass: the safe path names each step's tool.
-    assert.deepEqual([...new Set(named)].sort(), ['apply_ops', 'explain', 'import_markdown', 'render', 'validate'], prompt.name);
+    assert.deepEqual([...new Set(named)].sort(), NAMED[prompt.name], prompt.name);
     for (const name of named) assert.ok(tools.has(name), `${prompt.name} names ${name}, not a tool`);
   }
 });

@@ -83,12 +83,13 @@ Other limits: 16 MiB per message in, 200,000 JSON values per call, a doc no deep
 
 ## Prompts
 
-A client that lists prompts shows two, each one user message that walks the model through the safe path: draft in Markdown, `import_markdown`, `validate`, `explain` on errors, `apply_ops` by block id, `render` to show it.
+A client that lists prompts shows three, each one user message. The first two walk the model through the safe path: draft in Markdown, `import_markdown`, `validate`, `explain` on errors, `apply_ops` by block id, `render` to show it. `fix_doc` starts from a doc that fails: `upgrade` old field names, `validate`, `explain` the errors, `find` a block by its words, `apply_ops` by id with `diff: true` to show what changed, `validate` until `{ ok: true }`, `render` markdown.
 
 | Prompt | Takes | Gives |
 |---|---|---|
 | `write_doc` | `topic` | the steps, to write a doc about the topic |
 | `draft_from_markdown` | `markdown` | the steps, with the Markdown as the draft |
+| `fix_doc` | `doc` | the repair steps, with the doc's JSON text |
 
 A missing or blank argument, or an unknown prompt, is `InvalidParams` naming it. The prompts name only tools in this server; `prompts.test.mjs` checks each against `TOOLS`.
 
