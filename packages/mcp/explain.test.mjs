@@ -75,7 +75,8 @@ test('every broken fixture: each validate error gets one explanation with its pl
       assert.equal(w.code, e.code);
       assert.equal(w.where, where(e.path, doc));
       assert.ok(w.text.replace(/ Did you mean (type )?\S+\? /, ' ').startsWith(`${w.where}: ${e.message}. Refused when `), w.text);
-      assert.ok(w.text.endsWith(`${REFUSED_WHEN.get(e.code).replaceAll('`', '')}.`), w.text);
+      const firstAt = w.first ? ` The first block with this id is at ${where(w.first, doc)}.` : '';
+      assert.ok(w.text.endsWith(`${REFUSED_WHEN.get(e.code).replaceAll('`', '')}.${firstAt}`), w.text);
     });
   }
   assert.deepEqual([...hit].sort(), [...CODES].sort());
