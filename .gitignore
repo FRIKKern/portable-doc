@@ -5,3 +5,4 @@ dist/
 examples/react-app/out/
 examples/email/out/
 examples/hugo/content/
+examples/search-index/search-index.json

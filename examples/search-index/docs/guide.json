@@ -1,0 +1,67 @@
+{
+  "title": "Getting started",
+  "blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "Install"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Install Node 22 or later, then install the package with npm. Node runs the build and the search."
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "lang": "sh",
+      "value": "npm install @portable-doc/text"
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "Write a first doc"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "A doc is JSON: a title and a list of blocks. Save it in docs/ and run the build."
+        }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "Publish"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Copy the built pages to any static host. Upgrading Node later? Install the new version first."
+        }
+      ]
+    }
+  ]
+}
