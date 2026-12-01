@@ -7,6 +7,12 @@ CI. Plain JavaScript; it uses
 [`@portable-doc/react`](../react/README.md).
 
 Not yet on npm. Inside this repo, after `npm ci`, run it as `npx portable-doc`.
+A first doc to try it on:
+
+```console
+$ npx portable-doc new notes.json --title "My notes"
+$ npx portable-doc preview notes.json
+```
 
 A file can be a blocks array or `{ "blocks": [...] }`. For `validate`,
 `explain`, `render` and `import`, a file of `-`, or no file at all, reads
@@ -20,6 +26,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 
 | Command | What it does |
 |---|---|
+| [`new [file] [--title T] [--force]`](#new) | write a starter doc that passes validate |
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`format [file...] [--write] [--check] [--canonical]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
@@ -40,6 +47,18 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
+
+## New
+
+```console
+$ npx portable-doc new notes.json --title "My notes"
+```
+
+Writes a small doc, `{ title, blocks }`, with a heading, a paragraph, a list
+and a callout, to try the other commands on. It passes `validate`. `--title`
+sets the title and the heading (default `Untitled`). With no file, or `-`,
+it prints the doc. It refuses a file that exists (exit 2, naming it) unless
+`--force`.
 
 ## Validate
 
