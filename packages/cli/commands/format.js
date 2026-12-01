@@ -3,11 +3,11 @@
 // (with --canonical: each block's type and id first, the envelope's title, meta and blocks first).
 
 import fs from 'node:fs';
+import { canonical } from '../canonical.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { UsageError, jsonText, parseArgs, parseDoc, readUtf8, readWords, writeWords } from '../shared.js';
 import { shown } from '../words.js';
-import { eachBlock } from './outline.js';
 
 export const order = 1.5;
 export const synopsis = '[file...] [--write] [--check] [--canonical]';
@@ -30,26 +30,7 @@ whose repeated key or inexact number a rewrite would change (it is left as it is
 
 const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical' };
 
-const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Put `keys` (those `o` has) first in `o`, the rest after in their order. Values stay; integer-like keys stay first, as JSON objects keep them. */
-function keysFirst(o, keys) {
-  const entries = Object.entries(o);
-  const front = keys.flatMap((k) => entries.filter(([key]) => key === k));
-  const rest = entries.filter(([key]) => !keys.includes(key));
-  for (const [k] of entries) delete o[k];
-  // defineProperty, so a "__proto__" key stays an own key, as JSON.parse made it.
-  for (const [k, v] of [...front, ...rest]) Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
-}
-
-/** The doc with each block's keys type, id first and the envelope's title, meta, blocks first, in place. */
-export function canonical(doc) {
-  const blocks = [];
-  eachBlock(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [], (b) => blocks.push(b));
-  for (const b of blocks) keysFirst(b, ['type', 'id']);
-  if (isMap(doc)) keysFirst(doc, ['title', 'meta', 'blocks']);
-  return doc;
-}
+export { canonical };
 
 /** One input's text and its laid-out form: { name, text, laid } or { name, failure }. */
 async function lay(file, io, opts) {
