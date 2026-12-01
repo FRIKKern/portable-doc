@@ -182,7 +182,7 @@ test('fromMarkdown follows Barkpark FromMarkdown on its own examples', () => {
     ['> heads up', [{ type: 'blockquote', content: [t('heads up')] }]],
     ['> [!warn] mind the gap', [{ type: 'callout', tone: 'warning', content: [t('mind the gap')] }]],
     ['> [!note] a note', [{ type: 'callout', tone: 'info', content: [t('a note')] }]],
-    ['> [!success]- folded', [{ type: 'callout', tone: 'success', content: [t('folded')] }]],
+    ['> [!success]- folded', [{ type: 'callout', tone: 'success', content: [t('folded')], collapsible: true, collapsed: true }]],
     ['---', [{ type: 'divider' }]],
     ['```portabledoc\n[{"type":"callout","tone":"success","content":[{"type":"text","value":"ok"}]},{"type":"divider"}]\n```', [{ type: 'callout', tone: 'success', content: [t('ok')] }, { type: 'divider' }]],
     ['```portabledoc\n[{oops\n```', [{ type: 'code', value: '[{oops' }]],

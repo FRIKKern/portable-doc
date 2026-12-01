@@ -105,7 +105,8 @@ its target instead.
   `[!NOTE]`, success `[!TIP]`, danger and loss `[!CAUTION]`), its title in bold,
   then its text and body, so GitHub draws a colored box. `'label'` (the
   default) writes `> **Warning:** text`; any other value is a TypeError, and
-  round-trip mode refuses `'github'`.
+  round-trip mode refuses `'github'`. `fromMarkdown` reads such an alert back
+  as the callout it came from: its tone, its bold title, its text and body.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it) and the blocks under it, up
   to the next heading of the same or a higher level, as the React renderer's
@@ -253,7 +254,12 @@ only `![alt](src)`, or an HTML block of one `<img>` (in `<p>`, `<div>` or
 `width` and `height`; an image among words, a linked image or a row of badges
 stays inline. A callout's first
 paragraph is its `content`, and every block after it in the quote is read
-into its `slots.body`. Two fences do more:
+into its `slots.body`. GitHub's markers read as tones: `[!TIP]` is success,
+`[!CAUTION]` danger, `[!NOTE]` and `[!IMPORTANT]` info, an unknown one info.
+When the marker stands alone on its line and the rest of its paragraph is one
+bold run, as `callouts: 'github'` writes a title, that run is the callout's
+`title` and the next paragraph its `content`. A fold sign is kept: `[!note]-`
+gives `collapsible: true, collapsed: true`, `[!note]+` `collapsible: true`. Two fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
 - ` ```portabledoc ` holds a JSON array of up to 50 blocks, spliced in when

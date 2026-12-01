@@ -3,7 +3,7 @@
   "blocks": [
     {
       "type": "callout",
-      "tone": "info",
+      "tone": "success",
       "content": [],
       "slots": {
         "body": [

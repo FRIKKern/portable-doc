@@ -12,6 +12,7 @@ import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
+import { alertTitle } from './alert-title.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -23,7 +24,8 @@ export const FENCE_TYPES = new Set([
   'chart', 'stat', 'stats', 'heatmap', 'pullquote', 'eyebrow',
 ]);
 const TONES = new Set(['info', 'success', 'warning', 'danger', 'neutral']);
-const TONE_ALIASES = { note: 'info', warn: 'warning', error: 'danger' };
+// GitHub's alerts too: TIP and CAUTION as toMarkdown's callouts: 'github' writes them.
+const TONE_ALIASES = { note: 'info', warn: 'warning', error: 'danger', tip: 'success', caution: 'danger', important: 'info' };
 const LISTS = new Set(['bullet_list', 'ordered_list']);
 
 const codeBlock = (value, lang) => (lang ? { type: 'code', value, lang } : { type: 'code', value });
@@ -194,14 +196,14 @@ function list(node, depth, notes, base, level, ids) {
 
 const joined = (parts) => merge(parts.flatMap((p, i) => [...(i ? [text(' ')] : []), ...p]));
 
-// `[!type]` (or `[!type]+`, `[!type]-`) at the head of a quote: { tone, rest }, else null.
+// `[!type]` (or `[!type]+`, `[!type]-`) at the head of a quote: { tone, fold, rest }, else null.
 function calloutMarker(content) {
   const first = content[0];
-  const m = first?.type === 'text' ? /^\[!(\w+)\][+-]?[ \t]*(.*)$/s.exec(first.value) : null;
+  const m = first?.type === 'text' ? /^\[!(\w+)\]([+-]?)[ \t]*(.*)$/s.exec(first.value) : null;
   if (!m) return null;
   const raw = m[1].toLowerCase();
   const tone = TONES.has(raw) ? raw : Object.hasOwn(TONE_ALIASES, raw) ? TONE_ALIASES[raw] : 'info';
-  return { tone, rest: merge([text(m[2]), ...content.slice(1)]) };
+  return { tone, fold: m[2], rest: merge([text(m[3]), ...content.slice(1)]) };
 }
 
 // A quote's last paragraph "— Name", as toMarkdown writes a cite: its words decide that it is one
@@ -257,15 +259,20 @@ function quote(node, state) {
   const first = children.length ? read(children[0], 'place') : [];
   const marker = calloutMarker(first);
   if (marker && state.depth + 1 < MAX_DEPTH) {
+    // A GitHub alert's bold line under its marker is its title, and the paragraph after it its content.
+    const title = alertTitle(children[0]);
+    const lead = title && children[1]?.type === 'paragraph' ? 2 : 1;
+    const content = title ? (lead === 2 ? read(children[1], 'place') : []) : marker.rest;
     const { at, blocks } = state;
     state.depth++;
     state.level += 3; // the callout's slots, its body, and the body's blocks
     state.blocks = `${at}/slots/body`;
-    const body = convert(children.slice(1), state);
+    const body = convert(children.slice(lead), state);
     state.blocks = blocks;
     state.level -= 3;
     state.depth--;
-    const callout = { type: 'callout', tone: marker.tone, content: marker.rest };
+    const fold = marker.fold && { collapsible: true, ...(marker.fold === '-' && { collapsed: true }) };
+    const callout = { type: 'callout', tone: marker.tone, ...(title && { title }), content, ...fold };
     return [body.length ? { ...callout, slots: { body } } : callout];
   }
   const parts = [first, ...children.slice(1).map((child) => read(child, marker ? 'depth' : 'place'))];
