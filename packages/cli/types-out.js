@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Markdown outputs of `portable-doc types --markdown`: the list of types, or one type's
-// fields, as a table to paste into a CMS guide, a wiki or a PR.
+// The Markdown outputs of `portable-doc types --markdown`: the list of types, one type's fields,
+// or the types with one field, as a table to paste into a CMS guide, a wiki or a PR.
 
 // A table cell: one line, no column break.
 const cell = (text) => String(text).replace(/\s+/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
@@ -30,4 +30,10 @@ export function fieldsTable(detail) {
   if (!detail.fields.length) return `${head}, no fields of its own\n`;
   const rows = detail.fields.map((f) => row([f.name, f.type, f.required ? 'yes' : 'no', [allowed(f), f.description ?? ''].filter(Boolean).join('; ')]));
   return [head, '', '| Field | Type | Required | Allowed values and notes |', '|---|---|---|---|', ...rows, ''].join('\n');
+}
+
+/** The block types that have one field, as a Markdown table with one row per type, required yes or no. */
+export function fieldTypesTable(name, rows) {
+  const lines = rows.map(({ type, field: f }) => row([type, f.type, f.required ? 'yes' : 'no', [allowed(f), f.description ?? ''].filter(Boolean).join('; ')]));
+  return [`Block types with \`${name}\``, '', '| Type | Field type | Required | Allowed values and notes |', '|---|---|---|---|', ...lines, ''].join('\n');
 }

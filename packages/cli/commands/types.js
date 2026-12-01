@@ -1,27 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc types`: the block types with their tiers, or one type's fields, from the schema.
+// `portable-doc types`: the block types with their tiers, one type's fields, or the types with a field, from the schema.
 // The MCP blocks tool shows the same facts to agents; the wording here follows it.
 
 import { blockSchema } from '@portable-doc/validate';
 import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
 import { example } from '../type-example.js';
-import { allowed, fieldsTable, typesTable } from '../types-out.js';
+import { allowed, fieldTypesTable, fieldsTable, typesTable } from '../types-out.js';
 import { shown } from '../words.js';
 
 export const order = 8;
 export const synopsis = '[type]';
 export const summary = 'list the block types, or show one type\'s fields';
-export const usage = `Usage: portable-doc types [type] [--tier element|widget|section] [--json | --markdown] [--example]
+export const usage = `Usage: portable-doc types [type] [--tier element|widget|section] [--field name] [--json | --markdown] [--example]
 
 With no type, every block type with its tier, then the aliases and what they stand for.
 With a type (or an alias such as h2), its fields: name, JSON type, required or optional, allowed values.
   --tier T    with no type, list only the types of tier T and the aliases of them
+  --field F   with no type, list each block type that has field F, with its JSON type, required or optional,
+              allowed values; an alias comes under its type, and --tier narrows the list
   --json      print the same as JSON
   --markdown  print the list, or the type's fields, as a Markdown table
   --example   with a type, print its smallest block as JSON, required fields only, that passes validate
-Exit: 0 listed, 1 no example can be built, 2 usage error, unknown tier or unknown type (with the closest name).`;
+Exit: 0 listed, 1 no example can be built or no type has the field (with the closest field name), 2 usage error, unknown tier or unknown type (with the closest name).`;
 
-const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown', '--tier': 'tier=' };
+const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown', '--tier': 'tier=', '--field': 'field=' };
 const TIERS = ['element', 'widget', 'section'];
 
 const BLOCKS = blockSchema.definitions?.blocks ?? {};
@@ -96,8 +98,25 @@ const table = (rows) => {
 function detailText(d) {
   const head = `${d.type}: ${d.tier ?? 'block'}${d.aliasOf ? `, an alias of ${d.aliasOf}${Object.keys(d.sets).length ? ` with ${setWords(d.sets)}` : ''}` : ''}`;
   if (!d.fields.length) return `${head}\n  no fields of its own\n`;
-  const rows = d.fields.map((f) => [f.name, f.type, f.required ? 'required' : 'optional', [allowed(f), f.description ?? ''].filter(Boolean).join('; ')]);
+  const rows = d.fields.map((f) => [f.name, f.type, ...fieldRow(f)]);
   return `${head}\n${table(rows)}\n`;
+}
+
+const fieldRow = (f) => [f.required ? 'required' : 'optional', [allowed(f), f.description ?? ''].filter(Boolean).join('; ')];
+
+/** Each block type (of `tier`, when given) whose schema has field `name`: exit 0 with them, or 1 naming the closest field. */
+function fieldList(name, { tier, json, markdown }, io) {
+  const types = Object.keys(BLOCKS).sort().filter((t) => tier === undefined || BLOCKS[t]['x-tier'] === tier);
+  const rows = types.flatMap((type) => fieldsOf(BLOCKS[type]).filter((f) => f.name === name).map((field) => ({ type, field })));
+  if (!rows.length) {
+    const known = new Set();
+    for (const type of types) for (const f of fieldsOf(BLOCKS[type])) known.add(f.name);
+    const near = closest(name, known);
+    io.stderr(`portable-doc types: no ${tier ?? 'block'} type has ${shown(name)}${near === undefined ? '' : `; did you mean ${near}?`}\n`);
+    return 1;
+  }
+  const text = () => `Block types with ${name}:\n${table(rows.map(({ type, field }) => [type, field.type, ...fieldRow(field)]))}\n`;
+  return io.stdout(json ? jsonText(rows) : markdown ? fieldTypesTable(name, rows) : text()), 0;
 }
 
 function listText(list) {
@@ -109,11 +128,13 @@ function listText(list) {
 export async function run(args, io) {
   const { files: names, opts } = parseArgs(flags, args);
   if (names.length > 1) throw new UsageError('types takes one type');
+  if (opts.field !== undefined && (names.length || opts.example)) throw new UsageError('--field lists types, so it takes no type and no --example');
   if (opts.example && !names.length) throw new UsageError('--example needs a type');
   if (opts.markdown && (opts.json || opts.example)) throw new UsageError('--markdown cannot go with --json or --example');
   if (opts.tier !== undefined && names.length) throw new UsageError('--tier lists types, so it takes no type');
   if (opts.tier !== undefined && !TIERS.includes(opts.tier)) throw new UsageError(`unknown tier "${shown(opts.tier)}"; the tiers are ${TIERS.join(', ')}`);
   if (!names.length) {
+    if (opts.field !== undefined) return fieldList(opts.field, opts, io);
     const list = opts.tier === undefined ? listTypes() : tierTypes(opts.tier);
     return io.stdout(opts.json ? jsonText(list) : opts.markdown ? typesTable(list) : listText(list)), 0;
   }
@@ -155,7 +176,11 @@ same for scripts. \`--tier element|widget|section\` lists only the types of one
 tier and the aliases of them; another tier exits 2 and names the three.
 \`--markdown\` prints the list, or a type's fields with required yes or no, as a
 Markdown table to paste into a CMS guide, a wiki or a PR; it does not go with
-\`--json\` or \`--example\`. With \`--example\`, the smallest block of that type
+\`--json\` or \`--example\`. \`--field caption\` turns the question round: each
+block type that has a caption field, with its JSON type, required or optional
+and allowed values, in the same table; an alias comes under its type and
+\`--tier\` narrows the list. No type with that field exits 1 and names the
+closest field name. With \`--example\`, the smallest block of that type
 as JSON, its required fields filled with plain values, that \`validate\` passes;
 an alias gives the type it stands for. A type with no such block exits 1. An
 unknown type exits 2 and names the closest one.`;

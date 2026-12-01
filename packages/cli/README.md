@@ -902,7 +902,11 @@ same for scripts. `--tier element|widget|section` lists only the types of one
 tier and the aliases of them; another tier exits 2 and names the three.
 `--markdown` prints the list, or a type's fields with required yes or no, as a
 Markdown table to paste into a CMS guide, a wiki or a PR; it does not go with
-`--json` or `--example`. With `--example`, the smallest block of that type
+`--json` or `--example`. `--field caption` turns the question round: each
+block type that has a caption field, with its JSON type, required or optional
+and allowed values, in the same table; an alias comes under its type and
+`--tier` narrows the list. No type with that field exits 1 and names the
+closest field name. With `--example`, the smallest block of that type
 as JSON, its required fields filled with plain values, that `validate` passes;
 an alias gives the type it stands for. A type with no such block exits 1. An
 unknown type exits 2 and names the closest one.
