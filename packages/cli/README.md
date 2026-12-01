@@ -33,6 +33,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown or text |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
+| [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
@@ -495,6 +496,29 @@ with level 2), its fields: name, JSON type, required or optional, and the
 allowed values where the schema names them. The facts come from the synced
 schema, as the MCP `blocks` tool shows them to agents. `--json` prints the
 same for scripts. An unknown type exits 2 and names the closest one.
+
+## Schema
+
+```console
+$ npx portable-doc schema -o portable-doc.schema.json
+```
+
+Prints a draft-07 JSON Schema for a whole doc: a blocks array, or an object
+with `blocks` and, beside it, `title`, `meta` or any other key. Each block is
+the schema `validate` checks, inlined, so the file stands alone. An editor
+given it completes block types and field names and flags an unknown type.
+`-o` writes the same bytes to a file. In VS Code, map your docs to it in
+`settings.json`:
+
+```json
+{
+  "json.schemas": [
+    { "fileMatch": ["docs/**/*.json"], "url": "./portable-doc.schema.json" }
+  ]
+}
+```
+
+Or name it in one doc with a `"$schema": "./portable-doc.schema.json"` key.
 
 ## Links
 
