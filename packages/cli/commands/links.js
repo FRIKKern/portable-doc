@@ -14,7 +14,7 @@ import { shown } from '../words.js';
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check] [--by-address]
+export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>]] [--by-address]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
@@ -30,12 +30,14 @@ A folder stands for every .json file under it; each doc's links are listed under
            URLs, /paths, mailto:, tel: and data: are skipped and counted on one summary line.
            Relative addresses are not for stdin. With --json: { missing: [{ file, href, path, near }], checked,
            skipped }, near null when nothing is close, and errors: [{ file, message }] when a file cannot be read.
+  --root <folder>  with --check, look up each /path (/guide.json#install, /img/a.png) from that folder, as a
+           site serves it, instead of skipping it; //host addresses stay skipped.
   --by-address  each distinct address once, most used first: its count, the address and the files using it;
            with --json a list of { href, count, places: [{ file, path }] }, with --csv rows of href, count, files. Not with --check.
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing,
 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--by-address': 'byAddress' };
+const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--by-address': 'byAddress', '--root': 'root=' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -59,6 +61,9 @@ const decoded = (text) => {
 // The file a relative address names: its ?query and #fragment dropped, %-escapes decoded.
 export const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
 
+// Where an address points on disk: a /path from `root` (never above it), else from the folder of `file`.
+const resolved = (file, href, root) => (href.startsWith('/') ? path.join(path.resolve(root), path.posix.normalize(target(href))) : path.resolve(path.dirname(file), target(href)));
+
 // The #name an address ends in, %-escapes decoded; '' when it has none.
 export const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');
 
@@ -76,8 +81,8 @@ function fileAnchors(file, cache) {
 }
 
 // Whether a relative address's file is there and, for a .json doc, its #name is one of that doc's anchors or ids.
-function found(file, href, cache) {
-  const at = path.resolve(path.dirname(file), target(href));
+function found(file, href, cache, root) {
+  const at = resolved(file, href, root);
   if (!fs.existsSync(at)) return false;
   const name = fragment(href);
   const names = name === '' ? null : fileAnchors(at, cache);
@@ -87,9 +92,9 @@ function found(file, href, cache) {
 // The address a missing link most likely meant: the nearest #name in the doc or the named .json file,
 // or the nearest file in the target's folder; undefined when nothing is within 2 edits.
 const hashed = (part, n) => (n === undefined ? undefined : `${part}#${n}`);
-function suggested(file, href, names, cache) {
+function suggested(file, href, names, cache, root) {
   if (href.startsWith('#')) return hashed('', closest(fragment(href), names));
-  const at = path.resolve(path.dirname(file), target(href));
+  const at = resolved(file, href, root);
   const part = href.replace(/[?#][\s\S]*$/, '');
   if (fs.existsSync(at)) return hashed(part, closest(fragment(href), fileAnchors(at, cache) ?? []));
   const near = closest(path.basename(at), isFolder(path.dirname(at)) ? fs.readdirSync(path.dirname(at)) : []);
@@ -100,21 +105,23 @@ function suggested(file, href, names, cache) {
  * One doc's relative addresses looked up from the folder of `file`, and its #name links against its own anchors
  * and block ids: { missing: [{ href, path, near }], checked, skipped }, missing in document order;
  * near is the closest real address (#anchor or file) within 2 edits, else undefined.
+ * With a `root` folder, a /path (not //host) is looked up from that folder as well; without one it is skipped.
  * A doc read from stdin ('-') with a relative address is a usage error: it has no folder.
  */
-export function missingLinks(file, doc, cache = new Map()) {
+export function missingLinks(file, doc, cache = new Map(), root = undefined) {
   const all = links(blocksOf(doc));
   const own = all.filter((l) => l.href.startsWith('#'));
-  const near = all.filter((l) => isRelative(l.href));
-  if (near.length && file === '-') throw new UsageError('--check cannot look up relative links in a doc read from stdin: give its file');
+  const fromRoot = (href) => root !== undefined && href.startsWith('/') && !href.startsWith('//');
+  const near = all.filter((l) => isRelative(l.href) || fromRoot(l.href));
+  if (file === '-' && near.some((l) => isRelative(l.href))) throw new UsageError('--check cannot look up relative links in a doc read from stdin: give its file');
   const names = own.length ? anchorsOf(doc) : new Set();
-  const ok = (l) => (l.href.startsWith('#') ? fragment(l.href) === '' || names.has(fragment(l.href)) : found(file, l.href, cache));
-  const missing = all.filter((l) => (l.href.startsWith('#') || isRelative(l.href)) && !ok(l)).map((l) => ({ href: l.href, path: l.path, near: suggested(file, l.href, names, cache) }));
+  const ok = (l) => (l.href.startsWith('#') ? fragment(l.href) === '' || names.has(fragment(l.href)) : found(file, l.href, cache, root));
+  const missing = all.filter((l) => (l.href.startsWith('#') || near.includes(l)) && !ok(l)).map((l) => ({ href: l.href, path: l.path, near: suggested(file, l.href, names, cache, root) }));
   return { missing, checked: own.length + near.length, skipped: all.length - own.length - near.length };
 }
 
 /** --check: each relative address looked up from its doc's folder, each #name in its doc; exit 1 when one is missing. */
-async function check(inputs, io, json) {
+async function check(inputs, io, json, root) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
   const [cache, rows, errors] = [new Map(), [], []];
   for (const file of inputs) {
@@ -125,7 +132,7 @@ async function check(inputs, io, json) {
       errors.push({ file: input.name, message: input.failure.message });
       continue;
     }
-    const result = missingLinks(file, input.doc, cache);
+    const result = missingLinks(file, input.doc, cache, root);
     checked += result.checked;
     skipped += result.skipped;
     missing += result.missing.length;
@@ -134,7 +141,7 @@ async function check(inputs, io, json) {
   }
   const s = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   if (json) io.stdout(jsonText(checkJson(rows, checked, skipped, errors)));
-  else io.stdout(`${s(checked, 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, /paths, mailto:, tel:, data:)\n`);
+  else io.stdout(`${s(checked, 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, ${root === undefined ? '/paths' : '//hosts'}, mailto:, tel:, data:)\n`);
   return failed ? 2 : missing ? 1 : 0;
 }
 
@@ -166,10 +173,12 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.csv && (opts.json || opts.check)) throw new UsageError(`--csv and ${opts.json ? '--json' : '--check'} cannot be used together`);
   if (opts.byAddress && opts.check) throw new UsageError('--by-address and --check cannot be used together');
+  if (opts.root !== undefined && !opts.check) throw new UsageError('--root works only with --check');
+  if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
-  if (opts.check) return check(inputs, io, opts.json);
+  if (opts.check) return check(inputs, io, opts.json, opts.root);
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
   const docs = [];
   let failed = false;
@@ -256,7 +265,10 @@ path>\` and the run exits 1; when a heading anchor, block id or file in the
 target's folder is within two edits of it, the line ends in \`; did you mean
 <address>?\`, as most dead links are a typo or a renamed heading. URLs, \`/\`
 paths, \`mailto:\`, \`tel:\` and \`data:\` are skipped and counted on the summary
-line. A doc on stdin has no folder, so relative links there are a usage error.
+line. For a site that links from its root, \`--check --root docs\` looks up each
+\`/\` path (\`/guide/setup.json#install\`, \`/img/map.png\`) from that folder with the
+same rules; \`//\` host addresses stay skipped. A doc on stdin has no folder, so
+relative links there are a usage error.
 \`--check --json\` prints \`{ missing: [{ file, href, path, near }], checked, skipped }\`
 instead, \`near\` the did-you-mean address or \`null\`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds \`errors: [{ file,
