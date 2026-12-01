@@ -678,6 +678,14 @@ that would no longer validate is refused with its errors and left as it is
 (exit 1); the others are still written. An unknown type exits 2 naming the
 nearest one; `-o` is refused with `--type`.
 
+`set guide.json intro --block callout.json --write` replaces the whole block
+with the JSON object in the file (`--block -` reads stdin): for a regenerated
+table or a translated paragraph, or to change a block's type or nested
+content. The new block keeps the old id when it has none, so links and later
+edits by id still work; a different id is allowed but must not clash with
+another block's. The doc must still validate, else nothing is written (exit 1).
+`--block` takes no `key=value` and no `--type` (exit 2).
+
 ## Types
 
 ```console
