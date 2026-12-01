@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { fromMarkdown, readMarkdown } from './index.js';
+import { fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 
 test("'A[^x] and B[^y].' with [^y] defined first reads 'A[2] and B[1].' and notes [Y, X]", () => {
   const blocks = fromMarkdown('A[^x] and B[^y].\n\n[^y]: Y.\n[^x]: X.');
@@ -35,4 +35,27 @@ test('markers in a heading, a list and a link are numbered too, and readMarkdown
 
 test('with no definitions the text keeps its markers', () => {
   assert.deepEqual(fromMarkdown('Just text[^a].'), [{ type: 'paragraph', content: [{ type: 'text', value: 'Just text[^a].' }] }]);
+});
+
+test('an escaped marker stays as typed while an unescaped one is numbered', () => {
+  assert.deepEqual(fromMarkdown('Fact\\[^a\\].\n\n[^a]: X.'), [
+    { type: 'paragraph', content: [{ type: 'text', value: 'Fact[^a].' }] },
+    { type: 'footnote', notes: [{ text: 'X.' }] },
+  ]);
+  const blocks = fromMarkdown('A[^a], B\\[^a] and `C\\[^a]`, D\\\\[^a].\n\n[^a]: X.');
+  assert.deepEqual(blocks[0].content, [
+    { type: 'text', value: 'A[1], B[^a] and ' },
+    { type: 'code', value: 'C\\[^a]' },
+    { type: 'text', value: ', D\\[1].' },
+  ]);
+});
+
+test('a paragraph holding [^1] before a footnote block comes back from round-trip Markdown unchanged', () => {
+  const blocks = [
+    { type: 'paragraph', content: [{ type: 'text', value: 'Fact [^1].' }] },
+    { type: 'footnote', notes: [{ text: 'X.' }] },
+  ];
+  const { markdown, lost } = toMarkdown(blocks, { mode: 'round-trip' });
+  assert.deepEqual(lost, []);
+  assert.deepEqual(fromMarkdown(markdown), blocks);
 });
