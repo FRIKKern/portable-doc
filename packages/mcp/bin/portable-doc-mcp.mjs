@@ -17,6 +17,7 @@ Tools:
   find             list the blocks whose text holds some words
   section          read one heading and the blocks under it
   links            list every link with its words and block path
+  stats            count a doc's blocks, words, headings, links and reading time
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)

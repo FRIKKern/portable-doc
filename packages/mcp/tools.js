@@ -13,6 +13,7 @@ import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './loc
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
 import { links as listLinks } from '../cli/commands/links.js';
+import { stats } from '../cli/commands/stats.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -191,6 +192,21 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'stats',
+    annotations: LOCAL,
+    description:
+      'Count how big a PortableDoc is, as portable-doc stats --json does, before editing or summarising it. ' +
+      'Gives { blocks, types, words, headings, links, images, minutes }: blocks counts every block, nested ones too, types the blocks of each type sorted by name, ' +
+      'words the words of its plain text, headings, links and images their counts, and minutes a reading time at 230 words a minute, rounded up. ' +
+      'A doc with no blocks gives zeros. A large doc is read a part at a time with section.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
+      required: ['doc'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -347,6 +363,12 @@ export function handlers(config) {
     links(args, size) {
       checkDoc(args.doc, size);
       return result({ links: listLinks(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'links');
+    },
+    stats(args, size) {
+      checkDoc(args.doc, size);
+      const counts = stats(args.doc);
+      // types has no prototype in the CLI; the reply carries a plain object, as JSON would.
+      return result({ ...counts, types: { ...counts.types } }, false, 'stats');
     },
   };
 }
