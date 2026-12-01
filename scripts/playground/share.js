@@ -126,3 +126,23 @@ export async function decodeShare(hash) {
   if (text === '') throw empty();
   return text;
 }
+
+const EXAMPLE = '#example=';
+
+// The hash Share link sets: `#example=<id>` while the text still parses to `example`'s doc
+// (so a reformat counts as unchanged), else the text itself as encodeShare packs it.
+// `example` is the one the editor last opened, or undefined.
+export async function shareHashOf(text, example, options) {
+  if (example) {
+    let value;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      // Text that does not parse is not the example.
+    }
+    if (value !== undefined && JSON.stringify(value) === JSON.stringify(example.doc)) return `${EXAMPLE}${encodeURIComponent(example.id)}`;
+  }
+  return encodeShare(text, options);
+}
+
+export const isExampleHash = (hash) => hash.startsWith(EXAMPLE);
