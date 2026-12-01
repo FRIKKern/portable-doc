@@ -15,7 +15,7 @@ test('explain gives a duplicate id the fix portable-doc codes prints for it', as
   const [told] = (await call('explain', { errors, doc })).explanations;
   assert.equal(told.fix, codeDetail('duplicate_block_id').fix);
   assert.match(told.fix, /portable-doc ids/);
-  assert.deepEqual(Object.keys(told), ['code', 'path', 'where', 'under', 'text', 'fix']);
+  assert.deepEqual(Object.keys(told), ['code', 'path', 'where', 'under', 'text', 'first', 'fix']);
 });
 
 test('validate with explain: true carries the same fix', async () => {
