@@ -6,12 +6,13 @@ import fs from 'node:fs';
 import { canonical } from '../canonical.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { firstDiff } from '../format-diff.js';
+import { linesText } from '../format-lines.js';
 import { lossyAt } from '../json.js';
 import { UsageError, jsonText, parseArgs, parseDoc, readUtf8, readWords, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 1.5;
-export const synopsis = '[file...] [--write] [--check] [--canonical]';
+export const synopsis = '[file...] [--write] [--check] [--canonical] [--lines]';
 export const summary = "lay a doc's JSON out one way, or list the files that are not";
 export const usage = `Usage: portable-doc format [file]
        portable-doc format <file...> --write
@@ -25,11 +26,12 @@ as validate reads it.
   --canonical   also order keys: each block's type, id, then the rest in their order (nested
                 blocks too, inline nodes untouched), and the envelope's title, meta, blocks, then
                 the rest. Values never change, only key order.
+  --lines       lay each top-level block out as one line of compact JSON, and each envelope key too
 Exit: 0 done (with --check: every file is laid out), 1 with --check: some file is not, 2 usage error,
 unreadable file, bad JSON (with its line and column), a file that cannot be written, or a file
 whose repeated key or inexact number a rewrite would change (it is left as it is).`;
 
-const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical' };
+const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines' };
 
 export { canonical };
 
@@ -48,7 +50,7 @@ async function lay(file, io, opts) {
   // Layout only: a file whose keys or numbers JSON.parse would not keep as written is refused, never rewritten.
   const lossy = lossyAt(body);
   if (lossy) return { name, failure: { message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
-  return { name, file, text, laid: jsonText(opts.canonical ? canonical(parsed.doc) : parsed.doc) };
+  return { name, file, text, laid: (opts.lines ? linesText : jsonText)(opts.canonical ? canonical(parsed.doc) : parsed.doc) };
 }
 
 export async function run(args, io) {
@@ -112,6 +114,12 @@ block's \`type\` and \`id\` come first, then its other keys in their order, nest
 blocks too (inline nodes are left as they are), and the envelope's \`title\`,
 \`meta\` and \`blocks\` come first. Only key order changes, never a value. With
 \`--check\` it names each file whose keys are not in that order.
+
+\`--lines\` writes each top-level block as one line of compact JSON inside the
+\`blocks\` array, and each other envelope key, such as \`title\` and \`meta\`, as
+one line, so a git diff shows one changed line per edited block. The JSON
+parses to the same value. \`--check --lines\` and \`--write --lines\` check or
+write that layout, and \`--canonical\` still orders the keys first.
 
 | Exit | When |
 |---|---|

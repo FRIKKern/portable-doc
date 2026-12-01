@@ -122,7 +122,8 @@ export function parseDoc(name, text) {
 // bidi marks and overrides and line separators are escaped here, inside
 // strings, the only place they occur, so the output still parses to the same
 // values.
-export const jsonText = (value) => `${JSON.stringify(value, null, 2).replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n`;
+export const jsonSafe = (json) => json.replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+export const jsonText = (value) => `${jsonSafe(JSON.stringify(value, null, 2))}\n`;
 
 export const errorLine = (name, e) => `${name}: ${e.code} at ${shown(e.path) || '(root)'}: ${shown(e.message)}`;
 
