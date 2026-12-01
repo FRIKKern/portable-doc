@@ -1,6 +1,7 @@
 import { validate } from '@portable-doc/validate';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { standalonePage, stylesheet } from '../cli/shared.js';
+import { pageLang } from '../cli/page-lang.js';
 
 export const FORMATS = ['html', 'markdown', 'text'];
 export const MODES = ['readable', 'round-trip'];
@@ -29,14 +30,15 @@ async function loadReact() {
 
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 
-const titleOf = (doc) => (!Array.isArray(doc) && typeof doc.title === 'string' && doc.title.trim()) || 'PortableDoc';
+const named = (s) => (typeof s === 'string' && s.trim()) || '';
+const titleOf = (doc) => (!Array.isArray(doc) && (named(doc.title) || (doc.meta !== null && typeof doc.meta === 'object' && named(doc.meta.title)))) || 'PortableDoc';
 
 // One whole page around a render's html, as portable-doc render --standalone writes it:
-// the html inside the paper surface, the built stylesheet inline, the doc's title.
+// the html inside the paper surface, the built stylesheet inline, the doc's title, and lang and dir from its meta.
 export function pageOf(doc, html) {
   const css = stylesheet();
   if (css === null) return { ok: false, value: { error: 'a standalone page needs the built @portable-doc/react stylesheet; run npm run react:build' } };
-  return { ok: true, value: { html: standalonePage({ title: titleOf(doc), css, body: `<div class="bp-paper-surface">${html}</div>\n` }) } };
+  return { ok: true, value: { html: standalonePage({ title: titleOf(doc), css, body: `<div class="bp-paper-surface">${html}</div>\n`, ...pageLang(doc) }) } };
 }
 
 export async function renderLocal(doc, format, mode = 'readable', standalone = false, width = undefined, options = {}) {
