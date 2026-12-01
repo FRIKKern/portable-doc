@@ -757,6 +757,9 @@ there, 1 when it is not (naming the nearest path, id or anchor within two edits)
 a usage error, an unreadable file, bad JSON or a file that is not a doc.
 `--path` prints only the block's path and a newline (`get guide.json '#install' --path`), so a script
 chains it into `set` or `tree` without parsing JSON; with `--format` it is a usage error.
+Several keys (`get guide.json intro '#setup' /blocks/4`) print each block in key order, the doc read once:
+JSON as a list, `--path` a line each, other formats apart by a blank line; a key that names nothing
+is named on stderr with its nearest, the rest still print, and the exit is 1.
 
 ## Set
 
