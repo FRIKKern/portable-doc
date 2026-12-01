@@ -12,7 +12,7 @@ import { shown } from '../words.js';
 export const order = 1.2;
 export const synopsis = '[file] [--title T] [--force]';
 export const summary = 'write a starter doc that validates, to try the other commands on';
-export const usage = `Usage: portable-doc new [file] [--title T] [--template NAME | --from DOC] [--force]
+export const usage = `Usage: portable-doc new [file] [--title T] [--template ${[...Object.keys(TEMPLATES), 'list'].join('|')} | --from DOC] [--force]
 
 Writes a small doc, { "title", "blocks" } with a heading, a paragraph, a list and a
 callout, to the file, or to stdout for no file or "-". The doc passes validate.

@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { test } from 'node:test';
+import { completionScript } from './commands/completion.js';
+import { flagValues } from './completion-values.js';
+import { loadCommands } from './registry.js';
+
+test('flagValues reads the values a flag takes from each usage: diff --color, render --format, new --template', async () => {
+  const flags = flagValues(await loadCommands());
+  assert.deepEqual(flags.diff['--color'], ['auto', 'always', 'never']);
+  for (const f of ['html', 'markdown', 'text']) assert.ok(flags.render['--format'].includes(f), f);
+  for (const t of ['guide', 'changelog', 'meeting', 'list']) assert.ok(flags.new['--template'].includes(t), t);
+  // "[--json | --markdown]" is a choice of flags, not a flag's values.
+  assert.equal(flags.diff['--json'], undefined);
+});
+
+test('flagValues takes --flag a|b and --flag <a|b>, and leaves a flag with one value word alone', () => {
+  const usage = 'Usage: portable-doc x [--mode fast|slow] [--depth N]\n  --side <left|right>   which side\n  --mode <m>   fast or slow';
+  assert.deepEqual(flagValues(new Map([['x', { name: 'x', usage }]])), { x: { '--mode': ['fast', 'slow'], '--side': ['left', 'right'] } });
+});
+
+function bashComplete(script, words) {
+  const line = `${script}\nCOMP_WORDS=(${words.map((w) => `'${w}'`).join(' ')}); COMP_CWORD=${words.length - 1}; _portable_doc; echo "\${COMPREPLY[*]}"`;
+  const r = spawnSync('bash', ['-c', line], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim().split(' ');
+}
+
+test('bash, run with portable-doc diff --color, offers auto, always and never; render --format and completion offer theirs', async () => {
+  const script = completionScript('bash', await loadCommands());
+  assert.deepEqual(bashComplete(script, ['portable-doc', 'diff', '--color', '']), ['auto', 'always', 'never']);
+  assert.deepEqual(bashComplete(script, ['portable-doc', 'diff', '--color', 'al']), ['always']);
+  assert.deepEqual(bashComplete(script, ['portable-doc', 'render', '--format', 'te']), ['text']);
+  assert.deepEqual(bashComplete(script, ['portable-doc', 'completion', '']), ['bash', 'zsh', 'fish']);
+});
+
+test('zsh and fish hold the same values for diff --color and render --format', async () => {
+  const commands = await loadCommands();
+  const zsh = completionScript('zsh', commands);
+  assert.match(zsh, /\n {4}"diff --color"\) compadd -- auto always never; return ;;\n/);
+  assert.match(zsh, /\n {4}"render --format"\) compadd -- html markdown text; return ;;\n/);
+  assert.match(zsh, /\n {4}completion\) vals=\(bash zsh fish\) ;;\n/);
+  const fish = completionScript('fish', commands);
+  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from diff' -l color -x -a 'auto always never'\n/);
+  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from render' -l format -x -a 'html markdown text'\n/);
+  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from new' -l template -x -a 'guide changelog meeting list'\n/);
+});
