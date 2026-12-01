@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 161 changes · A Next.js example serves each doc as HTML, Markdown or text from one App Router route ([#434](https://github.com/FRIKKern/portable-doc/pull/434))
+- **Today** · 162 changes · The Starters page shows each starter as readable Markdown, with front matter, and as plain text ([#435](https://github.com/FRIKKern/portable-doc/pull/435))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
