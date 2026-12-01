@@ -2,6 +2,7 @@
 // `portable-doc stats`: how big a doc is: its blocks by type, words, headings, links, images and reading time.
 
 import { isFolder, jsonFiles } from '../check.js';
+import { csvRow } from '../csv.js';
 import { byName, minutes, stats } from '../doc-stats.js';
 import { sectionStats } from '../section-stats.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
@@ -13,7 +14,7 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--top N] [--json]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--top N] [--json | --csv]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -22,9 +23,11 @@ A folder stands for every .json file under it; more than one doc adds a total li
   --top N      only the N docs with the most words, most first (ties by file name):
                file, words, minutes and blocks, then the total line of every doc
   --json       print the same as JSON: one doc's object, or { docs, total }; with --top, { top, total }
+  --csv        print a header row, then one row per doc: file, words, minutes, blocks, headings,
+               links, images; a total row when more than one doc (not with --json or --sections)
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--sections': 'sections', '--top': 'top=' };
+const flags = { '--csv': 'csv', '--json': 'json', '--sections': 'sections', '--top': 'top=' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -54,9 +57,12 @@ const topLine = (d) =>
 /** The `n` docs with the most words, most first; ties keep file-name order. */
 const longest = (list, n) =>
   [...list].sort((a, b) => b.words - a.words || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)).slice(0, n);
+const COLUMNS = ['words', 'minutes', 'blocks', 'headings', 'links', 'images'];
+const csvLine = (file, s) => csvRow([file, ...COLUMNS.map((k) => s[k])]);
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
   if (opts.top !== undefined && !/^[1-9][0-9]*$/.test(opts.top)) throw new UsageError(`--top takes a whole number from 1, not ${shown(opts.top)}`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -77,6 +83,14 @@ export async function run(args, io) {
     }
   }
   const read = docs.filter((d) => !d.error);
+  if (opts.csv) {
+    const rows = opts.top === undefined ? read : longest(read, Number(opts.top));
+    let out = csvRow(['file', ...COLUMNS]);
+    for (const d of rows) out += csvLine(d.file, d);
+    if (docs.length > 1) out += csvLine('total', total(read));
+    io.stdout(out);
+    return failed ? 2 : 0;
+  }
   if (opts.top !== undefined) {
     const top = longest(read, Number(opts.top));
     io.stdout(opts.json ? jsonText({ top, total: total(read) }) : top.map(topLine).join('') + line('total', total(read)));
@@ -114,5 +128,10 @@ for the intro and \`path\` the part's first block, as \`/blocks/N\`.
 \`--top N\` keeps only the N docs with the most words, most first, ties in
 file-name order: one line each with its words, reading minutes and blocks
 (its sections under it with \`--sections\`), then the \`total\` line of every
-doc; in JSON, \`{ top, total }\`. N is a whole number from 1. An
-unreadable file or bad JSON exits 2.`;
+doc; in JSON, \`{ top, total }\`. N is a whole number from 1.
+\`--csv\` prints, for a spreadsheet, a header row
+\`file,words,minutes,blocks,headings,links,images\`, one row per doc in
+file-name order (with \`--top\`, only the top docs) and, for more than one
+doc, a \`total\` row of every doc; a file name holding a comma, quote or line
+break is quoted as RFC 4180 says. It cannot go with \`--json\` or
+\`--sections\`. An unreadable file or bad JSON exits 2 and gets no row.`;

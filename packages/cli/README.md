@@ -633,8 +633,13 @@ for the intro and `path` the part's first block, as `/blocks/N`.
 `--top N` keeps only the N docs with the most words, most first, ties in
 file-name order: one line each with its words, reading minutes and blocks
 (its sections under it with `--sections`), then the `total` line of every
-doc; in JSON, `{ top, total }`. N is a whole number from 1. An
-unreadable file or bad JSON exits 2.
+doc; in JSON, `{ top, total }`. N is a whole number from 1.
+`--csv` prints, for a spreadsheet, a header row
+`file,words,minutes,blocks,headings,links,images`, one row per doc in
+file-name order (with `--top`, only the top docs) and, for more than one
+doc, a `total` row of every doc; a file name holding a comma, quote or line
+break is quoted as RFC 4180 says. It cannot go with `--json` or
+`--sections`. An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
 
