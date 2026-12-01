@@ -11,3 +11,5 @@ export type {
 } from './PortableDoc'
 export type { ChromeStrings, RenderCtx } from './blocks/chrome'
 export { escapeHtml, escapeAttr } from './inline'
+export { headingAnchors } from './heading-anchors'
+export type { HeadingAnchor } from './heading-anchors'

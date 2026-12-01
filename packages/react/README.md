@@ -50,6 +50,8 @@ except `value` (its first argument), `className`, `lang` and `dir`:
   or returns a non-string keeps the default wikilink HTML.
 - `headingIds`: gives every heading an `id` to link to: its own `id`, else a
   slug of its text, unique in the render (`intro`, `intro-2`). Off by default.
+  `headingAnchors(value)` lists those headings as `[{ level, text, id }]` in
+  render order, with the same ids, for a sidebar of your own.
 - `lazyImages`: writes `loading="lazy" decoding="async"` on every `<img>` (image,
   figure, card media, field image), so a long doc does not fetch all its
   pictures on open. Off by default.
