@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
 import { isFolder } from '../check.js';
+import { stats } from '../doc-stats.js';
 import { lossyAt } from '../json.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { indexDoc } from '../split-index.js';
@@ -15,7 +16,7 @@ import { isHeading, levelOf } from './outline.js';
 export const order = 9.7;
 export const synopsis = '[file] -o <folder> [--level n]';
 export const summary = 'write one doc per top-level heading into a folder';
-export const usage = `Usage: portable-doc split [file] -o <folder> [--level n] [--index] [--force]
+export const usage = `Usage: portable-doc split [file] -o <folder> [--level n] [--index] [--force] [--dry-run [--json]]
 
 Cuts the doc's top-level blocks at each heading of the level and writes one doc per part, named
 NN-<slug of the heading>.json; blocks before the first heading go to 00-intro.json. Each part keeps
@@ -24,11 +25,14 @@ the doc's other keys, and its title is the doc's title and the heading's text. O
   --level <n>             the heading level to cut at, 1 to 6 (default 2)
   --index                 also write index.json: the doc's title and a list linking each part
   --force                 replace files that are already there
-Exit: 0 written, 2 usage error, unreadable file, bad JSON, not a doc, a doc with no blocks,
-a file already there (without --force; nothing is written), a file that cannot be written, or a
-doc whose repeated key or inexact number a rewrite would change (nothing is written).`;
+  --dry-run               list the files it would write, with blocks and words; write nothing
+  --json                  with --dry-run, print [{ file, blocks, words, exists }]
+Exit: 0 written or listed, 2 usage error, unreadable file, bad JSON, not a doc, a doc with no
+blocks, a file already there (without --force or --dry-run; nothing is written), a file that cannot
+be written, or a doc whose repeated key or inexact number a rewrite would change (nothing is
+written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force', '--index': 'index' };
+const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force', '--index': 'index', '--dry-run': 'dryRun', '--json': 'json' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -49,6 +53,7 @@ export async function run(args, io) {
   if (opts.output === undefined || opts.output === '-') throw new UsageError('split needs -o naming a folder');
   const level = opts.level === undefined ? 2 : /^[1-6]$/.test(opts.level) ? Number(opts.level) : null;
   if (level === null) throw new UsageError('--level takes a whole number from 1 to 6');
+  if (opts.json && !opts.dryRun) throw new UsageError('--json goes with --dry-run');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const folder = opts.output;
   if (fs.existsSync(folder) && !isFolder(folder)) throw new UsageError('-o must name a folder');
@@ -73,6 +78,7 @@ export async function run(args, io) {
   });
   if (opts.index) out.push({ file: path.join(folder, 'index.json'), doc: indexDoc(typeof title === 'string' ? title.trim() : '', out) });
   if (files[0] !== undefined && files[0] !== '-' && out.some((o) => sameFile(files[0], o.file))) throw new UsageError('a part would overwrite the input file');
+  if (opts.dryRun) return dryRun(out, opts.json, io);
   const there = opts.force ? [] : out.filter((o) => fs.existsSync(o.file));
   if (there.length) return io.stderr(there.map((o) => `${shown(o.file)}: already there (--force replaces it)\n`).join('')), 2;
   try {
@@ -91,6 +97,22 @@ export async function run(args, io) {
   return 0;
 }
 
+/** Lists what a split would write, one line (or JSON row) per file, and writes nothing. */
+function dryRun(out, json, io) {
+  const rows = out.map((o) => {
+    const { blocks, words } = stats(o.doc);
+    return { file: o.file, blocks, words, exists: fs.existsSync(o.file) };
+  });
+  if (json) return io.stdout(jsonText(rows)), 0;
+  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const cells = rows.map((r) => [shown(r.file), count(r.blocks, 'block'), count(r.words, 'word')]);
+  const widths = [0, 0];
+  for (const c of cells) for (const i of [0, 1]) if (c[i].length > widths[i]) widths[i] = c[i].length;
+  const lines = cells.map((c, i) => `${c[0].padEnd(widths[0])}  ${c[1].padEnd(widths[1])}  ${c[2]}${rows[i].exists ? '  exists, --force replaces it' : ''}`);
+  io.stdout(lines.map((l) => `${l}\n`).join(''));
+  return 0;
+}
+
 export const readme = `## Split
 
 \`\`\`console
@@ -98,6 +120,10 @@ $ npx portable-doc split guide.json -o parts/
 parts/00-intro.json
 parts/01-install.json
 parts/02-use-it.json
+$ npx portable-doc split guide.json -o parts/ --dry-run
+parts/00-intro.json    2 blocks   31 words
+parts/01-install.json  12 blocks  640 words
+parts/02-use-it.json   7 blocks   212 words
 \`\`\`
 
 Cuts a long doc into pages: the doc's top-level blocks are cut at each heading
@@ -113,5 +139,11 @@ With \`--index\`, \`index.json\` is written too: a doc titled as the input,
 with a heading and a list whose items link each part (\`./01-install.json\`)
 with its heading's words, in order, so \`links --check\` on the folder finds
 every one; it obeys \`--force\` like the parts.
+With \`--dry-run\`, nothing is written and no folder is made: one line per
+file the split would write (the parts, and \`index.json\` with \`--index\`)
+with its blocks and words as \`stats\` counts them, and
+\`exists, --force replaces it\` after a file already there, so you can see
+where the cuts fall and try another \`--level\` first; \`--json\` prints
+\`[{ file, blocks, words, exists }]\` instead.
 Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
 a file already there, or a file that cannot be written.`;
