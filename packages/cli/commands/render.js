@@ -9,17 +9,21 @@ import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf } from './outline.js';
+import { textOptions } from '../render-options.js';
 
 export const order = 3;
 export const synopsis = '[file]';
 export const summary = 'print a doc as html, markdown or text';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text] [--standalone] [--heading-ids] [--width n] [--round-trip] [--section name] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text] [--standalone] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
 
   --format <f>          html, markdown (the default) or text
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
+  --links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
+  --images <i>          inline (the default), alt (its alt text alone) or none, for markdown or text
+  --front-matter        with --format markdown: open with the title and meta as a --- block
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   --section <name>      only the top-level heading whose id or slug is name, and the blocks after it
@@ -30,7 +34,7 @@ Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreada
 html asked for before @portable-doc/react is built, a --section the doc has not, or an output that
 cannot be written, 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--heading-ids': 'headingIds', '--width': 'width=', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 const FORMATS = ['html', 'markdown', 'text'];
 
 export async function run(args, io) {
@@ -44,6 +48,8 @@ export async function run(args, io) {
   const width = opts.width === undefined ? undefined : Number(opts.width);
   if (width !== undefined && (!/^\d+$/.test(opts.width) || width < 20 || width > 1000)) throw new UsageError(`--width must be a whole number from 20 to 1000, not "${shown(opts.width)}"`);
   if (opts.roundTrip && format !== 'markdown') throw new UsageError('--round-trip is for --format markdown');
+  const { options, error } = textOptions(opts, format);
+  if (error) throw new UsageError(error);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
@@ -72,7 +78,7 @@ export async function run(args, io) {
       out = standalonePage({ title: titleOf(doc, files[0]), css, body: out });
     }
   } else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
-  else out = format === 'markdown' ? toMarkdown(doc) : toPlainText(doc, width === undefined ? undefined : { width });
+  else out = format === 'markdown' ? toMarkdown(doc, options) : toPlainText(doc, width === undefined ? options : { ...options, width });
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
   const done = () => (lost === null ? 0 : (io.stderr(`${lost.map((l) => `${lostLine(input.name, l)}\n`).join('')}${keptLine(input.name, doc, lost)}\n`), lost.length ? 3 : 0));
   if (output === undefined) return io.stdout(out), done();
@@ -162,6 +168,11 @@ $ cat notes.json | npx portable-doc render --format text
 - \`--format text --width 72\` wraps the plain text at 72 cells; the width is a
   whole number from 20 to 1000. Either flag with another format is a usage
   error (exit 2), as is a width outside that range.
+- \`--links reference\` (markdown) writes \`[the docs][1]\` with \`[1]: address\`
+  under the text; \`--links notes\` (text) writes \`the docs [1]\` and a numbered
+  note per address. \`--images alt\` writes each image as its alt text alone,
+  \`none\` leaves it out. \`--front-matter\` (markdown) opens with the title and
+  meta as a \`---\` block. Each is a usage error where it does not apply (exit 2).
 - \`--round-trip\` writes Markdown that \`import\` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on
