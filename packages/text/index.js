@@ -108,6 +108,8 @@ function renderBlocks(list, ctx) {
   if (!Array.isArray(list)) return '';
   const chunks = [];
   for (const b of list) {
+    // omitTypes: a block of a type the options name is skipped, at any depth.
+    if (ctx.state.omit && isMap(b) && ctx.state.omit.has(b.type)) continue;
     const out = renderBlock(b, ctx).trimEnd().replace(/^\n+/, '');
     if (out === '') continue;
     chunks.push(ctx.md && chunks.length ? separateList(chunks.at(-1), out) : out);
@@ -117,6 +119,14 @@ function renderBlocks(list, ctx) {
 
 /** A doc's blocks: the array itself, or `blocks` of an object. */
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
+
+/** The `omitTypes` option: absent, or an array of block type strings (a Set, null when empty), else a TypeError. */
+function omitTypesOf(options, name) {
+  const v = isMap(options) ? options.omitTypes : undefined;
+  if (v === undefined) return null;
+  if (!Array.isArray(v) || !v.every((t) => typeof t === 'string')) throw new TypeError(`${name}: omitTypes must be an array of strings`);
+  return v.length ? new Set(v) : null;
+}
 
 /** The `width` option: absent, or a whole number of cells from 20 to 1000. */
 function widthOf(options, name) {
@@ -186,10 +196,11 @@ function render(doc, md, options, width = 0, references = false) {
   const { from, blocks } = key === undefined ? { from: 0, blocks: all } : sectionOf(all, key, (b) => toPlainText([b]).trim());
   // Each heading anchor written so far (toMarkdown's headingIds), so a repeat takes -2, -3.
   const anchors = md && headingIdsOf(options) ? new Set() : null;
+  const omit = omitTypesOf(options, md ? 'toMarkdown' : 'toPlainText');
   const opts = isMap(options) ? options : {};
   // A section's headings keep the anchors the whole doc gives them: the blocks before it take theirs first, unwritten.
-  if (anchors && from > 0) renderBlocks(all.slice(0, from), makeCtx(md, opts, 0, { open: [], expanded: 0, refs: null, anchors }, width));
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors };
+  if (anchors && from > 0) renderBlocks(all.slice(0, from), makeCtx(md, opts, 0, { open: [], expanded: 0, refs: null, anchors, omit }, width));
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -228,6 +239,9 @@ export { fromMarkdown, readMarkdown } from './heading-attrs.js';
  * With `{ callouts: 'github' }` each callout is a GitHub alert: `> [!NOTE]`, `[!TIP]`, `[!WARNING]`
  * or `[!CAUTION]` alone on its first line, its title in bold, then its text and body in the quote.
  * 'label' (the default) writes `> **Warning:** text`; round-trip mode refuses 'github'.
+ * With `{ omitTypes: ['chat-thinking'] }` blocks of those types are left out wherever they sit (a
+ * section, a callout's body, a tab), as the React renderer's omitTypes does; toPlainText takes it
+ * too. Not an array of strings is a TypeError; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -237,6 +251,7 @@ export const toMarkdown = (doc, options) => {
   const images = imagesOf(options, 'toMarkdown');
   const withFront = frontMatterFlagOf(options);
   const callouts = calloutsOf(options);
+  omitTypesOf(options, 'toMarkdown');
   if (!isMap(options) || options.mode !== 'round-trip') {
     const out = render(doc, true, options, width, references);
     return withFront ? frontMatterOf(doc).text + out : out;
@@ -255,6 +270,7 @@ export const toMarkdown = (doc, options) => {
   if (callouts !== 'label') throw new TypeError("toMarkdown: round-trip mode cannot take callouts: 'github'");
   // Part of the doc would not read back as the doc.
   if (options.section !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take a section');
+  if (options.omitTypes !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take omitTypes');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
