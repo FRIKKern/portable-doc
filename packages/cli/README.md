@@ -163,6 +163,17 @@ version with added and fixed lists) or `meeting` (date, attendees, agenda,
 decisions and actions to check off). `--template list` prints the names. An
 unknown name exits 2 with the closest one.
 
+```console
+$ npx portable-doc new release-2.json --from release-1.json --title "Release 2"
+```
+
+`--from` starts from an existing doc's shape instead: each of its headings,
+nested ones too, in order, with its level and text but not its id, and under
+each one paragraph, `Write this section.`. The title is the source's unless
+`--title` is given; meta is not copied. The result passes `validate`. A
+source with no headings exits 2 and says so; `--from` with `--template` is
+a usage error.
+
 ## Format
 
 ```console
