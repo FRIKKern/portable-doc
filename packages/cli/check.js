@@ -95,7 +95,7 @@ export async function check(command, files, opts, io, loaded) {
     return code;
   }
   if (opts.markdown) {
-    io.stdout(markdownReport(results));
+    io.stdout(markdownReport(results, sum));
     return code;
   }
   if (opts.github) {
