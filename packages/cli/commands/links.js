@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc links`: every address a doc holds, with its words and the block path it sits in.
 
-import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { isFolder, jsonFiles } from '../check.js';
+import { links } from '../links-core.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
-import { eachBlock } from './outline.js';
-import { markHref } from './stats.js';
 
 export const order = 8.5;
 export const synopsis = '[file...]';
@@ -22,62 +20,9 @@ Exit: 0 listed (a doc without links says so), 2 usage error, unreadable file or 
 
 const flags = { '--json': 'json' };
 
+export { links };
+
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-// The fields that hold an address, as @portable-doc/text names them (ADDRESS_KEYS).
-const ADDRESS = ['href', 'src', 'poster', 'url'];
-const LABEL = ['alt', 'label', 'caption', 'title', 'text', 'name'];
-// One JSON Pointer step: ~ and / escaped, as eachBlock writes block paths.
-const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
-
-/** The flat text of an inline tree: each leaf's value (or its old name text), children read through. */
-function words(v, depth = 0) {
-  if (depth >= MAX_VALUE_DEPTH) return '';
-  if (typeof v === 'string') return v;
-  if (Array.isArray(v)) return v.map((x) => words(x, depth + 1)).join('');
-  if (!isMap(v)) return '';
-  if (typeof v.value === 'string') return v.value;
-  return typeof v.text === 'string' ? v.text : words(v.children, depth + 1);
-}
-
-const hrefOf = (n) => {
-  const href = (isMap(n.attrs) ? n.attrs.href : undefined) ?? n.href;
-  return typeof href === 'string' ? href : '';
-};
-const labelOf = (n) => LABEL.map((k) => n[k]).find((v) => typeof v === 'string' && v !== '') ?? '';
-
-/**
- * Every link under `blocks`, in document order, nested blocks too: { href, text, path }, path the
- * block's. A link node is one link; neighbouring text leaves under one link mark are one link.
- */
-export function links(blocks) {
-  const paths = new Set();
-  eachBlock(blocks, (_, path) => paths.add(path));
-  const out = [];
-  eachBlock(blocks, (block, path) => {
-    // A nested block is skipped here: eachBlock visits it with its own path.
-    const walk = (v, at, depth) => {
-      if (depth >= MAX_VALUE_DEPTH) return;
-      if (Array.isArray(v)) {
-        let run = null;
-        v.forEach((x, i) => {
-          if (paths.has(`${at}/${i}`)) return void (run = null);
-          const href = isMap(x) && x.type !== 'link' ? markHref(x) : null;
-          if (href === null) run = null;
-          else if (run !== null && run.href === href) run.text += words(x);
-          else out.push((run = { href, text: words(x), path }));
-          walk(x, `${at}/${i}`, depth + 1);
-        });
-        return;
-      }
-      if (!isMap(v)) return;
-      if (v.type === 'link' && v !== block) return void out.push({ href: hrefOf(v), text: words(v.children), path });
-      for (const k of ADDRESS) if (typeof v[k] === 'string') out.push({ href: v[k], text: labelOf(v), path });
-      for (const [k, x] of Object.entries(v)) if (k !== 'marks' && !paths.has(`${at}/${step(k)}`)) walk(x, `${at}/${step(k)}`, depth + 1);
-    };
-    walk(block, path, 0);
-  });
-  return out.map((l) => ({ ...l, text: l.text.trim() }));
-}
 
 const line = (indent) => (l) => `${indent}${l.href === '' ? '(no address)' : shown(l.href)}  ${l.text === '' ? '(no text)' : shown(l.text)}  ${shown(l.path)}\n`;
 const listed = (d) => (d.links.length ? `${d.file}:\n${d.links.map(line('  ')).join('')}` : `${d.file}: no links\n`);
