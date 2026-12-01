@@ -46,7 +46,10 @@ test('split --index then merge of the folder gives the blocks back in order, lea
     const out = path.join(dir, 'joined.json');
     const r = await call(['merge', parts, '-o', out]);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stderr, `${path.join(parts, 'index.json')}: left out, the index split --index writes\n`);
+    // Each later part's title (Handbook — Install it, ...) is named as left out too.
+    const lines = r.stderr.split('\n').filter(Boolean);
+    assert.equal(lines[0], `${path.join(parts, 'index.json')}: left out, the index split --index writes`);
+    assert.deepEqual(lines.slice(1).map((l) => l.replace(/^.*: title /, '')), ['Handbook — Install it left out', 'Handbook — Use it left out', 'Handbook — Fix it left out']);
     const merged = JSON.parse(fs.readFileSync(out, 'utf8'));
     assert.deepEqual(merged.blocks, doc.blocks);
     assert.equal(merged.title, 'Handbook');
