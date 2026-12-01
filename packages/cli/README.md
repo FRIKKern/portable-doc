@@ -21,6 +21,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | Command | What it does |
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
+| [`format [file...] [--write] [--check]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`render [file]`](#render) | print a doc as html, markdown or text |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -77,6 +78,30 @@ checkout it exits 2. As a pre-commit hook:
 $ npx portable-doc validate --staged -- 'docs/*.json'
 docs/notes.json: ok
 ```
+
+## Format
+
+```console
+$ npx portable-doc format --check content/
+content/notes.json: not formatted
+$ npx portable-doc format content/ --write
+content/notes.json: formatted
+$ npx portable-doc format --check content/
+```
+
+Lays a doc's JSON out one way: two-space indent, a final newline, keys in the
+order the file has them, and no byte order mark. With no flag it prints the one
+doc to stdout. `--write` rewrites each file that is not laid out that way and
+names it; `--check` names each such file and changes nothing, so a CI step
+fails on a doc someone saved by hand. A folder stands for every `.json` file
+under it, as `validate` reads it. `--write` and `--check` together are a
+usage error, and so is `--write` on stdin.
+
+| Exit | When |
+|---|---|
+| 0 | done; with `--check`, every file is laid out |
+| 1 | with `--check`, some file is not |
+| 2 | a usage error, a file that cannot be read or written, or bad JSON (with its line and column) |
 
 ## Explain
 
