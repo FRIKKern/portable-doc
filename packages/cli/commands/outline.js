@@ -4,17 +4,21 @@
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock, isHeading, levelOf } from '../block-walk.js';
 import { anchors } from '../anchors.js';
+import { isFolder } from '../check.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
+import { runFolder } from '../outline-folder.js';
 
 export const order = 7;
-export const synopsis = '[file]';
+export const synopsis = '[file or folder]';
 export const summary = "list a doc's headings with their block paths";
-export const usage = `Usage: portable-doc outline [file] [--json | --markdown] [--numbered] [--depth N]
+export const usage = `Usage: portable-doc outline [file | folder] [--json | --markdown] [--numbered] [--depth N]
 
 Each heading, nested ones too, indented by its level: level, text, block path and id when set.
-  --json       print the headings as a JSON list
-  --markdown   print a table of contents: a nested list of links to the headings' anchors
+A folder stands for every .json file under it; each doc's headings are listed under its name.
+  --json       print the headings as a JSON list; a folder as a list of { file, headings }
+  --markdown   print a table of contents: a nested list of links to the headings' anchors;
+               a folder as one list, each doc a link to its page (a.json: a.html) with its headings beneath
   --numbered   put a section number before each heading: 1, 1.1, 1.2, 2, from the top level present
   --depth N    list headings down to N levels from the top one present (1 to 6; 1: top level only)
 Exit: 0 listed (a doc without headings says so), 2 usage error, unreadable file or bad JSON.`;
@@ -51,10 +55,10 @@ export function numbers(headings) {
 
 const num = (h) => (h.number === undefined ? '' : `${h.number} `);
 
-const line = (h) => `${'  '.repeat(h.level - 1)}h${h.level} ${num(h)}${h.text === '' ? '(no text)' : shown(h.text)}  ${shown(h.path)}${h.id === null ? '' : `  id ${shown(h.id)}`}\n`;
+export const line = (h) => `${'  '.repeat(h.level - 1)}h${h.level} ${num(h)}${h.text === '' ? '(no text)' : shown(h.text)}  ${shown(h.path)}${h.id === null ? '' : `  id ${shown(h.id)}`}\n`;
 
 // Link text with Markdown's link brackets and backslash escaped, on one line.
-const linkText = (text) => text.replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&');
+export const linkText = (text) => text.replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&');
 
 // An anchor as a link target: spaces and parentheses, which would end it, percent-encoded.
 const href = (id) => id.replace(/\s/g, encodeURIComponent).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'));
@@ -68,26 +72,33 @@ export function toc(headings, ids = anchors(headings)) {
   return headings.map((h, i) => `${'  '.repeat(h.level - top)}- [${num(h)}${linkText(h.text) || ids[i]}](#${href(ids[i])})\n`).join('');
 }
 
-export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
-  if (opts.json && opts.markdown) throw new UsageError('give --json or --markdown, not both');
-  if (files.length > 1) throw new UsageError('outline takes one file');
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
-  if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
-  const input = await load(files[0] ?? '-', io);
-  if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
-  const doc = input.doc;
-  const all = outline(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
-  // Numbers and anchors come from every heading, so a shallower list keeps the ones the full doc gives.
+/**
+ * The headings --depth keeps, numbered when --numbered, and their anchors. Numbers and anchors come
+ * from every heading, so a shallower list keeps the ones the full doc gives.
+ */
+export function pick(all, opts = {}) {
   const nums = opts.numbered ? numbers(all) : null;
   const ids = anchors(all);
   const top = all.reduce((min, h) => Math.min(min, h.level), Infinity);
   const max = opts.depth === undefined ? Infinity : Number(opts.depth);
   const kept = [];
   for (let i = 0; i < all.length; i++) if (all[i].level - top < max) kept.push(i);
-  const headings = kept.map((i) => (nums ? { ...all[i], number: nums[i] } : all[i]));
+  return { headings: kept.map((i) => (nums ? { ...all[i], number: nums[i] } : all[i])), ids: kept.map((i) => ids[i]) };
+}
+
+export async function run(args, io) {
+  const { files, opts } = parseArgs(flags, args);
+  if (opts.json && opts.markdown) throw new UsageError('give --json or --markdown, not both');
+  if (files.length > 1) throw new UsageError('outline takes one file or folder');
+  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
+  if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
+  if (files.length && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], opts, io);
+  const input = await load(files[0] ?? '-', io);
+  if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
+  const doc = input.doc;
+  const { headings, ids } = pick(outline(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []), opts);
   if (opts.json) return io.stdout(jsonText(headings)), 0;
-  if (opts.markdown && headings.length) return io.stdout(toc(headings, kept.map((i) => ids[i]))), 0;
+  if (opts.markdown && headings.length) return io.stdout(toc(headings, ids)), 0;
   io.stdout(headings.length ? headings.map(line).join('') : `${input.name}: no headings\n`);
   return 0;
 }
@@ -119,4 +130,9 @@ of links, \`- [Install](#install)\`, two spaces deeper per level below the top
 level present. Each anchor is the id \`render --format html --heading-ids\`
 gives the heading: its own \`id\`, else a slug of its text, \`-2\`, \`-3\` for
 repeats. A doc without headings prints
-\`<file>: no headings\` and exits 0; bad JSON exits 2.`;
+\`<file>: no headings\` and exits 0; bad JSON exits 2.
+
+Give a folder and each .json doc under it is listed under its name;
+\`--json\` gives \`[{ file, headings }]\`, and \`--markdown\` one contents list for
+the site: each doc a link to its page by title, \`guide.json\` to
+\`guide.html\`, its headings beneath linking \`guide.html#install\`.`;

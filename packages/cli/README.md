@@ -35,7 +35,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
-| [`outline [file]`](#outline) | list a doc's headings with their block paths |
+| [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`toc <file>`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
@@ -575,6 +575,11 @@ level present. Each anchor is the id `render --format html --heading-ids`
 gives the heading: its own `id`, else a slug of its text, `-2`, `-3` for
 repeats. A doc without headings prints
 `<file>: no headings` and exits 0; bad JSON exits 2.
+
+Give a folder and each .json doc under it is listed under its name;
+`--json` gives `[{ file, headings }]`, and `--markdown` one contents list for
+the site: each doc a link to its page by title, `guide.json` to
+`guide.html`, its headings beneath linking `guide.html#install`.
 
 ## Toc
 
