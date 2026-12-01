@@ -7,6 +7,7 @@ import { tidyJson } from './parse.js';
 import { docFromMarkdown } from './outputs.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
 import { draftAge, pageStorage, readDraft, readDraftAt, replaced, saveDraft, saveReplaced } from './draft.js';
+import { closestExample } from './near.js';
 
 const MB = MAX_DOC_BYTES / 1_000_000;
 const pretty = (value) => JSON.stringify(value, null, 2);
@@ -142,7 +143,8 @@ const EXAMPLE = '#example=';
 /**
  * What the page opens on: the example named by `#example=<id>` in `hash` (as a docs-site
  * block page links to), else the doc in a share link, else the draft saved in `storage`,
- * else the first example. { text, exampleId, status, broken, draft }: `broken` when the link
+ * else the first example. An unknown example id opens the closest one (near.js) when one is close,
+ * saying so. { text, exampleId, status, broken, draft }: `broken` when the link
  * could not be opened, `draft` when the text is the saved draft (its status says when it last changed, from `now`).
  */
 export async function opening(examples, hash, storage = pageStorage(), now = Date.now()) {
@@ -159,6 +161,9 @@ export async function opening(examples, hash, storage = pageStorage(), now = Dat
     const picked = named ? enter('example', named, start.text) : null;
     if (picked?.entered) return { text: picked.text, exampleId: named.id, status: picked.status };
     const why = picked ? picked.error : `There is no example called "${id.slice(0, 60)}"`;
+    const near = picked ? null : closestExample(examples, id);
+    const guess = near ? enter('example', near, start.text) : null;
+    if (guess?.entered) return { text: guess.text, exampleId: near.id, status: `${why}; did you mean ${near.group}: ${near.label}?` };
     return { text: start.text, exampleId: first.id, status: `${why}. Showing ${first.label} instead.`, broken: true };
   }
   const shared = await enter('link', hash, start.text);
