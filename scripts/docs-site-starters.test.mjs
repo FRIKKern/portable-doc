@@ -12,7 +12,7 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const escaped = (value) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
 test('startersBody gives one section per template, in TEMPLATES order, with its command, line, render and JSON', () => {
-  const html = startersBody(TEMPLATES, (doc) => `<p class="stub">${doc.blocks.length} blocks</p>`);
+  const html = startersBody(TEMPLATES, (doc) => `<p class="stub">${doc.blocks.length} blocks</p>`, () => '', () => '');
   const names = [...html.matchAll(/<section class="starter" id="([^"]+)">/g)].map((match) => match[1]);
   assert.deepEqual(names, Object.keys(TEMPLATES));
   assert.equal(names.length, 3);
@@ -28,7 +28,7 @@ test('startersBody gives one section per template, in TEMPLATES order, with its 
 });
 
 test('a template line or doc holding HTML is escaped; only the render is not', () => {
-  const html = startersBody({ '<x>': { about: 'a <b>bold</b> & "loud" one', make: (title) => ({ title, blocks: [{ type: 'code', value: '<script>' }] }) } }, () => '<em>drawn</em>');
+  const html = startersBody({ '<x>': { about: 'a <b>bold</b> & "loud" one', make: (title) => ({ title, blocks: [{ type: 'code', value: '<script>' }] }) } }, () => '<em>drawn</em>', () => '', () => '');
   assert.ok(!html.includes('<b>') && !html.includes('<x>') && !html.includes('<script>'));
   assert.ok(html.includes('a &lt;b&gt;bold&lt;/b&gt; &amp; &quot;loud&quot; one'));
   assert.ok(html.includes('&lt;script&gt;'));
