@@ -31,7 +31,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
-| [`upgrade [file]`](#upgrade) | move fields stored under old names to their current names |
+| [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 
 ## Validate
 
@@ -441,6 +441,22 @@ no old names is written as it is and says `no old names`. `--json` prints
 `{ changed, dropped }` on stdout and needs `-o` to a file. `-o` never
 replaces the input file. Exit 0 whether or not anything changed; 2 for bad
 JSON, a file that is not a doc, or an output that cannot be written.
+
+```console
+$ npx portable-doc upgrade --check content/
+content/old.json: old names
+$ npx portable-doc upgrade content/ --write
+content/old.json: upgraded
+$ npx portable-doc upgrade --check content/
+```
+
+`--write` rewrites in place each file that holds old names, names it on
+stdout and lists its changes on stderr; `--check` names each such file and
+changes nothing, exiting 1, so a CI step fails on a doc saved with old names. A
+folder stands for every `.json` file under it, as `validate` reads it.
+They take no `-o` or `--json`, cannot be used together, and `--write`
+needs files, not stdin. `--write` leaves a file with a key repeated in one
+object, or a number JSON cannot keep exactly, as it is and exits 2.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI
