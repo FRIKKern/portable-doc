@@ -10,6 +10,7 @@ import { mistakeExampleId, mistakeFixtures } from './playground/examples.mjs';
 import { writePlayground } from './playground/page.mjs';
 import { codeAnchor } from './playground/code-link.js';
 import { writeLlms } from './lib/docs-llms.mjs';
+import { codesFinder } from './lib/docs-codes-find.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const defaultOutput = path.join(root, 'dist', 'docs-site');
@@ -74,9 +75,8 @@ export function headingSlug(text, seen = new Set()) {
   return id;
 }
 
-// One anchored section per reason code, from the rows of the CODES.md table: what refuses it and where
-// the rule comes from, plus a broken fixture that expects it, when one does, and a link to the playground's
-// Mistakes example for the code, when it has one. A code with no row throws.
+// One anchored section per reason code, from the CODES.md table rows, under a Find a code box: what refuses it, where the rule
+// comes from, a broken fixture that expects it and a link to the playground's Mistakes example, when there are. A code with no row throws.
 export function codesBody(markdown, codes, broken = []) {
   const mistakes = new Set(mistakeFixtures(broken.map((entry) => entry.name)).map(([code]) => code));
   const md = new MarkdownIt({ html: false });
@@ -96,9 +96,9 @@ export function codesBody(markdown, codes, broken = []) {
       : '';
     const tryIt = mistakes.has(code) ? `<p><a class="try-it" href="playground.html#example=${encodeURIComponent(mistakeExampleId(code))}">Try it in the playground</a></p>` : '';
     const anchor = escapeHtml(codeAnchor(code) ?? code);
-    return `<section class="code" id="${anchor}"><h2><a href="#${anchor}"><code>${escapeHtml(code)}</code></a></h2><p>Refused when ${md.renderInline(refused)}.</p><p>From: ${md.renderInline(from)}.</p>${tryIt}${example}</section>`;
+    return `<section class="code" id="${anchor}" data-words="${escapeHtml(refused.replaceAll('`', ''))}"><h2><a href="#${anchor}"><code>${escapeHtml(code)}</code></a></h2><p>Refused when ${md.renderInline(refused)}.</p><p>From: ${md.renderInline(from)}.</p>${tryIt}${example}</section>`;
   }).join('');
-  return `<h1>Reason codes</h1><p class="lede">Every error the check gives names one of these codes. Each has its own anchor, so a message can link straight to it: <code>codes.html#unknown_block_type</code>.</p>${sections}`;
+  return `<h1>Reason codes</h1><p class="lede">Every error the check gives names one of these codes. Each has its own anchor, so a message can link straight to it: <code>codes.html#unknown_block_type</code>.</p>${codesFinder()}${sections}`;
 }
 
 function brokenFixtures() {
