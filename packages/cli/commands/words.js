@@ -4,13 +4,14 @@
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
-import { UsageError, jsonText, load, parseArgs, readUtf8, readWords } from '../shared.js';
+import { UsageError, closest, jsonText, load, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
+import { listTypes } from './types.js';
 
 export const order = 7.65;
 export const synopsis = '[file...]';
 export const summary = 'list every distinct word in docs with its count and first place, for spell checks';
-export const usage = `Usage: portable-doc words [file...] [--not-in <file>] [--min N] [--json]
+export const usage = `Usage: portable-doc words [file...] [--not-in <file>] [--skip-type <types>] [--min N] [--json]
 
 Each distinct word of the docs' plain text, most frequent first, then by word: its count, the
 word and the file and block path where it is first seen. A word is a run of letters and digits
@@ -19,11 +20,13 @@ folding). A word is counted once, in the innermost block that holds it.
 A folder stands for every .json file under it.
   --not-in <file>  a file of allowed words, one per line (# starts a comment line); list only
                    the words not in it, so a project dictionary shows new or misspelled words
+  --skip-type T    leave out blocks of these types (comma-separated, such as code,terminal)
+                   and every block inside them, so a spell check sees prose only
   --min N          hide words seen fewer than N times
   --json           print a JSON list of { word, count, places }, places up to 5 { file, path }
 Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--not-in': 'notIn=', '--min': 'min=' };
+const flags = { '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const PLACES = 5; // places kept per word in --json
@@ -47,14 +50,17 @@ function countWords(text) {
 /**
  * Each block under `blocks` with the words of its own text, in document order: [{ path, words }].
  * A block's plain text holds its nested blocks' text too, so each nested block's words are taken
- * off its parent's: a word counts once, in the innermost block.
+ * off its parent's: a word counts once, in the innermost block. A block whose type is in `skip`,
+ * and each block under it, has no words.
  */
-export function blockWords(blocks) {
+export function blockWords(blocks, skip = new Set()) {
   const list = [];
   const open = []; // the chain of blocks above the one visited: indexes into list
   eachBlock(blocks, (b, path, depth) => {
     open.length = Math.min(open.length, depth);
-    list.push({ path, words: countWords(toPlainText([b])), parent: open.length ? open[open.length - 1] : -1 });
+    const parent = open.length ? open[open.length - 1] : -1;
+    const skipped = skip.has(b.type) || (parent >= 0 && list[parent].skipped);
+    list.push({ path, words: countWords(toPlainText([b])), parent, skipped });
     open.push(list.length - 1);
   });
   for (const item of list) {
@@ -67,14 +73,14 @@ export function blockWords(blocks) {
       if (had.count <= 0) parent.delete(key);
     }
   }
-  return list.map(({ path, words }) => ({ path, words }));
+  return list.map(({ path, words, skipped }) => ({ path, words: skipped ? new Map() : words }));
 }
 
 /** The words of every doc in `docs` ([{ file, blocks }]): [{ word, count, places }], most frequent first, then by word. */
-export function wordList(docs) {
+export function wordList(docs, skip = new Set()) {
   const all = new Map();
   for (const { file, blocks } of docs) {
-    for (const { path, words } of blockWords(blocks)) {
+    for (const { path, words } of blockWords(blocks, skip)) {
       for (const [key, { word, count }] of words) {
         const row = all.get(key) ?? { word, count: 0, places: [] };
         all.set(key, row);
@@ -102,6 +108,23 @@ function allowed(file) {
   return out;
 }
 
+/** The block types `--skip-type` names (comma-separated), each with its aliases; an alias stands for its type. */
+function skipTypes(value) {
+  const { blocks, aliases } = listTypes();
+  const known = [...blocks.map((t) => t.type), ...aliases.map((t) => t.type)];
+  const out = new Set();
+  for (const name of value.split(',').map((n) => n.trim()).filter(Boolean)) {
+    if (!known.includes(name)) {
+      const near = closest(name, known);
+      throw new UsageError(`unknown block type "${shown(name)}"\n${near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${near}?`}`);
+    }
+    const type = aliases.find((a) => a.type === name)?.aliasOf ?? name;
+    out.add(type);
+    for (const a of aliases) if (a.aliasOf === type) out.add(a.type);
+  }
+  return out;
+}
+
 const line = (r) => `${r.count}  ${shown(r.word)}  ${r.places[0].file}:${shown(r.places[0].path)}\n`;
 
 export async function run(args, io) {
@@ -111,6 +134,8 @@ export async function run(args, io) {
     if (!/^[0-9]+$/.test(opts.min) || Number(opts.min) < 1) throw new UsageError(`--min takes a whole number from 1, not "${shown(opts.min)}"`);
     min = Number(opts.min);
   }
+  const skip = opts.skipType === undefined ? new Set() : skipTypes(opts.skipType);
+  if (opts.skipType !== undefined && !skip.size) throw new UsageError('--skip-type needs a block type');
   const known = opts.notIn === undefined ? null : allowed(opts.notIn);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -127,7 +152,7 @@ export async function run(args, io) {
     const doc = input.doc;
     docs.push({ file: input.name, blocks: Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [] });
   }
-  const rows = wordList(docs).filter((r) => r.count >= min && (known === null || !known.has(fold(r.word))));
+  const rows = wordList(docs, skip).filter((r) => r.count >= min && (known === null || !known.has(fold(r.word))));
   io.stdout(opts.json ? jsonText(rows) : rows.map(line).join(''));
   return failed ? 2 : known !== null && rows.length ? 1 : 0;
 }
@@ -149,7 +174,10 @@ word). A word is counted once, in the innermost block that holds it. Give a
 folder and every \`.json\` file under it is read. \`--not-in words.txt\` reads
 a file of allowed words, one per line, with \`#\` comment lines, and lists only
 the words not in it, so a team keeps a project dictionary and CI shows new or
-misspelled words. \`--min 3\` hides words seen fewer than three times.
+misspelled words. \`--skip-type code,code-tabs,terminal\` leaves out every
+block of those types and every block inside them, so identifiers from code
+samples stay out of the list; an alias stands for its type, and an unknown
+type exits 2 and names the closest one. \`--min 3\` hides words seen fewer than three times.
 \`--json\` prints a list of \`{ word, count, places }\`, with up to five
 \`{ file, path }\` places per word. Exit 0 when listed, 1 when \`--not-in\`
 lists any word, 2 for an unreadable file or bad JSON.`;

@@ -751,7 +751,10 @@ word). A word is counted once, in the innermost block that holds it. Give a
 folder and every `.json` file under it is read. `--not-in words.txt` reads
 a file of allowed words, one per line, with `#` comment lines, and lists only
 the words not in it, so a team keeps a project dictionary and CI shows new or
-misspelled words. `--min 3` hides words seen fewer than three times.
+misspelled words. `--skip-type code,code-tabs,terminal` leaves out every
+block of those types and every block inside them, so identifiers from code
+samples stay out of the list; an alias stands for its type, and an unknown
+type exits 2 and names the closest one. `--min 3` hides words seen fewer than three times.
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file or bad JSON.
