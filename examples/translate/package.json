@@ -1,0 +1,12 @@
+{
+  "name": "portable-doc-translate-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@portable-doc/validate": "0.0.0"
+  },
+  "scripts": {
+    "extract": "node src/catalog.mjs extract",
+    "apply": "node src/catalog.mjs apply"
+  }
+}

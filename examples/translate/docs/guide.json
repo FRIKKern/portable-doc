@@ -1,0 +1,44 @@
+{
+  "title": "Welcome",
+  "meta": {
+    "lang": "en"
+  },
+  "blocks": [
+    {
+      "id": "intro-heading",
+      "type": "heading",
+      "level": 2,
+      "content": [{ "type": "text", "value": "Before you start" }]
+    },
+    {
+      "id": "intro",
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "value": "Bring a " },
+        { "type": "strong", "children": [{ "type": "text", "value": "warm coat" }] },
+        { "type": "text", "value": " and good shoes." }
+      ]
+    },
+    {
+      "id": "packing",
+      "type": "list",
+      "ordered": false,
+      "items": [
+        { "content": [{ "type": "text", "value": "A map of the trail." }] },
+        { "content": [{ "type": "text", "value": "Water for the day." }] }
+      ]
+    },
+    {
+      "id": "view",
+      "type": "figure",
+      "caption": "The view from the top.",
+      "child": { "id": "view-image", "type": "image", "src": "https://example.com/view.jpg", "alt": "A valley under snow" }
+    },
+    {
+      "id": "setup",
+      "type": "code",
+      "lang": "sh",
+      "value": "npm run extract"
+    }
+  ]
+}
