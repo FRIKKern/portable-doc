@@ -302,6 +302,11 @@ $ cat notes.json | npx portable-doc render --format text
 - `--format text --width 72` wraps the plain text at 72 cells; the width is a
   whole number from 20 to 1000. Either flag with another format is a usage
   error (exit 2), as is a width outside that range.
+- `--links reference` (markdown) writes `[the docs][1]` with `[1]: address`
+  under the text; `--links notes` (text) writes `the docs [1]` and a numbered
+  note per address. `--images alt` writes each image as its alt text alone,
+  `none` leaves it out. `--front-matter` (markdown) opens with the title and
+  meta as a `---` block. Each is a usage error where it does not apply (exit 2).
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on
