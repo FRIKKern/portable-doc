@@ -149,7 +149,8 @@ function Outline({ headings, onJump }) {
 }
 
 // The doc's links, as `portable-doc links` lists them: address, words, and one click selects the
-// block in the JSON. An empty address, or one the renderers refuse to link, is marked. Follows the
+// block in the JSON. An empty address, one the renderers refuse to link, or a #name with no heading
+// or block id in the doc (as `links --check` finds it) is marked. Follows the
 // last good parse, as the Outline does.
 function Links({ links, onJump }) {
   if (links.list.length === 0) return <p className="pg-hint" data-state="no-links">No links in this doc.</p>;
@@ -159,6 +160,7 @@ function Links({ links, onJump }) {
         <li key={`${index}:${link.path}`}>
           <button type="button" className="pg-jump" title="Select its block in the JSON" onClick={() => onJump(link.path)}>
             {link.unsafe ? <strong className="pg-link-bad" title="The renderers draw no link for this address">{link.href === '' ? 'no address' : 'unsafe'}</strong> : null}
+            {link.dead ? <strong className="pg-link-bad" title="No heading anchor or block id in this doc has this name">no target</strong> : null}
             <code className="pg-error-path">{link.href === '' ? '(no address)' : link.href}</code>
             <span className="pg-error-text">{link.text === '' ? <em>(no text)</em> : link.text}</span>
           </button>
