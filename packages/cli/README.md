@@ -654,6 +654,10 @@ given it completes block types and field names and flags an unknown type.
 
 Or name it in one doc with a `"$schema": "./portable-doc.schema.json"` key.
 
+`--type callout` prints the schema for one block of that type instead, for a
+CMS field or a form builder that edits just that block; an alias such as `h2`
+gives the type it stands for, and an unknown type exits 2 naming the closest.
+
 ## Links
 
 ```console

@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import { blockSchema } from '@portable-doc/validate';
-import { UsageError, jsonText, parseArgs, writeWords } from '../shared.js';
+import { UsageError, closest, jsonText, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 8.1;
@@ -16,10 +16,12 @@ Prints a draft-07 JSON Schema for a whole doc: a blocks array, or an object with
 blocks (title, meta and any other key beside it). Each block is the schema validate
 checks, inlined, so the file stands alone. Give it to an editor to complete block
 types and field names and flag unknown types.
+  --type <type>         the schema for one block of that type instead, for a CMS
+                        field or a form (an alias such as h2 gives its type)
   -o, --output <file>   write there instead of stdout ("-" is stdout)
-Exit: 0 printed or written, 2 usage error or the file cannot be written.`;
+Exit: 0 printed or written, 2 usage error, unknown type or file cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=' };
+const flags = { '--output': 'output=', '-o': 'output=', '--type': 'type=' };
 
 // The block schema sits under definitions.block; its other definitions move to the top, so
 // their refs still resolve, and its "#" refs (a nested block) point at definitions.block.
@@ -34,10 +36,15 @@ const retarget = (node) => {
   return out;
 };
 
-/** The doc schema as a plain JSON value. */
-export function docSchema() {
+/** The block schema's definitions, retargeted, with the whole block under definitions.block. */
+function blockDefinitions() {
   const { $schema, $comment, definitions = {}, ...block } = blockSchema;
   if (Object.hasOwn(definitions, BLOCK)) throw new Error(`the block schema already has definitions.${BLOCK}`);
+  return { ...retarget(definitions), [BLOCK]: retarget(block) };
+}
+
+/** The doc schema as a plain JSON value. */
+export function docSchema() {
   const blocks = { type: 'array', description: 'The doc\'s blocks, in order.', items: { $ref: BLOCK_REF } };
   return {
     $schema: 'http://json-schema.org/draft-07/schema#',
@@ -55,14 +62,43 @@ export function docSchema() {
         },
       },
     ],
-    definitions: { ...retarget(definitions), [BLOCK]: retarget(block) },
+    definitions: blockDefinitions(),
   };
+}
+
+const BLOCKS = blockSchema.definitions?.blocks ?? {};
+const ALIASES = blockSchema.definitions?.aliases ?? {};
+
+/**
+ * A standalone schema for one block of a type, or of the type an alias stands for; null when
+ * the schema has neither. Its nested blocks are any block, under definitions.block.
+ */
+export function blockTypeSchema(name) {
+  const type = Object.hasOwn(ALIASES, name) ? ALIASES[name]['x-alias-of'] : name;
+  if (!Object.hasOwn(BLOCKS, type)) return null;
+  const { required = [], ...def } = retarget(BLOCKS[type]);
+  return {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    title: `PortableDoc ${type} block`,
+    description: `One PortableDoc block of type ${type}, as validate checks it. A nested block is any block (definitions.block).`,
+    ...def,
+    required: required.includes('type') ? required : ['type', ...required],
+    definitions: blockDefinitions(),
+  };
+}
+
+function schemaFor(name) {
+  if (name === undefined) return docSchema();
+  const schema = blockTypeSchema(name);
+  if (schema) return schema;
+  const near = closest(name, [...Object.keys(BLOCKS), ...Object.keys(ALIASES)]);
+  throw new UsageError(`unknown block type "${shown(name)}"\n${near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${near}?`}`);
 }
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length) throw new UsageError('schema takes no file; give -o to write one');
-  const text = jsonText(docSchema());
+  const text = jsonText(schemaFor(opts.type));
   const output = opts.output === '-' ? undefined : opts.output;
   if (output === undefined) return io.stdout(text), 0;
   try {
@@ -94,4 +130,8 @@ given it completes block types and field names and flags an unknown type.
 }
 \`\`\`
 
-Or name it in one doc with a \`"$schema": "./portable-doc.schema.json"\` key.`;
+Or name it in one doc with a \`"$schema": "./portable-doc.schema.json"\` key.
+
+\`--type callout\` prints the schema for one block of that type instead, for a
+CMS field or a form builder that edits just that block; an alias such as \`h2\`
+gives the type it stands for, and an unknown type exits 2 naming the closest.`;
