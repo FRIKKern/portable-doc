@@ -15,6 +15,7 @@ import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from '.
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
 import { opening, useEditorDoc } from './ways-in.js';
+import { codeHref } from './code-links.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
 
 const explain = explainWith(readCodes(codesMarkdown));
@@ -51,6 +52,14 @@ function dropHash() {
   }
 }
 
+// An error's code, linked to its entry on codes.html in a new tab when the docs site has one.
+// It sits beside the jump button, not inside it: a link inside a button is not clickable everywhere.
+function CodeChip({ code }) {
+  const href = codeHref(code);
+  if (!href) return <code className="pg-error-code">{code}</code>;
+  return <a className="pg-error-link" href={href} target="_blank" rel="noopener" title={`What ${code} means, in a new tab`}><code className="pg-error-code">{code}</code></a>;
+}
+
 function Checks({ view, onJump }) {
   if (view.parseError) {
     const { line, column, message } = view.parseError;
@@ -73,8 +82,9 @@ function Checks({ view, onJump }) {
       <ol className="pg-errors">
         {view.checks.map((check, index) => (
           <li key={`${index}:${check.path}`}>
+            <CodeChip code={check.code} />
             <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(check.path)}>
-              <code className="pg-error-code">{check.code}</code> <code className="pg-error-path">{check.path || '(the doc)'}</code>
+              <code className="pg-error-path">{check.path || '(the doc)'}</code>
               <span className="pg-error-text">{check.text}</span>
             </button>
           </li>
