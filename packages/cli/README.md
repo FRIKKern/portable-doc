@@ -628,6 +628,8 @@ blocks on, to paste into a page or a bug report; it needs
 `npm run react:build` once, else exits 2 saying so. Exit 0 when the block is
 there, 1 when it is not (naming the nearest path, id or anchor within two edits), 2 for
 a usage error, an unreadable file, bad JSON or a file that is not a doc.
+`--path` prints only the block's path and a newline (`get guide.json '#install' --path`), so a script
+chains it into `set` or `tree` without parsing JSON; with `--format` it is a usage error.
 
 ## Set
 
