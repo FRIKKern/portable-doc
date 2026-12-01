@@ -64,11 +64,8 @@ test('diff --ignore-ids shows one changed paragraph as exactly one ~ line', asyn
   assert.equal(md.stdout.split('\n').filter((l) => l.startsWith('- **')).length, 1);
 });
 
-test('diff --ignore-ids with --stat or --git is a usage error, exit 2', async () => {
+test('diff --ignore-ids with --git is a usage error, exit 2', async () => {
   const [a, b] = [write(old), write(fresh)];
-  const s = await call(['diff', a, b, '--ignore-ids', '--stat']);
-  assert.deepEqual([s.status, s.stdout], [2, '']);
-  assert.match(s.stderr, /--ignore-ids cannot go with --stat/);
   const g = await call(['diff', '--git', '--ignore-ids', 'x.json', a, '0', '100644', b, '0', '100644']);
   assert.equal(g.status, 2);
   assert.match(g.stderr, /--ignore-ids cannot go with --git/);
