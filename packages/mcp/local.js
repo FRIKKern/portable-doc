@@ -4,6 +4,9 @@ import { standalonePage, stylesheet } from '../cli/shared.js';
 
 export const FORMATS = ['html', 'markdown', 'text'];
 export const MODES = ['readable', 'round-trip'];
+// Plain text's wrap width, the range toPlainText accepts.
+export const MIN_WIDTH = 20;
+export const MAX_WIDTH = 1000;
 
 // @portable-doc/react is TSX built into packages/react/dist. It loads on the first local
 // html render, so a checkout that has not built it still runs every other tool. The field
@@ -36,7 +39,7 @@ export function pageOf(doc, html) {
   return { ok: true, value: { html: standalonePage({ title: titleOf(doc), css, body: `<div class="bp-paper-surface">${html}</div>\n` }) } };
 }
 
-export async function renderLocal(doc, format, mode = 'readable', standalone = false) {
+export async function renderLocal(doc, format, mode = 'readable', standalone = false, width = undefined) {
   const checked = validate(doc);
   if (!checked.ok) {
     const n = checked.errors.length + (checked.more ?? 0);
@@ -48,7 +51,7 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
     return { ok: true, value: { markdown, lost } };
   }
   if (format === 'markdown') return { ok: true, value: { markdown: toMarkdown(doc) } };
-  if (format === 'text') return { ok: true, value: { text: toPlainText(doc) } };
+  if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? undefined : { width }) } };
   let renderer;
   try {
     renderer = await loadReact();
