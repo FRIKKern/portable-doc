@@ -1,0 +1,36 @@
+{
+  "title": "Version 1.1",
+  "meta": {
+    "date": "2026-10-20"
+  },
+  "blocks": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Lists can hold checkboxes now, and a link may point at a heading of another doc by its anchor."
+        }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "Upgrading"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Nothing to change: docs written for 1.0 read the same in 1.1."
+        }
+      ]
+    }
+  ]
+}

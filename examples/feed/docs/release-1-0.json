@@ -1,0 +1,36 @@
+{
+  "title": "Version 1.0",
+  "meta": {
+    "date": "2026-09-14"
+  },
+  "blocks": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "The first stable release: the format is fixed and every renderer reads it the same way."
+        }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "What is in it"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Text, Markdown and HTML output, a validator and a command line tool."
+        }
+      ]
+    }
+  ]
+}

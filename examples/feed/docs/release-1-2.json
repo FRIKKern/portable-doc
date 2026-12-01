@@ -1,0 +1,36 @@
+{
+  "title": "Version 1.2",
+  "meta": {
+    "date": "2026-11-25"
+  },
+  "blocks": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Excerpts cut at a whole word and never split an emoji, so a summary in a feed or a link preview always reads cleanly, however long the first paragraph of the doc turns out to be."
+        }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "Also new"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "A feed example that builds an Atom feed from a folder of docs."
+        }
+      ]
+    }
+  ]
+}
