@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 144 changes · Old names page rows link to their old-name example in the playground with Try it ([#415](https://github.com/FRIKKern/portable-doc/pull/415))
+- **Today** · 146 changes · Shell completion offers block types after types and --type, and reason codes after codes ([#416](https://github.com/FRIKKern/portable-doc/pull/416))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
