@@ -1,6 +1,7 @@
 // The find tool: each block, nested ones too, whose plain text holds some words.
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../cli/commands/outline.js';
+import { headingsAbove } from './heading-above.js';
 
 export const MAX_MATCHES = 100;
 export const SNIPPET = 80;
@@ -49,7 +50,8 @@ function snippetOf(text, at, length) {
 /**
  * Every block under `blocks` whose plain text holds `words` (case-insensitive, runs of whitespace as one space,
  * both folded: accents, curly quotes and dashes read as plain ones; the snippet keeps the block's own text),
- * in document order, a block holding others before them: { matches: [{ id, type, path, snippet }], more? },
+ * in document order, a block holding others before them: { matches: [{ id, type, path, snippet, section }], more? },
+ * section the top-level heading above the hit's top-level block, as headingsAbove gives it (null before the first),
  * at most MAX_MATCHES, more counting the rest. `words` must hold more than whitespace.
  */
 export function find(blocks, words) {
@@ -59,6 +61,7 @@ export function find(blocks, words) {
   const pattern = new RegExp(escaped, 'iu');
   const matches = [];
   let more = 0;
+  const above = headingsAbove(blocks);
   eachBlock(blocks, (b, path) => {
     const text = oneLine(toPlainText([b]));
     const { folded, from, to } = fold(text);
@@ -67,7 +70,8 @@ export function find(blocks, words) {
     if (matches.length === MAX_MATCHES) return void more++;
     const id = typeof b.id === 'string' && b.id !== '' ? b.id : null;
     const at = from[hit.index];
-    matches.push({ id, type: b.type, path, snippet: snippetOf(text, at, to[hit.index + hit[0].length - 1] - at) });
+    const section = above[Number(/^\/blocks\/(\d+)/.exec(path)[1])];
+    matches.push({ id, type: b.type, path, snippet: snippetOf(text, at, to[hit.index + hit[0].length - 1] - at), section });
   });
   return more ? { matches, more } : { matches };
 }

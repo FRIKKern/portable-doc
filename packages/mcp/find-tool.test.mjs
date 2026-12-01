@@ -6,6 +6,7 @@ import { TOOLS, callTool } from './tools.js';
 
 const para = (value, id) => ({ ...(id ? { id } : {}), type: 'paragraph', content: [{ type: 'text', value }] });
 
+const intro = { id: 'intro', path: '/blocks/0', text: 'Harbour notes' };
 const doc = {
   blocks: [
     { id: 'intro', type: 'heading', level: 2, content: [{ type: 'text', value: 'Harbour notes' }] },
@@ -28,13 +29,13 @@ test('finds a nested list item block by a word', async () => {
   const { matches } = reply.structuredContent;
   // The list holds the item's text too, so it comes first, then the block inside the item.
   assert.deepEqual(matches.map((m) => [m.id, m.type, m.path]), [['plans', 'list', '/blocks/1'], ['price', 'paragraph', '/blocks/1/items/0/children/0']]);
-  assert.deepEqual(matches[1], { id: 'price', type: 'paragraph', path: '/blocks/1/items/0/children/0', snippet: 'Our Pricing is fair.' });
+  assert.deepEqual(matches[1], { id: 'price', type: 'paragraph', path: '/blocks/1/items/0/children/0', snippet: 'Our Pricing is fair.', section: intro });
   assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
 });
 
 test('a block without an id gives id null; no hit gives no matches; a blocks array works too', async () => {
   assert.deepEqual((await callTool({}, 'find', { doc: doc.blocks, text: 'TIDE  turns' })).structuredContent, {
-    matches: [{ id: null, type: 'paragraph', path: '/blocks/2', snippet: 'The tide turns at noon.' }],
+    matches: [{ id: null, type: 'paragraph', path: '/blocks/2', snippet: 'The tide turns at noon.', section: intro }],
   });
   assert.deepEqual((await callTool({}, 'find', { doc, text: 'anchor' })).structuredContent, { matches: [] });
 });
