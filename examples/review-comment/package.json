@@ -1,0 +1,11 @@
+{
+  "name": "portable-doc-review-comment-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@portable-doc/cli": "0.0.0"
+  },
+  "scripts": {
+    "start": "node src/comment.mjs"
+  }
+}
