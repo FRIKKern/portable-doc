@@ -716,15 +716,19 @@ places: [{ file, path }] }`; `--by-address` with `--check` is a usage error.
 ```console
 $ npx portable-doc links --check docs
 docs/guide.json: missing ./img/map.png at /blocks/4
-3 relative links checked, 1 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:, #fragments)
+docs/guide.json: missing #setup at /blocks/6
+4 relative or #name links checked, 2 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:)
 ```
 
 `--check` looks up each relative address (`./guide.json`, `../img/a.png`,
 `other.html#part`) from the doc's folder, so a renamed file does not break its
-links silently. Each one that is not there prints `<file>: missing <address> at
-<block path>` and the run exits 1. URLs, `/` paths, `mailto:`, `tel:`,
-`data:` and `#fragment` links are skipped and counted on the summary line. A
-doc on stdin has no folder, so relative links there are a usage error.
+links silently. A `#name` link must be a heading anchor of the same doc (as
+`render --heading-ids` writes it) or a block id in it, and `./guide.json#install`
+must name one in `guide.json`, so a renamed heading does not break its links
+either. Each one that is not there prints `<file>: missing <address> at <block
+path>` and the run exits 1. URLs, `/` paths, `mailto:`, `tel:` and `data:`
+are skipped and counted on the summary line. A doc on stdin has no folder, so
+relative links there are a usage error.
 
 ## Relink
 

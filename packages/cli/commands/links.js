@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
+import { anchorsOf } from '../doc-anchors.js';
 import { links } from '../link-list.js';
-import { UsageError, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, jsonText, load, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 8.5;
@@ -18,12 +19,14 @@ and the href, src, poster and url of blocks such as image, video and a card's ac
 One line each: the address, its words and the block path it sits in.
 A folder stands for every .json file under it; each doc's links are listed under its name.
   --json   print the links as a JSON list of { href, text, path }; more than one doc as a list of { file, links }
-  --check  look up each relative address (./guide.json, ../img/a.png, other.html#part) from the doc's folder
-           and print '<file>: missing <address> at <block path>' for each that is not there; URLs, /paths,
-           mailto:, tel:, data: and #fragments are skipped and counted on one summary line. Not for stdin.
+  --check  look up each relative address (./guide.json, ../img/a.png, other.html#part) from the doc's folder,
+           and each #name against the doc's heading anchors and block ids (a .json file's #name against
+           that file's), and print '<file>: missing <address> at <block path>' for each that is not there;
+           URLs, /paths, mailto:, tel: and data: are skipped and counted on one summary line.
+           Relative addresses are not for stdin.
   --by-address  each distinct address once, most used first: its count, the address and the files using it;
            with --json a list of { href, count, places: [{ file, path }] }. Not with --check.
-Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address is missing,
+Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing,
 2 usage error, unreadable file or bad JSON.`;
 
 const flags = { '--json': 'json', '--check': 'check', '--by-address': 'byAddress' };
@@ -39,31 +42,62 @@ const listed = (d) => (d.links.length ? `${d.file}:\n${d.links.map(line('  ')).j
 // A relative address: no scheme (https:, mailto:, data:), not from the root (/ or //), not only a #fragment.
 export const isRelative = (href) => href !== '' && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('/') && !href.startsWith('#');
 
-// The file a relative address names: its ?query and #fragment dropped, %-escapes decoded.
-function target(href) {
-  const file = href.replace(/[?#][\s\S]*$/, '');
+const decoded = (text) => {
   try {
-    return decodeURIComponent(file);
+    return decodeURIComponent(text);
   } catch {
-    return file;
+    return text;
   }
+};
+
+// The file a relative address names: its ?query and #fragment dropped, %-escapes decoded.
+const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
+
+// The #name an address ends in, %-escapes decoded; '' when it has none.
+const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');
+
+// The anchors and ids of the doc at `file`, null when it is not a .json file that parses.
+function fileAnchors(file, cache) {
+  if (!cache.has(file)) {
+    let names = null;
+    if (/\.json$/i.test(file) && fs.statSync(file).isFile()) {
+      const parsed = parseDoc(file, fs.readFileSync(file, 'utf8'));
+      if (!parsed.failure) names = anchorsOf(parsed.doc);
+    }
+    cache.set(file, names);
+  }
+  return cache.get(file);
+}
+
+// Whether a relative address's file is there and, for a .json doc, its #name is one of that doc's anchors or ids.
+function found(file, href, cache) {
+  const at = path.resolve(path.dirname(file), target(href));
+  if (!fs.existsSync(at)) return false;
+  const name = fragment(href);
+  const names = name === '' ? null : fileAnchors(at, cache);
+  return names === null || names.has(name);
 }
 
 /**
- * One doc's relative addresses looked up from the folder of `file`: { missing: [{ href, path }], checked, skipped }.
+ * One doc's relative addresses looked up from the folder of `file`, and its #name links against its own anchors
+ * and block ids: { missing: [{ href, path }], checked, skipped }, missing in document order.
  * A doc read from stdin ('-') with a relative address is a usage error: it has no folder.
  */
-export function missingLinks(file, doc) {
+export function missingLinks(file, doc, cache = new Map()) {
   const all = links(blocksOf(doc));
+  const own = all.filter((l) => l.href.startsWith('#'));
   const near = all.filter((l) => isRelative(l.href));
   if (near.length && file === '-') throw new UsageError('--check cannot look up relative links in a doc read from stdin: give its file');
-  const missing = near.filter((l) => !fs.existsSync(path.resolve(path.dirname(file), target(l.href)))).map((l) => ({ href: l.href, path: l.path }));
-  return { missing, checked: near.length, skipped: all.length - near.length };
+  const names = own.length ? anchorsOf(doc) : new Set();
+  const ok = (l) => (l.href.startsWith('#') ? fragment(l.href) === '' || names.has(fragment(l.href)) : found(file, l.href, cache));
+  const missing = all.filter((l) => (l.href.startsWith('#') || isRelative(l.href)) && !ok(l)).map((l) => ({ href: l.href, path: l.path }));
+  return { missing, checked: own.length + near.length, skipped: all.length - own.length - near.length };
 }
 
-/** --check: each relative address looked up from its doc's folder; exit 1 when one is missing. */
+/** --check: each relative address looked up from its doc's folder, each #name in its doc; exit 1 when one is missing. */
 async function check(inputs, io) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
+  const cache = new Map();
   for (const file of inputs) {
     const input = await load(file, io);
     if (input.failure) {
@@ -71,14 +105,14 @@ async function check(inputs, io) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       continue;
     }
-    const found = missingLinks(file, input.doc);
-    checked += found.checked;
-    skipped += found.skipped;
-    missing += found.missing.length;
-    for (const l of found.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}\n`);
+    const result = missingLinks(file, input.doc, cache);
+    checked += result.checked;
+    skipped += result.skipped;
+    missing += result.missing.length;
+    for (const l of result.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}\n`);
   }
   const s = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  io.stdout(`${s(checked, 'relative link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, /paths, mailto:, tel:, data:, #fragments)\n`);
+  io.stdout(`${s(checked, 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, /paths, mailto:, tel:, data:)\n`);
   return failed ? 2 : missing ? 1 : 0;
 }
 
@@ -177,12 +211,16 @@ places: [{ file, path }] }\`; \`--by-address\` with \`--check\` is a usage error
 \`\`\`console
 $ npx portable-doc links --check docs
 docs/guide.json: missing ./img/map.png at /blocks/4
-3 relative links checked, 1 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:, #fragments)
+docs/guide.json: missing #setup at /blocks/6
+4 relative or #name links checked, 2 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:)
 \`\`\`
 
 \`--check\` looks up each relative address (\`./guide.json\`, \`../img/a.png\`,
 \`other.html#part\`) from the doc's folder, so a renamed file does not break its
-links silently. Each one that is not there prints \`<file>: missing <address> at
-<block path>\` and the run exits 1. URLs, \`/\` paths, \`mailto:\`, \`tel:\`,
-\`data:\` and \`#fragment\` links are skipped and counted on the summary line. A
-doc on stdin has no folder, so relative links there are a usage error.`;
+links silently. A \`#name\` link must be a heading anchor of the same doc (as
+\`render --heading-ids\` writes it) or a block id in it, and \`./guide.json#install\`
+must name one in \`guide.json\`, so a renamed heading does not break its links
+either. Each one that is not there prints \`<file>: missing <address> at <block
+path>\` and the run exits 1. URLs, \`/\` paths, \`mailto:\`, \`tel:\` and \`data:\`
+are skipped and counted on the summary line. A doc on stdin has no folder, so
+relative links there are a usage error.`;
