@@ -1,0 +1,58 @@
+// Inline HTML in a paragraph or table cell reads as its Markdown form: <a href> a link, <b> and
+// <strong> strong, <i> and <em> em, <del>, <s> and <strike> strikethrough, <code> code. A refused
+// or missing href, or a tag never closed in its inline run, keeps the words alone, as before.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { fromMarkdown } from './index.js';
+
+const t = (value) => ({ type: 'text', value });
+const read = (md) => {
+  const blocks = fromMarkdown(md);
+  assert.deepEqual(validate({ blocks }), { ok: true }, md);
+  return blocks;
+};
+const content = (md) => {
+  const [block] = read(md);
+  assert.equal(block.type, 'paragraph', md);
+  return block.content;
+};
+
+test('<a href> is a link, as [docs](url) is', () => {
+  const link = { type: 'link', href: 'https://x.org/docs', children: [t('the docs')] };
+  assert.deepEqual(content('See <a href="https://x.org/docs">the docs</a>.'), [t('See '), link, t('.')]);
+  assert.deepEqual(content('See <A class="x" HREF=\'https://x.org/docs\'>the docs</A>.'), [t('See '), link, t('.')]);
+  assert.deepEqual(content('<a href="https://x.org?a=1&amp;b=2">q</a>'), [{ type: 'link', href: 'https://x.org?a=1&b=2', children: [t('q')] }]);
+  assert.deepEqual(content('<a href="https://x.org">docs</a>'), content('[docs](https://x.org)'));
+});
+
+test('a refused or missing href keeps the words alone', () => {
+  assert.deepEqual(content('<a href="javascript:x">y</a>'), [t('y')]);
+  assert.deepEqual(content('<a name="top">y</a> z'), [t('y z')]);
+});
+
+test('each mark tag gives the node its Markdown form gives', () => {
+  for (const [tag, type] of [['b', 'strong'], ['strong', 'strong'], ['i', 'em'], ['em', 'em'], ['del', 'strikethrough'], ['s', 'strikethrough'], ['strike', 'strikethrough']])
+    assert.deepEqual(content(`a <${tag}>Note</${tag}> z`), [t('a '), { type, children: [t('Note')] }, t(' z')], tag);
+  assert.deepEqual(content('Run <code>npm ci</code> first'), [t('Run '), { type: 'code', value: 'npm ci' }, t(' first')]);
+  assert.deepEqual(content('Run <code>npm ci</code> first'), content('Run `npm ci` first'));
+});
+
+test('nesting pairs by depth, and a tag never closed in its run keeps the text', () => {
+  assert.deepEqual(content('<b><i>x</i></b>'), [{ type: 'strong', children: [{ type: 'em', children: [t('x')] }] }]);
+  assert.deepEqual(content('<b>a <b>b</b> c</b>'), [{ type: 'strong', children: [t('a '), { type: 'strong', children: [t('b')] }, t(' c')] }]);
+  assert.deepEqual(content('<b>bold never closed'), [t('bold never closed')]);
+  assert.deepEqual(content('<b><i>x</b> y'), [{ type: 'strong', children: [t('x')] }, t(' y')]);
+  assert.deepEqual(content('a</b> z'), [t('a z')]);
+  // Closed in another paragraph: neither pairs.
+  assert.deepEqual(read('<b>one\n\ntwo</b>'), [{ type: 'paragraph', content: [t('one')] }, { type: 'paragraph', content: [t('two')] }]);
+  // A tag in a raw <script> pairs with nothing; its text stays skipped.
+  assert.deepEqual(content('a <script><b></script> b</b> z'), [t('a  b z')]);
+});
+
+test('in a table cell and a heading too; an HTML block is still its visible text', () => {
+  const [table] = read('| a |\n| - |\n| <b>x</b> |');
+  assert.ok(JSON.stringify(table).includes('{"type":"strong","children":[{"type":"text","value":"x"}]}'), JSON.stringify(table));
+  assert.deepEqual(read('# A <em>b</em>')[0].content, [t('A '), { type: 'em', children: [t('b')] }]);
+  assert.deepEqual(read('<div>a <b>c</b> d</div>'), [{ type: 'paragraph', content: [t('a c d')] }]);
+});

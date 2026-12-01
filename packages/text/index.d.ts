@@ -340,7 +340,11 @@ export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItem
  * when none happened. When the import falls back to one code block, its one notice is
  * `import_fell_back`. `limits` are merged over IMPORT_WORK, so each one left out keeps its default.
  * Text that opens with front matter (`---` lines) also gives `front`: when each key is plain text,
- * it (or a list of plain strings) is left out of the blocks and `keys` holds them; else `keys` is null and it reads as Markdown. Never throws.
+ * it (or a list of plain strings) is left out of the blocks and `keys` holds them; else `keys` is null and it reads as Markdown.
+ * Inline HTML in a paragraph or cell reads as its Markdown form: <a href> a link (its href kept only
+ * when safe, as a Markdown link's), <b>/<strong> strong, <i>/<em> em, <del>/<s>/<strike>
+ * strikethrough, <code> code, each paired with its close by depth within the inline run; a tag never
+ * closed there is dropped and its words kept. An HTML block reads as its visible text. Never throws.
  */
 export function readMarkdown(
   markdown: string,
