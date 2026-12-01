@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 102 changes · The playground's example menu has an Old names group: one doc per field stored under its old name alone ([#356](https://github.com/FRIKKern/portable-doc/pull/356))
+- **Today** · 104 changes · MCP find matches words whatever their accents and quote marks, so cafe finds café and don't finds don’t ([#358](https://github.com/FRIKKern/portable-doc/pull/358))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
