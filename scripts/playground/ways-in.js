@@ -2,10 +2,11 @@
 // created here, in useEditorDoc, and changes only through `enter`, so each way is held to the
 // cap. playground.test.mjs drives each door of the real page with one byte over the cap and
 // one byte under.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { tidyJson } from './parse.js';
 import { docFromMarkdown } from './outputs.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
+import { pageStorage, readDraft, saveDraft } from './draft.js';
 
 const MB = MAX_DOC_BYTES / 1_000_000;
 const pretty = (value) => JSON.stringify(value, null, 2);
@@ -87,15 +88,22 @@ const DEBOUNCE_MS = 200;
  * now = true)`, which enters `input` by `way`, shows the result's status, and puts the text in
  * the editor only when it goes in (rendered at once when `now`, else after DEBOUNCE_MS of
  * quiet). Gives { text, settled, status, take, say }: `say` shows a status of the page's own.
+ * Each settled text after the first is kept as the draft the next opening restores.
  */
 export function useEditorDoc(initial) {
   const [text, setText] = useState(initial.text);
   const [settled, setSettled] = useState(initial.text);
   const [status, say] = useState(initial.status ?? '');
+  const opened = useRef(false);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(text), DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [text]);
+  useEffect(() => {
+    // The doc the page opened on is not a draft until it changes; an example picked later is.
+    if (opened.current) saveDraft(pageStorage(), settled);
+    opened.current = true;
+  }, [settled]);
   const apply = (next, now) => {
     if (next.status !== undefined) say(next.status);
     if (!next.entered) return false;
@@ -114,10 +122,11 @@ const EXAMPLE = '#example=';
 
 /**
  * What the page opens on: the example named by `#example=<id>` in `hash` (as a docs-site
- * block page links to), else the doc in a share link, else the first example.
- * { text, exampleId, status, broken }: `broken` when the link could not be opened.
+ * block page links to), else the doc in a share link, else the draft saved in `storage`,
+ * else the first example. { text, exampleId, status, broken }: `broken` when the link
+ * could not be opened.
  */
-export async function opening(examples, hash) {
+export async function opening(examples, hash, storage = pageStorage()) {
   const first = examples[0];
   const start = enter('example', first, '');
   if (hash.startsWith(EXAMPLE)) {
@@ -136,5 +145,7 @@ export async function opening(examples, hash) {
   const shared = await enter('link', hash, start.text);
   if (shared.entered) return { text: shared.text, exampleId: '', status: shared.status };
   if (shared.error) return { text: start.text, exampleId: first.id, status: `${shared.error}. Showing ${first.label} instead.`, broken: true };
+  const draft = readDraft(storage);
+  if (draft !== null) return { text: draft, exampleId: '', status: 'Restored your draft.' };
   return { text: start.text, exampleId: first.id };
 }
