@@ -59,7 +59,7 @@ export const TOOLS = [
     name: 'apply_ops',
     annotations: LOCAL,
     description:
-      'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics. Each op is an object with op and these fields: ' +
+      'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics. Gives { ok: true, doc, check }, check being validate of the edited doc ({ ok: true } or its errors), so a doc an edit broke is seen before it is saved; a refused op is a tool error { ok: false, index, error }. Each op is an object with op and these fields: ' +
       'append-block { block }; insert-after { afterId, block }; patch-block { id, patch } (patch: an object of fields to set; locked and role are dropped from it, so a block keeps its own, and a locked block may be patched); ' +
       'replace-block { id, block }; remove-block { id }; move-block { id, after } (after: a top-level block id, or null for the top); ' +
       'patch-card-body { id, content } (content: the card body inline nodes); ' +
@@ -207,7 +207,9 @@ export function handlers(config) {
       if (args.ops.length > MAX_OPS) throw bad(`ops holds more than ${MAX_OPS} ops`);
       if (args.ops.some((op) => TABLE_OPS.includes(op?.op))) checkDecoded(args);
       const applied = applyOps(args.doc, args.ops);
-      return applied.ok ? result({ ok: true, doc: applied.value }, false, 'apply_ops') : result({ ok: false, index: applied.index, error: applied.error }, true, 'apply_ops');
+      if (!applied.ok) return result({ ok: false, index: applied.index, error: applied.error }, true, 'apply_ops');
+      // The edit stands as Barkpark Patch makes it; check says whether the doc it gives still validates.
+      return result({ ok: true, doc: applied.value, check: validate(applied.value) }, false, 'apply_ops');
     },
     async render(args, size) {
       checkDoc(args.doc, size);
