@@ -13,6 +13,7 @@ MCP client ──stdio──► portable-doc-mcp
                                         text      ─► @portable-doc/text toPlainText ─► { text }
                         diff       ─► packages/cli/diff-core.js diffDocs ─► { same, summary, changes }
                         import_markdown ─► @portable-doc/text readMarkdown ─► { doc: { blocks }, notices }
+                        find       ─► each block's toPlainText ─► { matches: [{ id, type, path, snippet }], more? }
 ```
 
 | Tool | Takes | Gives |
@@ -24,6 +25,7 @@ MCP client ──stdio──► portable-doc-mcp
 | `diff` | `a`, `b` (two docs) | `{ same, summary: { added, removed, moved, changed, doc }, changes }`, the changes `portable-doc diff --json` gives: `{ kind, type, id, from, to, fields }` for each added, removed, moved or changed block (and `kind: 'doc'` for the doc's own keys), with field and word changes; same docs give `{ same: true, changes: [] }`; a side that is not a doc is `InvalidParams` |
 | `blocks` | optional `type` (a block type or alias) | no `type`: `{ blocks: [{ type, description }], aliases: [{ type, aliasOf, sets }] }`, the description being the tier and the type's own fields (the spec has no prose); with one: `{ type, aliasOf?, sets?, tier, fields: [{ name, type, required, enum?, minimum?, maximum?, description? }], example }`, `aliasOf` and `sets` only for an alias (`h2` gives `aliasOf: 'heading'`, `sets: { level: 2 }`), `example` the golden input or `null` |
 | `import_markdown` | `markdown` (a string) | `{ doc: { blocks }, notices }`, the same import as `portable-doc import`: a doc `validate` accepts, and one notice `{ code, path, line, lines?, fix? }` for each thing the import kept or changed (such as `fence_not_json` for a `portabledoc` fence that is not JSON); a `markdown` that is not a string is `InvalidParams` |
+| `find` | `doc`, `text` (some words) | `{ matches: [{ id, type, path, snippet }] }`, each block, nested ones too, whose plain text holds the words, case-insensitive, in document order: `id` `null` when the block has none, `path` its JSON pointer, `snippet` up to 80 characters around the first hit, never splitting an emoji; a block holding a matching block matches too; at most 100, with `more` counting the rest; an empty `text` is `InvalidParams` |
 
 Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint: true`: nothing is stored, and the same arguments give the same answer. Only `render` sets `openWorldHint: true`, because with `BARKPARK_URL` set its `html` format posts the doc to Barkpark; the others set it to `false`.
 

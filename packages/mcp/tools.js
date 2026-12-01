@@ -2,6 +2,7 @@ import { CODES, MAX_ERRORS, MAX_VALUE_DEPTH, validate } from '@portable-doc/vali
 import { readMarkdown } from '@portable-doc/text';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { explain } from './explain.js';
+import { MAX_MATCHES, SNIPPET_LENGTH, find as findBlocks } from './find.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
 import { applyOps } from './ops/apply.js';
 import { TABLE_OPS } from './ops/intents.js';
@@ -126,6 +127,20 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'find',
+    annotations: LOCAL,
+    description:
+      `Find the blocks, nested ones too, whose plain text holds some words, case-insensitive, so apply_ops can name them by id without reading the doc back. ` +
+      `Gives { matches: [{ id, type, path, snippet }] } in document order: id null when the block has none, path the block's JSON pointer, snippet up to ${SNIPPET_LENGTH} characters around the first hit. ` +
+      `A block that holds a matching block matches too. At most ${MAX_MATCHES} matches; when there were more, more counts the rest.`,
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC, text: { type: 'string', minLength: 1, description: 'The words to look for, such as pricing' } },
+      required: ['doc', 'text'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -240,6 +255,12 @@ export function handlers(config) {
       if (typeof args.markdown !== 'string') throw bad('markdown must be a string');
       const { blocks, notices } = readMarkdown(args.markdown);
       return result({ doc: { blocks }, notices }, false, 'import_markdown');
+    },
+    find(args, size) {
+      checkDoc(args.doc, size);
+      if (typeof args.text !== 'string') throw bad('text must be a string');
+      if (args.text.trim() === '') throw bad('text must hold some words, not be empty');
+      return result(findBlocks(Array.isArray(args.doc) ? args.doc : args.doc.blocks, args.text), false, 'find');
     },
   };
 }
