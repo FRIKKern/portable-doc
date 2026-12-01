@@ -4,7 +4,8 @@
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
-import { UsageError, closest, jsonText, load, parseArgs, readUtf8, readWords } from '../shared.js';
+import { loadDoc } from '../load-doc.js';
+import { UsageError, closest, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
 import { listTypes } from './types.js';
 
@@ -24,7 +25,7 @@ A folder stands for every .json file under it.
                    and every block inside them, so a spell check sees prose only
   --min N          hide words seen fewer than N times
   --json           print a JSON list of { word, count, places }, places up to 5 { file, path }
-Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file or bad JSON.`;
+Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file, bad JSON or not a doc.`;
 
 const flags = { '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=' };
 
@@ -143,7 +144,7 @@ export async function run(args, io) {
   const docs = [];
   let failed = false;
   for (const file of inputs) {
-    const input = await load(file, io);
+    const input = await loadDoc(file, io);
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);
@@ -180,4 +181,4 @@ samples stay out of the list; an alias stands for its type, and an unknown
 type exits 2 and names the closest one. \`--min 3\` hides words seen fewer than three times.
 \`--json\` prints a list of \`{ word, count, places }\`, with up to five
 \`{ file, path }\` places per word. Exit 0 when listed, 1 when \`--not-in\`
-lists any word, 2 for an unreadable file or bad JSON.`;
+lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.`;
