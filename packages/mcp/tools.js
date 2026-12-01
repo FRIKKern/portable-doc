@@ -12,6 +12,7 @@ import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
+import { links } from '../cli/commands/links.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -176,6 +177,20 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'links',
+    annotations: LOCAL,
+    description:
+      'List every address a PortableDoc holds, nested blocks too, as portable-doc links --json does: inline links (a link mark or a link node) and the href, src, poster and url of blocks such as an image, a video or a card\'s action. ' +
+      "Gives { links: [{ href, text, path }] } in document order: href the address, text its words (the link text, or an image's alt, an action's label), path the JSON pointer of the block that holds it, such as /blocks/2/slots/action/0. " +
+      'A doc without links gives { links: [] }. Check the addresses before publishing, then fix a dead or unsafe one with one apply_ops patch on that block.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
+      required: ['doc'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -328,6 +343,10 @@ export function handlers(config) {
       if (got.ok) return result(got.value, false, 'section');
       const named = JSON.stringify(clip(args.id));
       throw bad(got.type === undefined ? `no top-level block ${named}; section takes a top-level heading's id or /blocks/<n>` : `${named} is a block of type ${JSON.stringify(clip(got.type))}, not a heading; section takes a top-level heading`);
+    },
+    links(args, size) {
+      checkDoc(args.doc, size);
+      return result({ links: links(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'links');
     },
   };
 }
