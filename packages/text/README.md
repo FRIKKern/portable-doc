@@ -244,7 +244,11 @@ marks become `strong`, `em`, `strikethrough`, `code` and `link` nodes, in a
 heading's `content` as in a paragraph's, a
 bullet list with `[ ]` or `[x]` items is a checklist, an ordered list keeps
 its `start`, a fence keeps the first word of its info string as `lang`, `>`
-is a quote and `> [!tone]` a callout, `---` a divider. A callout's first
+is a quote and `> [!tone]` a callout, `---` a divider. A paragraph that is
+only `![alt](src)`, or an HTML block of one `<img>` (in `<p>`, `<div>` or
+`<center>` tags, and no text), is an `image` block, with the tag's `alt`,
+`width` and `height`; an image among words, a linked image or a row of badges
+stays inline. A callout's first
 paragraph is its `content`, and every block after it in the quote is read
 into its `slots.body`. Two fences do more:
 
@@ -277,6 +281,8 @@ parser or the walk ever fails, the whole input comes back as one code block.
 
 Where it differs from Barkpark, on purpose:
 
+- A picture on a line of its own (`![alt](src)` alone, or one `<img>` in an
+  HTML block) is an `image` block, not a link to it.
 - Only URLs the renderer allows become links; any other link or image keeps
   its text, and an image with no alt text leaves none. An image's alt is its
   label's words only and never shows its Markdown source: a label with no
@@ -415,10 +421,10 @@ Where it differs from Barkpark, on purpose:
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
-blockquote, divider and diagram come back from `fromMarkdown(toMarkdown(doc))`
+blockquote, divider, diagram and an image of `src` and `alt` come back from `fromMarkdown(toMarkdown(doc))`
 as an equivalent doc: the same blocks once ids are dropped, and inline content
 compared as text runs with their marks. Every other type comes back as whatever
-its Markdown reads as: an image as a link, a callout or pullquote as a quote, a
+its Markdown reads as: a callout or pullquote as a quote, a
 display equation as a `math` code block, an inline one as a paragraph holding
 its TeX as inline code between `$` signs.
 

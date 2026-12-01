@@ -42,11 +42,11 @@ test('import reads the blocks after a callout\'s first paragraph into slots.body
 
 test('a block in a callout that import cannot bring back is listed under its own path, and the rest of the callout is kept', () => {
   const unsafe = { type: 'paragraph', content: [{ type: 'link', href: 'javascript:alert(1)', children: [t('bad')] }] };
-  const image = { type: 'image', src: 'https://example.com/a.png', alt: 'A' };
-  const doc = [callout([p('kept'), image, unsafe], 'warning')];
+  const video = { type: 'video', src: 'https://example.com/a.mp4' };
+  const doc = [callout([p('kept'), video, unsafe], 'warning')];
   const { markdown, lost } = toMarkdown(doc, ROUND_TRIP);
   assert.deepEqual(lost, [
-    { path: '/blocks/0/slots/body/1', id: null, type: 'image', reason: 'type' },
+    { path: '/blocks/0/slots/body/1', id: null, type: 'video', reason: 'type' },
     { path: '/blocks/0/slots/body/2', id: null, type: 'paragraph', reason: 'address' },
   ]);
   const [back] = fromMarkdown(markdown);
@@ -80,13 +80,13 @@ test('a callout its own line cannot hold (a title, an unknown tone, no content) 
 });
 
 test('a callout round-trip mode cannot keep is written as the readable writer writes it, at the top and in a body', () => {
-  const image = { type: 'image', src: 'https://example.com/a.png' };
-  for (const block of [{ ...callout([image]), title: 'T' }, callout([image], 'loss')]) {
+  const video = { type: 'video', src: 'https://example.com/a.mp4' };
+  for (const block of [{ ...callout([video]), title: 'T' }, callout([video], 'loss')]) {
     const { markdown, lost } = toMarkdown([block], ROUND_TRIP);
     assert.deepEqual(lost, [{ path: '/blocks/0', id: null, type: 'callout', reason: 'type' }]);
     assert.equal(markdown, toMarkdown([block]));
   }
-  const inner = callout([image], 'loss', [t('In')]);
+  const inner = callout([video], 'loss', [t('In')]);
   const { markdown, lost } = toMarkdown([callout([inner])], ROUND_TRIP);
   assert.deepEqual(lost, [{ path: '/blocks/0/slots/body/0', id: null, type: 'callout', reason: 'type' }]);
   assert.equal(markdown, `> [!info] Note\n>\n${toMarkdown([inner]).trimEnd().split('\n').map((l) => `> ${l}`).join('\n')}\n`);
@@ -103,9 +103,9 @@ test('callouts in callouts are kept in their own Markdown as deep as validate al
   const kept = toMarkdown([deepest], ROUND_TRIP);
   assert.deepEqual([kept.lost, fromMarkdown(kept.markdown)], [[], [deepest]]);
   assert.doesNotMatch(kept.markdown, /portabledoc/);
-  // An image at the bottom: listed at its own path, MAX_DEPTH - 1 bodies down.
-  const image = toMarkdown([nested(MAX_DEPTH - 1, { type: 'image', src: 'https://example.com/a.png' })], ROUND_TRIP);
-  assert.deepEqual(image.lost.map((l) => [l.path, l.reason]), [[`/blocks/0${'/slots/body/0'.repeat(MAX_DEPTH - 1)}`, 'type']]);
+  // A video at the bottom: listed at its own path, MAX_DEPTH - 1 bodies down.
+  const video = toMarkdown([nested(MAX_DEPTH - 1, { type: 'video', src: 'https://example.com/a.mp4' })], ROUND_TRIP);
+  assert.deepEqual(video.lost.map((l) => [l.path, l.reason]), [[`/blocks/0${'/slots/body/0'.repeat(MAX_DEPTH - 1)}`, 'type']]);
   // One callout more is a doc validate refuses: no valid doc nests past what import reads.
   assert.deepEqual(validate([nested(MAX_DEPTH, p('deep'))]).errors.map((e) => e.code), ['too_deep']);
 });

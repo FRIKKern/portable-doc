@@ -42,8 +42,9 @@ const NO_WORDS = [`[](${U})`, `[<span></span>](${U})`, `![](${J})`, '<b></b>', '
 test('an image\'s alt never shows its Markdown source: a label with no words gives no alt, at the top level and kept as text, and the image shows its safe address', () => {
   for (const label of NO_WORDS) {
     const md = `![${label}](${I})`;
-    // Kept, it is a link labelled by its address, as `![](i)` is.
-    assert.deepEqual(read(md, md).blocks, [{ type: 'paragraph', content: [{ type: 'link', href: I, children: [t(I)] }] }], md);
+    // Alone, it is an image block with no alt, as `![](i)` is; among words, a link labelled by its address.
+    assert.deepEqual(read(md, md).blocks, [{ type: 'image', src: I }], md);
+    assert.deepEqual(read(`w ${md}`, md).blocks, [{ type: 'paragraph', content: [t('w '), { type: 'link', href: I, children: [t(I)] }] }], md);
     for (const [place, at] of PLACES) {
       const name = `${md} ${place}`;
       const words = texts(read(at(`w ${md} z`), name).blocks).join('');
