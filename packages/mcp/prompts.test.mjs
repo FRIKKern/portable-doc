@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { createServer } from './index.js';
+import { PROMPTS, getPrompt } from './prompts.js';
+import { TOOLS } from './tools.js';
+
+const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' } };
+
+async function connect() {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  await Promise.all([createServer({}).connect(serverSide), client.connect(clientSide)]);
+  return client;
+}
+
+test('lists write_doc and draft_from_markdown', async () => {
+  const client = await connect();
+  try {
+    assert.ok(client.getServerCapabilities().prompts);
+    const { prompts } = await client.listPrompts();
+    assert.deepEqual(prompts.map((p) => p.name), ['write_doc', 'draft_from_markdown']);
+    assert.deepEqual(prompts[0].arguments, [{ name: 'topic', description: 'What the doc is about', required: true }]);
+    assert.deepEqual(prompts[1].arguments.map((a) => [a.name, a.required]), [['markdown', true]]);
+    const got = await client.getPrompt({ name: 'write_doc', arguments: ARGS.write_doc });
+    assert.equal(got.messages.length, 1);
+    assert.equal(got.messages[0].role, 'user');
+    assert.match(got.messages[0].content.text, /A packing list/);
+    const draft = await client.getPrompt({ name: 'draft_from_markdown', arguments: ARGS.draft_from_markdown });
+    assert.match(draft.messages[0].content.text, /- \[ \] draft/);
+  } finally {
+    await client.close();
+  }
+});
+
+test('every tool named in a prompt is in TOOLS', () => {
+  const tools = new Set(TOOLS.map((t) => t.name));
+  for (const prompt of PROMPTS) {
+    const text = getPrompt(prompt.name, ARGS[prompt.name]).messages.map((m) => m.content.text).join('\n');
+    const named = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    // No skip-pass: the safe path names each step's tool.
+    assert.deepEqual([...new Set(named)].sort(), ['apply_ops', 'explain', 'import_markdown', 'render', 'validate'], prompt.name);
+    for (const name of named) assert.ok(tools.has(name), `${prompt.name} names ${name}, not a tool`);
+  }
+});
+
+test('a missing argument or an unknown prompt is InvalidParams naming it', async () => {
+  for (const [name, arg] of [['write_doc', 'topic'], ['draft_from_markdown', 'markdown']]) {
+    for (const args of [undefined, {}, { [arg]: '  ' }]) {
+      assert.throws(() => getPrompt(name, args), (e) => e.code === ErrorCode.InvalidParams && e.message.includes(`"${arg}"`));
+    }
+  }
+  assert.throws(() => getPrompt('nope', {}), (e) => e.code === ErrorCode.InvalidParams && /no prompt "nope"/.test(e.message));
+  const client = await connect();
+  try {
+    await assert.rejects(client.getPrompt({ name: 'write_doc', arguments: {} }), (e) => e.code === ErrorCode.InvalidParams && /"topic"/.test(e.message));
+  } finally {
+    await client.close();
+  }
+});
