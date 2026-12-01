@@ -1,5 +1,6 @@
 import { validate } from '@portable-doc/validate';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
+import { standalonePage, stylesheet } from '../cli/shared.js';
 
 export const FORMATS = ['html', 'markdown', 'text'];
 export const MODES = ['readable', 'round-trip'];
@@ -45,4 +46,12 @@ export async function renderLocal(doc, format, mode = 'readable') {
     return { ok: false, value: { error: `local html needs the built @portable-doc/react (run npm run react:build), or set BARKPARK_URL: ${e.code ?? e.message}` } };
   }
   return { ok: true, value: { html: renderer.render(blocksOf(doc), { blocks: renderer.blocks }) } };
+}
+
+// One whole page around a doc's html, the stylesheet inline, as portable-doc render --standalone writes it.
+export function standaloneHtml(doc, html) {
+  const css = stylesheet();
+  if (css === null) return { ok: false, value: { error: 'a standalone page needs the stylesheet of the built @portable-doc/react; run npm run react:build' } };
+  const title = !Array.isArray(doc) && typeof doc.title === 'string' ? doc.title.trim() : '';
+  return { ok: true, value: { html: standalonePage({ title: title || 'PortableDoc', css, body: `<div class="bp-paper-surface">${html}</div>\n` }) } };
 }
