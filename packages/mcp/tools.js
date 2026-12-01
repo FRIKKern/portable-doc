@@ -16,6 +16,7 @@ import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
 import { fillIds } from '../cli/commands/ids.js';
 import { lint as lintDoc } from '../cli/commands/lint.js';
+import { outline } from '../cli/commands/outline.js';
 import { byAddress, links as listLinks } from '../cli/commands/links.js';
 import { stats } from '../cli/commands/stats.js';
 
@@ -155,6 +156,20 @@ export const TOOLS = [
       type: 'object',
       properties: { type: { type: 'string', description: 'A block type or alias, such as callout or h2' } },
       required: [],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'outline',
+    annotations: LOCAL,
+    description:
+      "List the headings of a PortableDoc, nested ones too (in a section, a callout's body, a tab), as portable-doc outline --json does, so the section to read or edit is found without reading the whole doc. " +
+      'Gives { headings: [{ level, text, path, id }] } in document order: level 1 to 6, text the heading\'s plain text, path its JSON pointer such as /blocks/5/slots/body/0, id its block id or null. ' +
+      'A doc without headings gives { headings: [] }. Read a top-level one with section, or edit any with apply_ops.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
+      required: ['doc'],
       additionalProperties: false,
     },
   },
@@ -390,6 +405,10 @@ export function handlers(config) {
       if (!Object.hasOwn(args, 'type')) return result(listBlocks(catalog), false, 'blocks');
       if (!hasType(catalog, args.type)) throw bad(`no block type ${JSON.stringify(clip(args.type))}; call blocks with no argument for the list`);
       return result(blockDetail(catalog, args.type), false, 'blocks');
+    },
+    outline(args, size) {
+      checkDoc(args.doc, size);
+      return result({ headings: outline(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'outline');
     },
     import_markdown(args) {
       if (typeof args.markdown !== 'string') throw bad('markdown must be a string');
