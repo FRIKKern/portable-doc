@@ -18,6 +18,7 @@ Tools:
   section          read one heading and the blocks under it
   links            list every link with its words and block path
   stats            count a doc's blocks, words, headings, links and reading time
+  concat           join docs into one, renaming ids that would repeat
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
