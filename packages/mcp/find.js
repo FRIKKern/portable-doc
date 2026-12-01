@@ -11,11 +11,14 @@ const SINGLE = /[\u2018\u2019\u201A\u201B\u2032\u02BC]/u;
 const DOUBLE = /[\u201C-\u201F\u2033]/u;
 const DASH = /[\u2010-\u2015\u2212]/u;
 const MARK = /\p{M}/gu;
+// Letters with no mark for NFD to drop, read as the plain letters a person would type.
+const LETTERS = { æ: 'ae', Æ: 'AE', ø: 'o', Ø: 'O', ß: 'ss', ẞ: 'SS', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'TH', œ: 'oe', Œ: 'OE' };
 
 /**
- * `text` folded for matching: accents dropped (NFD, combining marks removed), curly quotes and
- * apostrophes straight, dashes as -. `from[i]` and `to[i]` are where the character that gave
- * folded unit i starts and ends in `text`, so a hit in `folded` maps back to the original.
+ * `text` folded for matching: accents dropped (NFD, combining marks removed), letters without
+ * marks spelled plain (æ as ae, ø as o, ß as ss, ł as l and the rest of LETTERS), curly quotes and
+ * apostrophes straight, dashes as -. One character may fold to two units; `from[i]` and `to[i]` are where the
+ * character that gave folded unit i starts and ends in `text`, so a hit in `folded` maps back to the original.
  */
 export function fold(text) {
   let folded = '';
@@ -23,7 +26,8 @@ export function fold(text) {
   const to = [];
   for (let i = 0; i < text.length; ) {
     const ch = String.fromCodePoint(text.codePointAt(i));
-    const out = SINGLE.test(ch) ? "'" : DOUBLE.test(ch) ? '"' : DASH.test(ch) ? '-' : ch.normalize('NFD').replace(MARK, '');
+    const bare = SINGLE.test(ch) ? "'" : DOUBLE.test(ch) ? '"' : DASH.test(ch) ? '-' : ch.normalize('NFD').replace(MARK, '');
+    const out = LETTERS[bare] ?? bare;
     for (let k = 0; k < out.length; k++) {
       from.push(i);
       to.push(i + ch.length);
@@ -48,7 +52,7 @@ function snippetOf(text, at, length) {
 
 /**
  * Every block under `blocks` whose plain text holds `words` (case-insensitive, runs of whitespace as one space,
- * both folded: accents, curly quotes and dashes read as plain ones; the snippet keeps the block's own text),
+ * both folded: accents, letters such as æ, ø, ß and ł, curly quotes and dashes read as plain ones; the snippet keeps the block's own text),
  * in document order, a block holding others before them: { matches: [{ id, type, path, snippet }], more? },
  * at most MAX_MATCHES, more counting the rest. `words` must hold more than whitespace.
  */
