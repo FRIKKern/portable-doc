@@ -6,6 +6,7 @@ import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
 import { anchorsOf } from '../doc-anchors.js';
 import { links } from '../link-list.js';
+import { checkJson, missingRows } from '../links-check-json.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
 import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
@@ -27,7 +28,8 @@ A folder stands for every .json file under it; each doc's links are listed under
            that file's), and print '<file>: missing <address> at <block path>' for each that is not there,
            ending in '; did you mean <address>?' when an anchor, id or file is within 2 edits;
            URLs, /paths, mailto:, tel: and data: are skipped and counted on one summary line.
-           Relative addresses are not for stdin.
+           Relative addresses are not for stdin. With --json: { missing: [{ file, href, path, near }], checked,
+           skipped }, near null when nothing is close, and errors: [{ file, message }] when a file cannot be read.
   --by-address  each distinct address once, most used first: its count, the address and the files using it;
            with --json a list of { href, count, places: [{ file, path }] }, with --csv rows of href, count, files. Not with --check.
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing,
@@ -112,24 +114,27 @@ export function missingLinks(file, doc, cache = new Map()) {
 }
 
 /** --check: each relative address looked up from its doc's folder, each #name in its doc; exit 1 when one is missing. */
-async function check(inputs, io) {
+async function check(inputs, io, json) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
-  const cache = new Map();
+  const [cache, rows, errors] = [new Map(), [], []];
   for (const file of inputs) {
     const input = await load(file, io);
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);
+      errors.push({ file: input.name, message: input.failure.message });
       continue;
     }
     const result = missingLinks(file, input.doc, cache);
     checked += result.checked;
     skipped += result.skipped;
     missing += result.missing.length;
-    for (const l of result.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}${l.near === undefined ? '' : `; did you mean ${shown(l.near)}?`}\n`);
+    if (json) for (const row of missingRows(input.name, result.missing)) rows.push(row);
+    else for (const l of result.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}${l.near === undefined ? '' : `; did you mean ${shown(l.near)}?`}\n`);
   }
   const s = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  io.stdout(`${s(checked, 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, /paths, mailto:, tel:, data:)\n`);
+  if (json) io.stdout(jsonText(checkJson(rows, checked, skipped, errors)));
+  else io.stdout(`${s(checked, 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, /paths, mailto:, tel:, data:)\n`);
   return failed ? 2 : missing ? 1 : 0;
 }
 
@@ -159,13 +164,12 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : 
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  if (opts.json && opts.check) throw new UsageError('--json and --check cannot be used together');
   if (opts.csv && (opts.json || opts.check)) throw new UsageError(`--csv and ${opts.json ? '--json' : '--check'} cannot be used together`);
   if (opts.byAddress && opts.check) throw new UsageError('--by-address and --check cannot be used together');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
-  if (opts.check) return check(inputs, io);
+  if (opts.check) return check(inputs, io, opts.json);
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
   const docs = [];
   let failed = false;
@@ -251,4 +255,8 @@ path>\` and the run exits 1; when a heading anchor, block id or file in the
 target's folder is within two edits of it, the line ends in \`; did you mean
 <address>?\`, as most dead links are a typo or a renamed heading. URLs, \`/\`
 paths, \`mailto:\`, \`tel:\` and \`data:\` are skipped and counted on the summary
-line. A doc on stdin has no folder, so relative links there are a usage error.`;
+line. A doc on stdin has no folder, so relative links there are a usage error.
+\`--check --json\` prints \`{ missing: [{ file, href, path, near }], checked, skipped }\`
+instead, \`near\` the did-you-mean address or \`null\`, so a script or a bot can post
+each dead link where it is; a file that cannot be read adds \`errors: [{ file,
+message }]\` and exits 2.`;
