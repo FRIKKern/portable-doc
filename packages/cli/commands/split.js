@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc split`: cut a doc at each top-level heading of one level, one doc per part, into a folder.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { toPlainText } from '@portable-doc/text';
+import { isFolder } from '../check.js';
+import { UsageError, isRenderable, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
+import { shown } from '../words.js';
+import { slug } from './ids.js';
+import { isHeading, levelOf } from './outline.js';
+
+export const order = 9.7;
+export const synopsis = '[file] -o <folder> [--level n]';
+export const summary = 'write one doc per top-level heading into a folder';
+export const usage = `Usage: portable-doc split [file] -o <folder> [--level n] [--force]
+
+Cuts the doc's top-level blocks at each heading of the level and writes one doc per part, named
+NN-<slug of the heading>.json; blocks before the first heading go to 00-intro.json. Each part keeps
+the doc's other keys, and its title is the doc's title and the heading's text. One line per file.
+  -o, --output <folder>   the folder to write into, created if missing
+  --level <n>             the heading level to cut at, 1 to 6 (default 2)
+  --force                 replace files that are already there
+Exit: 0 written, 2 usage error, unreadable file, bad JSON, not a doc, a doc with no blocks,
+a file already there (without --force; nothing is written) or a file that cannot be written.`;
+
+const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force' };
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The doc's top-level blocks in parts: [{ heading, blocks }], heading null for the intro. */
+export function parts(blocks, level) {
+  const out = [];
+  for (const b of blocks) {
+    if (isMap(b) && typeof b.type === 'string' && isHeading(b) && levelOf(b) === level) out.push({ heading: b, blocks: [b] });
+    else if (out.length) out.at(-1).blocks.push(b);
+    else out.push({ heading: null, blocks: [b] });
+  }
+  return out;
+}
+
+export async function run(args, io) {
+  const { files, opts } = parseArgs(flags, args);
+  if (files.length > 1) throw new UsageError('split takes one file');
+  if (opts.output === undefined || opts.output === '-') throw new UsageError('split needs -o naming a folder');
+  const level = opts.level === undefined ? 2 : /^[1-6]$/.test(opts.level) ? Number(opts.level) : null;
+  if (level === null) throw new UsageError('--level takes a whole number from 1 to 6');
+  if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
+  const folder = opts.output;
+  if (fs.existsSync(folder) && !isFolder(folder)) throw new UsageError('-o must name a folder');
+  const input = await load(files[0] ?? '-', io);
+  if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
+  if (!isRenderable(input.doc)) return io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), 2;
+  const { title, blocks, ...rest } = Array.isArray(input.doc) ? { blocks: input.doc } : input.doc;
+  if (!blocks.length) return io.stderr(`${input.name}: no blocks to split\n`), 2;
+  const cut = parts(blocks, level);
+  const sections = cut.filter((p) => p.heading).length;
+  const width = Math.max(2, String(sections).length);
+  let n = 0;
+  const out = cut.map((p) => {
+    const text = p.heading ? toPlainText([p.heading]).trim() : '';
+    const name = p.heading ? `${String(++n).padStart(width, '0')}-${slug(text) || 'part'}.json` : `${'0'.repeat(width)}-intro.json`;
+    const titled = [typeof title === 'string' ? title.trim() : '', text].filter(Boolean).join(' — ');
+    return { file: path.join(folder, name), doc: { ...(titled ? { title: titled } : {}), ...rest, blocks: p.blocks } };
+  });
+  if (files[0] !== undefined && files[0] !== '-' && out.some((o) => sameFile(files[0], o.file))) throw new UsageError('a part would overwrite the input file');
+  const there = opts.force ? [] : out.filter((o) => fs.existsSync(o.file));
+  if (there.length) return io.stderr(there.map((o) => `${shown(o.file)}: already there (--force replaces it)\n`).join('')), 2;
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+  } catch (error) {
+    return io.stderr(`${shown(folder)}: cannot make the folder: ${writeWords(error)}\n`), 2;
+  }
+  for (const o of out) {
+    try {
+      fs.writeFileSync(o.file, jsonText(o.doc));
+    } catch (error) {
+      return io.stderr(`${shown(o.file)}: cannot write: ${writeWords(error)}\n`), 2;
+    }
+    io.stdout(`${shown(o.file)}\n`);
+  }
+  return 0;
+}
+
+export const readme = `## Split
+
+\`\`\`console
+$ npx portable-doc split guide.json -o parts/
+parts/00-intro.json
+parts/01-install.json
+parts/02-use-it.json
+\`\`\`
+
+Cuts a long doc into pages: the doc's top-level blocks are cut at each heading
+of \`--level\` (1 to 6, default 2), and each part is written as its own doc,
+named \`NN-<slug>.json\` after its heading (the slug as \`ids\` makes it), so
+the files sort in document order. Blocks before the first heading go to
+\`00-intro.json\`. Each part keeps the doc's other keys, such as \`meta\`, and
+its title is the doc's title and the heading's text (\`Guide — Install\`).
+Every block lands in exactly one part, so each part validates when the doc
+does. The \`-o\` folder is made when missing; a file already there stops the
+run before anything is written, unless \`--force\`. One line per written file.
+Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
+a file already there, or a file that cannot be written.`;

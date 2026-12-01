@@ -37,6 +37,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
+| [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 
 ## Validate
 
@@ -591,6 +592,27 @@ input file. A doc imported from Markdown has no ids; this gives it some.
 CI step fails on a doc whose blocks cannot be addressed. A folder stands for
 every `.json` file under it, as `validate` reads it. Exit 2 for bad JSON, a
 file that is not a doc, or an output that cannot be written.
+
+## Split
+
+```console
+$ npx portable-doc split guide.json -o parts/
+parts/00-intro.json
+parts/01-install.json
+parts/02-use-it.json
+```
+
+Cuts a long doc into pages: the doc's top-level blocks are cut at each heading
+of `--level` (1 to 6, default 2), and each part is written as its own doc,
+named `NN-<slug>.json` after its heading (the slug as `ids` makes it), so
+the files sort in document order. Blocks before the first heading go to
+`00-intro.json`. Each part keeps the doc's other keys, such as `meta`, and
+its title is the doc's title and the heading's text (`Guide — Install`).
+Every block lands in exactly one part, so each part validates when the doc
+does. The `-o` folder is made when missing; a file already there stops the
+run before anything is written, unless `--force`. One line per written file.
+Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
+a file already there, or a file that cannot be written.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI
