@@ -519,7 +519,8 @@ $ npx portable-doc preview notes.json --open
 Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 ```
 
-- The page is the doc as `render --format html` makes it, styled with
+- The page is the doc as `render --format html --heading-ids` makes it,
+  so a `#anchor` link jumps to its heading, styled with
   `@portable-doc/react/paper-surface.css`. That stylesheet is read from the
   built package, so run `npm run react:build` once first, as for html. Light
   and dark follow the system.
