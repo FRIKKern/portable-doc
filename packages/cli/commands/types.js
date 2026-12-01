@@ -5,20 +5,24 @@
 import { blockSchema } from '@portable-doc/validate';
 import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
 import { example } from '../type-example.js';
+import { allowed, fieldsTable, typesTable } from '../types-out.js';
 import { shown } from '../words.js';
 
 export const order = 8;
 export const synopsis = '[type]';
 export const summary = 'list the block types, or show one type\'s fields';
-export const usage = `Usage: portable-doc types [type] [--json] [--example]
+export const usage = `Usage: portable-doc types [type] [--tier element|widget|section] [--json | --markdown] [--example]
 
 With no type, every block type with its tier, then the aliases and what they stand for.
 With a type (or an alias such as h2), its fields: name, JSON type, required or optional, allowed values.
+  --tier T    with no type, list only the types of tier T and the aliases of them
   --json      print the same as JSON
+  --markdown  print the list, or the type's fields, as a Markdown table
   --example   with a type, print its smallest block as JSON, required fields only, that passes validate
-Exit: 0 listed, 1 no example can be built, 2 usage error or unknown type (with the closest name).`;
+Exit: 0 listed, 1 no example can be built, 2 usage error, unknown tier or unknown type (with the closest name).`;
 
-const flags = { '--json': 'json', '--example': 'example' };
+const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown', '--tier': 'tier=' };
+const TIERS = ['element', 'widget', 'section'];
 
 const BLOCKS = blockSchema.definitions?.blocks ?? {};
 const ALIASES = blockSchema.definitions?.aliases ?? {};
@@ -68,19 +72,19 @@ export function listTypes() {
   };
 }
 
+/** listTypes() with only the types of one tier, and the aliases whose tier (or whose type's tier) it is. */
+function tierTypes(tier) {
+  const { blocks, aliases } = listTypes();
+  const aliasTier = (a) => ALIASES[a.type]['x-tier'] ?? BLOCKS[a.aliasOf]?.['x-tier'];
+  return { blocks: blocks.filter((b) => b.tier === tier), aliases: aliases.filter((a) => aliasTier(a) === tier) };
+}
+
 /** One type's tier and fields, or null when the schema has no such type or alias. */
 export function typeDetail(type) {
   const alias = Object.hasOwn(ALIASES, type) ? ALIASES[type] : null;
   if (!alias && !Object.hasOwn(BLOCKS, type)) return null;
   const def = alias ?? BLOCKS[type];
   return { type, ...(alias ? { aliasOf: alias['x-alias-of'], sets: sets(alias) } : {}), tier: def['x-tier'] ?? null, fields: fieldsOf(def) };
-}
-
-function allowed(field) {
-  const parts = [];
-  if (Object.hasOwn(field, 'minimum') || Object.hasOwn(field, 'maximum')) parts.push(`${field.minimum ?? '…'} to ${field.maximum ?? '…'}`);
-  if (field.enum) parts.push(field.enum.map((v) => JSON.stringify(v)).join(', '));
-  return parts.join(', or ');
 }
 
 const table = (rows) => {
@@ -106,9 +110,12 @@ export async function run(args, io) {
   const { files: names, opts } = parseArgs(flags, args);
   if (names.length > 1) throw new UsageError('types takes one type');
   if (opts.example && !names.length) throw new UsageError('--example needs a type');
+  if (opts.markdown && (opts.json || opts.example)) throw new UsageError('--markdown cannot go with --json or --example');
+  if (opts.tier !== undefined && names.length) throw new UsageError('--tier lists types, so it takes no type');
+  if (opts.tier !== undefined && !TIERS.includes(opts.tier)) throw new UsageError(`unknown tier "${shown(opts.tier)}"; the tiers are ${TIERS.join(', ')}`);
   if (!names.length) {
-    const list = listTypes();
-    return io.stdout(opts.json ? jsonText(list) : listText(list)), 0;
+    const list = opts.tier === undefined ? listTypes() : tierTypes(opts.tier);
+    return io.stdout(opts.json ? jsonText(list) : opts.markdown ? typesTable(list) : listText(list)), 0;
   }
   const detail = typeDetail(names[0]);
   if (!detail) {
@@ -122,7 +129,7 @@ export async function run(args, io) {
     io.stderr(`portable-doc types: no example for ${shown(names[0])}: ${built.reason}\n`);
     return 1;
   }
-  io.stdout(opts.json ? jsonText(detail) : detailText(detail));
+  io.stdout(opts.json ? jsonText(detail) : opts.markdown ? fieldsTable(detail) : detailText(detail));
   return 0;
 }
 
@@ -144,7 +151,11 @@ each stands for. With a type, or an alias such as \`h2\` (an alias of heading
 with level 2), its fields: name, JSON type, required or optional, and the
 allowed values where the schema names them. The facts come from the synced
 schema, as the MCP \`blocks\` tool shows them to agents. \`--json\` prints the
-same for scripts. With \`--example\`, the smallest block of that type as JSON,
-its required fields filled with plain values, that \`validate\` passes; an alias
-gives the type it stands for. A type with no such block exits 1. An unknown
-type exits 2 and names the closest one.`;
+same for scripts. \`--tier element|widget|section\` lists only the types of one
+tier and the aliases of them; another tier exits 2 and names the three.
+\`--markdown\` prints the list, or a type's fields with required yes or no, as a
+Markdown table to paste into a CMS guide, a wiki or a PR; it does not go with
+\`--json\` or \`--example\`. With \`--example\`, the smallest block of that type
+as JSON, its required fields filled with plain values, that \`validate\` passes;
+an alias gives the type it stands for. A type with no such block exits 1. An
+unknown type exits 2 and names the closest one.`;
