@@ -1362,8 +1362,12 @@ usage.json: /blocks/2/blocks/0: id intro -> intro-2
 ```
 
 Joins chapters kept as separate docs into one: the blocks of each input, in
-order, under the first doc's title, `meta` and other keys. Concatenating by
-hand gives `duplicate_block_id`; here a block id (nested ones too) already
+order, under the first doc's title, `meta` and other keys. Each title, key or
+`meta` key of a later input that the merged doc does not keep is one line on
+stderr (`b.json: meta.lang nb left out; the merged doc keeps en`), so an
+English and a Norwegian doc, or a draft and a published one, never lose the
+difference without a word; `--headings` and `--title` name no title.
+Concatenating by hand gives `duplicate_block_id`; here a block id (nested ones too) already
 used by an earlier block gets `-2`, `-3` and so on, and each rename is one
 line on stderr, so the merged doc validates when the inputs do. Without
 `-o` the doc goes to stdout; `-o` never overwrites one of the inputs.

@@ -37,7 +37,7 @@ test('merge joins two docs that both hold id intro, one nested, into a doc that 
     fs.writeFileSync(fb, JSON.stringify(b));
     const r = await call(['merge', fa, fb, '-o', out]);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stderr, `${fb}: /blocks/1/blocks/0: id intro -> intro-2\n`);
+    assert.equal(r.stderr, `${fb}: /blocks/1/blocks/0: id intro -> intro-2\n${fb}: title Use it left out\n`);
     const merged = JSON.parse(fs.readFileSync(out, 'utf8'));
     assert.equal(merged.title, 'Guide');
     assert.deepEqual(merged.meta, { lang: 'en' });
