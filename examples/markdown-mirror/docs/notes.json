@@ -1,0 +1,59 @@
+{
+  "title": "Release notes",
+  "blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "What changed"
+        }
+      ]
+    },
+    {
+      "type": "list",
+      "ordered": false,
+      "items": [
+        {
+          "content": [
+            {
+              "type": "text",
+              "value": "Faster import of long docs."
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "type": "text",
+              "value": "A "
+            },
+            {
+              "type": "strong",
+              "children": [
+                {
+                  "type": "text",
+                  "value": "clearer"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "value": " reason for each lost block."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Nothing to change in your docs."
+        }
+      ]
+    }
+  ]
+}

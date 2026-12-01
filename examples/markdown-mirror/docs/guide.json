@@ -1,0 +1,65 @@
+{
+  "title": "Getting started",
+  "meta": {
+    "description": "Install the tool and write a first doc."
+  },
+  "blocks": [
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "Install"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Add the package to your project."
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "value": "npm install @portable-doc/text",
+      "lang": "sh"
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "content": [
+        {
+          "type": "text",
+          "value": "Write a first doc"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "value": "Start with a title, then read "
+        },
+        {
+          "type": "link",
+          "href": "https://example.com/spec",
+          "children": [
+            {
+              "type": "text",
+              "value": "the spec"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "value": "."
+        }
+      ]
+    }
+  ]
+}
