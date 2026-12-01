@@ -19,7 +19,8 @@ Runs three checks over the same docs, in order: validate (schema errors), lint (
 problems) and links (relative links to missing files, as links --check).
 A folder stands for every .json file under it. Not for stdin.
 One line per problem: file: check rule at /block/path: message; then one line per check with its count.
-  --json   print the problems as a JSON list of { file, check, rule, path, message }
+  --json   print the problems as a JSON list of { file, check, rule, path, message }; a file
+           it cannot read or parse is a row with check read, rule read or json (and line, column)
   --github print each problem as a GitHub Actions annotation on its file (validate as
            ::error, lint and links as ::warning), then a ::notice with the counts
   --skip   leave these checks out, comma-separated: validate, lint, links
@@ -70,6 +71,7 @@ export async function run(args, io) {
   const checks = CHECKS.filter((c) => !skip.has(c));
   const inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f]));
   const docs = [];
+  const unread = []; // under --json, a file it cannot read or parse, as a row
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list.
   let failed = opts.fix ? await fixFiles(inputs, io, opts.json ? io.stderr : io.stdout, lintOptions.ignore) : false;
   for (const file of inputs) {
@@ -78,10 +80,11 @@ export async function run(args, io) {
       failed = true;
       const f = input.failure;
       if (opts.github) io.stdout(`${githubError({ file: input.name, title: f.kind, line: f.line, col: f.column }, f.message)}\n`);
+      else if (opts.json) unread.push({ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
       else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file, name: input.name, doc: input.doc });
   }
-  const problems = [];
+  const problems = unread;
   for (const check of checks) {
     for (const d of docs) {
       for (const p of RUN[check](d.file, d.doc, lintOptions)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
@@ -116,7 +119,9 @@ name is a usage error. \`--ignore bare-url\` and \`--max-words 250\` set lint
 as \`lint --ignore\` and \`lint --max-words\` do, so a team's lint choices hold
 in the one CI step; an ignored rule is not fixed by \`--fix\` either. An
 unknown rule, fewer than 20 words, or either with \`--skip lint\` is a usage
-error. \`--json\` prints a list of \`{ file, check, rule, path, message }\`.
+error. \`--json\` prints a list of \`{ file, check, rule, path, message }\`;
+a file it cannot read or parse is a row in it too, with check \`read\`, rule
+\`read\` or \`json\` and, for bad JSON, its \`line\` and \`column\`.
 \`--github\` prints each problem as a GitHub Actions annotation on
 its file, titled \`check rule\` (validate as \`::error\`, lint and links as
 \`::warning\`), then a \`::notice\` with the counts, so a pull request shows each
