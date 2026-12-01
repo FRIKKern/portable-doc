@@ -4,10 +4,10 @@ import { validate } from '@portable-doc/validate';
 import { takeFootnotes } from './footnote-import.js';
 import { fromMarkdown, readMarkdown } from './index.js';
 
-test("'Text[^a].\\n\\n[^a]: The source.' gives a paragraph and a footnote block that validates", () => {
+test("'Text[^a].\\n\\n[^a]: The source.' gives a paragraph with Text[1]. and a footnote block that validates", () => {
   const blocks = fromMarkdown('Text[^a].\n\n[^a]: The source.');
   assert.deepEqual(blocks, [
-    { type: 'paragraph', content: [{ type: 'text', value: 'Text[^a].' }] },
+    { type: 'paragraph', content: [{ type: 'text', value: 'Text[1].' }] },
     { type: 'footnote', notes: [{ text: 'The source.' }] },
   ]);
   assert.equal(validate({ blocks }).ok, true);
@@ -33,6 +33,6 @@ test('definition lines become blank lines, so the line count holds', () => {
 });
 
 test('text with no definitions comes back as it was, with no footnote block', () => {
-  assert.deepEqual(takeFootnotes('Just text[^a].'), { markdown: 'Just text[^a].', notes: [] });
+  assert.deepEqual(takeFootnotes('Just text[^a].'), { markdown: 'Just text[^a].', notes: [], numbers: new Map() });
   assert.equal(fromMarkdown('Just text.').some((b) => b.type === 'footnote'), false);
 });

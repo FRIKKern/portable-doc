@@ -1,21 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 // GFM footnote definitions, the `[^name]: text` lines GitHub and Obsidian notes use: import
-// reads them into one footnote block at the end of the doc. The [^name] markers in the text
-// stay as typed.
+// reads them into one footnote block at the end of the doc, and each [^name] marker in the text
+// whose name has a definition becomes [n], n its note's place in that block. A marker with no
+// definition, or in inline code or a code block, stays as typed. (Not yet in the README's From
+// Markdown section, which another change holds.)
 
 import { frontMatter } from './front-matter.js';
+import { isMap } from './util.js';
 
 // A definition at the start of a line: [^name]: then its text.
 const DEFINITION = /^\[\^([^\s\]]+)\]:[ \t]+(\S.*?)[ \t]*\r?$/u;
 // A fence's opening or closing line, in a list item or quote too: its run of ` or ~ and what follows.
 const FENCE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})(.*)$/u;
+// A marker in the text: [^name], the name as a definition's.
+const MARKER = /\[\^([^\s\]]+)\]/gu;
 
 /**
  * `markdown` with each footnote definition line outside a fence and front matter made blank, so
- * notice line numbers hold, and the notes those lines held, in the order they are defined.
+ * notice line numbers hold, the notes those lines held, in the order they are defined, and
+ * `numbers`: each name to its note's place, from 1 (a name defined twice keeps its first).
  */
 export function takeFootnotes(markdown) {
-  if (typeof markdown !== 'string' || !markdown.includes('[^')) return { markdown, notes: [] };
+  const numbers = new Map();
+  if (typeof markdown !== 'string' || !markdown.includes('[^')) return { markdown, notes: [], numbers };
   const lines = markdown.split('\n');
   const notes = [];
   let fence = null; // the open fence's run, ``` or ~~~ and longer
@@ -32,7 +39,39 @@ export function takeFootnotes(markdown) {
     const d = DEFINITION.exec(lines[i]);
     if (!d) continue;
     notes.push({ text: d[2] });
+    if (!numbers.has(d[1])) numbers.set(d[1], notes.length);
     lines[i] = '';
   }
-  return notes.length ? { markdown: lines.join('\n'), notes } : { markdown, notes };
+  return notes.length ? { markdown: lines.join('\n'), notes, numbers } : { markdown, notes, numbers };
+}
+
+/**
+ * `value` (imported blocks) with each [^name] in a text node's value that `numbers` holds written
+ * [n]. Code, inline or a block, is a 'code' node and is left alone. What is unchanged is the same object.
+ */
+export function numberMarkers(value, numbers) {
+  if (!numbers.size) return value;
+  if (Array.isArray(value)) {
+    let out = value;
+    for (let i = 0; i < value.length; i++) {
+      const next = numberMarkers(value[i], numbers);
+      if (next === value[i]) continue;
+      if (out === value) out = value.slice();
+      out[i] = next;
+    }
+    return out;
+  }
+  if (!isMap(value) || value.type === 'code') return value;
+  if (value.type === 'text' && typeof value.value === 'string') {
+    const text = value.value.replace(MARKER, (m, name) => (numbers.has(name) ? `[${numbers.get(name)}]` : m));
+    return text === value.value ? value : { ...value, value: text };
+  }
+  let out = value;
+  for (const [key, child] of Object.entries(value)) {
+    const next = numberMarkers(child, numbers);
+    if (next === child) continue;
+    if (out === value) out = { ...value };
+    out[key] = next;
+  }
+  return out;
 }
