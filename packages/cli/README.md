@@ -1079,6 +1079,10 @@ $ npx portable-doc split guide.json -o parts/
 parts/00-intro.json
 parts/01-install.json
 parts/02-use-it.json
+$ npx portable-doc split guide.json -o parts/ --dry-run
+parts/00-intro.json    2 blocks   31 words
+parts/01-install.json  12 blocks  640 words
+parts/02-use-it.json   7 blocks   212 words
 ```
 
 Cuts a long doc into pages: the doc's top-level blocks are cut at each heading
@@ -1094,6 +1098,12 @@ With `--index`, `index.json` is written too: a doc titled as the input,
 with a heading and a list whose items link each part (`./01-install.json`)
 with its heading's words, in order, so `links --check` on the folder finds
 every one; it obeys `--force` like the parts.
+With `--dry-run`, nothing is written and no folder is made: one line per
+file the split would write (the parts, and `index.json` with `--index`)
+with its blocks and words as `stats` counts them, and
+`exists, --force replaces it` after a file already there, so you can see
+where the cuts fall and try another `--level` first; `--json` prints
+`[{ file, blocks, words, exists }]` instead.
 Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
 a file already there, or a file that cannot be written.
 
