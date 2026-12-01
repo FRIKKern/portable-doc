@@ -11,7 +11,7 @@ import { render } from './render.js';
 import { section } from './section.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './local.js';
-import { MAX_HEADING_OFFSET, textOptions } from './render-options.js';
+import { MAX_HEADING_OFFSET, sectionDoc, textOptions } from './render-options.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
 import { fillIds } from '../cli/commands/ids.js';
@@ -123,7 +123,7 @@ export const TOOLS = [
   {
     name: 'render',
     annotations: NETWORK,
-    description: `Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. standalone: true, for html only, gives { html } as one whole page that opens offline, as portable-doc render --standalone writes it: the doc's title (else PortableDoc) and the stylesheet inline. width, for text only, a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}, wraps { text } at that many cells, as toPlainText does, such as 72 for an email. links, readable mode only: 'reference' for markdown gives numbered reference links with their addresses under the text, and 'notes' for text gives [1] after each link with a numbered note per address, as for an email; 'inline' (the default) keeps them in place. heading_offset, for markdown readable only, a whole number from 0 to ${MAX_HEADING_OFFSET}, moves every heading that many levels down, such as 1 to turn # into ##. A local render validates first: a broken doc is a tool error with the validator's errors.`,
+    description: `Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. standalone: true, for html only, gives { html } as one whole page that opens offline, as portable-doc render --standalone writes it: the doc's title (else PortableDoc) and the stylesheet inline. width, for text only, a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}, wraps { text } at that many cells, as toPlainText does, such as 72 for an email. links, readable mode only: 'reference' for markdown gives numbered reference links with their addresses under the text, and 'notes' for text gives [1] after each link with a numbered note per address, as for an email; 'inline' (the default) keeps them in place. heading_offset, for markdown readable only, a whole number from 0 to ${MAX_HEADING_OFFSET}, moves every heading that many levels down, such as 1 to turn # into ##. section, a heading's id, its anchor (install or #install) or its JSON pointer, as the section tool reads it, renders only that heading and the blocks under it, in every format; not with mode round-trip. omit_types, for markdown and text readable only, a list of block types left out at any depth, such as ['code']. A local render validates first: a broken doc is a tool error with the validator's errors.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -134,6 +134,8 @@ export const TOOLS = [
         width: { type: 'integer', minimum: MIN_WIDTH, maximum: MAX_WIDTH, description: 'text only: wrap at this many cells, such as 72 for an email' },
         links: { type: 'string', enum: ['inline', 'reference', 'notes'], description: "markdown: inline or reference; text: inline or notes; not with mode round-trip" },
         heading_offset: { type: 'integer', minimum: 0, maximum: MAX_HEADING_OFFSET, description: 'markdown readable only: move every heading this many levels down' },
+        section: { type: 'string', description: "render only this heading and the blocks under it: its id, anchor (#install) or JSON pointer; not with mode round-trip" },
+        omit_types: { type: 'array', items: { type: 'string' }, description: 'markdown and text readable only: block types left out at any depth, such as code' },
       },
       required: ['doc'],
       additionalProperties: false,
@@ -397,14 +399,14 @@ export function handlers(config) {
       const width = Object.hasOwn(args, 'width') ? args.width : undefined;
       if (width !== undefined && (!Number.isInteger(width) || width < MIN_WIDTH || width > MAX_WIDTH)) throw bad(`width must be a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}`);
       if (width !== undefined && format !== 'text') throw bad(`width applies only to format text, not ${format}`);
-      const options = textOptions(args, format, mode);
+      const options = textOptions(args, format, mode), doc = sectionDoc(args, mode);
       if (format === 'html' && config.base) {
-        const rendered = await render(args.doc, config);
+        const rendered = await render(doc, config);
         if (!rendered.ok) return result({ error: rendered.error }, true, 'render');
-        const page = standalone ? pageOf(args.doc, rendered.html) : { ok: true, value: { html: rendered.html } };
+        const page = standalone ? pageOf(doc, rendered.html) : { ok: true, value: { html: rendered.html } };
         return result(page.value, !page.ok, 'render');
       }
-      const local = await renderLocal(args.doc, format, mode, standalone, width, options);
+      const local = await renderLocal(doc, format, mode, standalone, width, options);
       return result(local.value, !local.ok, 'render');
     },
     diff(args, size) {
