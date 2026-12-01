@@ -5,6 +5,7 @@
 // compared, so a new block type is kept the day import can read it back.
 
 import { NAMED, QUOTED } from './blocks-prose.js';
+import { FOOTNOTES } from './blocks-layout.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
 import { frontLiteral } from './front-matter.js';
@@ -17,9 +18,13 @@ const quoted = (block) => ({ ...block, [QUOTED]: true });
 /** A copy of a heading with an id that the writer writes ending in ` {#id}`, as import reads ids. */
 const named = (block) => ({ ...block, [NAMED]: true });
 /** Whether a plan entry is its block in its own Markdown: the block, a callout's quoted copy or a heading's named one. */
-const ownForm = (entry, block) => entry === block || entry[QUOTED] === true || entry[NAMED] === true;
-/** A block's entry in its own Markdown: a callout quoted, a heading with an id named, else the block. */
-const ownEntry = (b) => (b.type === 'callout' ? quoted(b) : b.type === 'heading' && typeof b.id === 'string' ? named(b) : b);
+const ownForm = (entry, block) => entry === block || entry[QUOTED] === true || entry[NAMED] === true || entry[FOOTNOTES] === true;
+/**
+ * A block's entry in its own Markdown: a callout quoted, a heading with an id named, the doc's
+ * last top-level footnote as [^n]: lines (import reads those into a footnote at the end), else the block.
+ */
+const ownEntry = (b, last) =>
+  b.type === 'callout' ? quoted(b) : b.type === 'heading' && typeof b.id === 'string' ? named(b) : b.type === 'footnote' && last ? { ...b, [FOOTNOTES]: true } : b;
 
 const sortKeys = (_key, value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value;
@@ -107,7 +112,7 @@ function planLevel(list, base, write, levels, depth = 0) {
   // {#id} (one import would not take, a space or brace in it, reads back as text), else a fence.
   const own = (i) => {
     if (drops(i)) return blocks[i];
-    const entry = ownEntry(blocks[i]);
+    const entry = ownEntry(blocks[i], depth === 0 && i === blocks.length - 1);
     return readsBack(write([entry]), [blocks[i]]) ? entry : fence(i);
   };
   level.plan = blocks.map((block, i) => (calloutBody(block) && depth + calloutDepth(block) < MAX_DEPTH ? nest(i) : own(i)));

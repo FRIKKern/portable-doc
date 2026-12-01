@@ -56,7 +56,11 @@ function apiEndpoint(b, ctx) {
 
 const expandable = (b, ctx) => paras(titled(ctx, str(b.summary)), ctx.blocks(asList(fieldOf(b, 'blocks'))));
 
+/** Set by round-trip mode on the doc's last footnote, written as the `[^n]: text` lines import reads. */
+export const FOOTNOTES = Symbol('a footnote written as [^n]: definition lines');
+
 function footnote(b, ctx) {
+  if (ctx.md && b[FOOTNOTES] === true) return asList(b.notes).map((n, i) => `[^${i + 1}]: ${isMap(n) ? str(n.text) : ''}`).join('\n');
   const items = asList(b.notes)
     .filter((n) => isMap(n) && str(n.text) !== '')
     .map((n) => ({ head: ctx.text(str(n.text)) }));
