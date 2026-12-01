@@ -52,19 +52,35 @@ export function tryItFor(aliases, fixtures = oldNameFixtures().map(([name, file]
   return examples;
 }
 
+// Each alias key's table row, grouped by block type in key order; `base` prefixes the Try it link.
+function rowsByType(aliases, tryIt, base = '') {
+  const byType = new Map();
+  for (const [key, alias] of Object.entries(aliases).sort(([a], [b]) => a.localeCompare(b))) {
+    const type = blockTypeOf(key);
+    if (!byType.has(type)) byType.set(type, []);
+    byType.get(type).push(`<tr data-alias="${escapeHtml(key)}"><td><code>${escapeHtml(key)}</code></td><td><code>${escapeHtml(alias.to)}</code></td><td>${escapeHtml(alias.reason)}</td><td>${tryIt.has(key) ? `<a class="try-it" href="${base}playground.html#example=${encodeURIComponent(tryIt.get(key))}">Try it</a>` : ''}</td></tr>`);
+  }
+  return byType;
+}
+const fieldsTable = (rows) => `<table class="fields"><thead><tr><th>Old name</th><th>Current name</th><th>Why</th><th>Playground</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+
+let tableTryIt;
+/**
+ * A block type page's Old field names section: that one type's rows of the Old names page, its
+ * Try it links one folder up; '' when the alias table holds no old name for `type`.
+ */
+export function oldNamesFor(type, aliases = TABLE.aliases, tryIt = aliases === TABLE.aliases ? (tableTryIt ??= tryItFor(TABLE.aliases)) : tryItFor(aliases)) {
+  const rows = rowsByType(aliases, tryIt, '../').get(type);
+  return rows ? `<h2 id="old-names">Old field names</h2><p>A reader still accepts these; write the current name. See <a href="../old-names.html">Old names</a>.</p>${fieldsTable(rows)}` : '';
+}
+
 /**
  * The page body. `aliases` is TABLE.aliases ({ '<owner>.<old>': { to, reason } }); `spellings` is
  * [[name, definition], …] from the schema's aliases, each definition with its 'x-alias-of'; `tryIt`
  * maps an alias key to its playground example id (tryItFor), and its row links there.
  */
 export function oldNamesBody(aliases, spellings, tryIt = new Map()) {
-  const byType = new Map();
-  for (const [key, alias] of Object.entries(aliases).sort(([a], [b]) => a.localeCompare(b))) {
-    const type = blockTypeOf(key);
-    if (!byType.has(type)) byType.set(type, []);
-    byType.get(type).push(`<tr data-alias="${escapeHtml(key)}"><td><code>${escapeHtml(key)}</code></td><td><code>${escapeHtml(alias.to)}</code></td><td>${escapeHtml(alias.reason)}</td><td>${tryIt.has(key) ? `<a class="try-it" href="playground.html#example=${encodeURIComponent(tryIt.get(key))}">Try it</a>` : ''}</td></tr>`);
-  }
-  const fields = [...byType].map(([type, rows]) => `<h3>${escapeHtml(type)}</h3><table class="fields"><thead><tr><th>Old name</th><th>Current name</th><th>Why</th><th>Playground</th></tr></thead><tbody>${rows.join('')}</tbody></table>`).join('');
+  const fields = [...rowsByType(aliases, tryIt)].map(([type, rows]) => `<h3>${escapeHtml(type)}</h3>${fieldsTable(rows)}`).join('');
   const types = [...spellings].sort(([a], [b]) => a.localeCompare(b)).map(([name, definition]) => {
     const type = definition['x-alias-of'];
     return `<tr data-spelling="${escapeHtml(name)}"><td><code>${escapeHtml(name)}</code></td><td><a href="blocks/${encodeURIComponent(type)}.html"><code>${escapeHtml(type)}</code></a></td></tr>`;
