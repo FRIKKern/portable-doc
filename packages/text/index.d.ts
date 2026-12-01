@@ -17,11 +17,14 @@ export interface TextOptions {
    */
   headingOffset?: number;
   /**
-   * toMarkdown only. 'reference' writes each link as [text][n] and `[n]: address` under the
+   * toMarkdown: 'reference' writes each link as [text][n] and `[n]: address` under the
    * text, one number per address in the order first linked; images stay inline. 'inline' (the
-   * default) writes [text](address). Any other value is a TypeError; round-trip mode refuses 'reference'.
+   * default) writes [text](address); 'notes' is ignored. Round-trip mode refuses 'reference'.
+   * toPlainText: 'notes' writes each link as "text [n]" and "[n] address" under the text, one
+   * number per address in the order first linked, for email; 'inline' (the default) writes
+   * "text (address)"; 'reference' is ignored. Any other value is a TypeError in either.
    */
-  links?: 'inline' | 'reference';
+  links?: 'inline' | 'reference' | 'notes';
   /**
    * toMarkdown only. 'round-trip' writes Markdown that fromMarkdown reads back as the same
    * blocks, for each block import accepts, and returns { markdown, lost } instead of a string. The default is readable
@@ -75,7 +78,7 @@ export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;
  * The document as plain text: no markup, links as "text (url)", lists with
  * "- " and "1. ", tables as space-aligned columns. Same ending rule as
  * toMarkdown. Throws a TypeError only for a `width` that is not a whole number
- * from 20 to 1000; otherwise never throws.
+ * from 20 to 1000, or a bad `links`; otherwise never throws.
  */
 export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
 

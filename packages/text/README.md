@@ -74,6 +74,11 @@ its target instead.
   and `[1]: https://example.com` under it, one number per address, so a long
   doc reads cleanly in a terminal; images stay inline. `'inline'` is the
   default; any other value is a TypeError, and round-trip mode refuses it.
+  `toPlainText(doc, { links: 'notes' })` writes `Read the docs [1]` in the text
+  and `[1] https://example.com` under it, one number per address in order of
+  first use, as plain-text email keeps lines short; an in-page (`#…`) link
+  stays its text. Each writer ignores the other's value (`'notes'`,
+  `'reference'`), so one options object serves both.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,
