@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { main } from '../cli/index.js';
-import { toMarkdown } from './index.js';
+import { callTool } from '../mcp/tools.js';
+import { fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 
 const ROUND_TRIP = { mode: 'round-trip' };
 
@@ -56,4 +57,15 @@ test('a value front matter cannot hold is left out and listed in lost; the rest 
 test('a doc with no title or meta, and readable mode, write no front matter', () => {
   assert.equal(toMarkdown({ blocks }, ROUND_TRIP).markdown, toMarkdown(blocks, ROUND_TRIP).markdown);
   assert.ok(!toMarkdown({ title: 'T', meta: { a: 'b' }, blocks }).startsWith('---'));
+});
+
+test('fromMarkdown and the MCP import_markdown tool read a titled doc\'s round-trip Markdown back as its blocks', async () => {
+  const doc = { title: 'T', meta: { author: 'Docs team' }, blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Ship it.' }] }] };
+  const { markdown } = toMarkdown(doc, ROUND_TRIP);
+  assert.deepEqual(fromMarkdown(markdown), doc.blocks);
+  const reply = await callTool({}, 'import_markdown', { markdown });
+  assert.deepEqual(reply.structuredContent.doc.blocks, doc.blocks);
+  assert.deepEqual(readMarkdown(markdown).front, { lines: 4, keys: { title: 'T', author: 'Docs team' } });
+  // Dashes around text that is not key: plain text still read as Markdown, as before.
+  assert.deepEqual(fromMarkdown('---\nJust text\n---\n').map((b) => b.type), ['divider', 'heading']);
 });

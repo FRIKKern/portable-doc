@@ -39,8 +39,9 @@ its target instead.
   `{ markdown, lost }`. Every block import accepts comes back the same, and the
   rest are written readably and reported in `lost`. The types it keeps are
   listed under [Round trip](#round-trip). A doc's string title and meta open
-  it as front matter (`---` lines), as `portable-doc import` reads them back;
-  a value it cannot write so is in `lost` with reason `front_matter`.
+  it as front matter (`---` lines), which `readMarkdown`, `fromMarkdown` and
+  `portable-doc import` leave out of the blocks; a value it cannot write so is
+  in `lost` with reason `front_matter`.
 
 ## The rules
 
@@ -122,7 +123,10 @@ fromMarkdown('## Plan\n\n- [x] parse\n- [ ] ship');
 `{ blocks, notices, work }`. `work` is the import's count from the text;
 `limits` is merged over `IMPORT_WORK`, so each limit left out keeps its
 default: `readMarkdown(text, { lineBytes: 4096 })` sets the line limit and
-keeps the budget. A fence that is not JSON stays code:
+keeps the budget. Text that opens with front matter whose keys are each
+`key: plain text` gives `front: { lines, keys }` and those lines are not
+blocks; other front matter gives `keys: null` and reads as Markdown. A fence
+that is not JSON stays code:
 
 ```js
 import { readMarkdown } from '@portable-doc/text';
