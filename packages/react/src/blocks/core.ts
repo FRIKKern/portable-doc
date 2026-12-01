@@ -34,7 +34,7 @@ import { markStyle, roadmapMarks } from '../roadmap-marks'
 import { fieldOf, itemOf, namesOf, readItem } from '../../../text/read-aliases.js'
 import { numberText, stringOf, styleAttr, styleOf } from '../../../text/number-text.js'
 import { CHAT_DIFF_BUDGET, diffRowsHtml, splitLines, type DiffLine } from './chat'
-import type { RenderCtx } from './chrome'
+import { type RenderCtx, imgLoading } from './chrome'
 import { minOf } from '../min-max'
 import { taskboardEmitters } from './taskboard'
 
@@ -806,7 +806,7 @@ const divider: Emit = () =>
   `<span class="bp-section-divider__mark" style="position:relative;top:-0.7rem;display:inline-block;padding:0 0.8rem;` +
   `font-size:1.1rem">§</span></div>`
 
-const image: Emit = (b) => {
+const image: Emit = (b, ctx) => {
   const rawSrc = str(b.src).trim()
   if (rawSrc === '') return '' // asset-less image = editor scaffolding, skip on read
   // A refused address ('javascript:x', '//host') would write src="#": the browser
@@ -824,7 +824,7 @@ const image: Emit = (b) => {
   // ONLY images carrying this hook, so a Paper's chrome images never become
   // lightbox triggers. This registry renders the :article surface exclusively —
   // Elixir's email/default legs stay bare, and so does anything not routed here.
-  return `<img src="${src}" alt="${escapeAttr(str(b.alt))}" data-bp-lightboxable="true" style="max-width:100%;height:auto"${dims}>`
+  return `<img src="${src}" alt="${escapeAttr(str(b.alt))}" data-bp-lightboxable="true" style="max-width:100%;height:auto"${dims}${imgLoading(ctx)}>`
 }
 
 /* figure / diagram / asciicast (figures.ex) */

@@ -52,6 +52,14 @@ export interface RenderCtx {
   /** Heading ids written so far in this render, present only with the
    * `headingIds` option; absent, headings carry no id. */
   headingIds?: Set<string> | undefined
+  /** True with the `lazyImages` option: every `<img>` loads lazily. */
+  lazyImages?: boolean | undefined
+}
+
+/** The attributes every `<img>` writer appends: `loading="lazy"` and
+ * `decoding="async"` with the `lazyImages` option, else nothing. */
+export function imgLoading(ctx: RenderCtx): string {
+  return ctx.lazyImages ? ' loading="lazy" decoding="async"' : ''
 }
 
 /** Build the render context for `strings` (English when omitted or malformed). */

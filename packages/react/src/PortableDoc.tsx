@@ -75,6 +75,9 @@ export interface PortableDocProps {
   /** Give every heading an `id`: its own, else a slug of its text, unique in
    * the render (`intro`, `intro-2`). Off by default. */
   headingIds?: boolean
+  /** Write `loading="lazy" decoding="async"` on every image, so a long doc
+   * does not fetch all its pictures on open. Off by default. */
+  lazyImages?: boolean
 }
 
 /**
@@ -106,6 +109,7 @@ export function renderPortableDocument(
   ctx.blockAttributes = options.blockAttributes
   ctx.formSeq = { n: 0 }
   if (options.headingIds) ctx.headingIds = new Set()
+  if (options.lazyImages) ctx.lazyImages = true
   const notice = ctx.t('Nested too deep to show')
   const list = Array.isArray(value)
     ? value

@@ -45,6 +45,9 @@ except `value` (its first argument) and `className`:
   or returns a non-string keeps the default wikilink HTML.
 - `headingIds`: gives every heading an `id` to link to: its own `id`, else a
   slug of its text, unique in the render (`intro`, `intro-2`). Off by default.
+- `lazyImages`: writes `loading="lazy" decoding="async"` on every `<img>` (image,
+  figure, card media, field image), so a long doc does not fetch all its
+  pictures on open. Off by default.
 
 A form question without an `id` gets the control name `q-<form>-<index>`,
 counted from 0 in each render. Two `PortableDoc`s on one page, each with an
