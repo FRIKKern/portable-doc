@@ -1,0 +1,11 @@
+{
+  "name": "portable-doc-mcp-client-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@portable-doc/mcp": "0.0.0"
+  },
+  "scripts": {
+    "start": "node src/client.mjs"
+  }
+}
