@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc get`: print one block, found by its block path or its id, as JSON, Markdown, text or HTML.
+// `portable-doc get`: print the blocks, found by block path or id, as JSON, Markdown, text or HTML.
 
-import { toMarkdown, toPlainText } from '@portable-doc/text';
-import { UsageError, closest, isRenderable, jsonText, load, parseArgs, renderHtml } from '../shared.js';
+import { UsageError, closest, isRenderable, load, parseArgs } from '../shared.js';
+import { getText } from '../get-many.js';
 import { shown } from '../words.js';
 import { eachBlock } from './outline.js';
 import { anchorKeys, byAnchor } from '../anchor-key.js';
@@ -10,15 +10,16 @@ import { anchorKeys, byAnchor } from '../anchor-key.js';
 export const order = 7.7;
 export const synopsis = '<file> <path-or-id>';
 export const summary = 'print one block, by its block path or id, as JSON, Markdown, text or HTML';
-export const usage = `Usage: portable-doc get <file> <path-or-id> [--format json|markdown|text|html | --path]
+export const usage = `Usage: portable-doc get <file> <path-or-id>... [--format json|markdown|text|html | --path]
 
 Prints the block at a block path, such as /blocks/3/blocks/1 as outline, links and diff print
 them, or else the block whose id is the argument, or else the heading whose page anchor it is
-(#install, as render --heading-ids links it). Nested blocks count. "-" reads stdin.
+(#install, as render --heading-ids links it). Nested blocks count. "-" reads stdin. Several keys print each
+block in key order: JSON as a list, --path a line each, other formats apart by a blank line.
   --format <f>   json (the default), markdown, text or html (as render --format html writes it)
   --path         print only the block's path, such as /blocks/3/body/0, for a script to pass on
-Exit: 0 printed, 1 no such block (names the nearest path, id or anchor), 2 usage error, unreadable file,
-bad JSON, not a doc, or html asked for before @portable-doc/react is built.`;
+Exit: 0 printed, 1 a key names no block (the rest still print; names the nearest path, id or anchor),
+2 usage error, unreadable file, bad JSON, not a doc, or html asked for before @portable-doc/react is built.`;
 
 const flags = { '--format': 'format=', '--path': 'path' };
 const FORMATS = ['json', 'markdown', 'text', 'html'];
@@ -33,13 +34,19 @@ export function getBlock(blocks, key) {
   return { near: closest(key, names) };
 }
 
-const ended = (text) => (text.endsWith('\n') ? text : `${text}\n`);
+/** The block `key` names: by path or id, else a heading by its page anchor; else { near }, the closest. */
+function findKey(blocks, key) {
+  const found = getBlock(blocks, key);
+  // After paths and ids, a heading's page anchor; set leaves anchors out, as they move when a heading's text does.
+  if (found.block || key.startsWith('/')) return found;
+  return byAnchor(blocks, key) ?? (key.startsWith('#') ? { near: closest(key, anchorKeys(blocks)) } : found);
+}
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  if (files.length !== 2) throw new UsageError('give a file ("-" for stdin) and a block path or id');
-  const [file, key] = files;
-  if (key === '') throw new UsageError('give a block path or id');
+  if (files.length < 2) throw new UsageError('give a file ("-" for stdin) and one or more block paths or ids');
+  const [file, ...keys] = files;
+  if (keys.includes('')) throw new UsageError('give a block path or id');
   if (opts.path && opts.format !== undefined) throw new UsageError('--path prints a path, so it takes no --format');
   const format = opts.format ?? 'json';
   if (!FORMATS.includes(format)) throw new UsageError(`--format must be json, markdown, text or html, not "${shown(format)}"`);
@@ -48,21 +55,18 @@ export async function run(args, io) {
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   if (!isRenderable(input.doc)) return io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), 2;
   const blocks = Array.isArray(input.doc) ? input.doc : input.doc.blocks;
-  let found = getBlock(blocks, key);
-  // After paths and ids, a heading's page anchor; set leaves anchors out, as they move when a heading's text does.
-  if (!found.block && !key.startsWith('/')) found = byAnchor(blocks, key) ?? (key.startsWith('#') ? { near: closest(key, anchorKeys(blocks)) } : found);
-  if (!found.block) {
+  const found = [];
+  for (const key of keys) {
+    const hit = findKey(blocks, key);
+    if (hit.block) { found.push(hit); continue; }
     const what = key.startsWith('/') ? 'no block at' : key.startsWith('#') ? 'no heading with anchor' : 'no block with id';
-    return io.stderr(`${input.name}: ${what} ${shown(key)}${found.near === undefined ? '' : `\nDid you mean ${shown(found.near)}?`}\n`), 1;
+    io.stderr(`${input.name}: ${what} ${shown(key)}${hit.near === undefined ? '' : `\nDid you mean ${shown(hit.near)}?`}\n`);
   }
-  if (opts.path) io.stdout(`${found.path}\n`);
-  else if (format === 'html') {
-    const r = await renderHtml([found.block]);
-    if (r.missing) return io.stderr(`portable-doc get: ${r.missing}\n`), 2;
-    io.stdout(r.html);
-  } else if (format === 'json') io.stdout(jsonText(found.block));
-  else io.stdout(ended(format === 'markdown' ? toMarkdown([found.block]) : toPlainText([found.block])));
-  return 0;
+  if (found.length === 0) return 1;
+  const out = await getText(found, { format, asPath: opts.path, several: keys.length > 1 });
+  if (out.missing) return io.stderr(`portable-doc get: ${out.missing}\n`), 2;
+  io.stdout(out.text);
+  return found.length === keys.length ? 0 : 1;
 }
 
 export const readme = `## Get
@@ -87,4 +91,7 @@ blocks on, to paste into a page or a bug report; it needs
 there, 1 when it is not (naming the nearest path, id or anchor within two edits), 2 for
 a usage error, an unreadable file, bad JSON or a file that is not a doc.
 \`--path\` prints only the block's path and a newline (\`get guide.json '#install' --path\`), so a script
-chains it into \`set\` or \`tree\` without parsing JSON; with \`--format\` it is a usage error.`;
+chains it into \`set\` or \`tree\` without parsing JSON; with \`--format\` it is a usage error.
+Several keys (\`get guide.json intro '#setup' /blocks/4\`) print each block in key order, the doc read once:
+JSON as a list, \`--path\` a line each, other formats apart by a blank line; a key that names nothing
+is named on stderr with its nearest, the rest still print, and the exit is 1.`;
