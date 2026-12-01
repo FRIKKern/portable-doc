@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 342 changes · Every CSV the CLI writes guards formula cells, so stats --csv no longer hands =cmd() file names to a spreadsheet ([#704](https://github.com/FRIKKern/portable-doc/pull/704))
+- **Today** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
