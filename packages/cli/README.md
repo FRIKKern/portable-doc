@@ -47,6 +47,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
+| [`completion <shell>`](#completion) | print a shell completion script for bash, zsh or fish |
 
 ## Validate
 
@@ -683,6 +684,25 @@ does. The `-o` folder is made when missing; a file already there stops the
 run before anything is written, unless `--force`. One line per written file.
 Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
 a file already there, or a file that cannot be written.
+
+## Completion
+
+```console
+$ eval "$(npx portable-doc completion bash)"
+```
+
+Prints a completion script for bash, zsh or fish. It completes the command
+names, each command's long options (read from its `--help` text), and files
+otherwise; it is built from the command files, so a new command completes too.
+Install it once per shell:
+
+- bash: add `eval "$(portable-doc completion bash)"` to `~/.bashrc`.
+- zsh: `portable-doc completion zsh > "${fpath[1]}/_portable-doc"`, then
+  start a new shell (`compinit` must run in `~/.zshrc`); or add
+  `source <(portable-doc completion zsh)` to `~/.zshrc` after `compinit`.
+- fish: `portable-doc completion fish > ~/.config/fish/completions/portable-doc.fish`.
+
+Any other shell is a usage error and exits 2.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI
