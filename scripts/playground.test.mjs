@@ -188,6 +188,11 @@ const SIZE_COMPARES = {
   'main.jsx: url.length > LONG_LINK': [1, 'a note that a share link is long; a URL is ASCII and nothing is refused'],
   'changes.js: chars.length > max': [1, 'the Changes tab cuts a long value, path, type or id for display; nothing is refused'],
   'changes.js: chars.length <= MAX_VALUE': [1, 'the Changes tab keeps a short unchanged run whole; display only'],
+  'near.js: Math.abs(a.length - b.length) > MAX_EDITS': [1, 'two ids too far apart in length are not a near miss; an edit count, not a size'],
+  'near.js: i <= a.length': [1, 'the edit distance walks one id'],
+  'near.js: j <= b.length': [1, 'the edit distance walks the other id'],
+  'near.js: Math.min(...next) > MAX_EDITS': [1, 'the edit distance stops once every path is past the limit; an edit count'],
+  'near.js: d <= MAX_EDITS': [1, 'an example counts as close within MAX_EDITS edits; an edit count'],
 };
 
 test('every playground size rule counts UTF-8 bytes through overCap, and any other size compare is listed with a reason', () => {
