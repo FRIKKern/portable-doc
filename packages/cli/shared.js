@@ -12,8 +12,9 @@ import { shown } from './words.js';
 /** A usage error: the CLI prints the message and the command's usage, and exits 2. */
 export class UsageError extends Error {}
 
-/** Edit distance between two strings (insert, delete or change one character). */
+/** Edit distance between two strings (insert, delete or change one character, counted by code point). */
 function distance(a, b) {
+  [a, b] = [Array.from(a), Array.from(b)];
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
@@ -23,12 +24,15 @@ function distance(a, b) {
   return row[b.length];
 }
 
-/** The name in `names` closest to `word`, within 2 edits, or undefined when none is that close. */
+/**
+ * The name in `names` closest to `word`, within 2 edits, or undefined when none is that close.
+ * Case is ignored (NOT_A_DOC finds not_a_doc); the first best name wins a tie and comes back as written.
+ */
 export function closest(word, names) {
   let best;
   let bestDistance = 3;
   for (const name of names) {
-    const d = distance(word, name);
+    const d = distance(word.toLowerCase(), name.toLowerCase());
     if (d < bestDistance) [best, bestDistance] = [name, d];
   }
   return best;
