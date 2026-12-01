@@ -60,7 +60,7 @@ export const TOOLS = [
   {
     name: 'explain',
     annotations: LOCAL,
-    description: 'Turn validate errors into plain words: where in the doc, and why the code refuses it. Pass the doc too to name the blocks and to get the nearest real type for an unknown one.',
+    description: 'Turn validate errors into plain words: where in the doc, and why the code refuses it. Pass the doc too to name the blocks, to get the nearest real type for an unknown one, and under: the top-level heading each error sits under, or null.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -87,10 +87,12 @@ export const TOOLS = [
       'append-block { block }; insert-after { afterId, block }; patch-block { id, patch } (patch: an object of fields to set; locked and role are dropped from it, so a block keeps its own, and a locked block may be patched); ' +
       'replace-block { id, block }; remove-block { id }; move-block { id, after } (after: a top-level block id, or null for the top); ' +
       'patch-card-body { id, content } (content: the card body inline nodes); ' +
+      'set-text { id, text } (the words of a heading, paragraph or quote become one plain text node); set-link { id, from, to } (every address from in that block and the blocks inside it becomes to); ' +
+      'add-item { id, text, after? } (a plain-text item at the end of a list, or after the item at index after); check-item { id, item, checked } (true ticks, false clears the item at index item of a task list); ' +
       'patch-table-cells { id, shape, cells } (cells: [{ area: head or body, row, column, content }] in order); ' +
       'patch-table-structure { id, shape, action } (action: add-row, add-column, add-header, remove-header, or remove-row, up-row, down-row, remove-column, left-column, right-column with :index, such as remove-row:2). ' +
       "shape is the table's current shape, { v: 1, head: { state, row? }, rows: [{ kind, cells }] } (see the README); an edit against any other is refused. " +
-      'row, column and :index count from 0; row counts body rows, and the head row is area head, row 0.',
+      'row, column, :index and the after of add-item and the item of check-item count from 0; row counts body rows, and the head row is area head, row 0.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -203,7 +205,7 @@ export const TOOLS = [
     annotations: LOCAL,
     description:
       'Find the blocks of a PortableDoc whose plain text holds some words, nested blocks too, so an apply_ops edit can name the right id without reading the whole doc. ' +
-      `Case-insensitive; a run of whitespace matches any run. Gives { matches: [{ id, type, path, snippet }] } in document order, a block that holds others before them: id is the block's id or null, path its JSON pointer, snippet up to ${SNIPPET} characters of its text around the first hit. ` +
+      `Case-insensitive, and accents fold (cafe finds Café); a run of whitespace matches any run. Gives { matches: [{ id, type, path, snippet }] } in document order, a block that holds others before them: id is the block's id or null, path its JSON pointer, snippet up to ${SNIPPET} characters of its text around the first hit. ` +
       `At most ${MAX_MATCHES} matches; when there were more, more counts the rest.`,
     inputSchema: {
       type: 'object',
