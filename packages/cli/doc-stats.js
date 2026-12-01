@@ -34,7 +34,7 @@ function countLinks(value, inLink = false, depth = 0) {
 }
 
 /** Words in `text`: runs between spaces that hold a letter or a digit, so a bullet or a dash is none. */
-const wordCount = (text) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+export const wordCount = (text) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 /** Reading time for `words`, in whole minutes at 230 words a minute, rounded up. */
 export const minutes = (words) => Math.ceil(words / WORDS_A_MINUTE);

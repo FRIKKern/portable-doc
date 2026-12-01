@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc lint`: what the schema accepts but readers suffer from: heading jumps,
-// images without alt text, links without words, empty paragraphs, headings sharing an anchor
-// and links whose words are their address.
+// images without alt text, links without words, empty paragraphs, headings sharing an anchor,
+// links whose words are their address, long paragraphs and alt text that is a file name.
 
 import { isFolder, jsonFiles } from '../check.js';
-import { RULES, lint as rules } from '../lint-core.js';
+import { MAX_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -14,16 +14,18 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule]] [--fix [-o file | --write]]
+export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule]] [--max-words n] [--fix [-o file | --write]]
 
 Each authoring problem the schema accepts, nested blocks too: a heading level that
 skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
-two headings with the same anchor, a link whose words are its address.
+two headings with the same anchor, a link whose words are its address, a paragraph
+of more than --max-words words, an image whose alt text is a file name (IMG_1234.jpg).
 One line each: file: rule at /block/path: fix.
 A folder stands for every .json file under it.
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
-             empty-paragraph, duplicate-anchor, bare-url
+             empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename
+  --max-words <n>   a paragraph of more than n words is long (a whole number from 20; default 150)
   --fix      first fix heading jumps (the heading and those under it move up) and remove empty
              paragraphs, naming each fix on stderr; print the fixed doc (problems go to stderr)
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
@@ -33,11 +35,18 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file or bad JS
 also a file that is not a doc, a doc whose repeated key or inexact number a rewrite would
 change (left as it is), or an output that cannot be written.`;
 
-const flags = { '--json': 'json', '--ignore': 'ignore=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=' };
+const flags = { '--json': 'json', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=' };
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. */
-export const lint = (blocks) => rules(blocks, shown);
+export const lint = (blocks, options) => rules(blocks, shown, options);
+
+/** --max-words as a number: a whole number from 20, else a usage error. */
+function maxWords(value) {
+  if (value === undefined) return MAX_WORDS;
+  if (!/^\d+$/.test(value) || Number(value) < 20) throw new UsageError(`--max-words takes a whole number from 20, not ${shown(value)}`);
+  return Number(value);
+}
 
 /** The rule names in --ignore's value; an unknown one is a usage error that lists the rules. */
 function ignored(value) {
@@ -52,6 +61,7 @@ const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.messa
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const ignore = ignored(opts.ignore);
+  const options = { maxWords: maxWords(opts.maxWords) };
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -70,7 +80,7 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []).filter((p) => !ignore.has(p.rule)) });
+    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [], options).filter((p) => !ignore.has(p.rule)) });
   }
   const found = docs.some((d) => d.problems?.length);
   if (one && !failed) say(opts.json ? jsonText(docs[0].problems) : docs[0].problems.map(line(docs[0].file)).join(''));
@@ -88,6 +98,8 @@ notes.json: link-words at /blocks/6: the link to https://example.com/fuel has no
 notes.json: empty-paragraph at /blocks/7: the paragraph has no words; write some or remove it
 notes.json: duplicate-anchor at /blocks/9: the anchor #install is also the heading's at /blocks/2, so links reach that one only; give one other words or its own id
 notes.json: bare-url at /blocks/10: the link to https://example.com shows the address as its words; give it words that say where it goes
+notes.json: long-paragraph at /blocks/11: the paragraph has 212 words, more than 150; split it
+notes.json: alt-filename at /blocks/12: the alt text IMG_1234.jpg is a file name; say what the image shows
 \`\`\`
 
 What a doc can do that the schema accepts but readers suffer from, nested
@@ -95,7 +107,11 @@ blocks too (in a section, a callout's body, a tab): a heading level that skips
 one (h2, then h4), an image with no \`alt\`, a link with no words, a
 paragraph with no words, two headings with the same anchor (so \`#install\`
 reaches the first only, in the HTML render with \`--heading-ids\` and in
-\`outline --markdown\`), and a link whose words are its own address. One line
+\`outline --markdown\`), a link whose words are its own address, a paragraph
+of more than 150 words (\`--max-words 250\` sets the limit, a whole number
+from 20), and an image whose \`alt\` is a file name or path, such as
+\`IMG_1234.jpg\` or \`./img/hero.png\` (it ends in an image extension, or has
+no space and a slash or an underscore before digits). One line
 each: \`file: rule at /path: fix\`. A doc's first heading may be any level.
 \`--ignore bare-url,duplicate-anchor\` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. \`--json\` prints a list of
@@ -111,5 +127,6 @@ an empty paragraph is removed, nested ones too. Each fix is named on stderr,
 printed (the problems left then go to stderr), written with \`-o file\`, or
 with \`--write\` each file that had a fix is rewritten. Then the fixed doc is
 linted, so the exit says what is left: alt text and link words need a
-person. \`--ignore\` leaves a rule unfixed too. A doc whose repeated key or
+person, and so do long paragraphs and file-name alt text, which \`--fix\`
+leaves alone. \`--ignore\` leaves a rule unfixed too. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.`;

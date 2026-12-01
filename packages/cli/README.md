@@ -836,6 +836,8 @@ notes.json: link-words at /blocks/6: the link to https://example.com/fuel has no
 notes.json: empty-paragraph at /blocks/7: the paragraph has no words; write some or remove it
 notes.json: duplicate-anchor at /blocks/9: the anchor #install is also the heading's at /blocks/2, so links reach that one only; give one other words or its own id
 notes.json: bare-url at /blocks/10: the link to https://example.com shows the address as its words; give it words that say where it goes
+notes.json: long-paragraph at /blocks/11: the paragraph has 212 words, more than 150; split it
+notes.json: alt-filename at /blocks/12: the alt text IMG_1234.jpg is a file name; say what the image shows
 ```
 
 What a doc can do that the schema accepts but readers suffer from, nested
@@ -843,7 +845,11 @@ blocks too (in a section, a callout's body, a tab): a heading level that skips
 one (h2, then h4), an image with no `alt`, a link with no words, a
 paragraph with no words, two headings with the same anchor (so `#install`
 reaches the first only, in the HTML render with `--heading-ids` and in
-`outline --markdown`), and a link whose words are its own address. One line
+`outline --markdown`), a link whose words are its own address, a paragraph
+of more than 150 words (`--max-words 250` sets the limit, a whole number
+from 20), and an image whose `alt` is a file name or path, such as
+`IMG_1234.jpg` or `./img/hero.png` (it ends in an image extension, or has
+no space and a slash or an underscore before digits). One line
 each: `file: rule at /path: fix`. A doc's first heading may be any level.
 `--ignore bare-url,duplicate-anchor` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. `--json` prints a list of
@@ -859,7 +865,8 @@ an empty paragraph is removed, nested ones too. Each fix is named on stderr,
 printed (the problems left then go to stderr), written with `-o file`, or
 with `--write` each file that had a fix is rewritten. Then the fixed doc is
 linted, so the exit says what is left: alt text and link words need a
-person. `--ignore` leaves a rule unfixed too. A doc whose repeated key or
+person, and so do long paragraphs and file-name alt text, which `--fix`
+leaves alone. `--ignore` leaves a rule unfixed too. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.
 
 ## Check
