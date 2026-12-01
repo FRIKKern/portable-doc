@@ -1060,6 +1060,15 @@ pair. A pair that moved nothing is named on stderr; a line with one word or
 three is a usage error naming its line. The output, `--json` rows and exit
 codes are the same as for one pair.
 
+A typo in the new address would break every link at once, so before a
+doc's places `relink` names on stderr each new address that is relative
+and not there from that doc's folder, or whose `#name` is not in the doc
+it names, as `links --check` looks them up, with the nearest one when it
+is close: `content/notes.json: ./harbour/tide.json is not there (did you
+mean ./harbour/tides.json?)`. URLs and `/paths` are not looked up. With
+`--json` they are one more entry, `{ warnings: [{ file, to, near }] }`,
+`near` null when nothing is close. The exit codes stay the same.
+
 ## Replace
 
 ```console

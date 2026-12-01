@@ -25,6 +25,9 @@ function folder() {
   const [a, b] = [path.join(dir, 'a.json'), path.join(dir, 'b.json')];
   fs.writeFileSync(a, JSON.stringify(notes));
   fs.writeFileSync(b, JSON.stringify(map));
+  // The new address is there, #noon too, so relink has nothing to warn about.
+  fs.mkdirSync(path.join(dir, 'harbour'));
+  fs.writeFileSync(path.join(dir, 'harbour', 'tides.json'), JSON.stringify({ blocks: [{ type: 'paragraph', id: 'noon', content: [] }] }));
   return { dir, a, b };
 }
 
