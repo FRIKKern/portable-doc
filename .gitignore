@@ -3,3 +3,4 @@ dist/
 .DS_Store
 .barkpark/
 examples/react-app/out/
+examples/email/out/
