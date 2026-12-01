@@ -30,6 +30,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`outline [file]`](#outline) | list a doc's headings with their block paths |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
+| [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
@@ -430,6 +431,23 @@ words a minute, rounded up. Give a folder, or more than one file, and each
 doc gets its line, then a `total` line. `--json` prints one doc as
 `{ file, blocks, types, words, headings, links, images, minutes }`, and more
 than one as `{ docs, total }`. An unreadable file or bad JSON exits 2.
+
+## Find
+
+```console
+$ npx portable-doc find "fuel dock" docs
+docs/harbour.json  /blocks/3/slots/body/0  paragraph  The fuel dock opens at six.
+docs/visits.json  /blocks/1  paragraph  …after the long swim, call the fuel dock on channel 9.
+```
+
+Where a sentence lives in a folder of docs: each block, nested ones too (in a
+section, a callout's body, a tab), whose plain text holds the words. Case does
+not count, and runs of spaces and line breaks count as one space. Each line is
+the file, the block path, the type and the text around the words. When a block
+and a block inside it both hold the words, only the inner one is listed. Give a
+folder and every `.json` file under it is read. `--json` prints a list of
+`{ file, path, type, snippet }`. Exit 0 when a block holds the words, 1 when
+none does, 2 for an unreadable file or bad JSON.
 
 ## Types
 
