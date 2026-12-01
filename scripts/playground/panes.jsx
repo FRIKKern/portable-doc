@@ -25,7 +25,7 @@ function save(file) {
 /**
  * The live render and the doc's HTML, Markdown and text, one tab each. Arrow keys, Home and
  * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
- * tab's output; `say` puts a line in the status.
+ * tab's output, named after the view's parsed `doc`; `say` puts a line in the status.
  */
 export function Outputs({ view, json, say, onRenderClick }) {
   const [tab, setTab] = useState('render');
@@ -47,7 +47,7 @@ export function Outputs({ view, json, say, onRenderClick }) {
   const shown = roundTrip ? { ...view, markdown: view.roundTrip?.markdown ?? '' } : view;
   const sources = { html: shown.html, markdown: shown.markdown, text: shown.text };
   const download = () => {
-    const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href);
+    const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href, view.doc);
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);

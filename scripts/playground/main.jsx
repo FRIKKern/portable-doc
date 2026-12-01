@@ -35,7 +35,7 @@ function viewOf(text, previous) {
   const more = result.ok ? 0 : (result.more ?? 0);
   const outline = headingsOf(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
   } catch (error) {
     return { ...previous, checks, more, outline, parseError: null, renderError: plainWords(error), stale: true };
   }
