@@ -14,6 +14,7 @@ import { isExampleHash, shareHashOf } from './share.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
+import { linksOf } from './links.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
@@ -37,10 +38,11 @@ function viewOf(text, previous) {
   // Past MAX_ERRORS validate only counts the rest; the page counts them too.
   const more = result.ok ? 0 : (result.more ?? 0);
   const outline = headingsOf(parsed.value);
+  const links = linksOf(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, parseError: null, renderError: null, stale: false };
   } catch (error) {
-    return { ...previous, checks, more, outline, parseError: null, renderError: plainWords(error), stale: true };
+    return { ...previous, checks, more, outline, links, parseError: null, renderError: plainWords(error), stale: true };
   }
 }
 
@@ -114,9 +116,30 @@ function Outline({ headings, onJump }) {
   );
 }
 
+// The doc's links, as `portable-doc links` lists them: address, words, and one click selects the
+// block in the JSON. An empty address, or one the renderers refuse to link, is marked. Follows the
+// last good parse, as the Outline does.
+function Links({ links, onJump }) {
+  if (links.list.length === 0) return <p className="pg-hint" data-state="no-links">No links in this doc.</p>;
+  return (
+    <ul className="pg-outline pg-links">
+      {links.list.map((link, index) => (
+        <li key={`${index}:${link.path}`}>
+          <button type="button" className="pg-jump" title="Select its block in the JSON" onClick={() => onJump(link.path)}>
+            {link.unsafe ? <strong className="pg-link-bad" title="The renderers draw no link for this address">{link.href === '' ? 'no address' : 'unsafe'}</strong> : null}
+            <code className="pg-error-path">{link.href === '' ? '(no address)' : link.href}</code>
+            <span className="pg-error-text">{link.text === '' ? <em>(no text)</em> : link.text}</span>
+          </button>
+        </li>
+      ))}
+      {links.more > 0 ? <li className="pg-errors-more">{links.more} more {links.more === 1 ? 'link' : 'links'}, not listed</li> : null}
+    </ul>
+  );
+}
+
 function App({ examples, initial }) {
   const { text, settled, status, undo, take, say: setStatus } = useEditorDoc(initial);
-  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }));
+  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [], links: { list: [], more: 0 } }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
@@ -358,6 +381,10 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
             <Outline headings={view.outline ?? []} onJump={jump} />
+          </section>
+          <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
+            <h2 id="pg-links">Links</h2>
+            <Links links={view.links ?? { list: [], more: 0 }} onJump={jump} />
           </section>
         </div>
         <Outputs view={view} json={text} say={setStatus} onRenderClick={openLinksElsewhere} downloadRef={download} />
