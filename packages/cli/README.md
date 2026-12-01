@@ -562,6 +562,14 @@ or more than one file, and each doc's links are listed under its name (`--json`:
 a list of `{ file, links }`). A doc without links prints `<file>: no links`
 and exits 0; an unreadable file or bad JSON exits 2.
 
+`--check` looks up each relative link (`./guide.json`, `../img/a.png`,
+`other.html#part`) as a file from the doc's folder, so a rename cannot break
+a link silently. Each one not there prints `<file>: missing <link> at <block path>`
+and the run exits 1. Links with a scheme (`https:`, `mailto:`, `tel:`,
+`data:`), a leading `/` or `//`, or only a `#fragment` are skipped and
+counted in one last line. Relative links on stdin are a usage error: stdin
+has no folder.
+
 ## Relink
 
 ```console

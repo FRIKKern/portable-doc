@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc links`: every address a doc holds, with its words and the block path it sits in.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { isFolder, jsonFiles } from '../check.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
@@ -11,16 +13,20 @@ import { markHref } from './stats.js';
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json]
+export const usage = `Usage: portable-doc links [file...] [--json | --check]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
 One line each: the address, its words and the block path it sits in.
 A folder stands for every .json file under it; each doc's links are listed under its name.
   --json   print the links as a JSON list of { href, text, path }; more than one doc as a list of { file, links }
-Exit: 0 listed (a doc without links says so), 2 usage error, unreadable file or bad JSON.`;
+  --check  look up each relative link (./guide.json, ../img/a.png, other.html#part) as a file, from the
+           doc's folder, and print 'file: missing <link> at <block path>' for each one not there; links
+           with a scheme, a leading / or //, or only a #fragment are skipped and counted in one last line
+Exit: 0 listed (a doc without links says so) or every relative link found, 1 a relative link's file is missing,
+2 usage error (also relative links on stdin, which has no folder), unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--check': 'check' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // The fields that hold an address, as @portable-doc/text names them (ADDRESS_KEYS).
@@ -92,11 +98,24 @@ export function addresses(blocks) {
 /** Every link under `blocks`, as addresses finds them: { href, text, path }, text trimmed. */
 export const links = (blocks) => addresses(blocks).map(({ href, text, path }) => ({ href, text: text.trim(), path }));
 
+// A link --check looks up as a file: no scheme, no leading / or //, not only a #fragment.
+const relative = (href) => href !== '' && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('/') && !href.startsWith('#');
+// The file a relative link names: its query and fragment dropped, percent escapes read.
+const target = (href) => {
+  const bare = href.split(/[?#]/)[0];
+  try {
+    return decodeURIComponent(bare);
+  } catch {
+    return bare;
+  }
+};
+
 const line = (indent) => (l) => `${indent}${l.href === '' ? '(no address)' : shown(l.href)}  ${l.text === '' ? '(no text)' : shown(l.text)}  ${shown(l.path)}\n`;
 const listed = (d) => (d.links.length ? `${d.file}:\n${d.links.map(line('  ')).join('')}` : `${d.file}: no links\n`);
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.json && opts.check) throw new UsageError('--check prints lines; drop --json');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -112,8 +131,9 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, links: links(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []) });
+    docs.push({ file: input.name, dir: file === '-' ? null : path.dirname(file), links: links(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []) });
   }
+  if (opts.check) return check(docs, failed, io);
   if (one) {
     if (failed) return 2;
     const d = docs[0];
@@ -122,6 +142,30 @@ export async function run(args, io) {
   }
   io.stdout(opts.json ? jsonText(docs) : docs.filter((d) => !d.error).map(listed).join(''));
   return failed ? 2 : 0;
+}
+
+/** --check: each relative link whose file is not there, then one line counting what was skipped. */
+function check(docs, failed, io) {
+  const ok = docs.filter((d) => !d.error);
+  if (ok.some((d) => d.dir === null && d.links.some((l) => relative(l.href)))) throw new UsageError('stdin has relative links but no folder to look them up in; give the file');
+  let checked = 0;
+  let skipped = 0;
+  let missing = 0;
+  for (const d of ok) {
+    for (const l of d.links) {
+      if (!relative(l.href) || target(l.href) === '') {
+        skipped++;
+        continue;
+      }
+      checked++;
+      if (fs.existsSync(path.resolve(d.dir, target(l.href)))) continue;
+      missing++;
+      io.stdout(`${d.file}: missing ${shown(l.href)} at ${shown(l.path)}\n`);
+    }
+  }
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  io.stdout(`${plural(checked, 'relative link')} checked, ${missing} missing; ${plural(skipped, 'link')} skipped (absolute, mailto:, tel:, data:, #fragment)\n`);
+  return failed ? 2 : missing ? 1 : 0;
 }
 
 export const readme = `## Links
@@ -141,4 +185,12 @@ words (the link text, or an image's alt, an action's label) and the block path
 it sits in. \`--json\` prints a list of \`{ href, text, path }\`. Give a folder,
 or more than one file, and each doc's links are listed under its name (\`--json\`:
 a list of \`{ file, links }\`). A doc without links prints \`<file>: no links\`
-and exits 0; an unreadable file or bad JSON exits 2.`;
+and exits 0; an unreadable file or bad JSON exits 2.
+
+\`--check\` looks up each relative link (\`./guide.json\`, \`../img/a.png\`,
+\`other.html#part\`) as a file from the doc's folder, so a rename cannot break
+a link silently. Each one not there prints \`<file>: missing <link> at <block path>\`
+and the run exits 1. Links with a scheme (\`https:\`, \`mailto:\`, \`tel:\`,
+\`data:\`), a leading \`/\` or \`//\`, or only a \`#fragment\` are skipped and
+counted in one last line. Relative links on stdin are a usage error: stdin
+has no folder.`;
