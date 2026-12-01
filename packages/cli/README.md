@@ -129,6 +129,18 @@ $ npx portable-doc validate --staged -- 'docs/*.json'
 docs/notes.json: ok
 ```
 
+`--since <ref>` does the same for a pull request: each added, copied,
+modified or renamed `.json` file between the merge base of `<ref>` and
+`HEAD`, uncommitted edits included, read from the working tree. Files given
+after `--` are git pathspecs. Nothing changed prints nothing and exits 0; an
+unknown ref, or a folder outside a git checkout, exits 2. It cannot be given
+with `--staged`. In a CI step:
+
+```console
+$ npx portable-doc validate --github --since origin/main -- 'docs/*.json'
+docs/notes.json: ok
+```
+
 ## New
 
 ```console
