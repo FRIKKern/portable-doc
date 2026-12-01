@@ -14,6 +14,7 @@ import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './loc
 import { MAX_HEADING_OFFSET, textOptions } from './render-options.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
+import { lint as lintDoc } from '../cli/commands/lint.js';
 import { links as listLinks } from '../cli/commands/links.js';
 import { stats } from '../cli/commands/stats.js';
 
@@ -36,6 +37,20 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: { doc: VALIDATE_DOC, explain: { type: 'boolean', default: false, description: 'true adds explanations to a refused doc, as the explain tool gives them' } },
+      required: ['doc'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'lint',
+    annotations: LOCAL,
+    description:
+      'List what a valid PortableDoc does that readers suffer from, nested blocks too, as portable-doc lint --json does for one doc: a heading level that skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph. ' +
+      'Gives { problems: [{ rule, path, message }] }: rule one of heading-jump, image-alt, link-words, empty-paragraph, path the JSON pointer of the block, message the fix. ' +
+      'A clean doc gives { problems: [] }. Fix each with one apply_ops edit to the block at its path.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
       required: ['doc'],
       additionalProperties: false,
     },
@@ -295,6 +310,10 @@ export function handlers(config) {
       const checked = validate(args.doc);
       if (checked.ok || args.explain !== true) return result(checked, false, 'validate');
       return result({ ...checked, explanations: explain(checked.errors, args.doc) }, false, 'validate');
+    },
+    lint(args, size) {
+      checkDoc(args.doc, size);
+      return result({ problems: lintDoc(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'lint');
     },
     explain(args) {
       checkErrors(args.errors);
