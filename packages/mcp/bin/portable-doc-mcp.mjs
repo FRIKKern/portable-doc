@@ -11,6 +11,7 @@ Tools:
   apply_ops        apply a batch of edit ops, all or nothing
   render           render a doc as html, markdown or text
   diff             compare two docs block by block
+  concat           join docs into one, renaming ids that repeat
   blocks           list the block types, or describe one
   import_markdown  turn Markdown into a doc, with notices
 

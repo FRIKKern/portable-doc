@@ -9,6 +9,7 @@ import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
+import { MAX_DOCS, MIN_DOCS, concatDocs } from './concat.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -100,6 +101,19 @@ export const TOOLS = [
       type: 'object',
       properties: { a: { ...DOC, description: 'The doc before: an object with a blocks array, or a blocks array' }, b: { ...DOC, description: 'The doc after, the same shape' } },
       required: ['a', 'b'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'concat',
+    annotations: LOCAL,
+    description:
+      `Join ${MIN_DOCS} to ${MAX_DOCS} PortableDocs into one: the blocks in order, the first doc's title and meta kept. Gives { doc, renamed }: every block id that would repeat, at any depth validate counts (slots, nested blocks, list item children), is renamed with -2, -3 and so on, ` +
+      'so the doc passes validate where appending a copied block would be refused as duplicate_id; renamed lists each [{ from, to, path }], path the JSON pointer of the renamed block in doc.',
+    inputSchema: {
+      type: 'object',
+      properties: { docs: { type: 'array', minItems: MIN_DOCS, maxItems: MAX_DOCS, items: DOC, description: `${MIN_DOCS} to ${MAX_DOCS} docs, in order` } },
+      required: ['docs'],
       additionalProperties: false,
     },
   },
@@ -230,6 +244,13 @@ export function handlers(config) {
       checkDoc(args.b, size, 'b');
       const { equal, summary, changes } = diffDocs(asDoc(args.a), asDoc(args.b));
       return result({ same: equal, summary, changes }, false, 'diff');
+    },
+    concat(args, size) {
+      if (!Array.isArray(args.docs)) throw bad(`docs must be an array of ${MIN_DOCS} to ${MAX_DOCS} docs`);
+      const n = args.docs.length;
+      if (n < MIN_DOCS || n > MAX_DOCS) throw bad(`docs holds ${n} ${n === 1 ? 'doc' : 'docs'}; concat joins ${MIN_DOCS} to ${MAX_DOCS}`);
+      args.docs.forEach((doc, i) => checkDoc(doc, size, `docs[${i}]`));
+      return result(concatDocs(args.docs), false, 'concat');
     },
     blocks(args) {
       if (Object.hasOwn(args, 'type') && typeof args.type !== 'string') throw bad('type must be a string');
