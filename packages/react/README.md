@@ -74,6 +74,10 @@ except `value` (its first argument), `className`, `lang` and `dir`:
   section's blocks, a callout's body, a tab), so one doc can hold notes readers
   should not see: `omitTypes={['chat-thinking', 'task-board']}`. A value that is
   not an array is ignored. Off by default.
+- `contents`: writes a `<nav class="bp-contents">` before the blocks, a nested
+  list of links to each heading, h1 to h3 (`{ depth: 2 }` stops at h2), and gives
+  the headings the ids `headingIds` writes. Its `Contents` label goes through
+  `strings`. A doc with no headings writes no nav. Off by default.
 
 A form question without an `id` gets the control name `q-<form>-<index>`,
 counted from 0 in each render. Two `PortableDoc`s on one page, each with an

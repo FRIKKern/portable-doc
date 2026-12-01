@@ -36,6 +36,8 @@ import { type ChromeStrings, type RenderCtx, makeCtx } from './blocks/chrome'
 import { rootAttrs } from './root-attrs'
 import { sectionOf } from './section'
 import { omitBlocks } from './omit'
+import { headingAnchors } from './heading-anchors'
+import { contentsDepth, contentsNav } from './contents'
 
 export type { Block, Inline, InlineObjectRenderer, WikilinkRenderer } from './inline'
 export type { BlockAttributes, CoreBlockRenderer } from './blocks/chrome'
@@ -104,6 +106,9 @@ export interface PortableDocProps {
   /** Leave out every block of these types, at any depth (in a section, a callout's
    * body, a tab), e.g. `['chat-thinking']` for a public page. A non-array is ignored. */
   omitTypes?: string[]
+  /** Write a `bp-contents` nav linking each heading, h1 to h3 (`{ depth: 2 }`: to h2), before the
+   * blocks, and give the headings ids as headingIds does. No heading writes no nav. Off by default. */
+  contents?: boolean | { depth?: number }
 }
 
 /**
@@ -137,7 +142,7 @@ export function renderPortableDocument(
   ctx.blockOverrides = options.blockOverrides
   ctx.blockAttributes = options.blockAttributes
   ctx.formSeq = { n: 0 }
-  if (options.headingIds) ctx.headingIds = new Set()
+  if (options.headingIds || options.contents) ctx.headingIds = new Set()
   if (typeof options.idPrefix === 'string' && /^[\p{L}\p{N}_-]+$/u.test(options.idPrefix)) ctx.headingIdPrefix = options.idPrefix
   if (options.lazyImages) ctx.lazyImages = true
   const off = options.headingOffset
@@ -151,7 +156,8 @@ export function renderPortableDocument(
   const list = typeof options.section === 'string' ? sectionOf(all, options.section) : all
   const kept = Array.isArray(options.omitTypes) ? omitBlocks(list, options.omitTypes) : list
   const blocks = kept.map((b) => capDepth(b, notice))
-  return withExternalLinks(options.externalLinks, () =>
+  const nav = options.contents ? contentsNav(headingAnchors(kept, { idPrefix: options.idPrefix ?? '' }), contentsDepth(options.contents), ctx.t) : ''
+  return nav + withExternalLinks(options.externalLinks, () =>
     withWikilinkRenderer(options.wikilink, () =>
       withInlineObjects(options.inlineObjects, () =>
         withTooDeepNotice(notice, () => renderBlocks(blocks, ctx)),
