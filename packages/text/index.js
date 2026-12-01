@@ -175,11 +175,15 @@ function imagesOf(options, name) {
 function render(doc, md, options, width = 0, references = false) {
   const key = isMap(options) ? options.section : undefined;
   if (key !== undefined && typeof key !== 'string') throw new TypeError(`${md ? 'toMarkdown' : 'toPlainText'}: section must be a string`);
-  const blocks = key === undefined ? blocksOf(doc) : sectionOf(blocksOf(doc), key, (b) => toPlainText([b]).trim());
+  const all = blocksOf(doc);
+  const { from, blocks } = key === undefined ? { from: 0, blocks: all } : sectionOf(all, key, (b) => toPlainText([b]).trim());
   // Each heading anchor written so far (toMarkdown's headingIds), so a repeat takes -2, -3.
   const anchors = md && headingIdsOf(options) ? new Set() : null;
+  const opts = isMap(options) ? options : {};
+  // A section's headings keep the anchors the whole doc gives them: the blocks before it take theirs first, unwritten.
+  if (anchors && from > 0) renderBlocks(all.slice(0, from), makeCtx(md, opts, 0, { open: [], expanded: 0, refs: null, anchors }, width));
   const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors };
-  const out = renderBlocks(blocks, makeCtx(md, isMap(options) ? options : {}, 0, state, width));
+  const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
   const note = ([url, n]) => (md ? `[${n}]: ${mdUrl(url)}` : `[${n}] ${url}`);
