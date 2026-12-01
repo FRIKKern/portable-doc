@@ -59,6 +59,7 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
   } catch (e) {
     return { ok: false, value: { error: `local html needs the built @portable-doc/react (run npm run react:build), or set BARKPARK_URL: ${e.code ?? e.message}` } };
   }
-  const html = renderer.render(blocksOf(doc), { blocks: renderer.blocks });
+  // A standalone page is read offline, so its headings carry their anchors for the doc's #links.
+  const html = renderer.render(blocksOf(doc), { blocks: renderer.blocks, ...(standalone ? { headingIds: true } : {}) });
   return standalone ? pageOf(doc, html) : { ok: true, value: { html } };
 }
