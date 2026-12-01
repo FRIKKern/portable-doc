@@ -160,7 +160,7 @@ const CHANGED = [
   [{ type: 'asciicast', src: 'https://e.example/c.cast', poster: 'npt:0:01', posterAt: 'npt:0:09' }, 'data-cast-poster="npt:0:09"', '[Terminal recording](https://e.example/c.cast)\n', 'Terminal recording: https://e.example/c.cast\n'],
   // table: a column's own type styles it with no cols present (cols folds into columns);
   // main took types from cols only and showed a plain 3.
-  [{ type: 'table', columns: [{ key: 'a', text: 'A', type: 'delta' }], rows: [{ a: 3 }] }, '<th class="bp-table__th bp-table__th--num"><span>A</span></th></tr></thead><tbody><tr><td class="bp-table__td bp-table__td--num"><span>▲ 3</span></td>', '| A |\n| --- |\n| ▲ 3 |\n', 'A\n---\n▲ 3\n'],
+  [{ type: 'table', columns: [{ key: 'a', text: 'A', type: 'delta' }], rows: [{ a: 3 }] }, '<th class="bp-table__th bp-table__th--num"><span>A</span></th></tr></thead><tbody><tr><td class="bp-table__td bp-table__td--num"><span>▲ 3</span></td>', '| A |\n| ---: |\n| ▲ 3 |\n', 'A\n---\n▲ 3\n'],
   // eyebrow, ingress and pullquote: whitespace under text alone used to keep an empty-looking
   // <p>; a blank run renders nothing now, as a blank paragraph does, in all three writers.
   [{ type: 'eyebrow', text: '  ' }, '', '', ''],
@@ -201,7 +201,7 @@ test('a table\'s cols stands in for columns only as each column\'s type: beside 
   const both = { type: 'table', columns: [{ key: 'a', text: 'A' }], cols: [{ type: 'delta' }], rows: [{ a: 3 }] };
   assert.ok(html(both).includes('<th class="bp-table__th bp-table__th--num"><span>A</span></th>'), html(both));
   assert.ok(html(both).includes('<span>▲ 3</span>'), html(both));
-  assert.equal(md(both), '| A |\n| --- |\n| ▲ 3 |\n');
+  assert.equal(md(both), '| A |\n| ---: |\n| ▲ 3 |\n');
   // A column's own type comes first.
   const own = { ...both, columns: [{ key: 'a', text: 'A', type: 'spark' }], rows: [{ a: [1, 2] }] };
   assert.equal(md(own), '| A |\n| --- |\n| 1 2 |\n');

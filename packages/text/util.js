@@ -288,8 +288,10 @@ export function wrapText(text, max, md = false) {
  * when there is none). Plain text: space-aligned columns, a dashed rule under
  * the header. Cells are strings already rendered for the mode; a line break in
  * one is <br> in Markdown, which GFM shows as a break, and a space in plain text.
+ * `right` lists the columns to right-align: `---:` in Markdown, left padding in text.
  */
-export function tableOut(head, rows, md) {
+export function tableOut(head, rows, md, right = []) {
+  const end = new Set(right);
   const n = maxOf(rows.map((r) => r.length), head?.length ?? 0);
   if (n === 0) return '';
   const fill = (r) => Array.from({ length: n }, (_, i) => (r[i] ?? '').replace(/\s*\n\s*/g, md ? '<br>' : ' '));
@@ -297,11 +299,12 @@ export function tableOut(head, rows, md) {
   const body = rows.map(fill);
   if (md) {
     const row = (r) => `| ${r.map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`.replace(/ {2,}\|/g, ' |');
-    return [row(h ?? fill([])), `| ${Array(n).fill('---').join(' | ')} |`, ...body.map(row)].join('\n');
+    return [row(h ?? fill([])), `| ${Array.from({ length: n }, (_, i) => (end.has(i) ? '---:' : '---')).join(' | ')} |`, ...body.map(row)].join('\n');
   }
   const all = h ? [h, ...body] : body;
   const widths = Array.from({ length: n }, (_, i) => maxOf(all.map((r) => width(r[i]))));
-  const line = (r) => r.map((c, i) => c + ' '.repeat(widths[i] - width(c))).join('  ').trimEnd();
+  const pad = (c, i) => ' '.repeat(widths[i] - width(c));
+  const line = (r) => r.map((c, i) => (end.has(i) ? pad(c, i) + c : c + pad(c, i))).join('  ').trimEnd();
   const lines = body.map(line);
   if (h) lines.unshift(line(h), widths.map((w) => '-'.repeat(Math.max(w, 1))).join('  '));
   return lines.join('\n');
