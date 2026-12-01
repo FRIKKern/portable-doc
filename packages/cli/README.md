@@ -44,6 +44,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
+| [`replace <old> <new> [file...] [--write] [--ignore-case]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
@@ -635,6 +636,30 @@ catch a stale link. `--write` rewrites each file that has one, laid out as
 `format` lays it out, and names it. A folder stands for every `.json` file
 under it. Exit 2 for an unreadable file, bad JSON, or a file that cannot be
 written.
+
+## Replace
+
+```console
+$ npx portable-doc replace Harbor Harbour content/
+content/notes.json: /blocks/0: Boats leave Harbor at noon. -> Boats leave Harbour at noon.
+content/notes.json: /blocks/2: Harbor rules -> Harbour rules
+$ npx portable-doc replace Harbor Harbour content/ --write
+content/notes.json: replaced 2
+```
+
+When a product or a term is renamed, every doc that names it must change,
+and `sed` on JSON also hits keys, ids and escapes. `replace` finds the old
+words only where a reader sees them: each inline text leaf's value and the
+`text`, `title`, `caption`, `alt` and `label` of blocks, nested blocks
+too. Ids, types and addresses are left alone (`relink` moves addresses).
+Without `--write` it names each place (the file, the block path, the text
+around it before and after) and exits 1 when there is one. `--write`
+rewrites each file that has one, laid out as `format` lays it out, and names
+it. `--ignore-case` matches the old words whatever their case. A match is
+found within one text leaf: a phrase split across bold and plain text is not
+changed, only counted on a last line. A folder stands for every `.json` file
+under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or
+inexact number a rewrite would change, or a file that cannot be written.
 
 ## Lint
 
