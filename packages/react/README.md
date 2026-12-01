@@ -17,12 +17,17 @@ Use `renderPortableDocument(blocks)` when a framework needs the inner HTML
 string rather than a React element.
 
 `PortableDoc` takes these props; `renderPortableDocument` takes the same ones
-except `value` (its first argument) and `className`:
+except `value` (its first argument), `className`, `lang` and `dir`:
 
 - `value`: the type-keyed PortableDocument block array, or a whole `{ blocks }`
   document (the shape `validate`, the CLI and the playground use), which renders
   the same as its array.
 - `className`: extra class(es) appended to the `bp-paper-surface` root.
+- `lang` and `dir`: written on the root, so a screen reader picks the doc's
+  voice and a right-to-left doc runs right. Each comes from its prop, else from
+  a `{ blocks, meta }` doc's `meta.lang` and `meta.dir`. A `lang` that is not a
+  language tag (`he`, `pt-BR`), or a `dir` other than `ltr`, `rtl` or `auto`, is
+  left out.
 - `strings`: the renderer's chrome words in your language, keyed by the English
   text. Omitted, chrome renders in English; a missing key keeps its English.
   Some keys carry `%{name}` slots that the renderer fills after lookup, so keep
