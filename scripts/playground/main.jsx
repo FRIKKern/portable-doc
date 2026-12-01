@@ -13,6 +13,7 @@ import { blocksOf, lineColumn, parseJson, rangeOfPointer } from './parse.js';
 import { encodeShare } from './share.js';
 import { appendBlock, copyText, shiftLines } from './editing.js';
 import { outputsOf } from './outputs.js';
+import { headingsOf } from './outline.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
 
@@ -32,10 +33,11 @@ function viewOf(text, previous) {
   const checks = result.ok ? [] : explain(result.errors, parsed.value);
   // Past MAX_ERRORS validate only counts the rest; the page counts them too.
   const more = result.ok ? 0 : (result.more ?? 0);
+  const outline = headingsOf(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), blocks: blocks.length, checks, more, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
   } catch (error) {
-    return { ...previous, checks, more, parseError: null, renderError: plainWords(error), stale: true };
+    return { ...previous, checks, more, outline, parseError: null, renderError: plainWords(error), stale: true };
   }
 }
 
@@ -81,9 +83,26 @@ function Checks({ view, onJump }) {
   );
 }
 
+// The doc's headings, indented by level; one click selects a heading's block in the JSON.
+// Follows the last good parse, so it stays put while the JSON is broken.
+function Outline({ headings, onJump }) {
+  if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
+  return (
+    <ul className="pg-outline">
+      {headings.map((heading, index) => (
+        <li key={`${index}:${heading.path}`} style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}>
+          <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(heading.path)}>
+            {heading.text === '' ? <em>(no text)</em> : heading.text}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function App({ examples, initial }) {
   const { text, settled, status, take, say: setStatus } = useEditorDoc(initial);
-  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0 }));
+  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
@@ -188,7 +207,7 @@ function App({ examples, initial }) {
     event.preventDefault();
     shiftLines(event.currentTarget, event.shiftKey);
   };
-  // A check's path selected in the editor and scrolled to; a path gone since selects its nearest parent.
+  // A check's or a heading's path selected in the editor and scrolled to; a path gone since selects its nearest parent.
   const jump = (path) => {
     const area = editor.current;
     const range = area ? rangeOfPointer(area.value, path) : null;
@@ -275,6 +294,10 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
             <Checks view={view} onJump={jump} />
+          </section>
+          <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
+            <h2 id="pg-outline">Outline</h2>
+            <Outline headings={view.outline ?? []} onJump={jump} />
           </section>
         </div>
         <Outputs view={view} json={text} say={setStatus} onRenderClick={openLinksElsewhere} />
