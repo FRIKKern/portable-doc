@@ -16,6 +16,7 @@ Tools:
   upgrade          move fields under old names to their current names
   find             list the blocks whose text holds some words
   section          read one heading and the blocks under it
+  stats            count a doc's blocks by type, words, links and reading time
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)

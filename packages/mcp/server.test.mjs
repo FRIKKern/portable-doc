@@ -119,9 +119,9 @@ describe('over stdio with the SDK client', () => {
     assert.equal(client.getServerVersion().version, version);
   });
 
-  test('lists ten tools, each with an input schema', async () => {
+  test('lists eleven tools, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
-    assert.deepEqual(tools.map((t) => t.name), ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find', 'section']);
+    assert.deepEqual(tools.map((t) => t.name), ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find', 'section', 'stats']);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
   });
 
@@ -537,11 +537,11 @@ describe('raw stdio: lines that are not MCP still get an answer', () => {
 describe('the bin run in a terminal', () => {
   const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { input: '', encoding: 'utf8', timeout: HANG_MS });
 
-  test('--help prints usage, the nine tools and the env vars, and exits 0', () => {
+  test('--help prints usage, the tools and the env vars, and exits 0', () => {
     const { status, stdout } = run('--help');
     assert.equal(status, 0);
     assert.match(stdout, /^Usage: portable-doc-mcp/m);
-    for (const word of ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
+    for (const word of ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find', 'section', 'stats', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
   });
 
   test('--version prints the package version and exits 0', () => {
