@@ -73,6 +73,9 @@ export async function main(argv, io) {
   const options = end === -1 ? args : args.slice(0, end);
   if (options.includes('--help') || options.includes('-h')) return io.stdout(`${command.usage}\n`), 0;
   try {
+    // -h=1 and --help=1 are help given a value, not an unknown option.
+    const help = options.find((arg) => /^(-h|--help)=/.test(arg));
+    if (help) throw new UsageError(`${help.slice(0, help.indexOf('='))} takes no value`);
     return await command.run(args, io);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;

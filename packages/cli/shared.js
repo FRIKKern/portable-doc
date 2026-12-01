@@ -56,14 +56,18 @@ export function parseArgs(flags, args) {
       files.push(arg);
       continue;
     }
-    const [flag, inline] = arg.startsWith('--') && arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, undefined];
+    // --flag=value splits at =; so does -o=value when -o is a known flag, as -o value.
+    const eq = arg.indexOf('=');
+    const [flag, inline] = eq > 0 && (arg.startsWith('--') || Object.hasOwn(flags, arg.slice(0, eq))) ? [arg.slice(0, eq), arg.slice(eq + 1)] : [arg, undefined];
     const spec = Object.hasOwn(flags, flag) ? flags[flag] : undefined;
     if (!spec) {
       // Long flags get the nearest long flag. A short flag gets none (every short flag is within
       // 2 edits of every other), except a long word given one dash, such as -json for --json.
       const long = Object.keys(flags).filter((f) => f.startsWith('--'));
       const near = flag.startsWith('--') ? closest(flag, long) : flag.length > 2 && long.includes(`-${flag}`) ? `-${flag}` : undefined;
-      throw new UsageError(`unknown option ${shown(flag)}${near === undefined ? '' : `\nDid you mean ${near}?`}`);
+      // A one-dash word with no near flag may be a word or file, such as -foo or -1: -- lets it through.
+      const hint = near !== undefined ? `\nDid you mean ${near}?` : flag.startsWith('--') ? '' : '; to give it as a word or file, put -- before it';
+      throw new UsageError(`unknown option ${shown(flag)}${hint}`);
     }
     if (!spec.endsWith('=')) {
       if (inline !== undefined) throw new UsageError(`${flag} takes no value`);
@@ -71,7 +75,8 @@ export function parseArgs(flags, args) {
       continue;
     }
     const value = inline ?? args[++i];
-    if (value === undefined || value === '' || (inline === undefined && value.startsWith('-') && value !== '-')) throw new UsageError(`${flag} needs a value`);
+    if (value === undefined || value === '') throw new UsageError(`${flag} needs a value`);
+    if (inline === undefined && value.startsWith('-') && value !== '-') throw new UsageError(`${flag} needs a value; for a value that starts with -, write ${flag}=${shown(value)}`);
     const name = spec.slice(0, -1);
     if (Object.hasOwn(opts, name)) throw new UsageError(`${flag} given twice`);
     opts[name] = value;
