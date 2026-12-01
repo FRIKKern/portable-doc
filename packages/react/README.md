@@ -61,6 +61,10 @@ except `value` (its first argument), `className`, `lang` and `dir`:
   on every `http(s)` link (inline links, link marks, action buttons, source
   refs), so an off-site link opens in a new tab. `#anchors`, relative and
   `mailto:` links stay as they are. Off by default.
+- `section`: renders only the top-level heading with that `id` and the blocks
+  under it, up to the next heading of the same or a higher level, as the MCP
+  `section` tool cuts it, so a docs site can make a page per section. No such
+  heading renders nothing. Off (the whole doc) by default.
 
 A form question without an `id` gets the control name `q-<form>-<index>`,
 counted from 0 in each render. Two `PortableDoc`s on one page, each with an
