@@ -10,7 +10,7 @@ export const synopsis = '<file or folder>';
 export const summary = 'serve a doc on 127.0.0.1 and reload it as the file changes';
 export const usage = `Usage: portable-doc preview <file or folder> [--port N] [--open]
 
-Serves the doc, rendered as render --format html does, on 127.0.0.1 and reloads the page when
+Serves the doc, rendered as render --format html --heading-ids does, on 127.0.0.1 and reloads the page when
 the file changes. A broken doc shows explain's words above the last version that rendered.
 A valid doc shows lint's problems in a For readers box above the page; a clean one shows none.
 A .md or .markdown file is imported as import does on each save, its notices shown above the page.
@@ -44,10 +44,12 @@ $ npx portable-doc preview notes.json --open
 Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 \`\`\`
 
-- The page is the doc as \`render --format html\` makes it, styled with
-  \`@portable-doc/react/paper-surface.css\`. That stylesheet is read from the
-  built package, so run \`npm run react:build\` once first, as for html. Light
-  and dark follow the system.
+- The page is the doc as \`render --format html --heading-ids\` makes it,
+  styled with \`@portable-doc/react/paper-surface.css\`. That stylesheet is read
+  from the built package, so run \`npm run react:build\` once first, as for
+  html. Light and dark follow the system. Headings carry their anchors, so a
+  link to \`#install\` jumps to that heading, and in a folder a link to
+  \`./guide.json#install\` opens that doc at it.
 - Save the file and the page reloads by itself, also when the editor saves by
   renaming a new file over the old one.
 - Render, Markdown and Text at the top of the page switch between the render
