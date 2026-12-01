@@ -733,6 +733,10 @@ its title is the doc's title and the heading's text (`Guide — Install`).
 Every block lands in exactly one part, so each part validates when the doc
 does. The `-o` folder is made when missing; a file already there stops the
 run before anything is written, unless `--force`. One line per written file.
+With `--index`, `index.json` is written too: a doc titled as the input,
+with a heading and a list whose items link each part (`./01-install.json`)
+with its heading's words, in order, so `links --check` on the folder finds
+every one; it obeys `--force` like the parts.
 Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
 a file already there, or a file that cannot be written.
 
