@@ -53,7 +53,7 @@ test('format --check --canonical fails a file whose keys are out of order, and p
   fs.writeFileSync(file, laid);
   assert.equal((await call(['format', '--check', file])).status, 0, 'laid out, so plain --check passes');
   const before = await call(['format', '--check', '--canonical', file]);
-  assert.deepEqual([before.status, before.stdout], [1, `${file}: not formatted\n`]);
+  assert.deepEqual([before.status, before.stdout], [1, `${file}: not formatted\n  line 2: has   "blocks": [, want   "title": "Guide",\n`]);
   assert.equal(fs.readFileSync(file, 'utf8'), laid, '--check changes nothing');
   const write = await call(['format', '--write', '--canonical', file]);
   assert.deepEqual([write.status, write.stdout], [0, `${file}: formatted\n`]);

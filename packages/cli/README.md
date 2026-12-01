@@ -155,6 +155,7 @@ unknown name exits 2 with the closest one.
 ```console
 $ npx portable-doc format --check content/
 content/notes.json: not formatted
+  line 1: has {"title":"Notes","blocks":[]} (no final newline), want {
 $ npx portable-doc format content/ --write
 content/notes.json: formatted
 $ npx portable-doc format --check content/
@@ -164,12 +165,13 @@ Lays a doc's JSON out one way: two-space indent, a final newline, keys in the
 order the file has them, and no byte order mark. With no flag it prints the one
 doc to stdout. `--write` rewrites each file that is not laid out that way and
 names it; `--check` names each such file and changes nothing, so a CI step
-fails on a doc someone saved by hand. A folder stands for every `.json` file
-under it, as `validate` reads it. `--write` and `--check` together are a
-usage error, and so is `--write` on stdin. Format changes only the layout,
-never a value: a file with a key repeated in one object, or a number JSON cannot
-keep exactly (such as an integer past 2^53), is refused with its line and
-column and left as it is.
+fails on a doc someone saved by hand, and shows the first line that differs, as
+the file has it and as format would write it (cut to 80 characters). A folder
+stands for every `.json` file under it, as `validate` reads it. `--write` and
+`--check` together are a usage error, and so is `--write` on stdin. Format
+changes only the layout, never a value: a file with a key repeated in one
+object, or a number JSON cannot keep exactly (such as an integer past 2^53), is
+refused with its line and column and left as it is.
 
 `--canonical` also orders keys, so a diff shows changes and not moves: each
 block's `type` and `id` come first, then its other keys in their order, nested

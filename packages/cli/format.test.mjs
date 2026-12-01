@@ -23,7 +23,7 @@ test('format --check lists unformatted files and --write fixes them', async () =
   fs.writeFileSync(fine, laid);
   const before = await call(['format', '--check', dir]);
   assert.equal(before.status, 1, before.stderr);
-  assert.equal(before.stdout, `${minified}: not formatted\n`);
+  assert.equal(before.stdout, `${minified}: not formatted\n  line 1: has ${JSON.stringify(doc).slice(0, 79)}… (no final newline), want {\n`);
   assert.equal(fs.readFileSync(minified, 'utf8'), JSON.stringify(doc), '--check changes nothing');
   const write = await call(['format', minified, '--write']);
   assert.equal(write.status, 0, write.stderr);
