@@ -36,7 +36,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
-| [`toc <file>`](#toc) | write or refresh a doc's toc block from its headings |
+| [`toc <file...>`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
@@ -631,7 +631,10 @@ and `--numbered` set the block's `depth` and `numbered` fields. The changed
 doc must validate, else its errors are listed, nothing is written and it exits
 1. Without `-o` or `--write` it prints the doc; `--write` rewrites the file,
 laid out as `format` lays it out. `--check` writes nothing and exits 1 when
-the block is missing or out of date, for CI. A doc whose repeated key or
+the block is missing or out of date, for CI. `--check` and `--write` take
+many files and folders, naming each doc out of date or rewritten and exiting
+with the worst result; a doc found in a folder with no `toc` block is left
+alone, while a file named on its own gets one. A doc whose repeated key or
 inexact number a rewrite would change is refused (exit 2), as `merge`
 refuses it.
 

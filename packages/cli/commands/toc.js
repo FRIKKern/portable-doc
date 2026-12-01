@@ -9,11 +9,12 @@ import { lossyAt } from '../json.js';
 import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { outline } from './outline.js';
+import { tocMany } from '../toc-many.js';
 
 export const order = 7.1;
-export const synopsis = '<file>';
+export const synopsis = '<file...>';
 export const summary = "write or refresh a doc's toc block from its headings";
-export const usage = `Usage: portable-doc toc <file> [--depth N] [--numbered] [-o file | --write | --check]
+export const usage = `Usage: portable-doc toc <file...> [--depth N] [--numbered] [-o file | --write | --check]
 
 Sets the items of the doc's toc block (the first block of type toc, nested ones too) to its
 headings, each { text, level, anchor }, the anchor the heading's id or the one
@@ -25,6 +26,8 @@ Without -o, --write or --check it prints the doc.
   -o, --output <file>   write the doc to this file, not stdout; never the input
   --write               rewrite the file itself, laid out as format lays it out
   --check               write nothing; exit 1 when the toc block is missing or out of date
+--check and --write take many files and folders; a doc found in a folder with no toc block
+is left alone. -o and stdout take one file.
 Exit: 0 written or up to date, 1 out of date (--check) or the changed doc does not validate,
 2 usage error, unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact
 number a rewrite would change, or a file that cannot be written.`;
@@ -83,12 +86,15 @@ export function writeToc(blocks, { depth, numbered } = {}) {
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  if (files.length !== 1) throw new UsageError('give one file ("-" for stdin)');
-  const [file] = files;
   if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
   if ([opts.write, opts.output !== undefined, opts.check].filter(Boolean).length > 1) throw new UsageError('give one of -o, --write and --check');
-  if (opts.write && file === '-') throw new UsageError('--write rewrites a file, so it needs a file, not stdin');
-  if (file === '-' && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
+  if (opts.write && files.includes('-')) throw new UsageError('--write rewrites a file, so it needs a file, not stdin');
+  if (files.includes('-') && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
+  return tocMany(files, opts, (file, fromFolder) => tocOne(file, fromFolder, opts, io));
+}
+
+/** toc on one file; a doc `fromFolder` with no toc block is left alone. Returns the exit code. */
+async function tocOne(file, fromFolder, opts, io) {
   const output = opts.write ? file : opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (!opts.write && output !== null && sameFile(file, output)) throw new UsageError('-o would overwrite the input file (--write rewrites it)');
   const raw = await read(file, io);
@@ -99,6 +105,7 @@ export async function run(args, io) {
   const lossy = lossyAt(raw.text);
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const blocks = Array.isArray(input.doc) ? input.doc : input.doc.blocks;
+  if (fromFolder && !findToc(blocks)) return 0;
   const { path, changed } = writeToc(blocks, { depth: opts.depth === undefined ? undefined : Number(opts.depth), numbered: Boolean(opts.numbered) });
   if (opts.check) {
     if (changed) return io.stderr(`${input.name}: toc out of date at ${shown(path)}; run portable-doc toc --write\n`), 1;
@@ -139,6 +146,9 @@ and \`--numbered\` set the block's \`depth\` and \`numbered\` fields. The change
 doc must validate, else its errors are listed, nothing is written and it exits
 1. Without \`-o\` or \`--write\` it prints the doc; \`--write\` rewrites the file,
 laid out as \`format\` lays it out. \`--check\` writes nothing and exits 1 when
-the block is missing or out of date, for CI. A doc whose repeated key or
+the block is missing or out of date, for CI. \`--check\` and \`--write\` take
+many files and folders, naming each doc out of date or rewritten and exiting
+with the worst result; a doc found in a folder with no \`toc\` block is left
+alone, while a file named on its own gets one. A doc whose repeated key or
 inexact number a rewrite would change is refused (exit 2), as \`merge\`
 refuses it.`;
