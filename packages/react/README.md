@@ -61,6 +61,9 @@ except `value` (its first argument), `className`, `lang` and `dir`:
   on every `http(s)` link (inline links, link marks, action buttons, source
   refs), so an off-site link opens in a new tab. `#anchors`, relative and
   `mailto:` links stay as they are. Off by default.
+- `section`: a heading's `id`; renders only that top-level heading and the
+  blocks under it, up to the next heading of the same or a higher level, as
+  `render --section` cuts it. No top-level heading with that `id` renders `''`.
 
 A form question without an `id` gets the control name `q-<form>-<index>`,
 counted from 0 in each render. Two `PortableDoc`s on one page, each with an
