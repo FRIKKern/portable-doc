@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc diff`: two docs compared block by block, as one line per block,
-// as a Markdown list or as JSON. The comparison itself is in ../diff-core.js.
+// as a Markdown list, as JSON, or as a line diff of their plain text (../diff-text.js).
+// The block comparison itself is in ../diff-core.js.
 
+import { toPlainText } from '@portable-doc/text';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { asDoc, diffDocs, withoutIds } from '../diff-core.js';
+import { MAX_LINES, lineDiff, linesOf, unified } from '../diff-text.js';
 import { jsonFailureText, parseJson } from '../json.js';
 import { UsageError, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
 import { clip, shown } from '../words.js';
@@ -11,7 +14,7 @@ import { clip, shown } from '../words.js';
 export const order = 4;
 export const synopsis = '<a> <b>';
 export const summary = 'compare two docs block by block';
-export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown | --stat] [--ignore-ids] [--color auto|always|never]
+export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown | --stat | --text] [--ignore-ids] [--color auto|always|never]
        portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>
 
 Compares two docs block by block. One line per block that differs:
@@ -20,6 +23,8 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
   --json            print the changes as JSON (never colored)
   --markdown        print the changes as a Markdown list for a review comment (never colored)
   --stat            print only the counts, as one line: "2 added, 1 moved" ("no changes" when the same)
+  --text            print a unified line diff of the two docs' plain text, as a reader sees it; prints
+                    nothing when the text is the same; each side at most 20,000 lines
   --ignore-ids      match and compare blocks without their ids (nested blocks too), for a doc whose ids
                     were regenerated; not with --stat or --git
   --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
@@ -34,11 +39,12 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--ignore-ids': 'ignoreIds', '--color': 'color=' };
+const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=' };
 
 function parse(args) {
   const { files, opts } = parseArgs(flags, args);
   opts.color ??= 'auto';
+  if (opts.text && (opts.json || opts.markdown || opts.stat || opts.git)) throw new UsageError(`--text cannot go with ${opts.json ? '--json' : opts.markdown ? '--markdown' : opts.stat ? '--stat' : '--git'}`);
   if (opts.markdown && (opts.json || opts.git)) throw new UsageError(`--markdown cannot go with ${opts.json ? '--json' : '--git'}`);
   if (opts.stat && (opts.json || opts.markdown || opts.git)) throw new UsageError(`--stat cannot go with ${opts.json ? '--json' : opts.markdown ? '--markdown' : '--git'}`);
   if (opts.ignoreIds && (opts.stat || opts.git)) throw new UsageError(`--ignore-ids cannot go with ${opts.stat ? '--stat' : '--git'}`);
@@ -128,6 +134,16 @@ function blockLine(c, st) {
   }
 }
 
+/** --text: each side's plain text, every line escaped as other doc strings are, diffed line by line. */
+function textDiff(sides, names, paint, io) {
+  const texts = sides.map(({ doc }) => linesOf(toPlainText({ ...doc.rest, blocks: doc.blocks })).map(shown));
+  const long = texts.map((t, k) => t.length > MAX_LINES && `${names[k]}: ${t.length} lines of text, more than --text compares (${MAX_LINES.toLocaleString('en')})`).filter(Boolean);
+  if (long.length) return io.stderr(long.map((l) => `${l}\n`).join('')), 2;
+  const lines = unified(lineDiff(texts[0], texts[1]), names[0], names[1], paint);
+  if (lines.length) io.stdout(`${lines.join('\n')}\n`);
+  return lines.length ? 1 : 0;
+}
+
 /** Run `portable-doc diff <args>`. Resolves to the exit code. */
 export async function run(args, io) {
   const { files, opts } = parse(args);
@@ -143,6 +159,9 @@ export async function run(args, io) {
   // Under git, a side that cannot be read is reported in the diff, and git goes on to the next file.
   if (failed.length && opts.git) return io.stdout(failed.map((f) => `${head}: ${f}\n`).join('')), 0;
   if (failed.length) return io.stderr(failed.map((f) => `${f}\n`).join('')), 2;
+  const color = !opts.markdown && (opts.color === 'always' || (opts.color === 'auto' && io.stdoutIsTTY && !process.env.NO_COLOR));
+  const paint = (op, text) => (color ? `\u001b[${SGR[op]}m${text}\u001b[0m` : text);
+  if (opts.text) return textDiff(sides, names, paint, io);
   const [a, b] = sides.map((side) => (opts.ignoreIds ? withoutIds(side.doc) : side.doc));
   const result = diffDocs(a, b);
   const ok = result.equal ? 0 : 1;
@@ -153,8 +172,6 @@ export async function run(args, io) {
     return io.stdout(`${parts.join(', ') || 'no changes'}\n`), ok;
   }
   if (opts.json) return io.stdout(jsonText({ equal: result.equal, from: names[0], to: names[1], summary: result.summary, changes: result.changes })), opts.git ? 0 : ok;
-  const color = !opts.markdown && (opts.color === 'always' || (opts.color === 'auto' && io.stdoutIsTTY && !process.env.NO_COLOR));
-  const paint = (op, text) => (color ? `\u001b[${SGR[op]}m${text}\u001b[0m` : text);
   if (result.equal) {
     if (opts.git) io.stdout(`${head}: the same blocks; only the JSON layout differs\n`);
     return 0;
@@ -205,6 +222,15 @@ with \`added\`, \`removed\`, \`moved\` or \`changed\` in bold. Every ASCII
 punctuation mark from a doc or a file name is escaped with a backslash, so doc
 text cannot open a link, a mark or a mention. It is never colored, exits as the
 text does, and cannot go with \`--json\` or \`--git\` (exit 2).
+
+\`--text\` compares what a reader sees: each doc's plain text, as
+\`render --format text\` prints it, line by line, printed as a unified diff
+(\`--- a.json\`, \`+++ b.json\`, then \`@@\` hunks with three lines of context
+and \`-\` and \`+\` lines), with no block paths or field names. It prints
+nothing and exits 0 when the text is the same, exits 1 when it differs, is
+colored as \`--color\` says, and cannot go with \`--json\`, \`--markdown\`,
+\`--stat\` or \`--git\` (exit 2). A side whose text is longer than 20,000
+lines is refused (exit 2).
 
 \`--stat\` prints only how much changed, as one line of the non-zero counts:
 \`2 added, 1 removed, 1 moved, 3 changed\`, ending \`doc keys changed\` when the
