@@ -1172,7 +1172,10 @@ runs just those rules, so a team can turn on one rule at a time; it takes
 the same names, and cannot go with `--ignore`. `--json` prints a list of
 `{ rule, path, message }`; give a folder, or more than one file, and
 `--json` prints a list of `{ file, problems }`. Exit 1 when any doc has a
-problem, 0 when none; an unreadable file or bad JSON exits 2.
+problem, 0 when none; an unreadable file, bad JSON or a file that is not a
+doc (no blocks array, such as a `package.json` in the folder) exits 2, and
+with `--json` a file that failed is a row `{ file, error: { kind, message } }`,
+one file too.
 
 `--fix` first repairs what needs no words from a person: a heading that
 jumps becomes the level after the one before it (h2 then h4 gives h3), and
