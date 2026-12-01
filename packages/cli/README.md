@@ -781,11 +781,13 @@ are left out, a link keeps its words and a list its items' words.
 `--words N` (1 to 500) and `--chars N` (20 to 1000) set the length; the
 characters count `…` and are graphemes, so the cut falls after a whole word
 and never inside an emoji. Given both, the shorter cut wins; `--chars` alone
-drops the 40-word default. `--section install` excerpts only the blocks
-under the top-level heading with that id or anchor. Give a folder, or more
+drops the 40-word default. `--section install` (or `#install`) excerpts
+only the blocks under the top-level heading with that id or anchor; a name
+the doc has not exits 2, naming the closest section and every one. Give a folder, or more
 than one file, and each doc gets a `file: excerpt` line; `--json` prints a
 list of `{ file, excerpt }`. A doc with no words prints an empty excerpt and
-exits 0; a length out of range exits 2, as does an unreadable file or bad JSON.
+exits 0; a length out of range exits 2, as does an unreadable file, bad JSON
+or a file that is not a doc.
 
 ## Get
 
