@@ -46,5 +46,5 @@ test('get with an unknown id or path exits 1 naming the nearest; usage errors ex
   assert.equal(at.status, 1);
   assert.match(at.stderr, /^<stdin>: no block at \/blocks\/9\nDid you mean \/blocks\/[0-2]\?\n$/);
   assert.equal((await call(['get', '-'], d)).status, 2);
-  assert.equal((await call(['get', '-', 'setup', '--format', 'html'], d)).status, 2);
+  assert.equal((await call(['get', '-', 'setup', '--format', 'pdf'], d)).status, 2);
 });
