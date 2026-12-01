@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { tidyJson } from './parse.js';
 import { docFromMarkdown } from './outputs.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
-import { pageStorage, readDraft, replaced, saveDraft, saveReplaced } from './draft.js';
+import { draftAge, pageStorage, readDraft, readDraftAt, replaced, saveDraft, saveReplaced } from './draft.js';
 
 const MB = MAX_DOC_BYTES / 1_000_000;
 const pretty = (value) => JSON.stringify(value, null, 2);
@@ -143,9 +143,9 @@ const EXAMPLE = '#example=';
  * What the page opens on: the example named by `#example=<id>` in `hash` (as a docs-site
  * block page links to), else the doc in a share link, else the draft saved in `storage`,
  * else the first example. { text, exampleId, status, broken, draft }: `broken` when the link
- * could not be opened, `draft` when the text is the saved draft.
+ * could not be opened, `draft` when the text is the saved draft (its status says when it last changed, from `now`).
  */
-export async function opening(examples, hash, storage = pageStorage()) {
+export async function opening(examples, hash, storage = pageStorage(), now = Date.now()) {
   const first = examples[0];
   const start = enter('example', first, '');
   if (hash.startsWith(EXAMPLE)) {
@@ -165,6 +165,7 @@ export async function opening(examples, hash, storage = pageStorage()) {
   if (shared.entered) return { text: shared.text, exampleId: '', status: shared.status };
   if (shared.error) return { text: start.text, exampleId: first.id, status: `${shared.error}. Showing ${first.label} instead.`, broken: true };
   const draft = readDraft(storage);
-  if (draft !== null) return { text: draft, exampleId: '', status: 'Restored your draft.', draft: true };
-  return { text: start.text, exampleId: first.id };
+  if (draft === null) return { text: start.text, exampleId: first.id };
+  const at = readDraftAt(storage);
+  return { text: draft, exampleId: '', status: at === null ? 'Restored your draft.' : `Restored your draft from ${draftAge(at, now)}.`, draft: true };
 }
