@@ -1496,6 +1496,30 @@ Install it once per shell:
 Any other shell is a usage error and exits 2.
 <!-- commands:end -->
 
+## A config file
+
+A team's lint choices and the folders to leave out can live in one
+`portable-doc.json`, so they need not be typed on every run:
+
+```json
+{
+  "lint": { "ignore": ["bare-url"], "maxWords": 250 },
+  "exclude": ["drafts/**", "fixtures/**"]
+}
+```
+
+The nearest `portable-doc.json` counts, from the working folder up to the git
+root (outside git, up to the file system's root). `lint` and `check` take its
+lint choices; its `exclude` holds for every command that walks a folder.
+`lint.ignore` and `lint.only` take rule names, as `--ignore` and `--only` do,
+one or the other; `lint.maxWords` is `--max-words`. `exclude` takes globs, from
+the file's folder (`**` any folders, `*` and `?` within a name); a file is left
+out of every folder walk when a glob matches its path or a folder on it. A file
+named on the command line is still read. A flag wins over the file: `--ignore`
+or `--only` replaces both rule lists, `--max-words` the number, and
+`--no-config` on `lint`, `check` or `validate` leaves the file out. The file is checked strictly: bad JSON, an
+unknown key or rule, or a wrong value exits 2 with the file and the key named.
+
 ## In a pre-commit hook or CI
 
 ```sh

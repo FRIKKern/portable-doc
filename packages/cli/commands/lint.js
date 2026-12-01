@@ -4,6 +4,7 @@
 // links whose words are their address, long paragraphs and alt text that is a file name.
 
 import { isFolder, jsonFiles } from '../check.js';
+import { readConfig, withLint } from '../config.js';
 import { MAX_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
 import { UsageError, isRenderable, jsonText, load, parseArgs } from '../shared.js';
@@ -14,7 +15,7 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--fix [-o file | --write]]
+export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--fix [-o file | --write]] [--no-config]
 
 Each authoring problem the schema accepts, nested blocks too: a heading level that
 skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
@@ -31,12 +32,13 @@ A folder stands for every .json file under it.
              paragraphs, naming each fix on stderr; print the fixed doc (problems go to stderr)
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
+  --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
 Then the fixed doc is linted, so the exit says what is left.
 Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON or a file
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=' };
+const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -70,9 +72,11 @@ const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.messa
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
-  const ignore = opts.only !== undefined ? only(opts.only) : ignored(opts.ignore);
-  const max = maxWords(opts.maxWords);
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
+  const config = opts.noConfig ? null : readConfig();
+  const o = withLint(opts, config);
+  const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
+  const max = maxWords(o.maxWords);
+  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f, config) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
