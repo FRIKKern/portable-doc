@@ -37,6 +37,30 @@ for (const [name, write] of [['toMarkdown', toMarkdown], ['toPlainText', toPlain
   });
 }
 
+const FIELD = 'https://img.example/owl.png';
+const fieldDoc = [
+  { type: 'paragraph', content: [{ type: 'text', value: 'Before the field.' }] },
+  { type: 'field-image', label: 'Owl photo', value: FIELD },
+];
+
+for (const [name, write] of [['toMarkdown', toMarkdown], ['toPlainText', toPlainText]]) {
+  test(`${name}: images 'none' writes no address for a field-image block`, () => {
+    const out = write(fieldDoc, { images: 'none' });
+    assert.ok(out.includes('Before the field.'), out);
+    for (const s of [FIELD, '](']) assert.ok(!out.includes(s), s);
+  });
+
+  test(`${name}: images 'alt' writes a field-image block's label alone`, () => {
+    const out = write(fieldDoc, { images: 'alt' });
+    assert.ok(out.includes('Owl photo'), out);
+    for (const s of [FIELD, '](', 'Owl photo:']) assert.ok(!out.includes(s), s);
+  });
+
+  test(`${name}: images 'inline' keeps a field-image block's address`, () => {
+    assert.ok(write(fieldDoc).includes(FIELD));
+  });
+}
+
 test("round-trip mode refuses images but 'inline'", () => {
   assert.throws(() => toMarkdown(doc, { mode: 'round-trip', images: 'alt' }), TypeError);
   assert.throws(() => toMarkdown(doc, { mode: 'round-trip', images: 'none' }), TypeError);
