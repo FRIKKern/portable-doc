@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, jsonText, load, moreLine } from './shared.js';
+import { summary, summaryLines } from './check-summary.js';
 import { explainError, refusedWhen, shown } from './words.js';
 
 export const isFolder = (file) => {
@@ -52,6 +53,7 @@ export function githubError(props, message) {
 /**
  * Check each file (stdin when none) and print the results. `command` is 'validate' or 'explain'.
  * `loaded`, when given, is the inputs already loaded ({ name, doc } or { name, failure }), and `files` is not read.
+ * With `opts.summary` the doc counts and the errors per code follow the results.
  */
 export async function check(command, files, opts, io, loaded) {
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
@@ -70,13 +72,14 @@ export async function check(command, files, opts, io, loaded) {
     results.push({ file: input.name, ok: result.ok, errors, more: result.more ?? 0, doc: input.doc });
   }
   const code = results.some((r) => r.failure) ? 2 : results.every((r) => r.ok) ? 0 : 1;
+  const sum = opts.summary ? summary(results) : undefined;
   if (opts.json) {
     const files = results.map(({ file, ok, failure, errors, more, doc }) => {
       if (failure) return { file, ok, error: failure };
       const list = command === 'explain' ? errors.map((e) => ({ ...e, explanation: explainError(e, doc, String).join(' '), refusedWhen: refusedWhen(e.code) })) : errors;
       return more ? { file, ok, errors: list, more } : { file, ok, errors: list };
     });
-    io.stdout(jsonText({ ok: code === 0, files }));
+    io.stdout(jsonText(sum ? { ok: code === 0, files, summary: sum } : { ok: code === 0, files }));
     return code;
   }
   if (opts.github) {
@@ -89,6 +92,7 @@ export async function check(command, files, opts, io, loaded) {
         io.stdout(lines.map((l) => `${l}\n`).join(''));
       }
     }
+    if (sum) io.stdout(`::notice title=summary::${ghData(summaryLines(sum).join('; '))}\n`);
     return code;
   }
   for (const r of results) {
@@ -101,5 +105,6 @@ export async function check(command, files, opts, io, loaded) {
       io.stdout(`${r.file}: ${n} ${n === 1 ? 'error' : 'errors'}\n\n${body}\n\n${moreLine(r.file, r.more)}`);
     }
   }
+  if (sum) io.stdout(summaryLines(sum).map((l) => `${l}\n`).join(''));
   return code;
 }
