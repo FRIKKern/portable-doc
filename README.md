@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 9 changes · portable-doc links lists every link in a doc with its words and block path ([#194](https://github.com/FRIKKern/portable-doc/pull/194))
+- **Today** · 10 changes · import notes/ -o docs/ converts every Markdown note under a folder to a doc at the same relative path ([#196](https://github.com/FRIKKern/portable-doc/pull/196))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
