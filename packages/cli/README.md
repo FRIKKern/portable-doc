@@ -1019,7 +1019,10 @@ path>` and the run exits 1; when a heading anchor, block id or file in the
 target's folder is within two edits of it, the line ends in `; did you mean
 <address>?`, as most dead links are a typo or a renamed heading. URLs, `/`
 paths, `mailto:`, `tel:` and `data:` are skipped and counted on the summary
-line. A doc on stdin has no folder, so relative links there are a usage error.
+line. For a site that links from its root, `--check --root docs` looks up each
+`/` path (`/guide/setup.json#install`, `/img/map.png`) from that folder with the
+same rules; `//` host addresses stay skipped. A doc on stdin has no folder, so
+relative links there are a usage error.
 `--check --json` prints `{ missing: [{ file, href, path, near }], checked, skipped }`
 instead, `near` the did-you-mean address or `null`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds `errors: [{ file,
