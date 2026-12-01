@@ -35,6 +35,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
+| [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
 
 ## Validate
 
@@ -547,6 +548,31 @@ folder stands for every `.json` file under it, as `validate` reads it.
 They take no `-o` or `--json`, cannot be used together, and `--write`
 needs files, not stdin. `--write` leaves a file with a key repeated in one
 object, or a number JSON cannot keep exactly, as it is and exits 2.
+
+## Ids
+
+```console
+$ npx portable-doc ids --check notes.json
+notes.json: /blocks/0: no id
+notes.json: /blocks/2: no id
+$ npx portable-doc ids notes.json -o notes-ids.json
+notes.json: /blocks/0: id setup
+notes.json: /blocks/2: id list-1
+```
+
+Writes the doc with an id on every block that has none, nested blocks too (in
+a section, a callout's body, a tab), so tools and links can address a block by
+its id and not by its place. A heading gets a slug of its text (letters and
+digits lowercased, every other run one dash), any other block its type and a
+number (`list-1`, `paragraph-2`), with `-2`, `-3` or the next number
+when the id is taken. Each id is unique in the doc, and ids already set are
+kept as they are. stderr lists each id it added. `-o` never replaces the
+input file. A doc imported from Markdown has no ids; this gives it some.
+
+`--check` names each block with no id and changes nothing, exiting 1, so a
+CI step fails on a doc whose blocks cannot be addressed. A folder stands for
+every `.json` file under it, as `validate` reads it. Exit 2 for bad JSON, a
+file that is not a doc, or an output that cannot be written.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI
