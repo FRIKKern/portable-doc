@@ -24,8 +24,8 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('links is listed after section, local, read-only and idempotent, and takes doc', () => {
-  assert.equal(TOOLS[TOOLS.findIndex((t) => t.name === 'section') + 1]?.name, 'links');
+test('links is listed after get, local, read-only and idempotent, and takes doc', () => {
+  assert.equal(TOOLS[TOOLS.findIndex((t) => t.name === 'get') + 1]?.name, 'links');
   const tool = TOOLS.find((t) => t.name === 'links');
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
   assert.deepEqual(tool.inputSchema.required, ['doc']);
