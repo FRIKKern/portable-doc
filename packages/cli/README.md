@@ -736,14 +736,16 @@ break is quoted as RFC 4180 says. It cannot go with `--json` or
 
 ```console
 $ npx portable-doc find "fuel dock" docs
-docs/harbour.json  /blocks/3/slots/body/0  paragraph  The fuel dock opens at six.
+docs/harbour.json  /blocks/3/slots/body/0  paragraph  The fuel dock opens at six.  (under Hours)
 docs/visits.json  /blocks/1  paragraph  …after the long swim, call the fuel dock on channel 9.
 ```
 
 Where a sentence lives in a folder of docs: each block, nested ones too (in a
 section, a callout's body, a tab), whose plain text holds the words. Case does
 not count, and runs of spaces and line breaks count as one space. Each line is
-the file, the block path, the type and the text around the words. When a block
+the file, the block path, the type and the text around the words, then
+`(under Hours)`: the nearest heading before the block, so you know which
+section to open; a block before any heading has none. When a block
 and a block inside it both hold the words, only the inner one is listed. Give a
 folder and every `.json` file under it is read. `--type image` lists only
 blocks of that type, and the words become optional: `find --type image docs`
@@ -756,7 +758,8 @@ A pattern that does not compile, or that can match empty text, exits 2.
 its count of blocks, such as `2 blocks`, in file-name order, so
 `find --files TODO docs | cut -f1` lists the docs to open; it works with
 `--type` and `--regex` too.
-`--json` prints a list of `{ file, path, type, snippet }`, or of
+`--json` prints a list of `{ file, path, type, snippet, under }`, `under`
+the heading's text or `null`, or of
 `{ file, blocks }` with `--files`. Exit 0 when a
 block holds the words, 1 when none does, 2 for an unreadable file or bad JSON.
 
