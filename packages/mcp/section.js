@@ -46,9 +46,10 @@ function place(blocks, pointer) {
 
 /**
  * The section `id` heads: that heading and each block after it in its own list up to the next heading of the same or a
- * higher level (h1..h6 count by their name), as { ok: true, value: { blocks, from, to, next, parent, words, minutes } }, from and to as
+ * higher level (h1..h6 count by their name), as { ok: true, value: { blocks, from, to, next, parent, words, minutes, headings } }, from and to as
  * slice takes them in that list, parent the list's pointer (/blocks at the top, /blocks/2/blocks in a section), next the
- * id of the heading at `to` (its pointer when it has no id of its own) or null at the end of the list; words and minutes as stats counts them.
+ * id of the heading at `to` (its pointer when it has no id of its own) or null at the end of the list; words and minutes as stats counts them;
+ * headings each heading inside it after the first, nested ones too, as outline lists them ({ level, text, path, id }), paths into the doc.
  * { ok: false, type } when `id` names no block in a list (type undefined) or a block that is not a heading.
  */
 export function section(blocks, id) {
@@ -63,6 +64,10 @@ export function section(blocks, id) {
   const own = to < list.length ? list[to].id : undefined;
   const ownAt = typeof own === 'string' && own !== '' ? place(blocks, pointerOf(blocks, own)) : null;
   const next = to === list.length ? null : ownAt && ownAt.list === list && ownAt.from === to ? own : `${parent}/${to}`;
-  const words = wordCount(toPlainText(list.slice(from, to)));
-  return { ok: true, value: { blocks: list.slice(from, to), from, to, next, parent, words, minutes: minutes(words) } };
+  const cut = list.slice(from, to);
+  const words = wordCount(toPlainText(cut));
+  const headings = outline(cut)
+    .filter((h) => h.path !== '/blocks/0')
+    .map((h) => ({ ...h, path: h.path.replace(/^\/blocks\/(\d+)/, (_, i) => `${parent}/${Number(i) + from}`) }));
+  return { ok: true, value: { blocks: cut, from, to, next, parent, words, minutes: minutes(words), headings } };
 }
