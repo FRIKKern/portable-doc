@@ -9,7 +9,7 @@ import { fieldBlocks } from '../../packages/react/src/field-blocks.ts';
 import { embedBlocks } from '../../packages/react/src/embed.ts';
 import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
-import { blocksOf, lineColumn, parseJson, rangeOfPointer } from './parse.js';
+import { blocksOf, lineColumn, offsetOf, parseJson, rangeOfPointer } from './parse.js';
 import { isExampleHash, shareHashOf } from './share.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
@@ -51,12 +51,13 @@ function dropHash() {
   }
 }
 
-function Checks({ view, onJump }) {
+function Checks({ view, onJump, onJumpTo }) {
   if (view.parseError) {
     const { line, column, message } = view.parseError;
     return (
       <div className="pg-banner pg-bad" data-state="json-error">
         <strong>Not valid JSON.</strong> {line ? `Line ${line}, column ${column}: ` : ''}{message}. The render shows the last good JSON.
+        {line ? <> <button type="button" className="pg-show" title="Put the caret there in the JSON" onClick={() => onJumpTo(line, column)}>Show me</button></> : null}
       </div>
     );
   }
@@ -220,15 +221,26 @@ function App({ examples, initial }) {
     event.preventDefault();
     shiftLines(event.currentTarget, event.shiftKey);
   };
+  // Puts the editor's selection at start..end and scrolls its line into view.
+  const selectIn = (area, start, end) => {
+    area.focus();
+    area.setSelectionRange(start, end);
+    const lineHeight = parseFloat(getComputedStyle(area).lineHeight);
+    if (lineHeight > 0) area.scrollTop = Math.max(0, (lineColumn(area.value, start).line - 1) * lineHeight - area.clientHeight / 3);
+  };
   // A check's or a heading's path selected in the editor and scrolled to; a path gone since selects its nearest parent.
   const jump = (path) => {
     const area = editor.current;
     const range = area ? rangeOfPointer(area.value, path) : null;
-    if (!range) return;
-    area.focus();
-    area.setSelectionRange(range.start, range.end);
-    const lineHeight = parseFloat(getComputedStyle(area).lineHeight);
-    if (lineHeight > 0) area.scrollTop = Math.max(0, (lineColumn(area.value, range.start).line - 1) * lineHeight - area.clientHeight / 3);
+    if (range) selectIn(area, range.start, range.end);
+  };
+  // The parse error's line and column, counted as parseJson does: after a leading byte order mark.
+  const jumpTo = (line, column) => {
+    const area = editor.current;
+    if (!area) return;
+    const bom = area.value.startsWith('\uFEFF') ? 1 : 0;
+    const at = bom + offsetOf(area.value.slice(bom), line, column);
+    selectIn(area, at, at);
   };
   // Links in the render open in a new tab, a `#doc=` link too, so a doc cannot swap
   // out the editor. Only plain in-page anchors stay here.
@@ -317,7 +329,7 @@ function App({ examples, initial }) {
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
-            <Checks view={view} onJump={jump} />
+            <Checks view={view} onJump={jump} onJumpTo={jumpTo} />
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
