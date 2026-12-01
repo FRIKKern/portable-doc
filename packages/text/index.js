@@ -22,8 +22,8 @@ export const FENCE_TYPES = Object.freeze([...FENCE_TYPE_SET].sort());
 // level, stays small. `width` is plain text's line length in terminal cells for prose
 // (0: no wrapping); `narrow(n)` is the context for blocks indented n cells.
 function makeCtx(md, options, depth, state, width = 0) {
-  // Reference links: each address its number, the first time it is linked (state.refs).
-  const ref = md && state.refs ? (url) => state.refs.get(url) ?? state.refs.set(url, state.refs.size + 1).get(url) : null;
+  // Reference links (Markdown) and link notes (plain text): each address its number, the first time it is linked (state.refs).
+  const ref = state.refs ? (url) => state.refs.get(url) ?? state.refs.set(url, state.refs.size + 1).get(url) : null;
   const ctx = {
     md,
     options,
@@ -48,7 +48,8 @@ function makeCtx(md, options, depth, state, width = 0) {
       if (md) return `[${label || escInline(url)}]${ref ? `[${ref(url)}]` : `(${mdUrl(url)})`}`;
       if (label === '' || label === url) return url;
       // As inline links: a mailto or tel address equal to the label is not repeated.
-      return url.startsWith('#') || label === url.replace(/^(mailto|tel):/i, '') ? label : `${label} (${url})`;
+      if (url.startsWith('#') || label === url.replace(/^(mailto|tel):/i, '')) return label;
+      return ref ? `${label} [${ref(url)}]` : `${label} (${url})`;
     },
   };
   return ctx;
@@ -121,11 +122,19 @@ function headingOffsetOf(options) {
   return n;
 }
 
-/** Markdown's `links` option: absent or 'inline' (false), or 'reference' (true). */
+/** Markdown's `links` option: absent or 'inline' (false), or 'reference' (true); plain text's 'notes' is ignored. */
 function referenceLinksOf(options) {
   const v = isMap(options) ? options.links : undefined;
-  if (v === undefined || v === 'inline') return false;
+  if (v === undefined || v === 'inline' || v === 'notes') return false;
   if (v !== 'reference') throw new TypeError("toMarkdown: links must be 'inline' or 'reference'");
+  return true;
+}
+
+/** Plain text's `links` option: absent or 'inline' (false), or 'notes' (true); Markdown's 'reference' is ignored. */
+function linkNotesOf(options) {
+  const v = isMap(options) ? options.links : undefined;
+  if (v === undefined || v === 'inline' || v === 'reference') return false;
+  if (v !== 'notes') throw new TypeError("toPlainText: links must be 'inline' or 'notes'");
   return true;
 }
 
@@ -134,8 +143,9 @@ function render(doc, md, options, width = 0, references = false) {
   const state = { open: [], expanded: 0, refs: references ? new Map() : null };
   const out = renderBlocks(blocks, makeCtx(md, isMap(options) ? options : {}, 0, state, width));
   if (out === '') return '';
-  // Reference links: each address's definition, in number order, under the text.
-  const defs = state.refs?.size ? `\n\n${[...state.refs].map(([url, n]) => `[${n}]: ${mdUrl(url)}`).join('\n')}` : '';
+  // Each numbered address under the text, in number order: a Markdown definition or a plain note.
+  const note = ([url, n]) => (md ? `[${n}]: ${mdUrl(url)}` : `[${n}] ${url}`);
+  const defs = state.refs?.size ? `\n\n${[...state.refs].map(note).join('\n')}` : '';
   return `${out}${defs}\n`;
 }
 
@@ -168,5 +178,8 @@ export const toMarkdown = (doc, options) => {
 };
 
 /** The document as readable plain text: no markup, links as "text (url)". With `{ width }`,
- * paragraphs, list items, quotes and callouts wrap at that many terminal cells. */
-export const toPlainText = (doc, options) => render(doc, false, options, widthOf(options));
+ * paragraphs, list items, quotes and callouts wrap at that many terminal cells. With
+ * `{ links: 'notes' }` each link is written "text [n]", and "[n] address" under the text, one
+ * number per address, as plain-text email does; 'inline' is the default, Markdown's 'reference'
+ * is ignored, and any other value is a TypeError. */
+export const toPlainText = (doc, options) => render(doc, false, options, widthOf(options), linkNotesOf(options));
