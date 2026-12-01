@@ -25,6 +25,14 @@ test('examplesBody gives one card per entry with its about line, its command and
   assert.ok(cards[1][2].includes('<a href="https://github.com/FRIKKern/portable-doc/tree/main/examples/beta">'));
 });
 
+test('the page says to run each example from a clone of the repo, not to copy its folder out', () => {
+  const html = examplesBody([{ name: 'alpha', about: 'A.', command: 'npm start' }, { name: 'bare', about: 'B.', command: '' }]);
+  const lede = html.match(/<p class="lede">([^]*?)<\/p>/)[1];
+  assert.doesNotMatch(lede, /copy/i);
+  assert.match(lede, /git clone https:\/\/github\.com\/FRIKKern\/portable-doc &amp;&amp; cd portable-doc &amp;&amp; npm ci/);
+  for (const [, name, card] of cardsOf(html)) assert.match(card, /From a clone of the repo, after <code>npm ci<\/code> at its root/, `${name}: no clone line`);
+});
+
 test('a README paragraph or command holding HTML is escaped', () => {
   const html = examplesBody([{ name: 'x', about: 'a <b>bold</b> & "loud" `<i>` one', command: 'npm run <s>' }]);
   assert.ok(!html.includes('<b>') && !html.includes('<i>') && !html.includes('<s>'));
@@ -56,6 +64,7 @@ test('writeExamples writes one card per examples/ folder, each linking its folde
   for (const [, name, card] of cards) {
     assert.ok(card.includes(`href="https://github.com/FRIKKern/portable-doc/tree/main/examples/${name}"`), `${name}: no GitHub link`);
     assert.match(card, /<p>(?!<a href="https:)/, `${name}: no README paragraph or description`);
+    assert.match(card, /From a clone of the repo/, `${name}: does not say to run it from a clone`);
   }
 });
 
