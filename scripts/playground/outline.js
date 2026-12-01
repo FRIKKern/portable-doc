@@ -54,12 +54,12 @@ function levelOf(b) {
   return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
 }
 
-/** Every heading in `doc` (a blocks array or { blocks }), in document order: [{ level, text, path }]. */
+/** Every heading in `doc` (a blocks array or { blocks }), in document order: [{ level, text, path, id }]. */
 export function headingsOf(doc) {
   const out = [];
   const block = (b, path, depth) => {
     if (!isMap(b) || typeof b.type !== 'string' || depth >= DEEPEST) return;
-    if (isHeading(b)) out.push({ level: levelOf(b), text: toPlainText([b]).trim(), path });
+    if (isHeading(b)) out.push({ level: levelOf(b), text: toPlainText([b]).trim(), path, id: typeof b.id === 'string' && b.id !== '' ? b.id : null });
     const def = DEFINITIONS.get(b.type);
     if (def) for (const [k, v] of Object.entries(b)) value(v, step(open([def]), k), `${path}/${at(k)}`, depth);
   };

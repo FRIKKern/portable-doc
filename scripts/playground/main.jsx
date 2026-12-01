@@ -15,6 +15,7 @@ import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
+import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
 import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
@@ -115,19 +116,31 @@ function Size({ view }) {
 }
 
 // The doc's headings, indented by level; one click selects a heading's block in the JSON.
-// Follows the last good parse, so it stays put while the JSON is broken.
+// Follows the last good parse, so it stays put while the JSON is broken. Copy contents copies
+// them as a linked Markdown list, as `portable-doc outline --markdown` prints it.
 function Outline({ headings, onJump }) {
+  const [copied, setCopied] = useState('');
   if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
+  const copy = async () => {
+    const n = headings.length;
+    setCopied((await copyText(contentsOf(headings))) ? `Copied ${n} heading${n === 1 ? '' : 's'}` : 'The browser refused to copy.');
+  };
   return (
-    <ul className="pg-outline">
-      {headings.map((heading, index) => (
-        <li key={`${index}:${heading.path}`} style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}>
-          <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(heading.path)}>
-            {heading.text === '' ? <em>(no text)</em> : heading.text}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <p className="pg-hint">
+        <button type="button" title="Copy a Markdown list linking each heading's anchor" onClick={copy}>Copy contents</button>{' '}
+        <span role="status" data-state="contents-copied">{copied}</span>
+      </p>
+      <ul className="pg-outline">
+        {headings.map((heading, index) => (
+          <li key={`${index}:${heading.path}`} style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}>
+            <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(heading.path)}>
+              {heading.text === '' ? <em>(no text)</em> : heading.text}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
