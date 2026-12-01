@@ -189,11 +189,15 @@ const KEY = /^[A-Za-z_][\w-]*$/;
 const PLAIN_VALUE = /^[A-Za-z][\w ,.()/-]*$/;
 const NOT_STRING = /^(?:null|true|false|yes|no|on|off)$/i;
 const frontValue = (v) => (PLAIN_VALUE.test(v) && /\S$/.test(v) && !NOT_STRING.test(v) ? v : `'${v.replaceAll("'", "''")}'`);
+// A list of strings is written as a flow list, [a, b]; an item with a comma is quoted.
+const listValue = (vs) => `[${vs.map((v) => (v.includes(',') ? `'${v.replaceAll("'", "''")}'` : frontValue(v))).join(', ')}]`;
+const listOk = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && !/[\r\n]/.test(s));
 const pointer = (k) => k.replaceAll('~', '~0').replaceAll('/', '~1');
 
 /**
  * A doc's title and meta as front matter, { text, lost }: `text` is '' when there is nothing to
- * write. A title or meta value that is not a string, holds a line break, or whose key import
+ * write; a meta list of strings is written as [a, b]. A title or meta value that is not a string
+ * (or such a list), holds a line break, or whose key import
  * cannot read back (a meta `title`, a key that is not a name) is left out and listed in `lost`
  * as { path, id: null, type: null, reason: 'front_matter' }.
  */
@@ -203,6 +207,7 @@ export function frontMatterOf(doc) {
   if (!isMap(doc)) return { text: '', lost };
   const add = (key, value, path) => {
     if (typeof value === 'string' && !/[\r\n]/.test(value) && KEY.test(key)) lines.push(`${key}: ${frontValue(value)}`);
+    else if (path.startsWith('/meta/') && listOk(value) && KEY.test(key)) lines.push(`${key}: ${listValue(value)}`);
     else lost.push({ path, id: null, type: null, reason: 'front_matter' });
   };
   if (Object.hasOwn(doc, 'title')) add('title', doc.title, '/title');
