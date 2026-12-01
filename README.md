@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 33 changes · import_markdown and the playground Markdown box keep a note's front matter as the doc's title and meta ([#232](https://github.com/FRIKKern/portable-doc/pull/232))
+- **Today** · 34 changes · Preview a Markdown file: it imports on each save and shows the import notices ([#233](https://github.com/FRIKKern/portable-doc/pull/233))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
