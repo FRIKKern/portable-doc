@@ -3,6 +3,7 @@
 // cap. playground.test.mjs drives each door of the real page with one byte over the cap and
 // one byte under.
 import { useEffect, useRef, useState } from 'react';
+import { closestExample } from './near.js';
 import { tidyJson } from './parse.js';
 import { docFromMarkdown } from './outputs.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
@@ -142,8 +143,8 @@ const EXAMPLE = '#example=';
 /**
  * What the page opens on: the example named by `#example=<id>` in `hash` (as a docs-site
  * block page links to), else the doc in a share link, else the draft saved in `storage`,
- * else the first example. { text, exampleId, status, broken, draft }: `broken` when the link
- * could not be opened, `draft` when the text is the saved draft (its status says when it last changed, from `now`).
+ * else the first example; an unknown id opens the closest example instead (near.js), saying so.
+ * { text, exampleId, status, broken, draft }: `broken` when the link could not be opened as it is, `draft` when the text is the saved draft (its status says when it last changed, from `now`).
  */
 export async function opening(examples, hash, storage = pageStorage(), now = Date.now()) {
   const first = examples[0];
@@ -159,6 +160,9 @@ export async function opening(examples, hash, storage = pageStorage(), now = Dat
     const picked = named ? enter('example', named, start.text) : null;
     if (picked?.entered) return { text: picked.text, exampleId: named.id, status: picked.status };
     const why = picked ? picked.error : `There is no example called "${id.slice(0, 60)}"`;
+    const near = named ? null : closestExample(examples, id);
+    const guessed = near ? enter('example', near, start.text) : null;
+    if (guessed?.entered) return { text: guessed.text, exampleId: near.id, status: `${why}; did you mean ${near.group}: ${near.label}?`, broken: true };
     return { text: start.text, exampleId: first.id, status: `${why}. Showing ${first.label} instead.`, broken: true };
   }
   const shared = await enter('link', hash, start.text);

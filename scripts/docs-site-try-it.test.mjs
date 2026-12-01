@@ -28,7 +28,7 @@ test('a block page links into the playground opened on its example, and the buil
   }
 });
 
-test("#example=<id> opens that example with the menu on it; an unknown id opens the starter and says so", async () => {
+test("#example=<id> opens that example with the menu on it; an unknown id with nothing close opens the starter and says so", async () => {
   const examples = playgroundExamples();
   const callout = examples.find((example) => example.id === 'block-callout');
   const opened = await opening(examples, '#example=block-callout');
@@ -37,11 +37,13 @@ test("#example=<id> opens that example with the menu on it; an unknown id opens 
   assert.equal(opened.status, 'Loaded callout.');
   assert.equal(opened.broken, undefined);
 
-  const unknown = await opening(examples, '#example=block-nope');
+  const unknown = await opening(examples, '#example=nothing-like-any-example');
   assert.equal(unknown.text, JSON.stringify(examples[0].doc, null, 2));
   assert.equal(unknown.exampleId, examples[0].id);
-  assert.equal(unknown.status, `There is no example called "block-nope". Showing ${examples[0].label} instead.`);
+  assert.equal(unknown.status, `There is no example called "nothing-like-any-example". Showing ${examples[0].label} instead.`);
   assert.equal(unknown.broken, true);
 
-  assert.equal((await opening(examples, '#example=Block-Callout')).exampleId, examples[0].id, 'ids match exactly');
+  const cased = await opening(examples, '#example=Block-Callout');
+  assert.equal(cased.exampleId, 'block-callout', 'ids match exactly; another case is a near miss');
+  assert.match(cased.status, /^There is no example called "Block-Callout"; did you mean/);
 });
