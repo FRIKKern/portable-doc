@@ -15,16 +15,16 @@ import { shown } from './words.js';
  * (`file: fixed 3 (upgrade 1, lint 2)`). A file that cannot be read, is not JSON or is not a
  * doc is left for the checks to report. A file whose repeated key or inexact number a rewrite
  * would change is left as it is and named on stderr. Returns true when a fixed file could not
- * be written.
+ * be written. `skip` holds lint rules not to fix (--ignore).
  */
-export async function fixFiles(files, io, say) {
+export async function fixFiles(files, io, say, skip = new Set()) {
   let failed = false;
   for (const file of files) {
     const input = await read(file, io);
     const parsed = input.failure ? input : parseDoc(input.name, input.text);
     if (parsed.failure || !isRenderable(parsed.doc)) continue;
     const { doc, changed } = upgraded(parsed.doc);
-    const { fixes } = fixDoc(Array.isArray(doc) ? doc : doc.blocks);
+    const { fixes } = fixDoc(Array.isArray(doc) ? doc : doc.blocks, skip);
     const total = changed.length + fixes.length;
     if (!total) continue;
     const lossy = lossyAt(input.text);

@@ -42,14 +42,14 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const lint = (blocks, options) => rules(blocks, shown, options);
 
 /** --max-words as a number: a whole number from 20; anything else is a usage error. */
-function maxWords(value) {
+export function maxWords(value) {
   if (value === undefined) return MAX_WORDS;
   if (!/^[0-9]+$/.test(value) || Number(value) < 20) throw new UsageError(`--max-words takes a whole number from 20, not ${shown(value)}`);
   return Number(value);
 }
 
 /** The rule names in --ignore's value; an unknown one is a usage error that lists the rules. */
-function ignored(value) {
+export function ignored(value) {
   if (value === undefined) return new Set();
   const names = value.split(',').map((n) => n.trim());
   for (const n of names) if (!RULES.includes(n)) throw new UsageError(`unknown rule ${shown(n)} in --ignore; the rules: ${RULES.join(', ')}`);

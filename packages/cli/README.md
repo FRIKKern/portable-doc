@@ -1048,8 +1048,12 @@ code: `validate` (schema errors), `lint` (authoring problems) and `links`
 order over the same files. A folder stands for every `.json` file under it.
 One line per problem, `file: check rule at /path: message`, then one line per
 check with its count. `--skip lint,links` leaves checks out; an unknown check
-name is a usage error. `--json` prints a list of `{ file, check, rule, path,
-message }`. `--github` prints each problem as a GitHub Actions annotation on
+name is a usage error. `--ignore bare-url` and `--max-words 250` set lint
+as `lint --ignore` and `lint --max-words` do, so a team's lint choices hold
+in the one CI step; an ignored rule is not fixed by `--fix` either. An
+unknown rule, fewer than 20 words, or either with `--skip lint` is a usage
+error. `--json` prints a list of `{ file, check, rule, path, message }`.
+`--github` prints each problem as a GitHub Actions annotation on
 its file, titled `check rule` (validate as `::error`, lint and links as
 `::warning`), then a `::notice` with the counts, so a pull request shows each
 problem where it is; it cannot go with `--json`. Exit 0 when every check
