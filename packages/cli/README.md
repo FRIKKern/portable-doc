@@ -838,7 +838,12 @@ around it before and after) and exits 1 when there is one. `--write`
 rewrites each file that has one, laid out as `format` lays it out, and names
 it. `--ignore-case` matches the old words whatever their case. `--word`
 matches them only as a whole word, with no letter, digit or `_` of any
-script next to them, so `cat` leaves `catalog` and `concat` alone. A match is
+script next to them, so `cat` leaves `catalog` and `concat` alone.
+`--regex` reads the old words as a JavaScript regular expression and the new
+ones as its replacement, with `$1`, `$2` and `$<name>` for its groups:
+`replace --regex 'v(\d+)\.x' 'v$1.0' docs/` turns `v2.x` into `v2.0`. A
+pattern that does not compile or can match empty text is a usage error, and
+`--word` cannot go with it (write `\b`). A match is
 found within one text leaf: a phrase split across bold and plain text is not
 changed, only counted on a last line. A folder stands for every `.json` file
 under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or
