@@ -9,6 +9,7 @@ import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
+import { MAX_MATCHES, SNIPPET_LENGTH, find } from './find.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -123,6 +124,17 @@ export const TOOLS = [
       type: 'object',
       properties: { markdown: { type: 'string', description: 'The Markdown text' } },
       required: ['markdown'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'find',
+    annotations: LOCAL,
+    description: `Find the blocks whose plain text holds some words, case-insensitive, nested blocks too, in document order, so an apply_ops edit can name the right id without reading the whole doc. Gives { matches: [{ id, type, path, snippet }] }: id is null for a block without one, path is its JSON pointer, snippet at most ${SNIPPET_LENGTH} characters of its text around the first hit. A block holding other blocks, such as a section or a list, holds their words too. At most ${MAX_MATCHES} matches, with more counting the rest.`,
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC, text: { type: 'string', minLength: 1, description: 'The words to find, such as pricing' } },
+      required: ['doc', 'text'],
       additionalProperties: false,
     },
   },
@@ -246,6 +258,12 @@ export function handlers(config) {
       const { title, ...meta } = front?.keys ?? {};
       const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
       return result({ doc, notices }, false, 'import_markdown');
+    },
+    find(args, size) {
+      checkDoc(args.doc, size);
+      if (typeof args.text !== 'string') throw bad('text must be a string');
+      if (args.text.trim() === '') throw bad('text must hold some words');
+      return result(find(asDoc(args.doc).blocks, args.text), false, 'find');
     },
   };
 }
