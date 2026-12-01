@@ -23,7 +23,7 @@ const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const READABLE = ['readable Markdown', 'plain text', ...HTML, 'editor export'];
 const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
-// This list only shrinks. Each row must excuse a word in this run, so a stale row turns the test red.
+// This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases). Each row must excuse a word in this run, so a stale row turns the test red.
 const LISTED = [
   ['xLabels', HTML, "the chart's HTML draws only the first and last label; a later change gives the chart a text alternative carrying every label"],
   ['tone', READABLE, `a setting, written as its label; ${PLAIN_STRING}`],
@@ -39,7 +39,8 @@ const LISTED = [
   ['href', HTML, 'an address, written in an attribute; the schema does not specify inline fields'],
   ['src', HTML, `an address, written in an attribute; ${PLAIN_STRING}`],
   ['posterAt', READABLE, 'a setting, the frame a player shows before it plays; the schema does not name it'],
-  ['style', READABLE, 'a field the schema does not name: blocks are open, and writers read only what it names'],
+  ['tex', ['plain text', ...HTML], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>; the Markdown writers keep the TeX as written'],
+  ['style', READABLE,'a field the schema does not name: blocks are open, and writers read only what it names'],
 ];
 
 // What the schema can tell. Every node's `type` names it: the enum of block types, and the

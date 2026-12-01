@@ -52,7 +52,8 @@ its target instead.
   GFM shows as a break and import reads back as one. Headings keep their
   level (1 to 6), code is fenced with the first word of its language (an
   empty code block is an empty fence), quotes and callouts are `>` blocks,
-  math is its TeX in a ` ```math ` fence or a `` $`…`$ `` span, images are
+  math is its TeX in a ` ```math ` fence or a `` $`…`$ `` span (import reads
+  both back as equations), images are
   Markdown images with their alt text, dividers `---`.
 - **Number columns.** A table column of type `num` or `delta` (from `cols`
   or `columns`) is right-aligned, as the renderer shows it: `---:` under its
@@ -265,10 +266,13 @@ sign is kept: `[!note]-` gives `collapsible: true, collapsed: true`, and
 the `</details>` block that closes it (paired by depth), is an `expandable`:
 the summary's words its `summary`, `<details open>` gives `open: true`, and
 the Markdown between read as its `blocks`; one on one line keeps its inner
-words as one paragraph, and one never closed reads as other HTML. Two
+words as one paragraph, and one never closed reads as other HTML. Three
 fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
+- ` ```math ` is a display `equation` block of its TeX (a blank ` ```math `
+  fence stays an empty code block), and a paragraph that is only a `` $`tex`$ `` span is an
+  inline one; such a span among other words stays inline code.
 - ` ```portabledoc ` holds a JSON array of up to 50 blocks, spliced in when
   every block in it is of a fence type (`FENCE_TYPES`, listed under
   [Round trip](#round-trip)) and its blocks fit where they would sit (under
@@ -439,12 +443,11 @@ Where it differs from Barkpark, on purpose:
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
-blockquote, divider, diagram and an image of `src` and `alt` come back from `fromMarkdown(toMarkdown(doc))`
+blockquote, divider, diagram, equation (its `tex` and `display: true`, or no
+`display`) and an image of `src` and `alt` come back from `fromMarkdown(toMarkdown(doc))`
 as an equivalent doc: the same blocks once ids are dropped, and inline content
 compared as text runs with their marks. Every other type comes back as whatever
-its Markdown reads as: a callout or pullquote as a quote, a
-display equation as a `math` code block, an inline one as a paragraph holding
-its TeX as inline code between `$` signs.
+its Markdown reads as, such as a callout or pullquote as a quote.
 
 Round-trip mode decides per block by trying it: it writes the block, reads it
 back and compares, never by a list of types.
@@ -480,7 +483,7 @@ back and compares, never by a list of types.
 The round trip is lossless only for blocks of these types, and only where import accepts the block:
 
 - in their own Markdown or a portabledoc fence: `callout`, `chart`, `code`, `diagram`, `divider`, `eyebrow`, `heading`, `heatmap`, `list`, `paragraph`, `pullquote`, `stat`, `stats`, `table`;
-- in their own Markdown only, for the forms that read back as themselves: `blockquote`.
+- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `equation`.
 <!-- round-trip-types:end -->
 
 Round-trip mode reads the Markdown back once per block and once for the whole.
