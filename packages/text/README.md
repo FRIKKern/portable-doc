@@ -205,7 +205,11 @@ fromMarkdown('## Plan\n\n- [x] parse\n- [ ] ship');
 A heading that ends in ` {#name}`, as `toMarkdown`'s `headingIds` writes it
 and Hugo, Pandoc and kramdown use, imports with `id: 'name'` and its text
 without it: `## Install {#install}` is a heading with id `install` and text
-`Install`. A name an earlier heading or a fenced block already has stays text.
+`Install`. Pandoc's block with classes or `key=value` pairs and kramdown's
+`{: #name}` give the id too, the rest dropped: `## Setup {#setup .unnumbered}`
+and `## Setup {: #setup}` are a heading with id `setup` and text `Setup`. A
+block with no `#name`, or a name an earlier heading or a fenced block already
+has, stays text.
 
 Footnote definitions, a line `[^name]: text` outside a fence as GitHub and
 Obsidian write them, become one `footnote` block at the end of the doc, its
