@@ -6,6 +6,7 @@
 import path from 'node:path';
 import { isFolder, jsonFiles } from './check.js';
 import { diffDocs, withoutIds } from './diff-core.js';
+import { docSection, page, writePage } from './diff-html.js';
 import { pairMoved } from './diff-moved.js';
 import { UsageError, jsonText } from './shared.js';
 import { shown } from './words.js';
@@ -47,6 +48,8 @@ export async function diffFolders(files, folders, opts, io, load) {
   const paths = [...new Set([...olds.keys(), ...news.keys()])].sort();
   const out = { added: [], removed: [], moved: [], changed: [] };
   const errors = [];
+  // For --html: each changed doc's diff, by path.
+  const diffs = new Map();
   let lines = [];
   for (const rel of paths) {
     if (!olds.has(rel) || !news.has(rel)) {
@@ -64,12 +67,16 @@ export async function diffFolders(files, folders, opts, io, load) {
     const [a, b] = sides.map((s) => (opts.ignoreIds ? withoutIds(s.doc) : s.doc));
     const result = diffDocs(a, b);
     if (result.equal) continue;
+    diffs.set(rel, { result, a, b });
     out.changed.push({ path: rel, summary: result.summary });
     lines.push({ kind: 'changed', rel, counts: countsLine(result.summary) });
   }
   // Docs only on one side load to pair the moves; one that cannot load stays removed or added.
   const loaded = async (kind, docs) => (await Promise.all(out[kind].map(async (rel) => ({ rel, ...(await load(docs.get(rel))) })))).filter((d) => d.doc);
-  for (const m of pairMoved(await loaded('removed', olds), await loaded('added', news), opts.ignoreIds)) {
+  const [gone, fresh] = [await loaded('removed', olds), await loaded('added', news)];
+  for (const m of pairMoved(gone, fresh, opts.ignoreIds)) {
+    const [x, y] = [gone.find((d) => d.rel === m.from).doc, fresh.find((d) => d.rel === m.to).doc];
+    diffs.set(m.from, { result: m.result, ...(opts.ignoreIds ? { a: withoutIds(x), b: withoutIds(y) } : { a: x, b: y }) });
     out.moved.push({ from: m.from, to: m.to, summary: m.result.summary });
     lines.push({ kind: 'moved', rel: m.from, to: m.to, counts: m.result.equal ? '' : countsLine(m.result.summary) });
   }
@@ -81,6 +88,14 @@ export async function diffFolders(files, folders, opts, io, load) {
   if (errors.length) io.stderr(errors.map((e) => `${e.file}: ${e.message}\n`).join(''));
   const total = ['added', 'removed', 'moved', 'changed'].filter((k) => out[k].length).map((k) => `${out[k].length} ${k}`).join(', ') || 'no changes';
   if (opts.stat) return io.stdout(`${total}\n`), code;
+  if (opts.html) {
+    const sections = lines.map((l) => {
+      const title = l.to === undefined ? l.rel : `${l.rel} → ${l.to}`;
+      const d = diffs.get(l.rel);
+      return docSection({ title, kind: l.kind, counts: l.kind === 'changed' ? l.counts : `${l.kind}${l.counts ? `: ${l.counts}` : ''}`, ...(d && !d.result.equal && d) });
+    });
+    return writePage(page({ title: `${shown(files[0])} → ${shown(files[1])}`, summary: total, sections }), opts.output, io, code);
+  }
   const sign = { added: '+', removed: '-', moved: '>', changed: '~' };
   const to = (l, esc) => (l.to === undefined ? '' : ` → ${esc(shown(l.to))}`);
   const names = files.map(shown);
@@ -116,7 +131,8 @@ per doc, \`- **changed** a\\.json: 2 added, 1 changed\`. \`--json\` prints
 \`{ added, removed, moved, changed }\`: two lists of paths, a list of \`{ from,
 to, summary }\` and a list of \`{ path, summary }\`, with \`errors: [{ file, message }]\` added when a doc cannot be
 loaded. \`--ignore-ids\` applies to each pair and to the move pairing; \`--git\` and
-\`--text\` cannot go with folders, and neither can a folder with a file (exit 2). Folder
+\`--text\` cannot go with folders, and neither can a folder with a file (exit 2). \`--html\` writes one
+page with a section per doc that differs, each changed doc's blocks as for two files. Folder
 listings are never colored. A doc that cannot be read, is bad JSON or is not a
 doc is named on stderr with why, the other docs are still compared, and the
 exit is 2; else 0 when the folders hold the same docs and 1 when they differ.`;

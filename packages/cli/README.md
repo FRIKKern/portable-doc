@@ -398,6 +398,15 @@ doc's own keys differ, or `no changes` when the docs are the same. It exits as
 the full listing does, and cannot go with `--json`, `--markdown` or `--git`
 (exit 2).
 
+`--html` writes the same changes as one HTML page for a writer to read: the
+`--stat` line, then one box per block in doc order, changed text marked word
+by word with `<del>` and `<ins>`, added and removed blocks shown whole. The
+page holds its own CSS, runs no script and follows the reader's light or dark
+setting; every string from a doc is escaped. `-o report.html` writes it to a
+file, never over an input. It works for two files, `--rev` and two folders,
+exits as the listing does, and cannot go with `--json`, `--markdown`,
+`--stat`, `--text` or `--git` (exit 2).
+
 Color: `--color auto` (the default) colors only on a terminal, and not when
 `NO_COLOR` is set; `always` and `never` force it. `--json` is never colored
 and prints `{ equal, from, to, summary: { added, removed, moved, changed, doc },
@@ -493,7 +502,8 @@ per doc, `- **changed** a\.json: 2 added, 1 changed`. `--json` prints
 `{ added, removed, moved, changed }`: two lists of paths, a list of `{ from,
 to, summary }` and a list of `{ path, summary }`, with `errors: [{ file, message }]` added when a doc cannot be
 loaded. `--ignore-ids` applies to each pair and to the move pairing; `--git` and
-`--text` cannot go with folders, and neither can a folder with a file (exit 2). Folder
+`--text` cannot go with folders, and neither can a folder with a file (exit 2). `--html` writes one
+page with a section per doc that differs, each changed doc's blocks as for two files. Folder
 listings are never colored. A doc that cannot be read, is bad JSON or is not a
 doc is named on stderr with why, the other docs are still compared, and the
 exit is 2; else 0 when the folders hold the same docs and 1 when they differ.
