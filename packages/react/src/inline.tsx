@@ -19,6 +19,8 @@
 // block modules under `./blocks/` and the `PortableDoc` dispatcher never conflict
 // over it.
 
+import { resolveAddress } from './url-resolver'
+
 /* ── the type-keyed AST (Barkpark's own block grammar, NOT Sanity PortableText) ── */
 
 export type Inline = string | number | ({ type: string } & Record<string, unknown>)
@@ -62,6 +64,8 @@ const URL_STRIPPED = /[\t\n\r]/g
  * `//host`), or scheme-less in-doc `#`/`?`/`./`/`../` forms. */
 export function safeUrl(href: unknown): string {
   if (typeof href !== 'string') return '#'
+  // A host's resolveUrl rewrites the address first; its answer is checked as any address is.
+  href = resolveAddress(href)
   // Remove the URL parser's own deletions FIRST and everywhere, not just at the
   // head: `/<TAB>/evil.example` is not a path segment named "<TAB>", it is the
   // protocol-relative `//evil.example` — a leading-only strip plus a position-1

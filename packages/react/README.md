@@ -72,6 +72,12 @@ except `value` (its first argument), `className`, `lang` and `dir`:
   on every `http(s)` link (inline links, link marks, action buttons, source
   refs), so an off-site link opens in a new tab. `#anchors`, relative and
   `mailto:` links stay as they are. Off by default.
+- `resolveUrl`: a function called with each address the doc holds (inline links,
+  link marks, image, figure, video and card media, action buttons) whose answer
+  is written instead, still checked as any address is, so a refused answer
+  writes `#`. A docs site maps `./setup.json#install` to `/docs/setup#install` in
+  one place. `#anchors` are not passed; a throw or a non-string answer keeps the
+  address as written. Off by default.
 - `section`: renders only the top-level heading with that `id` and the blocks
   under it, up to the next heading of the same or a higher level, as the MCP
   `section` tool cuts it, so a docs site can make a page per section. No such
