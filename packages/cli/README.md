@@ -32,6 +32,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
+| [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 
 ## Validate
@@ -468,6 +469,25 @@ it sits in. `--json` prints a list of `{ href, text, path }`. Give a folder,
 or more than one file, and each doc's links are listed under its name (`--json`:
 a list of `{ file, links }`). A doc without links prints `<file>: no links`
 and exits 0; an unreadable file or bad JSON exits 2.
+
+## Lint
+
+```console
+$ npx portable-doc lint notes.json
+notes.json: heading-jump at /blocks/3: h2 is followed by h4; make it h3
+notes.json: image-alt at /blocks/5: the image has no alt text; say what it shows in alt
+notes.json: link-words at /blocks/6: the link to https://example.com/fuel has no words; give it text that says where it goes
+notes.json: empty-paragraph at /blocks/7: the paragraph has no words; write some or remove it
+```
+
+What a doc can do that the schema accepts but readers suffer from, nested
+blocks too (in a section, a callout's body, a tab): a heading level that skips
+one (h2, then h4), an image with no `alt`, a link with no words, and a
+paragraph with no words. One line each: `file: rule at /path: fix`. A doc's
+first heading may be any level. `--json` prints a list of
+`{ rule, path, message }`; give a folder, or more than one file, and
+`--json` prints a list of `{ file, problems }`. Exit 1 when any doc has a
+problem, 0 when none; an unreadable file or bad JSON exits 2.
 
 ## Upgrade
 
