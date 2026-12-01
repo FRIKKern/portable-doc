@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 44 changes · MCP render html can return one whole page with the stylesheet inline ([#251](https://github.com/FRIKKern/portable-doc/pull/251))
+- **Today** · 45 changes · @portable-doc/react shifts heading tags down with a headingOffset option, capped at h6 ([#253](https://github.com/FRIKKern/portable-doc/pull/253))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
