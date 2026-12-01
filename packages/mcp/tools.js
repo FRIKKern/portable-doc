@@ -10,8 +10,10 @@ import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, pageOf, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
+import { concatDocs } from './concat.js';
 
 export const MAX_OPS = 100;
+export const MAX_CONCAT = 20;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
 const clip = (text) => text.slice(0, text.length > 100 && /[\ud800-\udbff]/.test(text[99]) && /[\udc00-\udfff]/.test(text[100]) ? 99 : 100);
 
@@ -138,6 +140,20 @@ export const TOOLS = [
       type: 'object',
       properties: { doc: DOC },
       required: ['doc'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'concat',
+    annotations: LOCAL,
+    description:
+      `Join 2 to ${MAX_CONCAT} PortableDocs into one: the blocks in order, the first doc's title and meta kept. ` +
+      'Gives { doc, renamed }: each block id that would repeat, as validate counts ids (slots and list item children too), is renamed id-2, id-3, ... to one no block holds, ' +
+      'renamed listing [{ from, to, path }] with path the JSON pointer of the id in doc, so the joined doc does not fail validate with duplicate_block_id.',
+    inputSchema: {
+      type: 'object',
+      properties: { docs: { type: 'array', minItems: 2, maxItems: MAX_CONCAT, items: DOC, description: 'The docs, in order' } },
+      required: ['docs'],
       additionalProperties: false,
     },
   },
@@ -272,6 +288,12 @@ export function handlers(config) {
       const dropped = [];
       const doc = currentNames(args.doc, (d) => dropped.push(d));
       return result({ doc, changes: renamed(args.doc, doc), dropped }, false, 'upgrade');
+    },
+    concat(args, size) {
+      if (!Array.isArray(args.docs)) throw bad('docs must be an array of docs');
+      if (args.docs.length < 2 || args.docs.length > MAX_CONCAT) throw bad(`docs must hold 2 to ${MAX_CONCAT} docs, got ${args.docs.length}`);
+      args.docs.forEach((doc, i) => checkDoc(doc, size, `docs[${i}]`));
+      return result(concatDocs(args.docs), false, 'concat');
     },
   };
 }

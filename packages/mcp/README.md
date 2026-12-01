@@ -14,6 +14,7 @@ MCP client ──stdio──► portable-doc-mcp
                         diff       ─► packages/cli/diff-core.js diffDocs ─► { same, summary, changes }
                         import_markdown ─► @portable-doc/text readMarkdown ─► { doc: { title?, meta?, blocks }, notices }
                         upgrade    ─► @portable-doc/text currentNames ─► { doc, changes, dropped }
+                        concat     ─► concat.js: blocks in order, repeated ids renamed ─► { doc, renamed }
 ```
 
 | Tool | Takes | Gives |
@@ -26,10 +27,11 @@ MCP client ──stdio──► portable-doc-mcp
 | `blocks` | optional `type` (a block type or alias) | no `type`: `{ blocks: [{ type, description }], aliases: [{ type, aliasOf, sets }] }`, the description being the tier and the type's own fields (the spec has no prose); with one: `{ type, aliasOf?, sets?, tier, fields: [{ name, type, required, enum?, minimum?, maximum?, description? }], example }`, `aliasOf` and `sets` only for an alias (`h2` gives `aliasOf: 'heading'`, `sets: { level: 2 }`), `example` the golden input or `null` |
 | `import_markdown` | `markdown` (a string) | `{ doc: { title?, meta?, blocks }, notices }`, the same import as `portable-doc import`: a doc `validate` accepts, its title and meta from plain front matter, and one notice `{ code, path, line, lines?, fix? }` for each thing the import kept or changed (such as `fence_not_json` for a `portabledoc` fence that is not JSON); a `markdown` that is not a string is `InvalidParams` |
 | `upgrade` | `doc` | `{ doc, changes, dropped }`, as `portable-doc upgrade` writes it: the doc with each field stored under an old name (a heading's `text`, a code block's `code`, ...) moved to its current name, `changes` `[{ path, from, to }]` for each object whose keys moved, as `portable-doc upgrade --json` lists them, and `dropped` `[{ path, name, field }]` for each value that lost to the current name; a doc with no old names gives `changes: []` and the doc as it was; a `doc` that is not a doc is `InvalidParams` |
+| `concat` | `docs` (2 to 20 docs) | `{ doc, renamed }`: one doc with every doc's blocks in order and the first doc's `title` and `meta`; each block id that would repeat, counted as `validate` counts ids (slots and list item children too), is renamed `id-2`, `id-3`, ... to one no block holds, and `renamed` lists `[{ from, to, path }]`, `path` the id's JSON pointer in `doc`; fewer than 2 or more than 20 docs, or a doc that is not a doc (named by its index, `docs[1]`), is `InvalidParams` |
 
 Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint: true`: nothing is stored, and the same arguments give the same answer. Only `render` sets `openWorldHint: true`, because with `BARKPARK_URL` set its `html` format posts the doc to Barkpark; the others set it to `false`.
 
-Bad arguments are `InvalidParams` (-32602), and so are an unknown `format` or block `type`, and `tools/call` params that are not `{ name, arguments: {…} }`; `apply_ops`, `render` and `diff` need a blocks array (`{ blocks: [...] }` or `[...]`), while `validate` accepts any JSON value and returns validator diagnostics for invalid shapes. A refused op, a doc that does not validate and a failed render are tool results with `isError`.
+Bad arguments are `InvalidParams` (-32602), and so are an unknown `format` or block `type`, and `tools/call` params that are not `{ name, arguments: {…} }`; `apply_ops`, `render`, `diff`, `upgrade` and `concat` need a blocks array (`{ blocks: [...] }` or `[...]`), while `validate` accepts any JSON value and returns validator diagnostics for invalid shapes. A refused op, a doc that does not validate and a failed render are tool results with `isError`.
 
 An `apply_ops` refusal's `error` is `{ code, target, op }`, `index` the op refused:
 
