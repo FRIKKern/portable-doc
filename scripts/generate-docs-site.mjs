@@ -9,6 +9,7 @@ import { CODES } from '@portable-doc/validate';
 import { mistakeExampleId, mistakeFixtures } from './playground/examples.mjs';
 import { writePlayground } from './playground/page.mjs';
 import { codeAnchor } from './playground/code-link.js';
+import { writeLlms } from './lib/docs-llms.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const defaultOutput = path.join(root, 'dist', 'docs-site');
@@ -475,6 +476,7 @@ export function generateDocsSite(output = defaultOutput) {
       codes: { file: 'packages/validate/CODES.md', sha256: sha256(codesFile), codes: [...CODES] },
       hostManifest: { file: 'docs/images/hosts/manifest.json', sha256: sha256(hostManifestFile) },
       hosts: hosts.map(({ id, title, state, source: hostSource }) => ({ id, title, state, source: hostSource })),
+      llms: writeLlms(staging, blockPages.pages),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
     blockCount = blockPages.pages.length;
