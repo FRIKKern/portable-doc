@@ -259,7 +259,7 @@ Actions annotation, titled with its code, as `validate --github` does.
 $ npx portable-doc codes duplicate_block_id
 duplicate_block_id
   Refused when two blocks in the tree share a non-empty id; a whitespace-only id such as " " counts.
-  Example:  {"blocks":[{"id":"intro","type":"paragraph","text":"First."},{"id":"intro","type":"paragraph","text":"Second."}]}
+  Example:  {"blocks":[{"id":"intro","type":"paragraph","content":[{"type":"text","value":"First."}]},{"id":"intro","type":"paragraph","content":[{"type":"text","value":"Second."}]}]}
   Gives:    duplicate_block_id at /blocks/1/id: id "intro" is already used at /blocks/0/id
   Fix:      Give the later block its own id, or remove its id and run portable-doc ids to give it a stable one.
 ```
