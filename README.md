@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 110 changes · lint --fix lowers jumping headings and removes empty paragraphs, writing the doc with -o or --write ([#369](https://github.com/FRIKKern/portable-doc/pull/369))
+- **Today** · 111 changes · MCP section takes a heading's anchor such as #install, and says which heading comes next ([#370](https://github.com/FRIKKern/portable-doc/pull/370))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
