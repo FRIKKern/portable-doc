@@ -947,8 +947,11 @@ $ eval "$(npx portable-doc completion bash)"
 ```
 
 Prints a completion script for bash, zsh or fish. It completes the command
-names, each command's long options (read from its `--help` text), and files
-otherwise; it is built from the command files, so a new command completes too.
+names, each command's long options (read from its `--help` text), the block
+types and aliases after `types` and `--type`, the reason codes after
+`codes`, and files otherwise; it is built from the command files, so a new
+command completes too. The lists are written into the script, so completing
+runs no process.
 Install it once per shell:
 
 - bash: add `eval "$(portable-doc completion bash)"` to `~/.bashrc`.
