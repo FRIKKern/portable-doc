@@ -1,5 +1,6 @@
 {
   "name": "portable-doc-email-example",
+  "description": "Mails a doc as one message: HTML for mail apps, wrapped plain text where HTML is off.",
   "private": true,
   "type": "module",
   "dependencies": {

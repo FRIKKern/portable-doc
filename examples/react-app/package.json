@@ -1,5 +1,6 @@
 {
   "name": "portable-doc-react-example",
+  "description": "Renders a doc to a styled HTML page with React, with a Contents sidebar linking its headings.",
   "private": true,
   "type": "module",
   "dependencies": {

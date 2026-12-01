@@ -1,5 +1,6 @@
 {
   "name": "portable-doc-hugo-example",
+  "description": "Publishes docs with Hugo: each doc becomes a content page with front matter and heading anchors.",
   "private": true,
   "type": "module",
   "dependencies": {
