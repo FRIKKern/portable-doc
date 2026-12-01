@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 337 changes · MCP explain names a callout's or card's slot, such as 'block 4 (callout) › body, block 2', not field "slots" › "body" ([#696](https://github.com/FRIKKern/portable-doc/pull/696))
+- **Today** · 338 changes · Text writers' section option reads #anchor and /blocks/&lt;n> keys ([#698](https://github.com/FRIKKern/portable-doc/pull/698))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
