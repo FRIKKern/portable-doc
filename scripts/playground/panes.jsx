@@ -41,9 +41,13 @@ export function Outputs({ view, json, say, onRenderClick }) {
     event.preventDefault();
     choose(TABS[(next + TABS.length) % TABS.length][0]);
   };
-  const sources = { html: view.html, markdown: view.markdown, text: view.text };
+  const [roundTrip, setRoundTrip] = useState(false);
+  // The Markdown tab shows, and Download saves, the round-trip Markdown while the box is ticked.
+  const shown = roundTrip ? { ...view, markdown: view.roundTrip } : view;
+  const sources = { html: view.html, markdown: shown.markdown, text: view.text };
+  const lost = view.lost ?? [];
   const download = () => {
-    const file = downloadOf(tab, view, json, new URL('playground/paper-surface.css', document.baseURI).href);
+    const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href);
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
@@ -78,7 +82,29 @@ export function Outputs({ view, json, say, onRenderClick }) {
       </div>
       {Object.entries(sources).map(([id, source]) => (
         <div key={id} className="pg-source" role="tabpanel" id={`pg-panel-${id}`} aria-labelledby={`pg-tab-${id}`} hidden={tab !== id} tabIndex={0}>
+          {id === 'markdown' ? (
+            <label className="pg-hint">
+              <input type="checkbox" checked={roundTrip} onChange={(event) => setRoundTrip(event.target.checked)} /> Round-trip: Markdown that import reads back as the same blocks
+            </label>
+          ) : null}
           <pre>{source || '(nothing to show)'}</pre>
+          {id === 'markdown' && roundTrip ? (
+            lost.length === 0 ? (
+              <p className="pg-hint">Every block is kept.</p>
+            ) : (
+              <div className="pg-hint">
+                <p>{lost.length} {lost.length === 1 ? 'block' : 'blocks'} could not be kept:</p>
+                <ul>
+                  {lost.map((block) => (
+                    <li key={block.path}>
+                      <code>{block.path}</code> {block.type ?? '(no type)'}: {block.reason}
+                      {block.fix ? ` (${block.fix})` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
+          ) : null}
         </div>
       ))}
     </section>
