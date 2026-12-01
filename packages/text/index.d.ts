@@ -17,6 +17,12 @@ export interface TextOptions {
    */
   headingOffset?: number;
   /**
+   * toMarkdown only. 'reference' writes each link as [text][n] and `[n]: address` under the
+   * text, one number per address in the order first linked; images stay inline. 'inline' (the
+   * default) writes [text](address). Any other value is a TypeError; round-trip mode refuses 'reference'.
+   */
+  links?: 'inline' | 'reference';
+  /**
    * toMarkdown only. 'round-trip' writes Markdown that fromMarkdown reads back as the same
    * blocks, for each block import accepts, and returns { markdown, lost } instead of a string. The default is readable
    * Markdown, one way.
@@ -60,7 +66,7 @@ export const FENCE_TYPES: readonly string[];
 /**
  * The document as CommonMark with GFM tables, task lists and strikethrough.
  * Returns '' for a document with nothing to show, else text ending in exactly
- * one newline. Throws a TypeError only for a bad `headingOffset`; otherwise never throws.
+ * one newline. Throws a TypeError only for a bad `headingOffset` or `links`; otherwise never throws.
  */
 export function toMarkdown(doc: Doc | unknown, options: TextOptions & { mode: 'round-trip' }): { markdown: string; lost: LostBlock[] };
 export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;

@@ -70,6 +70,10 @@ its target instead.
   `toMarkdown(doc, { headingOffset: 1 })` writes each heading one level deeper
   (`#` as `##`, capped at `######`), so a doc nests under a page's own title;
   0 to 5, else a TypeError, and round-trip mode refuses an offset.
+  `toMarkdown(doc, { links: 'reference' })` writes `[the docs][1]` in the text
+  and `[1]: https://example.com` under it, one number per address, so a long
+  doc reads cleanly in a terminal; images stay inline. `'inline'` is the
+  default; any other value is a TypeError, and round-trip mode refuses it.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,

@@ -123,14 +123,15 @@ function flatten(nodes, marks, out, depth) {
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
-/** Emit leaves. `md` writes delimiters; plain text writes a link's URL once, after its text. */
-function emit(leaves, md) {
+/** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL;
+ * plain text writes a link's URL once, after its text. */
+function emit(leaves, md, ref) {
   let out = '';
   let pending = '';
   const stack = [];
   const close = (m) => {
     if (m.url === undefined) return void (out += OPEN[m.key]);
-    if (md) return void (out += `](${mdUrl(m.url)})`);
+    if (md) return void (out += ref ? `][${ref(m.url)}]` : `](${mdUrl(m.url)})`);
     const label = out.slice(m.start).trim();
     if (!m.url.startsWith('#') && label !== m.url && label !== m.url.replace(/^(mailto|tel):/i, '')) out += ` (${m.url})`;
   };
@@ -178,12 +179,12 @@ function emit(leaves, md) {
  * starting a block. With `oneLine` (text placed inside a line: headings, table
  * cells, "Label: value") every break becomes a space and only `lineStart`
  * asks for the line-start escape; with `breaks` too, a break stays one "\n",
- * for a table cell to write as <br>.
+ * for a table cell to write as <br>. `ref` (Markdown only) gives a URL its reference number.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;
