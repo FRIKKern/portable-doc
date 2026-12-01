@@ -61,7 +61,7 @@ export const TOOLS = [
     name: 'apply_ops',
     annotations: LOCAL,
     description:
-      'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics. Gives { ok: true, doc, check }, check being validate of the edited doc ({ ok: true } or its errors), so a doc an edit broke is seen before it is saved; a refused op is a tool error { ok: false, index, error }. Each op is an object with op and these fields: ' +
+      'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics. Gives { ok: true, doc, check }, check being validate of the edited doc ({ ok: true } or its errors), so a doc an edit broke is seen before it is saved; a refused op is a tool error { ok: false, index, error }. With diff: true, the reply also has changes and summary, what the diff tool gives between the doc sent and the doc returned, to show a person what the batch did. Each op is an object with op and these fields: ' +
       'append-block { block }; insert-after { afterId, block }; patch-block { id, patch } (patch: an object of fields to set; locked and role are dropped from it, so a block keeps its own, and a locked block may be patched); ' +
       'replace-block { id, block }; remove-block { id }; move-block { id, after } (after: a top-level block id, or null for the top); ' +
       'patch-card-body { id, content } (content: the card body inline nodes); ' +
@@ -71,7 +71,11 @@ export const TOOLS = [
       'row, column and :index count from 0; row counts body rows, and the head row is area head, row 0.',
     inputSchema: {
       type: 'object',
-      properties: { doc: DOC, ops: { type: 'array', maxItems: MAX_OPS, items: { type: 'object' } } },
+      properties: {
+        doc: DOC,
+        ops: { type: 'array', maxItems: MAX_OPS, items: { type: 'object' } },
+        diff: { type: 'boolean', default: false, description: 'true adds changes and summary, the diff tool reply between the doc sent and the doc returned' },
+      },
       required: ['doc', 'ops'],
       additionalProperties: false,
     },
@@ -234,12 +238,16 @@ export function handlers(config) {
     apply_ops(args, size) {
       checkDoc(args.doc, size);
       if (!Array.isArray(args.ops)) throw bad('ops must be an array');
+      if (Object.hasOwn(args, 'diff') && typeof args.diff !== 'boolean') throw bad('diff must be true or false');
       if (args.ops.length > MAX_OPS) throw bad(`ops holds more than ${MAX_OPS} ops`);
       if (args.ops.some((op) => TABLE_OPS.includes(op?.op))) checkDecoded(args);
       const applied = applyOps(args.doc, args.ops);
       if (!applied.ok) return result({ ok: false, index: applied.index, error: applied.error }, true, 'apply_ops');
       // The edit stands as Barkpark Patch makes it; check says whether the doc it gives still validates.
-      return result({ ok: true, doc: applied.value, check: validate(applied.value) }, false, 'apply_ops');
+      const reply = { ok: true, doc: applied.value, check: validate(applied.value) };
+      if (args.diff !== true) return result(reply, false, 'apply_ops');
+      const { summary, changes } = diffDocs(asDoc(args.doc), asDoc(applied.value));
+      return result({ ...reply, changes, summary }, false, 'apply_ops');
     },
     async render(args, size) {
       checkDoc(args.doc, size);
