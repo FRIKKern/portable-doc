@@ -10,6 +10,7 @@ import { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, normalize, planText
 import { attr, flattenText, inline, langOf, merge, parser, text, tree, visibleText, WORDS_ONLY } from './from-markdown-inline.js';
 import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
+import { frontMatter } from './front-matter.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -533,10 +534,21 @@ export { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
  * code, the block whose text holds it), the fence's source lines and the fix. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
- * notice and no other. Never throws.
+ * notice and no other. Text that opens with front matter (`---` lines) also gives
+ * `front: { lines, keys }`: with keys (each key: plain text) it is left out of the blocks and
+ * `keys` holds them; else `keys` is null and it reads as Markdown. Never throws.
  */
 export function readMarkdown(markdown, given) {
-  const md = typeof markdown === 'string' ? markdown : '';
+  const text = typeof markdown === 'string' ? markdown : '';
+  const front = frontMatter(text);
+  if (!front.lines) return readBody(text, given);
+  if (!front.keys) return { ...readBody(text, given), front: { lines: front.lines, keys: null } };
+  // Front matter of plain keys is the doc's title and meta, not blocks; notices keep the text's own lines.
+  const read = readBody(front.body, given);
+  return { ...read, notices: read.notices.map((n) => ({ ...n, line: n.line + front.lines })), front: { lines: front.lines, keys: front.keys } };
+}
+
+function readBody(md, given) {
   let plan = { work: 0, parts: [], notices: [] };
   try {
     // What the caller leaves out comes from IMPORT_WORK: a missing budget would never cut, and a missing notice code would name nothing.

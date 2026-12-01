@@ -29,41 +29,14 @@ to a .json doc at the same relative path under the -o folder, which is created i
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 Exit: 0 imported, 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-// Front matter: a first line ---, key: value lines, then a line ---. `lines` counts all of them, so
-// notices can point at the note's own lines. `keys` is set only when each value is a plain string;
-// a number, true, null, a list, a quoted string with escapes, or a repeated key leaves it unset.
-const PLAIN = /^(?:"([^"\\]*)"|'((?:[^']|'')*)'|([^\s"'[\]{}>|*&!%@`#,?:-](?:[^#]|(?<=\S)#)*?|[-?:][^\s#](?:[^#]|(?<=\S)#)*?))\s*(?:\s#.*)?$/;
-const NOT_STRING = /^(?:~|null|true|false|yes|no|on|off|[-+]?(?:\d[\d_]*(?:\.\d*)?(?:e[-+]?\d+)?|\.\d+|\.inf|\.nan)|0x[\da-f]+|0o[0-7]+)$/i;
-function frontMatter(text) {
-  const lines = text.split('\n');
-  if (!/^---[ \t]*\r?$/.test(lines[0])) return { lines: 0 };
-  const end = lines.findIndex((l, i) => i > 0 && /^---[ \t]*\r?$/.test(l));
-  if (end < 0) return { lines: 0 };
-  const found = { lines: end + 1, body: lines.slice(end + 1).join('\n') };
-  const keys = [];
-  for (const raw of lines.slice(1, end)) {
-    const line = raw.replace(/\r$/, '');
-    if (!line.trim() || /^#/.test(line)) continue;
-    const m = /^([A-Za-z_][\w-]*):[ \t]+(.*)$/.exec(line);
-    const v = m && PLAIN.exec(m[2]);
-    if (!v || keys.some(([k]) => k === m[1])) return found;
-    const value = v[1] ?? v[2]?.replaceAll("''", "'") ?? v[3] ?? v[4];
-    if (v[3] !== undefined || v[4] !== undefined ? NOT_STRING.test(value) || /:\s/.test(value) : false) return found;
-    keys.push([m[1], value]);
-  }
-  return { ...found, keys: Object.fromEntries(keys) };
-}
-
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json' };
 
-/** A note's text as { doc, notices }: front matter to title and meta, the rest through readMarkdown. */
+/** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc. */
 function convert(text) {
-  const front = frontMatter(text);
-  const parsed = readMarkdown(front.keys ? front.body : text);
-  const notices = front.keys ? parsed.notices.map((n) => ({ ...n, line: n.line + front.lines })) : parsed.notices;
-  if (front.lines && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
-  const { title, ...meta } = front.keys ?? {};
-  return { doc: { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks: parsed.blocks }, notices };
+  const { blocks, notices, front } = readMarkdown(text);
+  if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
+  const { title, ...meta } = front?.keys ?? {};
+  return { doc: { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks }, notices };
 }
 
 const noticeLine = (name, n) => `${name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
