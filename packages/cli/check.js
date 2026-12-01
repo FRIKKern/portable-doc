@@ -7,6 +7,7 @@ import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, jsonText, load, moreLine } from './shared.js';
 import { summary, summaryLines } from './check-summary.js';
+import { markdownReport } from './check-markdown.js';
 import { explainError, refusedWhen, shown } from './words.js';
 
 export const isFolder = (file) => {
@@ -57,10 +58,11 @@ export function githubError(props, message, kind = 'error') {
  * Check each file (stdin when none) and print the results. `command` is 'validate' or 'explain'.
  * `loaded`, when given, is the inputs already loaded ({ name, doc } or { name, failure }), and `files` is not read.
  * With `opts.summary` the doc counts and the errors per code follow the results.
- * `opts.quiet` leaves valid docs out; `opts.maxErrors` (1 to 1000) lists at most that many errors per doc, the rest counted.
+ * `opts.markdown` prints one Markdown report of the invalid docs. `opts.quiet` leaves valid docs out; `opts.maxErrors` (1 to 1000) lists at most that many errors per doc, the rest counted.
  */
 export async function check(command, files, opts, io, loaded) {
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
+  if (opts.markdown && (opts.json || opts.github)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--github'}`);
   const max = opts.maxErrors === undefined ? Infinity : /^[0-9]+$/.test(opts.maxErrors) && Number(opts.maxErrors) >= 1 && Number(opts.maxErrors) <= 1000 ? Number(opts.maxErrors) : null;
   if (max === null) throw new UsageError(`--max-errors takes a whole number from 1 to 1000, not ${shown(opts.maxErrors)}`);
   const inputs = loaded ?? (files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-']);
@@ -88,6 +90,10 @@ export async function check(command, files, opts, io, loaded) {
       return more ? { file, ok, errors: list, more } : { file, ok, errors: list };
     });
     io.stdout(jsonText(sum ? { ok: code === 0, files, summary: sum } : { ok: code === 0, files }));
+    return code;
+  }
+  if (opts.markdown) {
+    io.stdout(markdownReport(results));
     return code;
   }
   if (opts.github) {

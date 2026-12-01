@@ -265,6 +265,9 @@ breaks, from the "Refused when" column of `CODES.md`. `--json` adds
 `explanation` and `refusedWhen` to each error; the doc's text in them is
 escaped once, by JSON itself. `--github` puts each explanation in a GitHub
 Actions annotation, titled with its code, as `validate --github` does.
+`--markdown` prints one report to post on a pull request: a `## file`
+section per invalid doc with its errors as a numbered list, then a line counting
+the valid and invalid docs; with no errors it prints "Every doc is valid."
 `--summary` ends the run with the doc counts and the errors per code, as
 `validate --summary` does. `--quiet` and `--max-errors N` work as they do for `validate`.
 
