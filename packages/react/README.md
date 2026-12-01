@@ -67,6 +67,10 @@ except `value` (its first argument), `className`, `lang` and `dir`:
   under it, up to the next heading of the same or a higher level, as the MCP
   `section` tool cuts it, so a docs site can make a page per section. No such
   heading renders nothing. Off (the whole doc) by default.
+- `omitTypes`: leaves out every block of these types wherever it sits (a
+  section's blocks, a callout's body, a tab), so one doc can hold notes readers
+  should not see: `omitTypes={['chat-thinking', 'task-board']}`. A value that is
+  not an array is ignored. Off by default.
 
 A form question without an `id` gets the control name `q-<form>-<index>`,
 counted from 0 in each render. Two `PortableDoc`s on one page, each with an
