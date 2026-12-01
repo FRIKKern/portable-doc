@@ -97,6 +97,12 @@ its target instead.
   keeps its caption), in both writers; a field-image block writes its label
   alone under `'alt'` and nothing under `'none'`. `'inline'` is the default; any other
   value is a TypeError, and round-trip mode refuses all but `'inline'`.
+  `toMarkdown(doc, { callouts: 'github' })` writes each callout as a GitHub
+  alert, `> [!WARNING]` alone on its first line (info, neutral and peace are
+  `[!NOTE]`, success `[!TIP]`, danger and loss `[!CAUTION]`), its title in bold,
+  then its text and body, so GitHub draws a colored box. `'label'` (the
+  default) writes `> **Warning:** text`; any other value is a TypeError, and
+  round-trip mode refuses `'github'`.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it) and the blocks under it, up
   to the next heading of the same or a higher level, as the React renderer's

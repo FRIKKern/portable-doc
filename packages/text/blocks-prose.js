@@ -108,6 +108,8 @@ const orderedList = (b, ctx) => list({ ...b, ordered: true }, ctx);
 export const QUOTED = Symbol('a callout written as a > [!tone] quote');
 
 const CALLOUT_TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
+// toMarkdown's callouts: 'github': each tone's GitHub alert; info, neutral and peace are NOTE.
+const ALERTS = { success: 'TIP', warning: 'WARNING', danger: 'CAUTION', loss: 'CAUTION' };
 
 function callout(b, ctx) {
   if (ctx.md && b[QUOTED] === true) return marked(b, ctx);
@@ -117,6 +119,11 @@ function callout(b, ctx) {
   // Markdown wraps inside the quote's `> `.
   const within = ctx.md ? ctx.narrow(2) : ctx;
   const rest = within.blocks(isMap(b.slots) ? asList(b.slots.body) : []);
+  // A GitHub alert: its marker alone on the first line, the title in bold under it, then text and body.
+  if (ctx.md && ctx.options.callouts === 'github') {
+    const title = ctx.bold(ctx.text(nonblank(b.title), { oneLine: true }));
+    return quote(paras([`[!${ALERTS[tone] ?? 'NOTE'}]`, title].filter(Boolean).join('\n'), within.wrap(content), rest));
+  }
   const head = ctx.md ? `**${label}:**` : `${label}:`;
   const after = (inner) => (inner === '' ? head.replace(/:(\**)$/, '$1') : /\n/.test(inner) ? `${head}\n\n${inner}` : `${head} ${inner}`);
   // Its content after the label, then each block of its body: a callout imported from Markdown carries both.
