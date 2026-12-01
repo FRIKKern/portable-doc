@@ -441,6 +441,30 @@ printing why in the diff, since git stops at a driver that exits
 non-zero. `git diff` uses the driver; `git log -p` and `git show` need
 `--ext-diff`.
 
+### Two folders
+
+```console
+$ npx portable-doc diff old/ new/
+~ a.json  2 added, 1 changed
+- c.json
++ d/e.json
+1 added, 1 removed, 1 changed, 1 the same
+```
+
+Given two folders, `diff` pairs the `.json` docs under each by their path
+inside the folder (dot folders and `node_modules` skipped, as `validate`
+walks a folder) and prints one line per doc that differs, sorted by path: `+`
+added, `-` removed, `~` changed with its `--stat` counts. Docs that are the
+same print nothing; a last line counts the docs. `--json` prints `{ added,
+removed, changed: [{ path, summary }] }`, with `errors: [{ file, message }]`
+when a doc cannot be loaded; `--markdown` prints the count line, a blank line
+and one bullet per doc for a review comment. `--ignore-ids` applies to each
+pair; `--text` and a folder with a file are usage errors. A doc that cannot be
+loaded is named on stderr (in `errors` under `--json`) and the others are
+still compared. Exit: 0 the
+folders hold the same docs, 1 they differ, 2 a usage error or a doc that cannot
+be loaded.
+
 ## Preview
 
 ```console
