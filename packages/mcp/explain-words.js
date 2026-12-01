@@ -1,6 +1,8 @@
 // The plain words for validation errors, with no Node imports, so a browser bundle
 // (the docs-site playground) can explain errors the same way the MCP server does.
 import { CODES, blockSchema } from '@portable-doc/validate';
+import { toPlainText } from '@portable-doc/text';
+import { isHeading } from '../cli/block-walk.js';
 
 export function readCodes(markdown) {
   const rows = new Map();
@@ -112,6 +114,21 @@ function valueAt(path, doc) {
   return node;
 }
 
+/** The plain text of the nearest top-level heading at or before the error's top-level block, or
+ * null: no doc, no heading above it, or a path that names no top-level block. Empty headings are skipped. */
+function headingAbove(path, doc) {
+  const keys = path.split('/').slice(1);
+  const blocks = Array.isArray(doc) ? doc : isMap(doc) && keys.shift() === 'blocks' ? doc.blocks : undefined;
+  if (!Array.isArray(blocks) || !isIndex(keys[0] ?? '')) return null;
+  for (let i = Math.min(Number(keys[0]), blocks.length - 1); i >= 0; i--) {
+    const b = blocks[i];
+    if (!isMap(b) || typeof b.type !== 'string' || !isHeading(b)) continue;
+    const text = toPlainText([b]).replace(/\s+/g, ' ').trim();
+    if (text) return clip(text);
+  }
+  return null;
+}
+
 function hint(code, path, doc) {
   if (code !== 'unknown_block_type' || !path.endsWith('/type')) return '';
   const near = nearestType(valueAt(path, doc));
@@ -123,6 +140,6 @@ export function explainWith(refusedWhen) {
   return (errors, doc) => errors.map(({ code, path, message }) => {
     const at = where(path, doc);
     const why = plain(refusedWhen.get(code));
-    return { code, path, where: at, text: `${at}: ${message ? `${message}. ` : ''}${hint(code, path, doc)}Refused when ${why}.` };
+    return { code, path, where: at, under: headingAbove(path, doc), text: `${at}: ${message ? `${message}. ` : ''}${hint(code, path, doc)}Refused when ${why}.` };
   });
 }
