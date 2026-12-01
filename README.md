@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 32 changes · MCP server offers the reason codes and block types as resources ([#229](https://github.com/FRIKKern/portable-doc/pull/229))
+- **Today** · 33 changes · import_markdown and the playground Markdown box keep a note's front matter as the doc's title and meta ([#232](https://github.com/FRIKKern/portable-doc/pull/232))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
