@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 168 changes · portable-doc get --format html prints one block as the React renderer writes it ([#446](https://github.com/FRIKKern/portable-doc/pull/446))
+- **Today** · 169 changes · Markdown front matter keeps a tags list: import reads tags: [a, b] or a block list into meta, and toMarkdown writes it back ([#448](https://github.com/FRIKKern/portable-doc/pull/448))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
