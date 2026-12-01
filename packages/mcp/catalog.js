@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { TABLE } from '../text/alias-table.js';
+import { example as plainExample } from '../cli/type-example.js';
 
 // The `blocks` tool reads the synced spec and goldens from the repo root at startup. The
 // package is private and runs from a checkout, the same way @portable-doc/validate imports
@@ -84,6 +85,8 @@ export const hasType = (catalog, type) => Object.hasOwn(catalog.blocks, type) ||
 const written = (write, example) => {
   try { return example ? write([example]) : null; } catch { return null; }
 };
+// The smallest block that passes validate, as `types <type> --example` builds it; null when none can be.
+const minimalOf = (name) => { try { return plainExample(name)?.block ?? null; } catch { return null; } };
 
 // The second names a reader still accepts on a type ('asciicast.poster', 'list.items[].text'),
 // without the type: upgrade renames them silently, so a writer should not reuse them.
@@ -107,6 +110,7 @@ export function blockDetail(catalog, type) {
     oldNames: oldNames(name),
     aliasedBy: aliasedBy(catalog, name),
     example,
+    minimal: minimalOf(name),
     markdown: written(toMarkdown, example),
     text: written(toPlainText, example),
   };
