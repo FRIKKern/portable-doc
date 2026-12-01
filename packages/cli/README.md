@@ -1139,7 +1139,9 @@ name is a usage error. `--ignore bare-url` and `--max-words 250` set lint
 as `lint --ignore` and `lint --max-words` do, so a team's lint choices hold
 in the one CI step; an ignored rule is not fixed by `--fix` either. An
 unknown rule, fewer than 20 words, or either with `--skip lint` is a usage
-error. `--json` prints a list of `{ file, check, rule, path, message }`.
+error. `--json` prints a list of `{ file, check, rule, path, message }`;
+a file it cannot read or parse is a row in it too, check `read`, rule
+`read` or `json`, with `line` and `column` when JSON names them.
 `--github` prints each problem as a GitHub Actions annotation on
 its file, titled `check rule` (validate as `::error`, lint and links as
 `::warning`), then a `::notice` with the counts, so a pull request shows each
