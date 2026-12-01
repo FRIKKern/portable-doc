@@ -22,6 +22,15 @@ const FIX_STEPS = [
   'Call `render` with the fixed doc (format markdown) and show it to the user.',
 ];
 
+// The review path for a doc someone asks about: check, lint, links, stats, then edits shown before they land.
+const REVIEW_STEPS = [
+  'Call `validate` on the doc. If it gives errors, say so first; the review is of a doc that passes.',
+  'Call `lint` with the doc and list each problem it gives: its rule, where it is and the fix it names.',
+  'Call `links` with the doc and name each address that looks dead or unsafe (a javascript: or data: address, a blank or local host, a typo).',
+  'Call `stats` with the doc and say its size (blocks and words) and its reading time in minutes.',
+  'Propose edits with `apply_ops`: ops that name blocks by id, with diff: true. Show the person the changes it gives and apply them only once they agree.',
+];
+
 const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
@@ -42,6 +51,12 @@ export const PROMPTS = [
     description: 'Fix a PortableDoc that fails validate: upgrade, validate, explain, find, apply_ops with diff, render.',
     arguments: [{ name: 'doc', description: "The doc's JSON text", required: true }],
     text: ({ doc }) => `Fix this PortableDoc so validate gives { ok: true }:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(FIX_STEPS)}`,
+  },
+  {
+    name: 'review_doc',
+    description: 'Review a PortableDoc: validate, lint, links, stats, then propose apply_ops edits with diff.',
+    arguments: [{ name: 'doc', description: "The doc's JSON text", required: true }],
+    text: ({ doc }) => `Review this PortableDoc and say what would make it better:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(REVIEW_STEPS)}`,
   },
 ];
 
