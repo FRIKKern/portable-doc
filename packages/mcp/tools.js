@@ -1,6 +1,7 @@
 import { CODES, MAX_ERRORS, MAX_VALUE_DEPTH, validate } from '@portable-doc/validate';
 import { currentNames, readMarkdown } from '@portable-doc/text';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { MAX_DOCS, MIN_DOCS, concat } from './concat.js';
 import { explain } from './explain.js';
 import { MAX_MATCHES, SNIPPET, find } from './find.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
@@ -207,6 +208,20 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'concat',
+    annotations: LOCAL,
+    description:
+      `Join ${MIN_DOCS} to ${MAX_DOCS} PortableDocs into one: their blocks in order, the first doc's title and meta kept. ` +
+      'Each block id, nested blocks too, that an earlier block already uses is renamed with -2, -3 and so on, so the joined doc passes validate where copying blocks in with apply_ops would fail on a duplicate id. ' +
+      'Gives { doc, renamed: [{ from, to, path }] }, path the JSON pointer of the renamed id in doc. A docs entry that is not a doc is InvalidParams naming its index.',
+    inputSchema: {
+      type: 'object',
+      properties: { docs: { type: 'array', minItems: MIN_DOCS, maxItems: MAX_DOCS, items: DOC, description: 'The docs to join, in order' } },
+      required: ['docs'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -369,6 +384,12 @@ export function handlers(config) {
       const counts = stats(args.doc);
       // types has no prototype in the CLI; the reply carries a plain object, as JSON would.
       return result({ ...counts, types: { ...counts.types } }, false, 'stats');
+    },
+    concat(args, size) {
+      if (!Array.isArray(args.docs)) throw bad('docs must be an array of docs');
+      if (args.docs.length < MIN_DOCS || args.docs.length > MAX_DOCS) throw bad(`docs must hold ${MIN_DOCS} to ${MAX_DOCS} docs, got ${args.docs.length}`);
+      args.docs.forEach((doc, i) => checkDoc(doc, size, `docs[${i}]`));
+      return result(concat(args.docs), false, 'concat');
     },
   };
 }
