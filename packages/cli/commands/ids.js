@@ -37,7 +37,7 @@ function blocks(doc) {
 }
 
 /** Letters and digits of any script, lowercased; every other run one dash, as rendered heading anchors read. */
-const slug = (text) =>
+export const slug = (text) =>
   text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-')
