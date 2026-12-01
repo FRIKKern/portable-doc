@@ -172,6 +172,13 @@ function imagesOf(options, name) {
   return v;
 }
 
+/** Markdown's `callouts` option: absent or 'label' (the default), or 'github', else a TypeError. */
+function calloutsOf(options) {
+  const v = isMap(options) ? options.callouts : undefined;
+  if (v !== undefined && v !== 'label' && v !== 'github') throw new TypeError("toMarkdown: callouts must be 'label' or 'github'");
+  return v ?? 'label';
+}
+
 function render(doc, md, options, width = 0, references = false) {
   const key = isMap(options) ? options.section : undefined;
   if (key !== undefined && typeof key !== 'string') throw new TypeError(`${md ? 'toMarkdown' : 'toPlainText'}: section must be a string`);
@@ -218,6 +225,9 @@ export { fromMarkdown, readMarkdown } from './heading-attrs.js';
  * list in `lost` is left out. Round-trip mode always writes it and ignores the option.
  * With `{ section: 'install' }` only the top-level heading with that id (else that anchor) and the
  * blocks under it, up to the next heading of its level or higher, are written; '' when none has it.
+ * With `{ callouts: 'github' }` each callout is a GitHub alert: `> [!NOTE]`, `[!TIP]`, `[!WARNING]`
+ * or `[!CAUTION]` alone on its first line, its title in bold, then its text and body in the quote.
+ * 'label' (the default) writes `> **Warning:** text`; round-trip mode refuses 'github'.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -226,6 +236,7 @@ export const toMarkdown = (doc, options) => {
   const ids = headingIdsOf(options);
   const images = imagesOf(options, 'toMarkdown');
   const withFront = frontMatterFlagOf(options);
+  const callouts = calloutsOf(options);
   if (!isMap(options) || options.mode !== 'round-trip') {
     const out = render(doc, true, options, width, references);
     return withFront ? frontMatterOf(doc).text + out : out;
@@ -240,6 +251,8 @@ export const toMarkdown = (doc, options) => {
   if (ids) throw new TypeError('toMarkdown: round-trip mode cannot take headingIds');
   // An image written as its alt, or not at all, would not read back as the image.
   if (images !== 'inline') throw new TypeError(`toMarkdown: round-trip mode cannot take images: '${images}'`);
+  // Round-trip Markdown keeps its own > [!tone] callouts, which import reads back.
+  if (callouts !== 'label') throw new TypeError("toMarkdown: round-trip mode cannot take callouts: 'github'");
   // Part of the doc would not read back as the doc.
   if (options.section !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take a section');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
