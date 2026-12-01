@@ -551,7 +551,7 @@ test("the editor's doc is created in ways-in.js and only its door is handed out:
   assert.deepEqual(Object.keys(waysIn).sort(), ['WAYS_IN', 'enter', 'opening', 'useEditorDoc']);
   let doc;
   renderToString(createElement(() => ((doc = waysIn.useEditorDoc({ text: '{}' })), null)));
-  assert.deepEqual(Object.keys(doc).sort(), ['say', 'settled', 'status', 'take', 'text']);
+  assert.deepEqual(Object.keys(doc).sort(), ['say', 'settled', 'status', 'take', 'text', 'undo']);
 });
 
 test('Tab on whole selected lines indents only them, not the line the selection ends at the start of; Shift+Tab undoes it', () => {

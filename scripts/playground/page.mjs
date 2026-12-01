@@ -17,7 +17,7 @@ const style = `<style>
   .pg-bar select, .pg-bar button, .pg-link { font: inherit; font-size: .92rem; padding: 7px 12px; border: 1px solid var(--pg-line); border-radius: 8px; background: var(--pg-field); color: var(--pg-ink); }
   .pg-bar button { cursor: pointer; } .pg-bar button:hover, .pg-bar select:hover { border-color: var(--pg-muted); }
   .pg-pick { display: flex; gap: 8px; align-items: center; } .pg-pick select { max-width: min(320px, 70vw); }
-  .pg-status { font-size: .88rem; color: var(--pg-muted); overflow-wrap: anywhere; }
+  .pg-status, .pg-undo { font-size: .88rem; color: var(--pg-muted); overflow-wrap: anywhere; }
   .pg-link { display: block; width: 100%; margin: 0 0 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .8rem; }
   .pg-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   @media (max-width: 880px) { .pg-grid { grid-template-columns: minmax(0, 1fr); } }

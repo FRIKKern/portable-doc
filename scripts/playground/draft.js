@@ -33,3 +33,23 @@ export function saveDraft(storage, text) {
     // A full or blocked store keeps no draft.
   }
 }
+
+export const REPLACED_KEY = 'portable-doc:playground-replaced';
+
+/**
+ * The Undo a replace offers: { undo: previousText } when `nextText` takes the place of a
+ * different, non-empty `previousText`, else null (nothing would come back).
+ */
+export function replaced(previousText, nextText) {
+  return typeof previousText === 'string' && previousText !== '' && previousText !== nextText ? { undo: previousText } : null;
+}
+
+/** Keeps the text a replace threw out under its own key; text over the cap is not kept. */
+export function saveReplaced(storage, text) {
+  if (typeof text !== 'string' || overCap(text)) return;
+  try {
+    storage?.setItem(REPLACED_KEY, text);
+  } catch {
+    // A full or blocked store keeps no copy.
+  }
+}

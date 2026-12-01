@@ -104,7 +104,7 @@ function Outline({ headings, onJump }) {
 }
 
 function App({ examples, initial }) {
-  const { text, settled, status, take, say: setStatus } = useEditorDoc(initial);
+  const { text, settled, status, undo, take, say: setStatus } = useEditorDoc(initial);
   const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
@@ -251,6 +251,14 @@ function App({ examples, initial }) {
     event.preventDefault();
     window.open(anchor.href, '_blank', 'noopener');
   };
+  // Puts back the doc an example, file, Markdown or link replaced; typing it in clears the offer.
+  const undoReplace = () => {
+    if (!take('typed', undo)) return;
+    setExampleId('');
+    setLink('');
+    dropHash();
+    setStatus('Brought back your doc.');
+  };
   const groups = [...new Set(examples.map((example) => example.group))];
   // The Add block menu: each golden block type, appended to the doc through the typed way, so the cap holds.
   const blockTypes = examples.filter((example) => example.group === 'Block types');
@@ -295,6 +303,11 @@ function App({ examples, initial }) {
         <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
         <input ref={fileInput} type="file" hidden accept=".json,.md,.markdown,application/json,text/markdown" aria-label="Open a .json or .md file" onChange={pickFile} />
         <span className="pg-status" role="status">{status}</span>
+        {undo !== null ? (
+          <span className="pg-undo" aria-live="polite">
+            Replaced your doc. <button type="button" className="pg-show" title="Put back the doc this one replaced" onClick={undoReplace}>Undo</button>
+          </span>
+        ) : null}
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onClose={() => setPasting(false)} /> : null}
