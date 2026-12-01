@@ -505,7 +505,10 @@ section, a callout's body, a tab), whose plain text holds the words. Case does
 not count, and runs of spaces and line breaks count as one space. Each line is
 the file, the block path, the type and the text around the words. When a block
 and a block inside it both hold the words, only the inner one is listed. Give a
-folder and every `.json` file under it is read. `--json` prints a list of
+folder and every `.json` file under it is read. `--type image` lists only
+blocks of that type, and the words become optional: `find --type image docs`
+lists every image in the folder, nested ones too. An unknown type exits 2 and
+names the closest one. `--json` prints a list of
 `{ file, path, type, snippet }`. Exit 0 when a block holds the words, 1 when
 none does, 2 for an unreadable file or bad JSON.
 
