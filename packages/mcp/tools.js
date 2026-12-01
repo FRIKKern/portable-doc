@@ -25,8 +25,13 @@ export const TOOLS = [
   {
     name: 'validate',
     annotations: LOCAL,
-    description: `Check a PortableDoc against the synced spec. Returns { ok: true } or { ok: false, errors: [{ code, path, message }] }, with at most ${MAX_ERRORS} errors and, when there were more, more: how many were left out.`,
-    inputSchema: { type: 'object', properties: { doc: VALIDATE_DOC }, required: ['doc'], additionalProperties: false },
+    description: `Check a PortableDoc against the synced spec. Returns { ok: true } or { ok: false, errors: [{ code, path, message }] }, with at most ${MAX_ERRORS} errors and, when there were more, more: how many were left out. With explain: true, a refused doc also gets explanations: [{ code, path, where, text }], what the explain tool would give, in the same call.`,
+    inputSchema: {
+      type: 'object',
+      properties: { doc: VALIDATE_DOC, explain: { type: 'boolean', default: false, description: 'true adds explanations to a refused doc, as the explain tool gives them' } },
+      required: ['doc'],
+      additionalProperties: false,
+    },
   },
   {
     name: 'explain',
@@ -187,7 +192,10 @@ function checkErrors(errors) {
 export function handlers(config) {
   return {
     validate(args) {
-      return result(validate(args.doc), false, 'validate');
+      if (Object.hasOwn(args, 'explain') && typeof args.explain !== 'boolean') throw bad('explain must be true or false');
+      const checked = validate(args.doc);
+      if (checked.ok || args.explain !== true) return result(checked, false, 'validate');
+      return result({ ...checked, explanations: explain(checked.errors, args.doc) }, false, 'validate');
     },
     explain(args) {
       checkErrors(args.errors);

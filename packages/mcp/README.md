@@ -17,7 +17,7 @@ MCP client ──stdio──► portable-doc-mcp
 
 | Tool | Takes | Gives |
 |---|---|---|
-| `validate` | `doc` | `{ ok }` or `{ ok: false, errors: [{ code, path, message }] }`, at most `MAX_ERRORS` (1,000) errors, with `more` counting any left out |
+| `validate` | `doc`, optional `explain` (a boolean) | `{ ok }` or `{ ok: false, errors: [{ code, path, message }] }`, at most `MAX_ERRORS` (1,000) errors, with `more` counting any left out; with `explain: true` a refused doc also gets `explanations`, the `explain` reply, in the same call |
 | `explain` | `errors` (at most `MAX_ERRORS`), optional `doc` | `{ explanations: [{ code, path, where, text }] }` |
 | `apply_ops` | `doc`, `ops` (≤ 100) | `{ ok: true, doc }`, or a tool error `{ ok: false, index, error }` |
 | `render` | `doc`, optional `format`: `html` (default), `markdown`, `text`; optional `mode` for `markdown` only: `readable` (default), `round-trip` | `{ html }`, `{ markdown }` or `{ text }`; `round-trip` gives `{ markdown, lost }`, Markdown that `fromMarkdown` reads back; a broken doc is a tool error `{ error, errors, more }` |
