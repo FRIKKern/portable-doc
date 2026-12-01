@@ -604,7 +604,12 @@ names the closest one. `find --regex 'TODO|FIXME' docs` matches a JavaScript
 regular expression (`u` and `i` flags) instead of the words, such as
 `\d{3}-\d{4}` for a phone number; every argument is then a file or folder.
 A pattern that does not compile, or that can match empty text, exits 2.
-`--json` prints a list of `{ file, path, type, snippet }`. Exit 0 when a
+`--files` prints each file that has a match once instead, with a tab and
+its count of blocks, such as `2 blocks`, in file-name order, so
+`find --files TODO docs | cut -f1` lists the docs to open; it works with
+`--type` and `--regex` too.
+`--json` prints a list of `{ file, path, type, snippet }`, or of
+`{ file, blocks }` with `--files`. Exit 0 when a
 block holds the words, 1 when none does, 2 for an unreadable file or bad JSON.
 
 ## Get
