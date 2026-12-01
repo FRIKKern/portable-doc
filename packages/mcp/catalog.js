@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { TABLE } from '../text/alias-table.js';
+import { example as smallest } from '../cli/type-example.js';
 
 // The `blocks` tool reads the synced spec and goldens from the repo root at startup. The
 // package is private and runs from a checkout, the same way @portable-doc/validate imports
@@ -107,6 +108,7 @@ export function blockDetail(catalog, type) {
     oldNames: oldNames(name),
     aliasedBy: aliasedBy(catalog, name),
     example,
+    minimal: written(([t]) => smallest(t)?.block ?? null, name),
     markdown: written(toMarkdown, example),
     text: written(toPlainText, example),
   };
