@@ -85,3 +85,15 @@ export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', do
   const file = FILES[tab];
   return file && view?.[tab] ? { name: `${slug}.${file[0]}`, type: file[1], text: view[tab] } : null;
 }
+
+const COPIES = { html: 'HTML', markdown: 'Markdown', text: 'text' };
+
+/**
+ * What the Copy button puts on the clipboard for the open `tab`: { label, text }, or null when
+ * there is nothing to copy. The Render tab copies the doc's `json` with a final newline, as
+ * Download saves it; HTML, Markdown and Text copy their view as shown.
+ */
+export function copyOf(tab, view, json) {
+  if (tab === 'render') return json?.trim() ? { label: 'JSON', text: json.endsWith('\n') ? json : `${json}\n` } : null;
+  return COPIES[tab] && view?.[tab] ? { label: COPIES[tab], text: view[tab] } : null;
+}

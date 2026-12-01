@@ -4,7 +4,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
 import { findIn } from './find.js';
-import { downloadOf } from './outputs.js';
+import { copyText } from './editing.js';
+import { copyOf, downloadOf } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
 
@@ -83,7 +84,8 @@ function Blocks({ view, onJump }) {
  * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
  * tab's output, named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
- * Blocks lists every block, and a click hands its path to `onJump`.
+ * Blocks lists every block, and a click hands its path to `onJump`. Copy puts what the open
+ * tab shows on the clipboard: the doc's `json` on Render, else the tab's output.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S.
  */
 export function Outputs({ view, json, base = null, say, onRenderClick, onJump, downloadRef }) {
@@ -117,6 +119,13 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
   };
   if (downloadRef) downloadRef.current = download;
+  const copy = async () => {
+    if (tab === 'changes' || tab === 'blocks') return say?.(`Nothing to copy from the ${LABELS[tab]} tab: it lists ${tab === 'changes' ? 'what changed, block by block' : 'the blocks and their paths'}.`);
+    const copied = copyOf(tab, shown, json);
+    if (!copied) return say?.(`Nothing to copy: the ${LABELS[tab]} tab is empty.`);
+    const from = view.stale && tab !== 'render' ? ' from the last good render' : '';
+    say?.((await copyText(copied.text)) ? `Copied ${copied.text.length} characters of ${copied.label}${from}.` : 'The browser refused to copy.');
+  };
   return (
     <section className="pg-pane" aria-label="Output">
       <div className="pg-tabbar">
@@ -140,6 +149,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
           ))}
         </div>
         {view.stale ? <span className="pg-stale">last good render</span> : null}
+        <button type="button" className="pg-download pg-copy" title="Copy what this tab shows" onClick={copy}>Copy</button>
         <button type="button" className="pg-download" onClick={download}>Download</button>
       </div>
       <div className="pg-render" role="tabpanel" id="pg-panel-render" aria-labelledby="pg-tab-render" hidden={tab !== 'render'} tabIndex={0} onClick={onRenderClick}>
