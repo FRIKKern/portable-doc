@@ -87,13 +87,19 @@ export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
 
 /**
  * The first `words` words of the document's readable text as one line, ending in "…" when it
- * cut: for a link preview, a search result or a page's meta description. Code, tables, the toc,
+ * cut: for a link preview, a search result or a page's meta description. With `chars`, the line,
+ * "…" included, is at most that many graphemes, cut after a whole word (a first word too long for
+ * that is cut between graphemes); given both, the shorter cut wins. Code, tables, the toc,
  * images and dividers are left out; a link keeps its words, not its address; a list keeps its
  * items' words, not their markers. Words split only at whitespace, so an emoji or accent sequence
- * stays whole. '' when the document has no words. Throws a TypeError only when `words` is not a
- * whole number from 1 to 500; otherwise never throws.
+ * stays whole. '' when the document has no words. Throws a TypeError only when neither option is
+ * given, `words` is not a whole number from 1 to 500 or `chars` not one from 20 to 1000;
+ * otherwise never throws.
  */
-export function toExcerpt(doc: Doc | unknown, options: { words: number; embeds?: TextOptions['embeds'] }): string;
+export function toExcerpt(
+  doc: Doc | unknown,
+  options: ({ words: number; chars?: number } | { words?: number; chars: number }) & { embeds?: TextOptions['embeds'] },
+): string;
 
 /** A value the fold of old names lost: `path` the JSON pointer to its key, `name` that key, `field` the current name kept. */
 export interface OldNameDrop {

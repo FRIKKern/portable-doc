@@ -132,10 +132,17 @@ result or a page's meta description. `words` is a whole number from 1 to 500,
 else a TypeError. It reads the blocks in order, so a heading's words come
 before the paragraph under it, and stops once it has enough.
 
+`toExcerpt(doc, { chars: 160 })` cuts after a whole word instead, so the line,
+`…` included, is at most 160 characters: a meta description's size. It counts
+graphemes, so an emoji is never split; a first word longer than that is cut
+between graphemes. `chars` is a whole number from 20 to 1000. Given `words`
+and `chars`, the shorter cut wins; given neither, it is a TypeError.
+
 ```js
 import { toExcerpt } from '@portable-doc/text';
 
 toExcerpt(doc, { words: 5 }); // 'Release notes Read the docs'
+toExcerpt(doc, { chars: 20 }); // 'Release notes Read…'
 ```
 
 - Code, code tabs, terminals, diffs, tables, sheets, the toc, images and
