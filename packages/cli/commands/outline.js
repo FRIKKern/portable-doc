@@ -66,15 +66,11 @@ function levelOf(b) {
   return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
 }
 
-/** Every heading under `blocks`, in document order, nested ones too: { level, text, path, id }. */
-export function outline(blocks) {
-  const out = [];
+/** Each block under `blocks`, in document order, nested ones too (where the schema says blocks sit): visit(block, path). */
+export function eachBlock(blocks, visit) {
   const block = (b, path, depth) => {
     if (!isMap(b) || typeof b.type !== 'string' || depth >= MAX_DEPTH) return;
-    if (b.type === 'heading' || /^h[1-6]$/.test(b.type)) {
-      const text = toPlainText([b]).trim();
-      out.push({ level: levelOf(b), text, path, id: typeof b.id === 'string' && b.id !== '' ? b.id : null });
-    }
+    visit(b, path);
     const def = DEFINITIONS.get(b.type);
     if (def) for (const [k, v] of Object.entries(b)) value(v, step(open([def]), k), `${path}/${at(k)}`, depth);
   };
@@ -85,6 +81,17 @@ export function outline(blocks) {
     else if (isMap(v)) for (const [k, x] of Object.entries(v)) value(x, step(nodes, k), `${path}/${at(k)}`, depth);
   };
   if (Array.isArray(blocks)) blocks.forEach((b, i) => block(b, `/blocks/${i}`, 0));
+}
+
+/** Is `b` a heading: type heading, or h1 to h6. */
+export const isHeading = (b) => b.type === 'heading' || /^h[1-6]$/.test(b.type);
+
+/** Every heading under `blocks`, in document order, nested ones too: { level, text, path, id }. */
+export function outline(blocks) {
+  const out = [];
+  eachBlock(blocks, (b, path) => {
+    if (isHeading(b)) out.push({ level: levelOf(b), text: toPlainText([b]).trim(), path, id: typeof b.id === 'string' && b.id !== '' ? b.id : null });
+  });
   return out;
 }
 

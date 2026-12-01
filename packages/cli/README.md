@@ -27,6 +27,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
 | [`outline [file]`](#outline) | list a doc's headings with their block paths |
+| [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`upgrade [file]`](#upgrade) | move fields stored under old names to their current names |
 
@@ -299,6 +300,21 @@ its id when set. `h1` to `h6` count as headings, and the text reads old
 field names as `render --format text` does. `--json` prints the same as a
 list of `{ level, text, path, id }`. A doc without headings prints
 `<file>: no headings` and exits 0; bad JSON exits 2.
+
+## Stats
+
+```console
+$ npx portable-doc stats notes.json
+notes.json: 4 blocks (callout 1, heading 1, paragraph 2), 12 words, 1 heading, 1 link, 0 images, 1 min read
+```
+
+How big a doc is: its blocks by type, nested ones too (in a section, a
+callout's body, a tab), the words in its plain text as `render --format text`
+prints it, its headings, links and image blocks, and a reading time at 230
+words a minute, rounded up. Give a folder, or more than one file, and each
+doc gets its line, then a `total` line. `--json` prints one doc as
+`{ file, blocks, types, words, headings, links, images, minutes }`, and more
+than one as `{ docs, total }`. An unreadable file or bad JSON exits 2.
 
 ## Types
 
