@@ -734,7 +734,11 @@ Joins chapters kept as separate docs into one: the blocks of each input, in
 order, under the first doc's title, `meta` and other keys. Concatenating by
 hand gives `duplicate_block_id`; here a block id (nested ones too) already
 used by an earlier block gets `-2`, `-3` and so on, and each rename is one
-line on stderr, so the merged doc validates when the inputs do. Without
+line on stderr, so the merged doc validates when the inputs do.
+`--headings` puts a heading (level 2, or `--level n`) above each input's
+blocks: its title, else its file name without `.json`, so the reader sees
+where one chapter ends; its id is a slug of that text, with `-2` when a
+block already has it, and no input block is renamed for it. Without
 `-o` the doc goes to stdout; `-o` never overwrites one of the inputs.
 Exit 2 for a usage error, bad JSON, a file that is not a doc, or a file that
 cannot be written.
