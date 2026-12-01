@@ -12,7 +12,7 @@ import { runFolder } from '../outline-folder.js';
 export const order = 7;
 export const synopsis = '[file or folder]';
 export const summary = "list a doc's headings with their block paths";
-export const usage = `Usage: portable-doc outline [file | folder] [--json | --markdown] [--numbered] [--depth N]
+export const usage = `Usage: portable-doc outline [file | folder] [--json | --markdown] [--numbered] [--depth N] [--anchors]
 
 Each heading, nested ones too, indented by its level: level, text, block path and id when set.
 A folder stands for every .json file under it; each doc's headings are listed under its name.
@@ -21,9 +21,10 @@ A folder stands for every .json file under it; each doc's headings are listed un
                a folder as one list, each doc a link to its page (a.json: a.html) with its headings beneath
   --numbered   put a section number before each heading: 1, 1.1, 1.2, 2, from the top level present
   --depth N    list headings down to N levels from the top one present (1 to 6; 1: top level only)
+  --anchors    end each heading with its #anchor, the id links, get and render --heading-ids use; anchor in --json
 Exit: 0 listed (a doc without headings says so), 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--markdown': 'markdown', '--numbered': 'numbered', '--depth': 'depth=' };
+const flags = { '--json': 'json', '--markdown': 'markdown', '--numbered': 'numbered', '--depth': 'depth=', '--anchors': 'anchors' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -55,7 +56,7 @@ export function numbers(headings) {
 
 const num = (h) => (h.number === undefined ? '' : `${h.number} `);
 
-export const line = (h) => `${'  '.repeat(h.level - 1)}h${h.level} ${num(h)}${h.text === '' ? '(no text)' : shown(h.text)}  ${shown(h.path)}${h.id === null ? '' : `  id ${shown(h.id)}`}\n`;
+export const line = (h) => `${'  '.repeat(h.level - 1)}h${h.level} ${num(h)}${h.text === '' ? '(no text)' : shown(h.text)}  ${shown(h.path)}${h.id === null ? '' : `  id ${shown(h.id)}`}${h.anchor === undefined ? '' : `  #${shown(h.anchor)}`}\n`;
 
 // Link text with Markdown's link brackets and backslash escaped, on one line.
 export const linkText = (text) => text.replace(/\s+/g, ' ').replace(/[\\[\]]/g, '\\$&');
@@ -73,8 +74,8 @@ export function toc(headings, ids = anchors(headings)) {
 }
 
 /**
- * The headings --depth keeps, numbered when --numbered, and their anchors. Numbers and anchors come
- * from every heading, so a shallower list keeps the ones the full doc gives.
+ * The headings --depth keeps, numbered when --numbered, each with its anchor when --anchors, and their anchors.
+ * Numbers and anchors come from every heading, so a shallower list keeps the ones the full doc gives.
  */
 export function pick(all, opts = {}) {
   const nums = opts.numbered ? numbers(all) : null;
@@ -83,12 +84,14 @@ export function pick(all, opts = {}) {
   const max = opts.depth === undefined ? Infinity : Number(opts.depth);
   const kept = [];
   for (let i = 0; i < all.length; i++) if (all[i].level - top < max) kept.push(i);
-  return { headings: kept.map((i) => (nums ? { ...all[i], number: nums[i] } : all[i])), ids: kept.map((i) => ids[i]) };
+  const at = (i) => ({ ...all[i], ...(nums && { number: nums[i] }), ...(opts.anchors && { anchor: ids[i] }) });
+  return { headings: kept.map(at), ids: kept.map((i) => ids[i]) };
 }
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.json && opts.markdown) throw new UsageError('give --json or --markdown, not both');
+  if (opts.anchors && opts.markdown) throw new UsageError('--markdown already links each anchor; give --anchors or --markdown, not both');
   if (files.length > 1) throw new UsageError('outline takes one file or folder');
   if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -124,6 +127,10 @@ level present: \`1\`, \`1.1\`, \`1.2\`, \`1.2.1\`, \`2\` (a skipped level counts
 as \`number\` in each \`--json\` row. \`--depth N\` (1 to 6) lists headings down
 to N levels, the top one present counting as 1; \`--depth 1\` lists only the
 top level. Numbers and anchors stay those of the whole doc.
+
+\`--anchors\` ends each heading with its anchor, \`h2 Install  /blocks/3  #install\`,
+the \`#name\` that \`links\`, \`get\` and \`render --heading-ids\` use, so it can be
+copied into a link; \`--json\` rows gain \`anchor\`. It does not go with \`--markdown\`.
 
 \`--markdown\` prints a table of contents to paste into a page: a nested list
 of links, \`- [Install](#install)\`, two spaces deeper per level below the top

@@ -641,6 +641,10 @@ as `number` in each `--json` row. `--depth N` (1 to 6) lists headings down
 to N levels, the top one present counting as 1; `--depth 1` lists only the
 top level. Numbers and anchors stay those of the whole doc.
 
+`--anchors` ends each heading with its anchor, `h2 Install  /blocks/3  #install`,
+the `#name` that `links`, `get` and `render --heading-ids` use, so it can be
+copied into a link; `--json` rows gain `anchor`. It does not go with `--markdown`.
+
 `--markdown` prints a table of contents to paste into a page: a nested list
 of links, `- [Install](#install)`, two spaces deeper per level below the top
 level present. Each anchor is the id `render --format html --heading-ids`
