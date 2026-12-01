@@ -9,12 +9,12 @@ import { relinkInputs, targetsOf } from '../merge-links.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
-import { eachBlock } from './outline.js';
+import { eachBlock, isHeading, levelOf } from './outline.js';
 
 export const order = 9.8;
 export const synopsis = '<file> <file>... [-o file]';
 export const summary = 'join docs into one, renaming block ids that would clash';
-export const usage = `Usage: portable-doc merge <file|folder>... [-o file] [--title t] [--headings [--level n]] [--keep-links]
+export const usage = `Usage: portable-doc merge <file|folder>... [-o file] [--title t] [--headings [--level n] [--nest]] [--keep-links]
 
 Writes one doc whose blocks are each input's blocks in order; the first doc's title, meta and
 other keys are kept. A folder gives every .json under it, sorted by name, leaving out the
@@ -27,12 +27,14 @@ to another (b.json, b.json#setup) or to its own #name becomes that place's #anch
   --headings            put a heading above each input's blocks: its title, else its file name
                         without .json (stdin with no title gets none); its id is a slug of the text
   --level <n>           the level of those headings, 1 to 6 (default 2)
+  --nest                move each input's headings down to sit under its heading (at most h6;
+                        each one held at h6 short of its place is one line on stderr)
   --keep-links          leave every address as it was
-Exit: 0 written, 2 usage error (fewer than two docs, -o naming an input, --level not 1 to 6),
-unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would
+Exit: 0 written, 2 usage error (fewer than two docs, -o naming an input, --level not 1 to 6,
+--level or --nest without --headings), unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would
 change, or a file that cannot be written (nothing is written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--title': 'title=', '--keep-links': 'keepLinks' };
+const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--nest': 'nest', '--title': 'title=', '--keep-links': 'keepLinks' };
 
 /** Give each block id already used by an earlier block a free -2, -3 suffix: [{ input, path, from, to }]. `used` is shared across inputs. */
 export function renameClashes(blocks, used, input, base = '/blocks') {
@@ -63,7 +65,23 @@ function titleHeading(file, doc, level, used) {
   let id = base;
   for (let n = 2; used.has(id) || own.has(id); n++) id = `${base}-${n}`;
   used.add(id);
-  return { type: 'heading', id, level, text };
+  return { type: 'heading', id, level, content: [{ type: 'text', value: text }] };
+}
+
+/** --nest: move each heading under `blocks` down so the highest sits one level under `top`, at most to 6: [{ input, path, from }] for each held at 6. */
+function nest(blocks, top, input, base) {
+  const found = [];
+  eachBlock(blocks, (b, path) => isHeading(b) && found.push({ b, path, from: levelOf(b) }));
+  const by = found.length ? top.level + 1 - Math.min(...found.map((h) => h.from)) : 0;
+  if (by <= 0) return [];
+  const held = [];
+  for (const { b, path, from } of found) {
+    const to = Math.min(6, from + by);
+    if (b.type === 'heading') b.level = to;
+    else b.type = `h${to}`;
+    if (from + by > 6) held.push({ input, path: base + path.slice('/blocks'.length), from });
+  }
+  return held;
 }
 
 /** The inputs with each folder replaced by its .json files in name order, less split's index.json (named on stderr). */
@@ -90,6 +108,7 @@ export async function run(args, io) {
   if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin (-) can be given once');
   if (files.includes('-') && io.stdinIsTTY) throw new UsageError('pipe a doc to stdin for -');
   if (opts.level !== undefined && !opts.headings) throw new UsageError('--level goes with --headings');
+  if (opts.nest && !opts.headings) throw new UsageError('--nest goes with --headings');
   const level = opts.level === undefined ? 2 : /^[1-6]$/.test(opts.level) ? Number(opts.level) : null;
   if (level === null) throw new UsageError('--level takes a whole number from 1 to 6');
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
@@ -107,12 +126,14 @@ export async function run(args, io) {
   }
   const used = new Set();
   const renames = [];
+  const held = [];
   const blocks = [];
   const inputs = opts.keepLinks ? null : targetsOf(docs);
   for (const [i, { name, doc, file }] of docs.entries()) {
     const list = Array.isArray(doc) ? doc : doc.blocks;
     const heading = opts.headings ? titleHeading(file, doc, level, used) : null;
     if (heading) blocks.push(heading);
+    if (heading && opts.nest) for (const h of nest(list, heading, name, Array.isArray(doc) ? '' : '/blocks')) held.push(h);
     if (inputs) inputs[i].top = heading ?? list[0];
     for (const r of renameClashes(list, used, name, Array.isArray(doc) ? '' : '/blocks')) renames.push(r);
     for (const b of list) blocks.push(b);
@@ -131,6 +152,7 @@ export async function run(args, io) {
     }
   }
   if (renames.length) io.stderr(renames.map((r) => `${r.input}: ${shown(r.path)}: id ${shown(r.from)} -> ${shown(r.to)}\n`).join(''));
+  if (held.length) io.stderr(held.map((h) => `${h.input}: ${shown(h.path)}: heading h${h.from} held at h6, the deepest level\n`).join(''));
   if (relinks.length) io.stderr(relinks.map((r) => `${r.input}: ${shown(r.path)}: link ${shown(r.from)} -> ${shown(r.to)}\n`).join(''));
   return 0;
 }
@@ -161,7 +183,10 @@ doc's.
 \`--headings\` puts a heading (level 2, or \`--level n\`) above each input's
 blocks: its title, else its file name without \`.json\`, so the joined guide
 shows where each chapter starts. Its id is a slug of that text, with \`-2\` when
-an id is taken.
+an id is taken. \`--nest\` moves each input's own headings down so they sit
+under that heading: two guides that each open with an h1 merge into an h2 per
+guide with their h1s as h3, so \`lint\` finds no heading jump. A heading
+never goes past h6; each one held there is one line on stderr.
 
 A link from one input to another (\`./02-setup.json#setup\`), or to its own
 \`#name\`, becomes the \`#anchor\` that place has in the merged doc: \`#setup\`,

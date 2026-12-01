@@ -1318,7 +1318,10 @@ doc's.
 `--headings` puts a heading (level 2, or `--level n`) above each input's
 blocks: its title, else its file name without `.json`, so the joined guide
 shows where each chapter starts. Its id is a slug of that text, with `-2` when
-an id is taken.
+an id is taken. `--nest` moves each input's own headings down so they sit
+under that heading: two guides that each open with an h1 merge into an h2 per
+guide with their h1s as h3, so `lint` finds no heading jump. A heading
+never goes past h6; each one held there is one line on stderr.
 
 A link from one input to another (`./02-setup.json#setup`), or to its own
 `#name`, becomes the `#anchor` that place has in the merged doc: `#setup`,

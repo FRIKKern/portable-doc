@@ -37,10 +37,10 @@ test('merge --headings puts each title as an h2 above its blocks, and the merged
     const merged = JSON.parse(r.stdout);
     assert.equal(merged.title, 'Install');
     assert.deepEqual(merged.blocks, [
-      { type: 'heading', id: 'install-2', level: 2, text: 'Install' },
+      { type: 'heading', id: 'install-2', level: 2, content: [{ type: 'text', value: 'Install' }] },
       a.blocks[0],
       a.blocks[1],
-      { type: 'heading', id: 'use-it', level: 2, text: 'Use it' },
+      { type: 'heading', id: 'use-it', level: 2, content: [{ type: 'text', value: 'Use it' }] },
       b.blocks[0],
     ]);
     assert.deepEqual(validate(merged), { ok: true });
@@ -55,7 +55,7 @@ test('merge --headings --level 1 uses an untitled file name without .json; stdin
     assert.equal(r.status, 0, r.stderr);
     const merged = JSON.parse(r.stdout);
     assert.deepEqual(
-      merged.blocks.map((x) => (x.type === 'heading' ? `h${x.level} ${x.text}` : x.text)),
+      merged.blocks.map((x) => (x.type === 'heading' ? `h${x.level} ${x.text ?? x.content[0].value}` : x.text)),
       ['h1 Install', 'h3 Steps', 'Run the setup.', 'h1 faq', 'Questions and answers.', 'Questions and answers.'],
     );
     assert.deepEqual(validate(merged), { ok: true });
