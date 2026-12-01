@@ -582,6 +582,19 @@ or more than one file, and each doc's links are listed under its name (`--json`:
 a list of `{ file, links }`). A doc without links prints `<file>: no links`
 and exits 0; an unreadable file or bad JSON exits 2.
 
+```console
+$ npx portable-doc links --check docs
+docs/guide.json: missing ./img/map.png at /blocks/4
+3 relative links checked, 1 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:, #fragments)
+```
+
+`--check` looks up each relative address (`./guide.json`, `../img/a.png`,
+`other.html#part`) from the doc's folder, so a renamed file does not break its
+links silently. Each one that is not there prints `<file>: missing <address> at
+<block path>` and the run exits 1. URLs, `/` paths, `mailto:`, `tel:`,
+`data:` and `#fragment` links are skipped and counted on the summary line. A
+doc on stdin has no folder, so relative links there are a usage error.
+
 ## Relink
 
 ```console
