@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { getPrompt, listPrompts } from './prompts.js';
 import { TOOLS, callTool } from './tools.js';
 
 export { TOOLS } from './tools.js';
+export { PROMPTS } from './prompts.js';
 export { applyOp, applyOps } from './ops/apply.js';
 
 const ToolCall = CallToolRequestSchema.pick({ method: true }).loose();
@@ -19,8 +21,10 @@ export function configFromEnv(env = process.env) {
 }
 
 export function createServer(config = configFromEnv()) {
-  const server = new Server({ name: 'portable-doc', version: VERSION }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'portable-doc', version: VERSION }, { capabilities: { tools: {}, prompts: {} } });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: TOOLS }));
+  server.setRequestHandler(ListPromptsRequestSchema, () => listPrompts());
+  server.setRequestHandler(GetPromptRequestSchema, (request) => getPrompt(request.params.name, request.params.arguments));
   server.setRequestHandler(ToolCall, (request) => callTool(config, request.params.name, request.params.arguments));
   return server;
 }

@@ -69,6 +69,17 @@ Every answer is JSON in `content[0].text`, because many clients read only `conte
 
 Other limits: 16 MiB per message in, 200,000 JSON values per call, a doc no deeper than `MAX_VALUE_DEPTH` (1,000 JSON levels) for `apply_ops`, `render` and `diff`, so the arguments that wrap it may nest 1,001 levels of arrays and objects (`validate` takes any depth and answers `too_deep`). A call with a table edit also counts the JSON inside strings that start with `[` or `{`, where Barkpark's normalizer puts it when it decodes the string: a list in the string's place, a map one level down, wrapped in a list. An `explain` location is at most 1,000 characters: a deep path keeps its innermost steps, and long keys, types and ids are cut at 100.
 
+## Prompts
+
+A client that lists prompts shows two, each one user message that walks the model through the safe path: draft in Markdown, `import_markdown`, `validate`, `explain` on errors, `apply_ops` by block id, `render` to show it.
+
+| Prompt | Takes | Gives |
+|---|---|---|
+| `write_doc` | `topic` | the steps, to write a doc about the topic |
+| `draft_from_markdown` | `markdown` | the steps, with the Markdown as the draft |
+
+A missing or blank argument, or an unknown prompt, is `InvalidParams` naming it. The prompts name only tools in this server; `prompts.test.mjs` checks each against `TOOLS`.
+
 ## Run
 
 ```sh
