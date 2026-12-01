@@ -1,10 +1,10 @@
-// set-text { id, text }: the words of one heading, paragraph, quote or pullquote become one plain
-// text node, as a patch-block of its content, so every other field (id, level, tone, ...) is kept
-// and an agent rewording a block need not build inline nodes.
+// set-text { id, text }: the words of one heading, paragraph, blockquote (or its quote alias) or
+// pullquote become one plain text node, as a patch-block of its content, so every other field
+// (id, level, tone, attribution, ...) is kept and an agent rewording a block need not build inline nodes.
 import { exactKeys, isString, refusal } from './terms.js';
 import { blocksWithId } from './tree.js';
 
-const TEXT_BLOCKS = ['heading', 'paragraph', 'quote', 'pullquote'];
+const TEXT_BLOCKS = ['heading', 'paragraph', 'blockquote', 'quote', 'pullquote'];
 const fail = (code, target) => ({ ok: false, error: refusal(code, target, 'set-text') });
 const invalid = (op) => ({ ok: false, error: { code: 'invalid_op', op } });
 

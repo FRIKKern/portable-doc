@@ -29,6 +29,13 @@ test('set-text gives a heading one plain text node and keeps its id and level', 
   assert.equal(DOC.blocks[0].content[0].value, 'Old ', 'the doc sent is not changed');
 });
 
+test('set-text rewords a blockquote, not only its quote alias, and keeps its attribution', async () => {
+  const quote = { id: 'q', type: 'blockquote', attribution: 'Ada', content: [text('Old words.')] };
+  const reply = await apply([{ op: 'set-text', id: 'q', text: 'New words.' }], { blocks: [quote] });
+  assert.equal(reply.isError, undefined);
+  assert.deepEqual(reply.structuredContent.doc.blocks[0], { ...quote, content: [text('New words.')] });
+});
+
 test('set-text refuses a table, an unknown id, a repeated id and a text that is not a string', async () => {
   await refusal({ op: 'set-text', id: 't', text: 'x' }, { code: 'type_mismatch', target: 't', op: 'set-text' });
   await refusal({ op: 'set-text', id: 'nope', text: 'x' }, { code: 'block_not_found', target: 'nope', op: 'set-text' });
