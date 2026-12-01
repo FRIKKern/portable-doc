@@ -21,7 +21,8 @@ place it changed, and each value that lost to the current name and was dropped.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --json                print what changed as JSON on stdout (needs -o to a file)
   --write               rewrite in place each file that holds old names, and name it
-  --check               name each file that holds old names, and change nothing
+  --check               name each file that holds old names, and each place under it as
+                        <file>: <path>: <old> -> <current>, and change nothing
 A folder stands for every .json file under it, as validate reads it (with --write or --check).
 Exit: 0 written, changed or not (with --check: no file holds old names), 1 with --check: some file
 does, 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or with
@@ -68,7 +69,7 @@ async function many(files, opts, io) {
       const changed = changes(parsed.doc, doc);
       if (!changed.length) continue;
       if (opts.check) {
-        io.stdout(`${input.name}: old names\n`);
+        io.stdout(`${input.name}: old names\n` + changed.map((c) => changeLine(input.name, c)).join(''));
         code ||= 1;
         continue;
       }
@@ -141,14 +142,16 @@ JSON, a file that is not a doc, or an output that cannot be written.
 \`\`\`console
 $ npx portable-doc upgrade --check content/
 content/old.json: old names
+content/old.json: /blocks/0: text -> content
 $ npx portable-doc upgrade content/ --write
 content/old.json: upgraded
 $ npx portable-doc upgrade --check content/
 \`\`\`
 
 \`--write\` rewrites in place each file that holds old names, names it on
-stdout and lists its changes on stderr; \`--check\` names each such file and
-changes nothing, exiting 1, so a CI step fails on a doc saved with old names. A
+stdout and lists its changes on stderr; \`--check\` names each such file, and
+under it each place with its old and current names, as \`--write\` lists them,
+and changes nothing, exiting 1, so a CI step fails on a doc saved with old names. A
 folder stands for every \`.json\` file under it, as \`validate\` reads it.
 They take no \`-o\` or \`--json\`, cannot be used together, and \`--write\`
 needs files, not stdin. \`--write\` leaves a file with a key repeated in one
