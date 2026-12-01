@@ -29,7 +29,7 @@ test('links --check prints only the missing relative link with its block path an
   const { dir, file } = folder([image('./img/here.png'), linked('other.json#part'), image('./img/gone.png'), linked('https://example.com/x'), linked('mailto:a@example.com'), linked('#top')]);
   const r = await call(['links', '--check', file]);
   assert.equal(r.status, 1, r.stderr);
-  assert.equal(r.stdout, `${file}: missing ./img/gone.png at /blocks/2\n3 relative links checked, 1 missing; 3 other links skipped (URLs, /paths, mailto:, tel:, data:, #fragments)\n`);
+  assert.equal(r.stdout, `${file}: missing other.json#part at /blocks/1\n${file}: missing ./img/gone.png at /blocks/2\n${file}: missing #top at /blocks/5\n4 relative or #name links checked, 3 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:)\n`);
   fs.rmSync(dir, { recursive: true });
 });
 
@@ -37,7 +37,7 @@ test('links --check exits 0 when every relative link is there; URLs and mailto: 
   const { dir, file } = folder([image('img/here.png'), linked('https://example.com/gone.png'), linked('mailto:a@example.com')]);
   const r = await call(['links', '--check', dir]);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, '1 relative link checked, 0 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:, #fragments)\n');
+  assert.equal(r.stdout, '1 relative or #name link checked, 0 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:)\n');
   assert.ok(fs.existsSync(file));
   fs.rmSync(dir, { recursive: true });
 });
