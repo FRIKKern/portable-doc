@@ -6,7 +6,10 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { isFolder, jsonFiles } from '../check.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
+import { markHref } from '../blocks.js';
 import { eachBlock, isHeading } from './outline.js';
+
+export { markHref };
 
 export const order = 7.5;
 export const synopsis = '[file...]';
@@ -23,15 +26,6 @@ const flags = { '--json': 'json' };
 
 const WORDS_A_MINUTE = 230;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isLinkMark = (m) => m === 'link' || (isMap(m) && m.type === 'link');
-
-/** A text leaf's link address ('' for a bare link mark), or null when no mark links it. */
-export function markHref(n) {
-  const m = Array.isArray(n.marks) ? n.marks.find(isLinkMark) : undefined;
-  if (m === undefined) return null;
-  const href = isMap(m) ? ((isMap(m.attrs) ? m.attrs.href : undefined) ?? m.href) : '';
-  return typeof href === 'string' ? href : '';
-}
 
 /**
  * The links under `value`: each link node, and each run of neighbouring text leaves under one
