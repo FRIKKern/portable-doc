@@ -5,6 +5,15 @@ import { eachBlock } from '../cli/block-walk.js';
 import { minutes, wordCount } from '../cli/doc-stats.js';
 import { isHeading, levelOf, outline } from '../cli/commands/outline.js';
 
+// An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
+export const clip = (text) => text.slice(0, text.length > 100 && /[\ud800-\udbff]/.test(text[99]) && /[\udc00-\udfff]/.test(text[100]) ? 99 : 100);
+
+/** The words for a section `id` that heads none, as section and render's section say them: `type` is what section gave. */
+export function missed(id, type) {
+  const named = JSON.stringify(clip(id));
+  return type === undefined ? `no top-level block ${named}; section takes a top-level heading's id, anchor or /blocks/<n>` : `${named} is a block of type ${JSON.stringify(clip(type))}, not a heading; section takes a top-level heading`;
+}
+
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const heading = (b) => isMap(b) && typeof b.type === 'string' && isHeading(b);
 
