@@ -4,6 +4,7 @@
 // Pure: no I/O, no escaping. commands/diff.js prints the result.
 
 import { toMarkdown } from '@portable-doc/text';
+import { eachBlock } from './commands/outline.js';
 import { inOrder, matchBlocks } from './diff-match.js';
 import { blockId, blockType, canon, isMap } from './diff-shared.js';
 
@@ -21,21 +22,16 @@ export function asDoc(value) {
   return { blocks, rest };
 }
 
-/** Keys whose arrays hold nested blocks. */
-const NESTED = ['blocks', 'children', 'items'];
-
-/** A block, or an array of them, with every block's `id` left out, nested blocks too; other values as they are. */
-function stripIds(v) {
-  if (Array.isArray(v)) return v.map(stripIds);
-  if (!isMap(v)) return v;
-  const rest = { ...v };
-  delete rest.id;
-  for (const k of NESTED) if (Array.isArray(rest[k])) rest[k] = rest[k].map(stripIds);
-  return rest;
+/**
+ * The doc with its blocks' ids left out (diff --ignore-ids), so blocks match and compare by content alone:
+ * every top block's, and every nested block's where the schema keeps them (a callout's slots.body too), as outline walks them.
+ */
+export function withoutIds(doc) {
+  const blocks = structuredClone(doc.blocks);
+  for (const b of blocks) if (isMap(b)) delete b.id;
+  eachBlock(blocks, (b) => void delete b.id);
+  return { blocks, rest: doc.rest };
 }
-
-/** The doc with its blocks' ids left out (diff --ignore-ids), so blocks match and compare by content alone. */
-export const withoutIds = (doc) => ({ blocks: doc.blocks.map(stripIds), rest: doc.rest });
 
 // ---- words ----
 
