@@ -4,14 +4,14 @@ import { toMarkdown, toPlainText } from './index.js';
 
 const doc = { title: 'Guide', meta: { date: '2026-12-01', words: 120 }, blocks: [{ type: 'paragraph', text: 'Body.' }] };
 
-test('readable Markdown opens with the title and each string meta key, as round-trip writes them', () => {
+test('readable Markdown opens with the title and each meta key it can hold, as round-trip writes them', () => {
   const md = toMarkdown(doc, { frontMatter: true });
-  assert.equal(md, "---\ntitle: Guide\ndate: '2026-12-01'\n---\nBody.\n");
+  assert.equal(md, "---\ntitle: Guide\ndate: '2026-12-01'\nwords: 120\n---\nBody.\n");
   assert.ok(md.startsWith(toMarkdown(doc, { mode: 'round-trip' }).markdown.split('Body.')[0]));
 });
 
-test('a meta value that is not a string is left out', () => {
-  assert.doesNotMatch(toMarkdown(doc, { frontMatter: true }), /words/);
+test('a meta value front matter cannot hold is left out', () => {
+  assert.doesNotMatch(toMarkdown({ ...doc, meta: { words: { n: 120 } } }, { frontMatter: true }), /words/);
 });
 
 test('without the option, or with false, the output is unchanged', () => {

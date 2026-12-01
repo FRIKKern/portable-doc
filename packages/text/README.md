@@ -38,8 +38,8 @@ its target instead.
 - **Round trip**, `toMarkdown(doc, { mode: 'round-trip' })`, returns
   `{ markdown, lost }`. Every block import accepts comes back the same, and the
   rest are written readably and reported in `lost`. The types it keeps are
-  listed under [Round trip](#round-trip). A doc's string title and meta open
-  it as front matter (`---` lines), which `readMarkdown`, `fromMarkdown` and
+  listed under [Round trip](#round-trip). A doc's string title and meta (meta
+  also lists of strings, `true`, `false` and numbers) open it as front matter (`---` lines), which `readMarkdown`, `fromMarkdown` and
   `portable-doc import` leave out of the blocks; a value it cannot write so is
   in `lost` with reason `front_matter`.
 
@@ -211,7 +211,7 @@ markers stay in the text as typed.
 `limits` is merged over `IMPORT_WORK`, so each limit left out keeps its
 default: `readMarkdown(text, { lineBytes: 4096 })` sets the line limit and
 keeps the budget. Text that opens with front matter whose keys are each
-`key: plain text` gives `front: { lines, keys }` and those lines are not
+`key: plain text` (or a list of it, `true`, `false` or a plain number) gives `front: { lines, keys }` and those lines are not
 blocks; other front matter gives `keys: null` and reads as Markdown. A fence
 that is not JSON stays code:
 

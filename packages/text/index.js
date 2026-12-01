@@ -233,7 +233,7 @@ export { fromMarkdown, readMarkdown } from './heading-attrs.js';
  * With `{ images: 'alt' }` each image is its alt text alone, with no address; 'none' leaves it out
  * (a figure keeps its caption). 'inline' is the default; round-trip mode refuses the others.
  * With `{ frontMatter: true }` readable Markdown opens with the same --- block round-trip mode
- * writes (title, then each string meta key), for a static site's page; a value round-trip would
+ * writes (title, then each meta key: a string, a list of them, true, false or a number), for a static site's page; a value round-trip would
  * list in `lost` is left out. Round-trip mode always writes it and ignores the option.
  * With `{ section: 'install' }` only the top-level heading with that id (else that anchor) and the
  * blocks under it, up to the next heading of its level or higher, are written; '' when none has it.
