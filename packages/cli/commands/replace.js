@@ -12,7 +12,7 @@ import { shown } from '../words.js';
 export const order = 8.65;
 export const synopsis = '<old> <new> [file...] [--write] [--ignore-case]';
 export const summary = 'rewrite a word or phrase in the text of docs, leaving ids and addresses alone';
-export const usage = `Usage: portable-doc replace <old> <new> [file...] [--write] [--ignore-case]
+export const usage = `Usage: portable-doc replace <old> <new> [file...] [--write] [--ignore-case] [--word]
 
 Finds <old> in the words of docs: each inline text leaf's value and the text, title, caption,
 alt and label of blocks, nested ones too. Ids, types and addresses are never changed (relink
@@ -22,11 +22,14 @@ a phrase split across marks, such as bold and plain, is not changed, only counte
 A folder stands for every .json file under it.
   --write         rewrite each file that has one, laid out as format lays it out, and name it
   --ignore-case   match <old> whatever its case
+  --word          match <old> only as a whole word: no letter, digit or _ next to it
 Exit: 0 nothing found (with --write: rewritten), 1 without --write: some text to replace,
 2 usage error, unreadable file, bad JSON, a doc whose repeated key or inexact number a rewrite
 would change, or a file that cannot be written.`;
 
-const flags = { '--write': 'write', '--ignore-case': 'ignoreCase' };
+const flags = { '--write': 'write', '--ignore-case': 'ignoreCase', '--word': 'word' };
+// A word character in any script, for --word: Café and naïve are words.
+const WORD = '[\\p{L}\\p{N}_]';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // The string fields of a block (or of a node in it) that a reader sees as words.
@@ -108,7 +111,8 @@ export async function run(args, io) {
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
-  const pattern = new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), opts.ignoreCase ? 'giu' : 'gu');
+  const literal = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(opts.word ? `(?<!${WORD})${literal}(?!${WORD})` : literal, opts.ignoreCase ? 'giu' : 'gu');
   let code = 0;
   let found = 0;
   let split = 0;
@@ -170,7 +174,9 @@ too. Ids, types and addresses are left alone (\`relink\` moves addresses).
 Without \`--write\` it names each place (the file, the block path, the text
 around it before and after) and exits 1 when there is one. \`--write\`
 rewrites each file that has one, laid out as \`format\` lays it out, and names
-it. \`--ignore-case\` matches the old words whatever their case. A match is
+it. \`--ignore-case\` matches the old words whatever their case. \`--word\`
+matches them only as a whole word, with no letter, digit or \`_\` of any
+script next to them, so \`cat\` leaves \`catalog\` and \`concat\` alone. A match is
 found within one text leaf: a phrase split across bold and plain text is not
 changed, only counted on a last line. A folder stands for every \`.json\` file
 under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or

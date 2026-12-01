@@ -739,7 +739,9 @@ too. Ids, types and addresses are left alone (`relink` moves addresses).
 Without `--write` it names each place (the file, the block path, the text
 around it before and after) and exits 1 when there is one. `--write`
 rewrites each file that has one, laid out as `format` lays it out, and names
-it. `--ignore-case` matches the old words whatever their case. A match is
+it. `--ignore-case` matches the old words whatever their case. `--word`
+matches them only as a whole word, with no letter, digit or `_` of any
+script next to them, so `cat` leaves `catalog` and `concat` alone. A match is
 found within one text leaf: a phrase split across bold and plain text is not
 changed, only counted on a last line. A folder stands for every `.json` file
 under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or
