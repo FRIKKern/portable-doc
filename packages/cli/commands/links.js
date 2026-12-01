@@ -45,11 +45,20 @@ const hrefOf = (n) => {
 };
 const labelOf = (n) => LABEL.map((k) => n[k]).find((v) => typeof v === 'string' && v !== '') ?? '';
 
+// Write an address back where it was read: attrs.href when that holds it, else href.
+const setHref = (n) => (href) => {
+  if (isMap(n.attrs) && typeof n.attrs.href === 'string') n.attrs.href = href;
+  else n.href = href;
+};
+// The mark markHref reads: the first link mark.
+const markOf = (n) => n.marks.find((m) => m === 'link' || (isMap(m) && m.type === 'link'));
+
 /**
- * Every link under `blocks`, in document order, nested blocks too: { href, text, path }, path the
- * block's. A link node is one link; neighbouring text leaves under one link mark are one link.
+ * Every address under `blocks`, in document order, nested blocks too: { href, text, path, sets },
+ * path the block's, sets the writers that put a new address in each place it is held. A link node
+ * is one; neighbouring text leaves under one link mark are one, with a writer for each leaf's mark.
  */
-export function links(blocks) {
+export function addresses(blocks) {
   const paths = new Set();
   eachBlock(blocks, (_, path) => paths.add(path));
   const out = [];
@@ -62,22 +71,26 @@ export function links(blocks) {
         v.forEach((x, i) => {
           if (paths.has(`${at}/${i}`)) return void (run = null);
           const href = isMap(x) && x.type !== 'link' ? markHref(x) : null;
+          const set = href === null ? null : isMap(markOf(x)) ? setHref(markOf(x)) : () => {};
           if (href === null) run = null;
-          else if (run !== null && run.href === href) run.text += words(x);
-          else out.push((run = { href, text: words(x), path }));
+          else if (run !== null && run.href === href) (run.text += words(x)), run.sets.push(set);
+          else out.push((run = { href, text: words(x), path, sets: [set] }));
           walk(x, `${at}/${i}`, depth + 1);
         });
         return;
       }
       if (!isMap(v)) return;
-      if (v.type === 'link' && v !== block) return void out.push({ href: hrefOf(v), text: words(v.children), path });
-      for (const k of ADDRESS) if (typeof v[k] === 'string') out.push({ href: v[k], text: labelOf(v), path });
+      if (v.type === 'link' && v !== block) return void out.push({ href: hrefOf(v), text: words(v.children), path, sets: [setHref(v)] });
+      for (const k of ADDRESS) if (typeof v[k] === 'string') out.push({ href: v[k], text: labelOf(v), path, sets: [(href) => void (v[k] = href)] });
       for (const [k, x] of Object.entries(v)) if (k !== 'marks' && !paths.has(`${at}/${step(k)}`)) walk(x, `${at}/${step(k)}`, depth + 1);
     };
     walk(block, path, 0);
   });
-  return out.map((l) => ({ ...l, text: l.text.trim() }));
+  return out;
 }
+
+/** Every link under `blocks`, as addresses finds them: { href, text, path }, text trimmed. */
+export const links = (blocks) => addresses(blocks).map(({ href, text, path }) => ({ href, text: text.trim(), path }));
 
 const line = (indent) => (l) => `${indent}${l.href === '' ? '(no address)' : shown(l.href)}  ${l.text === '' ? '(no text)' : shown(l.text)}  ${shown(l.path)}\n`;
 const listed = (d) => (d.links.length ? `${d.file}:\n${d.links.map(line('  ')).join('')}` : `${d.file}: no links\n`);

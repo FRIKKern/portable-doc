@@ -34,6 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown or text |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
+| [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
@@ -513,6 +514,28 @@ it sits in. `--json` prints a list of `{ href, text, path }`. Give a folder,
 or more than one file, and each doc's links are listed under its name (`--json`:
 a list of `{ file, links }`). A doc without links prints `<file>: no links`
 and exits 0; an unreadable file or bad JSON exits 2.
+
+## Relink
+
+```console
+$ npx portable-doc relink ./tides.json ./harbour/tides.json content/
+content/notes.json: /blocks/1: ./tides.json -> ./harbour/tides.json
+content/notes.json: /blocks/3/slots/body/0: ./tides.json#noon -> ./harbour/tides.json#noon
+$ npx portable-doc relink ./tides.json ./harbour/tides.json content/ --write
+content/notes.json: relinked 2
+```
+
+When a page or an image moves, every doc that links it must change, and
+editing JSON by hand misses the nested ones. `relink` finds each address
+equal to the old one, or the old one with a `#fragment` (the fragment is
+kept), in the places `links` reads: link marks and link nodes, and the
+`href`, `src`, `poster` and `url` of blocks, nested blocks too. Other
+addresses are left alone. Without `--write` it names each place (the file,
+the block path, old -> new) and exits 1 when there is one, so a CI step can
+catch a stale link. `--write` rewrites each file that has one, laid out as
+`format` lays it out, and names it. A folder stands for every `.json` file
+under it. Exit 2 for an unreadable file, bad JSON, or a file that cannot be
+written.
 
 ## Lint
 
