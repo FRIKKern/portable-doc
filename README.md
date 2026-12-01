@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 132 changes · The MCP server offers a review_doc prompt that walks a model through lint, links and stats before suggesting edits ([#402](https://github.com/FRIKKern/portable-doc/pull/402))
+- **Today** · 133 changes · MCP ids gives every block without an id a stable one, so apply_ops can name it ([#403](https://github.com/FRIKKern/portable-doc/pull/403))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
