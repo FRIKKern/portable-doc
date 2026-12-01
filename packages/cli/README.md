@@ -1111,7 +1111,9 @@ $ eval "$(npx portable-doc completion bash)"
 ```
 
 Prints a completion script for bash, zsh or fish. It completes the command
-names, each command's long options (read from its `--help` text), the block
+names, each command's long options (read from its `--help` text), the values
+a flag's usage names as `a|b|c` (`diff --color`, `render --format`,
+`new --template`) and the shells after `completion`, the block
 types and aliases after `types` and `--type`, the reason codes after
 `codes`, and files otherwise; it is built from the command files, so a new
 command completes too. The lists are written into the script, so completing

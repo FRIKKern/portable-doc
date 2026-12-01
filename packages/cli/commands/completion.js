@@ -12,8 +12,9 @@ export const synopsis = '<shell>';
 export const summary = 'print a shell completion script for bash, zsh or fish';
 export const usage = `Usage: portable-doc completion <bash|zsh|fish>
 
-Prints a script that completes the command names, each command's long options, the block types
-after types and --type, the reason codes after codes, and files otherwise.
+Prints a script that completes the command names, each command's long options, the values a
+flag's usage names as a|b|c (diff --color, render --format), the block types after types and
+--type, the reason codes after codes, and files otherwise.
   bash   eval "$(portable-doc completion bash)" in ~/.bashrc
   zsh    portable-doc completion zsh > "\${fpath[1]}/_portable-doc", then restart zsh
   fish   portable-doc completion fish > ~/.config/fish/completions/portable-doc.fish
@@ -30,6 +31,9 @@ const TOP = ['help', '--help', '--version'];
 // [command, words] for each command that takes one value from a list as its first argument.
 const argCases = (list, values) => list.filter((c) => Object.hasOwn(values.args, c.name)).map((c) => [c.name, values.args[c.name]]);
 
+// [command, flag, words] for each flag whose usage names its values.
+const flagCases = (list, values) => list.flatMap((c) => Object.entries(values.flags[c.name] ?? {}).map(([flag, words]) => [c.name, flag, words]));
+
 const bash = (list, values) => `# portable-doc completion for bash: eval "$(portable-doc completion bash)" in ~/.bashrc
 _portable_doc() {
   local cur=\${COMP_WORDS[COMP_CWORD]} prev=\${COMP_WORDS[COMP_CWORD-1]} opts= vals=
@@ -38,6 +42,9 @@ _portable_doc() {
     COMPREPLY=($(compgen -W "${[...list.map((c) => c.name), ...TOP].join(' ')}" -- "$cur"))
     return
   fi
+  case "\${COMP_WORDS[1]} $prev" in
+${flagCases(list, values).map(([name, flag, words]) => `    "${name} ${flag}") COMPREPLY=($(compgen -W "${words.join(' ')}" -- "$cur")); return ;;`).join('\n')}
+  esac
   if [ "$prev" = --type ]; then
     COMPREPLY=($(compgen -W "${values.types.join(' ')}" -- "$cur"))
     return
@@ -65,6 +72,9 @@ _portable_doc() {
     compadd -- ${[...list.map((c) => c.name), ...TOP].join(' ')}
     return
   fi
+  case "$words[2] $words[CURRENT-1]" in
+${flagCases(list, values).map(([name, flag, words]) => `    "${name} ${flag}") compadd -- ${words.join(' ')}; return ;;`).join('\n')}
+  esac
   if [[ $words[CURRENT-1] == --type ]]; then
     compadd -- ${values.types.join(' ')}
     return
@@ -96,6 +106,7 @@ complete -c portable-doc -n __fish_use_subcommand -l version -d 'print the versi
 ${list.flatMap((c) => c.options.map((o) => `complete -c portable-doc -n '__fish_seen_subcommand_from ${c.name}' -l ${o.slice(2)}`)).join('\n')}
 ${list.filter((c) => c.options.includes('--type')).map((c) => `complete -c portable-doc -n '__fish_seen_subcommand_from ${c.name}' -l type -x -a '${values.types.join(' ')}'`).join('\n')}
 ${argCases(list, values).map(([name, words]) => `complete -c portable-doc -n ${fishFirstArg(name)} -f -a '${words.join(' ')}'`).join('\n')}
+${flagCases(list, values).map(([name, flag, words]) => `complete -c portable-doc -n '__fish_seen_subcommand_from ${name}' -l ${flag.slice(2)} -x -a '${words.join(' ')}'`).join('\n')}
 `;
 
 const SCRIPTS = { bash, zsh, fish };
@@ -103,7 +114,7 @@ const SCRIPTS = { bash, zsh, fish };
 /** The completion script for `shell`, from `commands` (a Map from name to command, as loadCommands gives). */
 export function completionScript(shell, commands) {
   const list = [...commands.values()].map((c) => ({ name: c.name, summary: c.summary, options: longOptions(c.usage).filter((o) => o !== '--help') }));
-  return SCRIPTS[shell](list, completionValues());
+  return SCRIPTS[shell](list, completionValues(commands));
 }
 
 export async function run(args, io) {
@@ -121,7 +132,9 @@ $ eval "$(npx portable-doc completion bash)"
 \`\`\`
 
 Prints a completion script for bash, zsh or fish. It completes the command
-names, each command's long options (read from its \`--help\` text), the block
+names, each command's long options (read from its \`--help\` text), the values
+a flag's usage names as \`a|b|c\` (\`diff --color\`, \`render --format\`,
+\`new --template\`) and the shells after \`completion\`, the block
 types and aliases after \`types\` and \`--type\`, the reason codes after
 \`codes\`, and files otherwise; it is built from the command files, so a new
 command completes too. The lists are written into the script, so completing
