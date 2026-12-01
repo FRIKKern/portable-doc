@@ -5,6 +5,7 @@ import { isFolder, jsonFiles } from '../check.js';
 import { csvRow } from '../csv.js';
 import { byName, minutes, stats } from '../doc-stats.js';
 import { sectionStats } from '../section-stats.js';
+import { statsTable } from '../stats-markdown.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -14,7 +15,7 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--top N] [--json | --csv]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--top N] [--json | --csv | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -25,9 +26,11 @@ A folder stands for every .json file under it; more than one doc adds a total li
   --json       print the same as JSON: one doc's object, or { docs, total }; with --top, { top, total }
   --csv        print a header row, then one row per doc: file, words, minutes, blocks, headings,
                links, images; a total row when more than one doc (not with --json or --sections)
+  --markdown   print the same counts as a Markdown table, a bold Total row for more than one doc;
+               with --sections, each doc's sections as indented rows under it (not with --json or --csv)
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--csv': 'csv', '--json': 'json', '--sections': 'sections', '--top': 'top=' };
+const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--sections': 'sections', '--top': 'top=' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -62,6 +65,7 @@ const csvLine = (file, s) => csvRow([file, ...COLUMNS.map((k) => s[k])]);
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.markdown && (opts.json || opts.csv)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--csv'}`);
   if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
   if (opts.top !== undefined && !/^[1-9][0-9]*$/.test(opts.top)) throw new UsageError(`--top takes a whole number from 1, not ${shown(opts.top)}`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
@@ -83,6 +87,10 @@ export async function run(args, io) {
     }
   }
   const read = docs.filter((d) => !d.error);
+  if (opts.markdown) {
+    io.stdout(statsTable(opts.top === undefined ? read : longest(read, Number(opts.top)), docs.length > 1 ? total(read) : null));
+    return failed ? 2 : 0;
+  }
   if (opts.csv) {
     const rows = opts.top === undefined ? read : longest(read, Number(opts.top));
     let out = csvRow(['file', ...COLUMNS]);
@@ -134,4 +142,10 @@ doc; in JSON, \`{ top, total }\`. N is a whole number from 1.
 file-name order (with \`--top\`, only the top docs) and, for more than one
 doc, a \`total\` row of every doc; a file name holding a comma, quote or line
 break is quoted as RFC 4180 says. It cannot go with \`--json\` or
-\`--sections\`. An unreadable file or bad JSON exits 2 and gets no row.`;
+\`--sections\`. \`--markdown\` prints the same rows as a Markdown table to paste
+into a pull request or a wiki, under the header
+\`| File | Words | Minutes | Blocks | Headings | Links | Images |\`, with a
+bold \`**Total**\` row for more than one doc and, with \`--sections\`, each
+doc's sections as indented rows under it; a \`|\` or line break in a file
+name is escaped. It cannot go with \`--json\` or \`--csv\`. An unreadable
+file or bad JSON exits 2 and gets no row.`;

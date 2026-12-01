@@ -739,7 +739,13 @@ doc; in JSON, `{ top, total }`. N is a whole number from 1.
 file-name order (with `--top`, only the top docs) and, for more than one
 doc, a `total` row of every doc; a file name holding a comma, quote or line
 break is quoted as RFC 4180 says. It cannot go with `--json` or
-`--sections`. An unreadable file or bad JSON exits 2 and gets no row.
+`--sections`. `--markdown` prints the same rows as a Markdown table to paste
+into a pull request or a wiki, under the header
+`| File | Words | Minutes | Blocks | Headings | Links | Images |`, with a
+bold `**Total**` row for more than one doc and, with `--sections`, each
+doc's sections as indented rows under it; a `|` or line break in a file
+name is escaped. It cannot go with `--json` or `--csv`. An unreadable
+file or bad JSON exits 2 and gets no row.
 
 ## Find
 
