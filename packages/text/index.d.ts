@@ -32,9 +32,11 @@ export interface TextOptions {
    */
   mode?: 'readable' | 'round-trip';
   /**
-   * toPlainText only: wrap paragraphs, list items (with a hanging indent), quotes and callouts
-   * at this many terminal cells, a whole number from 20 to 1000. A word or URL longer than that
-   * stays whole; tables, code, diagrams and diffs are never wrapped. Absent: no wrapping.
+   * Wrap paragraphs, list items (with a hanging indent), quotes and callouts at this many
+   * terminal cells, a whole number from 20 to 1000. A word or URL longer than that stays whole;
+   * headings, tables, code, diagrams and diffs are never wrapped. Absent: no wrapping. In
+   * Markdown a break never falls inside a link's text or a code span, nor before a word that
+   * would open a block; round-trip mode refuses a width.
    */
   width?: number;
 }
@@ -69,7 +71,8 @@ export const FENCE_TYPES: readonly string[];
 /**
  * The document as CommonMark with GFM tables, task lists and strikethrough.
  * Returns '' for a document with nothing to show, else text ending in exactly
- * one newline. Throws a TypeError only for a bad `headingOffset` or `links`; otherwise never throws.
+ * one newline. Throws a TypeError only for a bad `headingOffset`, `links` or `width` (or a width
+ * in round-trip mode); otherwise never throws.
  */
 export function toMarkdown(doc: Doc | unknown, options: TextOptions & { mode: 'round-trip' }): { markdown: string; lost: LostBlock[] };
 export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;

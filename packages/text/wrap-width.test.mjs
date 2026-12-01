@@ -55,11 +55,11 @@ test('a table and a code block are unchanged', () => {
   for (const b of doc.slice(6)) assert.equal(toPlainText([b], { width: 40 }), toPlainText([b]));
 });
 
-test('no width gives today\'s output byte for byte; Markdown ignores width', () => {
+test('no width gives today\'s output byte for byte', () => {
   assert.equal(toPlainText(doc, {}), toPlainText(doc));
   assert.equal(toPlainText(doc, { width: undefined }), toPlainText(doc));
   assert.equal(toPlainText(doc, { width: 1000 }), toPlainText(doc), 'nothing here is that long');
-  assert.equal(toMarkdown(doc, { width: 40 }), toMarkdown(doc));
+  assert.equal(toMarkdown(doc, { width: 1000 }), toMarkdown(doc), 'nor in Markdown');
 });
 
 test('width is a whole number from 20 to 1000, else a TypeError', () => {
