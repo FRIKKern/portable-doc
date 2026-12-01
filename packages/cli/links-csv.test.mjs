@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { main } from './index.js';
-import { cell } from './links-csv.js';
+import { csvField as cell } from './csv.js';
 
 async function call(args, input) {
   const r = { stdout: '', stderr: '' };
