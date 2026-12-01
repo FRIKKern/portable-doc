@@ -38,10 +38,21 @@ export function where(path, doc) {
   // Without a doc, a leading index can only come from a bare blocks array.
   const rootIsBlocks = Array.isArray(doc) || doc === undefined;
   const holders = [];
-  for (const [i, key] of keys.entries()) {
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
     holders.push(node);
     if (i === 0 && key === 'blocks' && !Array.isArray(doc)) {
       node = doc?.blocks;
+      continue;
+    }
+    const cell = isMap(node) && node.type === 'table' ? cellWords(keys, i) : null;
+    if (cell) {
+      words.push(cell.word);
+      for (let k = 0; k < cell.used; k++) {
+        if (k) holders.push(node);
+        node = (isMap(node) || Array.isArray(node)) && Object.hasOwn(node, keys[i + k]) ? node[keys[i + k]] : undefined;
+      }
+      i += cell.used - 1;
       continue;
     }
     const index = isIndex(key) ? Number(key) : null;
@@ -56,6 +67,17 @@ export function where(path, doc) {
     }
   }
   return tail(words) || 'the blocks array';
+}
+
+// A table's rows or head named as a person counts them in the rendered table, from 1:
+// rows/1/3 and a cells-map row's rows/1/cells/3 are "row 2, cell 4"; head/0 is "header cell 1".
+function cellWords(keys, i) {
+  const [list, row, next, after] = keys.slice(i, i + 4);
+  if (!['rows', 'head'].includes(list) || !isIndex(row)) return null;
+  if (list === 'head') return { word: `header cell ${Number(row) + 1}`, used: 2 };
+  if (next === 'cells' && isIndex(after)) return { word: `row ${Number(row) + 1}, cell ${Number(after) + 1}`, used: 4 };
+  if (isIndex(next)) return { word: `row ${Number(row) + 1}, cell ${Number(next) + 1}`, used: 3 };
+  return { word: `row ${Number(row) + 1}`, used: 2 };
 }
 
 // The arrays the schema fills with blocks ($ref '#'): blocks, children, a card or
