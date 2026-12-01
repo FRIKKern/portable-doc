@@ -107,7 +107,8 @@ its target instead.
   default) writes `> **Warning:** text`; any other value is a TypeError, and
   round-trip mode refuses `'github'`.
   `{ section: 'install' }` writes only the top-level heading with id `install`
-  (else with that anchor, as `headingIds` writes it) and the blocks under it, up
+  (else with that anchor, as `headingIds` writes it, `#install` too, else the
+  one `/blocks/<n>` points at) and the blocks under it, up
   to the next heading of the same or a higher level, as the React renderer's
   `section` option cuts it, in both writers; no such heading writes `''`. With
   `headingIds` its headings keep the anchors the whole doc gives them. A
@@ -174,7 +175,7 @@ between graphemes. `chars` is a whole number from 20 to 1000. Given `words`
 and `chars`, the shorter cut wins; given neither, it is a TypeError.
 
 `toExcerpt(doc, { words: 30, section: 'install' })` reads only the blocks under
-the top-level heading with that id or anchor, the cut toMarkdown's `section`
+the top-level heading with that id, anchor or `/blocks/<n>`, the cut toMarkdown's `section`
 makes, without the heading's own words: a link preview to `#install`. No such
 heading gives `''`; a `section` that is not a string is a TypeError.
 

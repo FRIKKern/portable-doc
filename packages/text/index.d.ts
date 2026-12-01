@@ -43,10 +43,10 @@ export interface TextOptions {
    */
   frontMatter?: boolean;
   /**
-   * Write only the top-level heading whose id is this (else whose anchor, as headingIds writes it)
-   * and the blocks under it, up to the next heading of the same or a higher level, as the React
-   * renderer's section option cuts it; '' when no top-level heading has it. A string (else a
-   * TypeError); round-trip mode refuses it.
+   * Write only the top-level heading whose id is this (else whose anchor, as headingIds writes it,
+   * with or without a leading #, else the one /blocks/<n> points at) and the blocks under it, up to
+   * the next heading of the same or a higher level, as the React renderer's section option cuts it;
+   * '' when no top-level heading has it. A string (else a TypeError); round-trip mode refuses it.
    */
   section?: string;
   /**
@@ -143,7 +143,8 @@ export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
  * stays whole. '' when the document has no words. Throws a TypeError only when neither option is
  * given, `words` is not a whole number from 1 to 500, `chars` not one from 20 to 1000 or
  * `section` not a string; otherwise never throws. With `section`, only the blocks under the
- * top-level heading with that id or anchor are read, not the heading's own words; '' when none has it.
+ * top-level heading with that id, anchor (#install too) or /blocks/<n> pointer are read, not the
+ * heading's own words; '' when none has it.
  */
 export function toExcerpt(
   doc: Doc | unknown,
