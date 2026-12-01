@@ -122,6 +122,16 @@ paragraph, a list and a callout. It passes `validate`. With no file, or `-`,
 it prints the doc. It refuses a file that exists, naming it and exiting 2, unless
 `--force` is given.
 
+```console
+$ npx portable-doc new notes.json --template meeting --title "Weekly"
+```
+
+`--template` writes a starter shaped for the job instead: `guide` (intro,
+contents, two sections with steps and a code block), `changelog` (a heading per
+version with added and fixed lists) or `meeting` (date, attendees, agenda,
+decisions and actions to check off). `--template list` prints the names. An
+unknown name exits 2 with the closest one.
+
 ## Format
 
 ```console
