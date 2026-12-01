@@ -30,6 +30,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`new [file] [--title T] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`format [file...] [--write] [--check] [--canonical]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
+| [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown or text |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
@@ -169,6 +170,23 @@ breaks, from the "Refused when" column of `CODES.md`. `--json` adds
 `explanation` and `refusedWhen` to each error; the doc's text in them is
 escaped once, by JSON itself. `--github` puts each explanation in a GitHub
 Actions annotation, titled with its code, as `validate --github` does.
+
+## Codes
+
+```console
+$ npx portable-doc codes duplicate_block_id
+duplicate_block_id
+  Refused when two blocks in the tree share a non-empty id; a whitespace-only id such as " " counts.
+  Example:  {"blocks":[{"id":"intro","type":"paragraph","text":"First."},{"id":"intro","type":"paragraph","text":"Second."}]}
+  Gives:    duplicate_block_id at /blocks/1/id: id "intro" is already used at /blocks/0/id
+  Fix:      Give the later block its own id, or remove its id and run portable-doc ids to give it a stable one.
+```
+
+With no code, every reason code `validate` and `explain` give, each with
+what it means: the "Refused when" words `explain` prints, from `CODES.md`.
+With a code, the same meaning, a small doc that gets the code, the error
+`validate` gives that doc, and the fix. It works offline. `--json` prints
+the same for scripts. An unknown code exits 2 and names the closest one.
 
 ## Render
 

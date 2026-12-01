@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc codes`: the validator's reason codes, each with its meaning, or one in full:
+// its meaning, an example doc with the error validate gives it, and the fix. The meaning is
+// the "Refused when" words explain prints, from CODES.md.
+
+import { CODES, validate } from '@portable-doc/validate';
+import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
+import { clip, refusedWhen, shown } from '../words.js';
+
+export const order = 2.1;
+export const synopsis = '[code]';
+export const summary = 'list the reason codes validate gives, or explain one with an example and the fix';
+export const usage = `Usage: portable-doc codes [code] [--json]
+
+With no code, every reason code validate and explain give, with what it means.
+With a code, what it means, a small doc that gets it, the error validate gives that doc, and the fix.
+  --json   print the same as JSON
+Exit: 0 listed, 2 usage error or unknown code (with the closest code).`;
+
+const flags = { '--json': 'json' };
+
+// 101 blocks, each in the one before's blocks: one past the 100 validate walks.
+function nested() {
+  let block = { type: 'paragraph', text: 'Too deep.' };
+  for (let i = 0; i < 100; i++) block = { type: 'section', blocks: [block] };
+  return { blocks: [block] };
+}
+
+// For each code: a small doc that gets it and nothing else (text shows the doc where its JSON
+// is too long to print), and the fix.
+const EXAMPLES = {
+  not_a_doc: { doc: { title: 'Notes' }, fix: 'Give the doc its blocks: a bare array of blocks, or { "blocks": [...] }.' },
+  block_not_object: { doc: { blocks: ['A loose string where a block goes.'] }, fix: 'Make each block an object with a type, such as { "type": "paragraph", "text": "…" }.' },
+  portable_text_block: {
+    doc: { blocks: [{ _type: 'block', children: [{ _type: 'span', text: 'Pasted from Sanity.' }] }] },
+    fix: 'Rewrite the Portable Text as PortableDoc blocks, such as { "type": "paragraph", "text": "…" }.',
+  },
+  missing_required_field: { doc: { blocks: [{ id: 'a', text: 'A block with no type.' }] }, fix: 'Add the field the error names; every block and inline node needs a type.' },
+  unknown_block_type: { doc: { blocks: [{ type: 'paragraf', text: 'Hello.' }] }, fix: 'Use a block type from portable-doc types; explain names the closest one.' },
+  wrong_field_type: { doc: { blocks: [{ type: 'paragraph', text: 5 }] }, fix: 'Give the field the JSON type it takes; portable-doc types <type> lists each field\'s type.' },
+  value_not_allowed: { doc: { blocks: [{ type: 'heading', level: 7, text: 'Title' }] }, fix: 'Use a value the field allows; portable-doc types <type> lists them.' },
+  duplicate_block_id: {
+    doc: { blocks: [{ id: 'intro', type: 'paragraph', text: 'First.' }, { id: 'intro', type: 'paragraph', text: 'Second.' }] },
+    fix: 'Give the later block its own id, or remove its id and run portable-doc ids to give it a stable one.',
+  },
+  too_deep: { doc: nested(), text: '101 section blocks, each in the one before\'s blocks', fix: 'Move the inner blocks up, so no block sits more than 100 blocks deep and no value more than 1000 JSON levels.' },
+};
+
+/** Every reason code with its meaning, the "Refused when" words explain prints. */
+export const listCodes = () => ({ codes: CODES.map((code) => ({ code, meaning: refusedWhen(code) })) });
+
+/** One code in full: meaning, example doc, the errors validate gives it, and the fix; null for no such code. */
+export function codeDetail(code) {
+  if (!CODES.includes(code) || !Object.hasOwn(EXAMPLES, code)) return null;
+  const { doc, text, fix } = EXAMPLES[code];
+  return { code, meaning: refusedWhen(code), example: { doc, text: text ?? JSON.stringify(doc), errors: validate(doc).errors }, fix };
+}
+
+function listText({ codes }) {
+  const width = codes.reduce((w, c) => Math.max(w, c.code.length), 0);
+  return `Reason codes:\n${codes.map((c) => `  ${c.code.padEnd(width)}  ${c.meaning}`).join('\n')}\n\nRun "portable-doc codes <code>" for an example and the fix.\n`;
+}
+
+function detailText(d) {
+  const gives = d.example.errors.map((e) => `  Gives:    ${e.code} at ${shown(clip(e.path, 60)) || '(root)'}: ${shown(e.message)}`);
+  return [d.code, `  Refused when ${d.meaning}.`, `  Example:  ${shown(d.example.text)}`, ...gives, `  Fix:      ${d.fix}`, ''].join('\n');
+}
+
+export async function run(args, io) {
+  const { files: names, opts } = parseArgs(flags, args);
+  if (names.length > 1) throw new UsageError('codes takes one code');
+  if (!names.length) {
+    const list = listCodes();
+    return io.stdout(opts.json ? jsonText(list) : listText(list)), 0;
+  }
+  const detail = codeDetail(names[0]);
+  if (!detail) {
+    const near = closest(names[0], CODES);
+    io.stderr(`portable-doc codes: unknown reason code "${shown(names[0])}"\n${near === undefined ? 'Run "portable-doc codes" for the list.' : `Did you mean ${near}?`}\n`);
+    return 2;
+  }
+  // The example doc itself stays out of the JSON: too_deep's is 101 blocks deep.
+  io.stdout(opts.json ? jsonText({ ...detail, example: { text: detail.example.text, errors: detail.example.errors } }) : detailText(detail));
+  return 0;
+}
+
+export const readme = `## Codes
+
+\`\`\`console
+$ npx portable-doc codes duplicate_block_id
+duplicate_block_id
+  Refused when two blocks in the tree share a non-empty id; a whitespace-only id such as " " counts.
+  Example:  {"blocks":[{"id":"intro","type":"paragraph","text":"First."},{"id":"intro","type":"paragraph","text":"Second."}]}
+  Gives:    duplicate_block_id at /blocks/1/id: id "intro" is already used at /blocks/0/id
+  Fix:      Give the later block its own id, or remove its id and run portable-doc ids to give it a stable one.
+\`\`\`
+
+With no code, every reason code \`validate\` and \`explain\` give, each with
+what it means: the "Refused when" words \`explain\` prints, from \`CODES.md\`.
+With a code, the same meaning, a small doc that gets the code, the error
+\`validate\` gives that doc, and the fix. It works offline. \`--json\` prints
+the same for scripts. An unknown code exits 2 and names the closest one.`;
