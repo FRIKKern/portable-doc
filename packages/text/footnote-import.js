@@ -2,8 +2,8 @@
 // GFM footnote definitions, the `[^name]: text` lines GitHub and Obsidian notes use: import
 // reads them into one footnote block at the end of the doc, and each [^name] marker in the text
 // whose name has a definition becomes [n], n its note's place in that block. A marker with no
-// definition, or in inline code or a code block, stays as typed. (Not yet in the README's From
-// Markdown section, which another change holds.)
+// definition, or in inline code or a code block, stays as typed, as the README's From Markdown
+// section says.
 
 import { frontMatter } from './front-matter.js';
 import { isMap } from './util.js';

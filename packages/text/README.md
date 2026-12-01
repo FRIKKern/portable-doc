@@ -220,8 +220,10 @@ has, stays text.
 Footnote definitions, a line `[^name]: text` outside a fence as GitHub and
 Obsidian write them, become one `footnote` block at the end of the doc, its
 notes in the order defined: `Text[^a].\n\n[^a]: The source.` is a paragraph
-and `{ type: 'footnote', notes: [{ text: 'The source.' }] }`. The `[^name]`
-markers stay in the text as typed.
+`Text[1].` and `{ type: 'footnote', notes: [{ text: 'The source.' }] }`. A
+`[^name]` marker whose name has a definition becomes `[n]`, n its note's place
+in that block; a marker with no definition, or in inline code or a code block,
+stays as typed.
 
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;
