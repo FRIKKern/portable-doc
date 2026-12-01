@@ -8,6 +8,13 @@ CI. Plain JavaScript; it uses
 
 Not yet on npm. Inside this repo, after `npm ci`, run it as `npx portable-doc`.
 
+Quick start: write a starter doc, then watch it in a browser as you edit it.
+
+```sh
+npx portable-doc new notes.json --title "My notes"
+npx portable-doc preview notes.json
+```
+
 A file can be a blocks array or `{ "blocks": [...] }`. For `validate`,
 `explain`, `render` and `import`, a file of `-`, or no file at all, reads
 stdin; `diff` takes `-` for one side, and `preview` needs a real file.
@@ -36,6 +43,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
+| [`new [file] [--title T] [--force]`](#new) | write a starter doc that passes validate |
 
 ## Validate
 
@@ -573,6 +581,22 @@ input file. A doc imported from Markdown has no ids; this gives it some.
 CI step fails on a doc whose blocks cannot be addressed. A folder stands for
 every `.json` file under it, as `validate` reads it. Exit 2 for bad JSON, a
 file that is not a doc, or an output that cannot be written.
+
+## New
+
+```console
+$ npx portable-doc new notes.json --title "Trip notes"
+wrote notes.json
+$ npx portable-doc validate notes.json
+notes.json: ok
+```
+
+Writes a small starter doc, `{ "title", "blocks" }`, with a heading, a
+paragraph, a list and a callout, so a first try of the other commands has a
+doc to work on. It passes `validate`. `--title` sets the title and the
+heading (default `Untitled`). With no file, or `-`, the doc goes to stdout.
+A file that is already there is left as it is, with exit 2, unless
+`--force` is given.
 <!-- commands:end -->
 
 ## In a pre-commit hook or CI
