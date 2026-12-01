@@ -5,15 +5,16 @@
 import { validate } from '@portable-doc/validate';
 import { fixFiles } from '../check-fix.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
+import { readConfig, withLint } from '../config.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
-import { ignored, lint, maxWords } from './lint.js';
+import { ignored, lint, maxWords, only } from './lint.js';
 import { missingLinks } from './links.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint and links --check over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n]
+export const usage = `Usage: portable-doc check <file...> [--json | --github] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check).
@@ -29,9 +30,10 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --fix    first rewrite each doc in place as upgrade --write and lint --fix do, naming each
            file it changed (file: fixed 3 (upgrade 1, lint 2)), then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named
+  --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=' };
+const flags = { '--json': 'json', '--github': 'github', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links'];
 
@@ -65,11 +67,13 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   const skip = skipped(opts.skip);
-  const lintOptions = { ignore: ignored(opts.ignore), maxWords: maxWords(opts.maxWords) };
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
+  const config = opts.noConfig ? null : readConfig();
+  const o = withLint(opts, config);
+  const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords) };
   if (!files.length || files.includes('-')) throw new UsageError('give a file or folder; check does not read stdin');
   const checks = CHECKS.filter((c) => !skip.has(c));
-  const inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f]));
+  const inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
   const docs = [];
   const unread = []; // under --json, a file it cannot read or parse, as a row
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list.

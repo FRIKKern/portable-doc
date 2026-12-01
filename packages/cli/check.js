@@ -8,6 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, jsonText, load, moreLine } from './shared.js';
 import { summary, summaryLines } from './check-summary.js';
 import { markdownReport } from './check-markdown.js';
+import { excluder, readConfig } from './config.js';
 import { explainError, refusedWhen, shown } from './words.js';
 
 export const isFolder = (file) => {
@@ -20,16 +21,16 @@ export const isFolder = (file) => {
 
 /**
  * Every file under `folder` whose name ends in one of `endings`, sorted; dot folders, node_modules
- * and symlinked folders are skipped. None found is a usage error naming `what`.
+ * and symlinked folders are skipped, and so is a file `skip(path)` holds. None found is a usage error naming `what`.
  */
-export function filesUnder(folder, endings, what) {
+export function filesUnder(folder, endings, what, skip = () => false) {
   const found = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const at = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(at);
-      } else if (endings.some((end) => e.name.endsWith(end)) && (e.isFile() || (e.isSymbolicLink() && !isFolder(at)))) found.push(at);
+      } else if (endings.some((end) => e.name.endsWith(end)) && (e.isFile() || (e.isSymbolicLink() && !isFolder(at))) && !skip(at)) found.push(at);
     }
   };
   walk(folder);
@@ -37,8 +38,8 @@ export function filesUnder(folder, endings, what) {
   return found.sort();
 }
 
-/** Every .json file under `folder`, sorted, as filesUnder walks. */
-export const jsonFiles = (folder) => filesUnder(folder, ['.json'], '.json');
+/** Every .json file under `folder`, sorted, as filesUnder walks, less those `config`'s exclude globs leave out (portable-doc.json's by default; null for none). */
+export const jsonFiles = (folder, config = readConfig()) => filesUnder(folder, ['.json'], '.json', excluder(config));
 
 // GitHub workflow command escapes: % CR LF in the message, and also : and , in a property.
 // Other control characters are then shown as \uXXXX, as in the terminal.
@@ -65,7 +66,8 @@ export async function check(command, files, opts, io, loaded) {
   if (opts.markdown && (opts.json || opts.github)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--github'}`);
   const max = opts.maxErrors === undefined ? Infinity : /^[0-9]+$/.test(opts.maxErrors) && Number(opts.maxErrors) >= 1 && Number(opts.maxErrors) <= 1000 ? Number(opts.maxErrors) : null;
   if (max === null) throw new UsageError(`--max-errors takes a whole number from 1 to 1000, not ${shown(opts.maxErrors)}`);
-  const inputs = loaded ?? (files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-']);
+  const config = loaded || opts.noConfig ? null : readConfig();
+  const inputs = loaded ?? (files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f, config) : [f])) : ['-']);
   if (!loaded && inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!loaded && !files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const results = [];
