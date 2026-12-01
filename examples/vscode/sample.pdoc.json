@@ -1,0 +1,8 @@
+{
+  "title": "Sample doc",
+  "blocks": [
+    { "type": "heading", "level": 2, "text": "Try it" },
+    { "type": "paragraph", "text": "Type a new block below: VS Code offers each block type and its fields." },
+    { "type": "callout", "tone": "info", "text": "A block type the schema does not know is underlined." }
+  ]
+}
