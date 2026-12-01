@@ -1,0 +1,27 @@
+# VS Code example
+
+VS Code completes block types and field names in a `.pdoc.json` file, and underlines a block
+type or field it does not know, while you type. Open this folder in VS Code and edit
+[sample.pdoc.json](sample.pdoc.json) to see it.
+
+[.vscode/settings.json](.vscode/settings.json) maps every `*.pdoc.json` file to
+[portable-doc.schema.json](portable-doc.schema.json) beside it:
+
+```json
+{
+  "json.schemas": [
+    { "fileMatch": ["**/*.pdoc.json"], "url": "./portable-doc.schema.json" }
+  ]
+}
+```
+
+That schema is what `portable-doc schema` prints. To use it in your own project, copy both
+files, keeping `.vscode/settings.json` at the folder you open. Or write the schema from the
+version you run and point `url` at it:
+
+```console
+$ npx portable-doc schema -o portable-doc.schema.json
+```
+
+[scripts/example-vscode.test.mjs](../../scripts/example-vscode.test.mjs) checks the committed
+schema equals what the command prints, so it cannot drift, and that the sample validates.

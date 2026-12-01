@@ -1,0 +1,5 @@
+{
+  "json.schemas": [
+    { "fileMatch": ["**/*.pdoc.json"], "url": "./portable-doc.schema.json" }
+  ]
+}
