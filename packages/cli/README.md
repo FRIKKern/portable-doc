@@ -8,6 +8,13 @@ CI. Plain JavaScript; it uses
 
 Not yet on npm. Inside this repo, after `npm ci`, run it as `npx portable-doc`.
 
+Quick start: write a starter doc, then watch it in a browser as you edit it.
+
+```console
+$ npx portable-doc new notes.json
+$ npx portable-doc preview notes.json
+```
+
 A file can be a blocks array or `{ "blocks": [...] }`. For `validate`,
 `explain`, `render` and `import`, a file of `-`, or no file at all, reads
 stdin; `diff` takes `-` for one side, and `preview` needs a real file.
@@ -20,6 +27,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 
 | Command | What it does |
 |---|---|
+| [`new [file] [--title T] [--force]`](#new) | write a starter doc to try the other commands on |
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`format [file...] [--write] [--check] [--canonical]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
@@ -35,6 +43,20 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
+
+## New
+
+```console
+$ npx portable-doc new notes.json --title "Harbour notes"
+wrote notes.json
+$ npx portable-doc preview notes.json
+```
+
+Writes a small doc that passes `validate`: `{ title, blocks }` with a
+heading, a paragraph, a list and a callout. `--title` sets the title and the
+heading (default "My first doc"). With no file, or `-`, it prints the doc to
+stdout. A file that already exists is left as it is and exits 2, naming it;
+`--force` overwrites it. A file that cannot be written exits 2.
 
 ## Validate
 
