@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 200 changes · toMarkdown with callouts: 'github' writes each callout as a GitHub alert, > [!NOTE], [!TIP], [!WARNING] or [!CAUTION] ([#489](https://github.com/FRIKKern/portable-doc/pull/489))
+- **Today** · 201 changes · A translation example extracts a doc's words to a pointer-keyed catalog and writes a translated doc back ([#492](https://github.com/FRIKKern/portable-doc/pull/492))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
