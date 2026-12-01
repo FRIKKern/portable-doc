@@ -41,3 +41,16 @@ test('markdown that is not a string, or missing, is InvalidParams naming it', as
   }
   await assert.rejects(callTool({}, 'import_markdown', { markdown: '', doc: {} }), (e) => e.code === ErrorCode.InvalidParams && /takes no argument "doc"/.test(e.message));
 });
+
+test('plain front matter gives the doc its title and meta, as portable-doc import does', async () => {
+  const reply = await callTool({}, 'import_markdown', { markdown: '---\ntitle: T\nauthor: Ada\n---\n# Plan\n' });
+  const { doc, notices } = reply.structuredContent;
+  assert.equal(doc.title, 'T');
+  assert.deepEqual(doc.meta, { author: 'Ada' });
+  assert.equal(doc.blocks[0].type, 'heading');
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.deepEqual(notices, []);
+  const kept = (await callTool({}, 'import_markdown', { markdown: '---\ncount: 3\n---\n# Plan\n' })).structuredContent;
+  assert.equal(kept.doc.title, undefined);
+  assert.equal(kept.notices[0].code, 'front_matter_kept');
+});
