@@ -937,6 +937,10 @@ target's folder is within two edits of it, the line ends in `; did you mean
 <address>?`, as most dead links are a typo or a renamed heading. URLs, `/`
 paths, `mailto:`, `tel:` and `data:` are skipped and counted on the summary
 line. A doc on stdin has no folder, so relative links there are a usage error.
+`--check --json` prints `{ missing: [{ file, href, path, near }], checked, skipped }`
+instead, `near` the did-you-mean address or `null`, so a script or a bot can post
+each dead link where it is; a file that cannot be read adds `errors: [{ file,
+message }]` and exits 2.
 
 ## Relink
 
