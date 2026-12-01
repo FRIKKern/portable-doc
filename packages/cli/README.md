@@ -21,7 +21,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | Command | What it does |
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
-| [`format [file...] [--write] [--check]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`format [file...] [--write] [--check] [--canonical]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`render [file]`](#render) | print a doc as html, markdown or text |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -115,6 +115,12 @@ usage error, and so is `--write` on stdin. Format changes only the layout,
 never a value: a file with a key repeated in one object, or a number JSON cannot
 keep exactly (such as an integer past 2^53), is refused with its line and
 column and left as it is.
+
+`--canonical` also orders keys, so a diff shows changes and not moves: each
+block's `type` and `id` come first, then its other keys in their order, nested
+blocks too (inline nodes are left as they are), and the envelope's `title`,
+`meta` and `blocks` come first. Only key order changes, never a value. With
+`--check` it names each file whose keys are not in that order.
 
 | Exit | When |
 |---|---|
