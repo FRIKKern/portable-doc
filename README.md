@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 22 changes · upgrade --write and --check work over many files and folders, so CI can fail on old field names ([#215](https://github.com/FRIKKern/portable-doc/pull/215))
+- **Today** · 23 changes · Playground downloads are named after the doc's title, and the HTML page carries it ([#216](https://github.com/FRIKKern/portable-doc/pull/216))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
