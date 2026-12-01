@@ -38,7 +38,9 @@ its target instead.
 - **Round trip**, `toMarkdown(doc, { mode: 'round-trip' })`, returns
   `{ markdown, lost }`. Every block import accepts comes back the same, and the
   rest are written readably and reported in `lost`. The types it keeps are
-  listed under [Round trip](#round-trip).
+  listed under [Round trip](#round-trip). A doc's string title and meta open
+  it as front matter (`---` lines), as `portable-doc import` reads them back;
+  a value it cannot write so is in `lost` with reason `front_matter`.
 
 ## The rules
 

@@ -180,3 +180,32 @@ export function roundTrip(doc, write) {
   if (!lossy(top, levels) && !readsBack(markdown, top.blocks)) top.plan.forEach((entry, i) => ownForm(entry, top.blocks[i]) && top.lost.set(top.kept[i].at, 'neighbours'));
   return { markdown, lost: collect(top, levels) };
 }
+
+// Front matter as import reads it (portable-doc import): `key: value` lines between --- lines,
+// the key a name, the value plain text or quoted. A value is written plain only when it reads
+// back as itself plain; else in single quotes, a quote in it doubled. A line break cannot be.
+const KEY = /^[A-Za-z_][\w-]*$/;
+const PLAIN_VALUE = /^[A-Za-z][\w ,.()/-]*$/;
+const NOT_STRING = /^(?:null|true|false|yes|no|on|off)$/i;
+const frontValue = (v) => (PLAIN_VALUE.test(v) && /\S$/.test(v) && !NOT_STRING.test(v) ? v : `'${v.replaceAll("'", "''")}'`);
+const pointer = (k) => k.replaceAll('~', '~0').replaceAll('/', '~1');
+
+/**
+ * A doc's title and meta as front matter, { text, lost }: `text` is '' when there is nothing to
+ * write. A title or meta value that is not a string, holds a line break, or whose key import
+ * cannot read back (a meta `title`, a key that is not a name) is left out and listed in `lost`
+ * as { path, id: null, type: null, reason: 'front_matter' }.
+ */
+export function frontMatterOf(doc) {
+  const lines = [];
+  const lost = [];
+  if (!isMap(doc)) return { text: '', lost };
+  const add = (key, value, path) => {
+    if (typeof value === 'string' && !/[\r\n]/.test(value) && KEY.test(key)) lines.push(`${key}: ${frontValue(value)}`);
+    else lost.push({ path, id: null, type: null, reason: 'front_matter' });
+  };
+  if (Object.hasOwn(doc, 'title')) add('title', doc.title, '/title');
+  if (isMap(doc.meta)) for (const [k, v] of Object.entries(doc.meta)) add(k === 'title' ? '' : k, v, `/meta/${pointer(k)}`);
+  else if (Object.hasOwn(doc, 'meta')) lost.push({ path: '/meta', id: null, type: null, reason: 'front_matter' });
+  return { text: lines.length ? `---\n${lines.join('\n')}\n---\n` : '', lost };
+}

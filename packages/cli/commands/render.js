@@ -84,18 +84,21 @@ const REASONS = {
   changed: 'its fence reads back different',
   neighbours: 'the blocks around it change how it reads',
   'not-a-block': 'it is not a block',
+  front_matter: 'front matter holds only a string with no line break, under a key import reads back',
   old_name_dropped: 'it holds a field under its old name and its current name, with different values',
 };
 const keptLine = (name, doc, lost) => {
   const total = (Array.isArray(doc) ? doc : doc !== null && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : []).length;
   // A block lost inside a kept callout's body is listed too, under the callout's path; it counts apart.
-  const nested = lost.filter((l) => !/^\/blocks\/\d+$/.test(l.path)).length;
-  const of = `${total - (lost.length - nested)} of ${total} block${total === 1 ? '' : 's'}`;
+  // A title or meta value left out of the front matter is listed too, and counts as no block.
+  const blocks = lost.filter((l) => l.path.startsWith('/blocks/'));
+  const nested = blocks.filter((l) => !/^\/blocks\/\d+$/.test(l.path)).length;
+  const of = `${total - (blocks.length - nested)} of ${total} block${total === 1 ? '' : 's'}`;
   const inside = nested ? `, ${nested} block${nested === 1 ? '' : 's'} inside them not kept` : '';
   return lost.length ? `${name}: kept ${of}${inside}` : `${name}: kept every block, ${of}`;
 };
 const lostLine = (name, l) =>
-  `${name}: ${l.path}${l.type === null ? '' : ` ${shown(l.type)}`}${l.id === null ? '' : ` id ${shown(l.id)}`}: not kept, written readably: ${REASONS[l.reason] ?? l.reason}${l.fix ? `: ${shown(l.fix)}` : ''}`;
+  `${name}: ${l.path}${l.type === null ? '' : ` ${shown(l.type)}`}${l.id === null ? '' : ` id ${shown(l.id)}`}: not kept, ${l.reason === 'front_matter' ? 'left out' : 'written readably'}: ${REASONS[l.reason] ?? l.reason}${l.fix ? `: ${shown(l.fix)}` : ''}`;
 
 export const readme = `## Render
 
@@ -123,6 +126,9 @@ $ cat notes.json | npx portable-doc render --format text
   with \`kept N of M blocks\`, or \`kept every block, M of M blocks\`. Blocks
   lost inside a kept callout's body add \`, K blocks inside them not kept\`. No
   flag hides it.
+  The doc's title and meta, when strings, open the Markdown as front matter
+  (\`---\` lines), so \`import\` gives them back; one that cannot be written so is
+  left out and listed on stderr under its path (\`/title\`, \`/meta/<key>\`).
 - \`-o -\` writes to stdout. \`-o\` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
