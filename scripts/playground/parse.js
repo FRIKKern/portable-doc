@@ -190,6 +190,21 @@ export function lineColumn(text, offset) {
   return { line, column: [...before.slice(before.lastIndexOf('\n') + 1)].length + 1 };
 }
 
+// The offset of a 1-based line and column, the inverse of lineColumn: the column counts code points.
+// A place past the end of its line, or of the text, stops there.
+export function offsetOf(text, line, column) {
+  let offset = 0;
+  for (let n = 1; n < line; n += 1) {
+    const next = text.indexOf('\n', offset);
+    if (next < 0) return text.length;
+    offset = next + 1;
+  }
+  for (let n = 1; n < column && text[offset] !== undefined && text[offset] !== '\n'; n += 1) {
+    offset += text.codePointAt(offset) > 0xffff ? 2 : 1;
+  }
+  return offset;
+}
+
 // { ok: true, value } or { ok: false, error: { line, column, message } }; line and column are null for blank text.
 export function parseJson(text) {
   // A leading byte order mark is invisible and not JSON; drop one, as the CLI does.
