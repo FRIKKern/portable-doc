@@ -34,7 +34,7 @@ function headingInline(b: Block): unknown {
 
 // The anchor rule of headingIdAttr (blocks/core.ts): its own non-blank `id`, else a slug of
 // its text, else `section`; `-2`, `-3` once `seen` holds it. The test holds the two equal.
-function anchorOf(b: Block, text: string, seen: Set<string>): string {
+function anchorOf(b: Block, text: string, seen: Set<string>, prefix = ''): string {
   const base =
     str(b.id).trim() ||
     text
@@ -42,8 +42,8 @@ function anchorOf(b: Block, text: string, seen: Set<string>): string {
       .replace(/[^\p{L}\p{N}]+/gu, '-')
       .replace(/^-+|-+$/g, '') ||
     'section'
-  let id = base
-  for (let n = 2; seen.has(id); n++) id = `${base}-${numberText(n)}`
+  let id = `${prefix}${base}`
+  for (let n = 2; seen.has(id); n++) id = `${prefix}${base}-${numberText(n)}`
   seen.add(id)
   return id
 }
@@ -56,16 +56,20 @@ const levelOf = (b: Block): number => {
 
 /**
  * Every heading of `value` in render order, as `{ level, text, id }`; `id` is the anchor
- * `renderPortableDocument(value, { headingIds: true })` writes on it. A doc without headings gives `[]`.
+ * `renderPortableDocument(value, { headingIds: true, idPrefix })` writes on it. A doc without headings gives `[]`.
  */
-export function headingAnchors(value: Block[] | PortableDocument | null | undefined): HeadingAnchor[] {
+export function headingAnchors(
+  value: Block[] | PortableDocument | null | undefined,
+  options: { idPrefix?: string } = {},
+): HeadingAnchor[] {
   const out: HeadingAnchor[] = []
   const seen = new Set<string>()
-  const record: CoreBlockRenderer = (b, _ctx, renderDefault) => {
+  const record: CoreBlockRenderer = (b, ctx, renderDefault) => {
     const text = inlineText(headingInline(b))
-    out.push({ level: levelOf(b), text, id: anchorOf(b, text, seen) })
+    out.push({ level: levelOf(b), text, id: anchorOf(b, text, seen, ctx.headingIdPrefix) })
     return renderDefault()
   }
-  renderPortableDocument(value, { blockOverrides: { heading: record, h1: record, h2: record, h3: record } })
+  const blockOverrides = { heading: record, h1: record, h2: record, h3: record }
+  renderPortableDocument(value, { ...options, blockOverrides })
   return out
 }
