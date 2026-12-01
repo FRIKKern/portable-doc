@@ -3,7 +3,7 @@
 // kramdown use: import takes it off the heading's text and makes it the heading's id. The
 // fromMarkdown and readMarkdown the package exports, and round-trip mode reads back with.
 
-import { takeFootnotes } from './footnote-import.js';
+import { numberMarkers, takeFootnotes } from './footnote-import.js';
 import { readMarkdown as readBody } from './from-markdown.js';
 import { isMap } from './util.js';
 
@@ -87,11 +87,11 @@ function walk(value, ids) {
  */
 export const headingAttrs = (blocks) => walk(blocks, blockIds(blocks));
 
-/** from-markdown.js's readMarkdown, its blocks through headingAttrs, then a footnote block of the [^name]: lines. Never throws. */
+/** from-markdown.js's readMarkdown, its blocks through headingAttrs, [^name] markers numbered, then a footnote block of the [^name]: lines. Never throws. */
 export function readMarkdown(markdown, limits) {
-  const { markdown: body, notes } = takeFootnotes(markdown);
+  const { markdown: body, notes, numbers } = takeFootnotes(markdown);
   const read = readBody(body, limits);
-  const blocks = headingAttrs(read.blocks);
+  const blocks = numberMarkers(headingAttrs(read.blocks), numbers);
   return { ...read, blocks: notes.length ? [...blocks, { type: 'footnote', notes }] : blocks };
 }
 
