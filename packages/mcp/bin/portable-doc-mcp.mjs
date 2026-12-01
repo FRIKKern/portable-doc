@@ -12,6 +12,7 @@ Tools:
   render           render a doc as html, markdown or text
   diff             compare two docs block by block
   blocks           list the block types, or describe one
+  outline          list a doc's headings with their block paths
   import_markdown  turn Markdown into a doc, with notices
 
 Environment:
