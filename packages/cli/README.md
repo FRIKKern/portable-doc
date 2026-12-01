@@ -158,6 +158,12 @@ $ cat notes.json | npx portable-doc render --format text
   opens offline in any browser:
   `npx portable-doc render notes.json --format html --standalone -o notes.html`.
   With any other format it is a usage error (exit 2).
+- `--format html --heading-ids` (with or without `--standalone`) gives each
+  heading an `id`: its own `id`, else a slug of its text, made unique with
+  `-2`, `-3`, so a link to `#install` lands on the Install heading.
+- `--format text --width 72` wraps the plain text at 72 cells; the width is a
+  whole number from 20 to 1000. Either flag with another format is a usage
+  error (exit 2), as is a width outside that range.
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on
