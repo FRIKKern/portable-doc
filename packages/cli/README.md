@@ -749,8 +749,11 @@ hand gives `duplicate_block_id`; here a block id (nested ones too) already
 used by an earlier block gets `-2`, `-3` and so on, and each rename is one
 line on stderr, so the merged doc validates when the inputs do. Without
 `-o` the doc goes to stdout; `-o` never overwrites one of the inputs.
-Exit 2 for a usage error, bad JSON, a file that is not a doc, or a file that
-cannot be written.
+With `--headings` each input's blocks get a heading above them (level 2, or
+`--level n`): the doc's title, else its file name without `.json`, so the
+reader sees where one chapter ends; its id is a slug of that text, with `-2`
+when taken. Exit 2 for a usage error, bad JSON, a file that is not a doc, or a
+file that cannot be written.
 
 ## Completion
 
