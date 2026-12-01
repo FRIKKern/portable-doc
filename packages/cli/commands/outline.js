@@ -3,19 +3,22 @@
 
 import { toPlainText } from '@portable-doc/text';
 import { MAX_DEPTH, blockSchema } from '@portable-doc/validate';
+import { anchors } from '../anchors.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 7;
 export const synopsis = '[file]';
 export const summary = "list a doc's headings with their block paths";
-export const usage = `Usage: portable-doc outline [file] [--json]
+export const usage = `Usage: portable-doc outline [file] [--json | --markdown]
 
 Each heading, nested ones too, indented by its level: level, text, block path and id when set.
-  --json   print the headings as a JSON list
+  --json       print the headings as a JSON list
+  --markdown   print a table of contents: a nested Markdown list linking each heading's
+               anchor, as render --format html --heading-ids writes it
 Exit: 0 listed (a doc without headings says so), 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--markdown': 'markdown' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const resolve = (ref) => ref.slice(1).split('/').filter(Boolean).reduce((n, k) => (isMap(n) ? n[k] : undefined), blockSchema);
@@ -95,16 +98,38 @@ export function outline(blocks) {
   return out;
 }
 
+// Link text for Markdown: one line, with the characters that would format or end it escaped.
+const mdText = (text) => text.replace(/\s+/g, ' ').replace(/[\\`*_[\]<>]/g, '\\$&');
+
+/** The headings as Markdown list lines, two spaces per level below the top level present, each linking
+ * the anchor the React renderer writes with headingIds. It gives ids to `heading` and `h1` to `h3` only,
+ * so a heading typed `h4` to `h6` is listed unlinked and takes no anchor. */
+export function markdownOutline(blocks) {
+  const anchor = anchors();
+  const items = [];
+  eachBlock(blocks, (b) => {
+    if (!isHeading(b)) return;
+    const text = toPlainText([b]).trim();
+    const id = b.type === 'heading' || /^h[1-3]$/.test(b.type) ? anchor(b.id, text) : null;
+    items.push({ level: levelOf(b), label: text === '' ? '(no text)' : mdText(text), id });
+  });
+  const top = Math.min(...items.map((h) => h.level));
+  return items.map((h) => `${'  '.repeat(h.level - top)}- ${h.id === null ? h.label : `[${h.label}](#${h.id})`}\n`);
+}
+
 const line = (h) => `${'  '.repeat(h.level - 1)}h${h.level} ${h.text === '' ? '(no text)' : shown(h.text)}  ${shown(h.path)}${h.id === null ? '' : `  id ${shown(h.id)}`}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('outline takes one file');
+  if (opts.json && opts.markdown) throw new UsageError('give --json or --markdown, not both');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const input = await load(files[0] ?? '-', io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   const doc = input.doc;
-  const headings = outline(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
+  const blocks = Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [];
+  const headings = outline(blocks);
+  if (opts.markdown) return io.stdout(headings.length ? markdownOutline(blocks).join('') : `${input.name}: no headings\n`), 0;
   if (opts.json) return io.stdout(jsonText(headings)), 0;
   io.stdout(headings.length ? headings.map(line).join('') : `${input.name}: no headings\n`);
   return 0;
@@ -123,5 +148,17 @@ Every heading, nested ones too (in a section, a callout's body, a tab), in
 document order, indented by its level, with the block path to edit it at and
 its id when set. \`h1\` to \`h6\` count as headings, and the text reads old
 field names as \`render --format text\` does. \`--json\` prints the same as a
-list of \`{ level, text, path, id }\`. A doc without headings prints
+list of \`{ level, text, path, id }\`.
+
+\`\`\`console
+$ npx portable-doc outline guide.json --markdown
+- [Guide](#guide)
+  - [Install](#install)
+    - [On a Mac](#on-a-mac)
+\`\`\`
+
+\`--markdown\` prints a table of contents to paste into a page: each heading
+links the anchor \`render --format html --heading-ids\` gives it (its own id,
+else a slug of its text, \`-2\`, \`-3\` for repeats), indented two spaces per
+level below the top one. A doc without headings prints
 \`<file>: no headings\` and exits 0; bad JSON exits 2.`;
