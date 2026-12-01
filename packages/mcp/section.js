@@ -1,6 +1,8 @@
 // The section tool: one heading and the blocks after it in its own list (the doc's, or a section's, tab's or callout's body), so a doc too big for one reply is read a part at a time.
 import { anchors } from '../cli/anchors.js';
+import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../cli/block-walk.js';
+import { minutes, wordCount } from '../cli/doc-stats.js';
 import { isHeading, levelOf, outline } from '../cli/commands/outline.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -44,9 +46,9 @@ function place(blocks, pointer) {
 
 /**
  * The section `id` heads: that heading and each block after it in its own list up to the next heading of the same or a
- * higher level (h1..h6 count by their name), as { ok: true, value: { blocks, from, to, next, parent } }, from and to as
+ * higher level (h1..h6 count by their name), as { ok: true, value: { blocks, from, to, next, parent, words, minutes } }, from and to as
  * slice takes them in that list, parent the list's pointer (/blocks at the top, /blocks/2/blocks in a section), next the
- * id of the heading at `to` (its pointer when it has no id of its own) or null at the end of the list.
+ * id of the heading at `to` (its pointer when it has no id of its own) or null at the end of the list; words and minutes as stats counts them.
  * { ok: false, type } when `id` names no block in a list (type undefined) or a block that is not a heading.
  */
 export function section(blocks, id) {
@@ -61,5 +63,6 @@ export function section(blocks, id) {
   const own = to < list.length ? list[to].id : undefined;
   const ownAt = typeof own === 'string' && own !== '' ? place(blocks, pointerOf(blocks, own)) : null;
   const next = to === list.length ? null : ownAt && ownAt.list === list && ownAt.from === to ? own : `${parent}/${to}`;
-  return { ok: true, value: { blocks: list.slice(from, to), from, to, next, parent } };
+  const words = wordCount(toPlainText(list.slice(from, to)));
+  return { ok: true, value: { blocks: list.slice(from, to), from, to, next, parent, words, minutes: minutes(words) } };
 }
