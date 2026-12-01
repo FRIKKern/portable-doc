@@ -32,14 +32,14 @@ Exit: 0 imported, 2 usage error (a folder with no Markdown too), unreadable file
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json' };
 
 /** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc. */
-function convert(text) {
+export function convert(text) {
   const { blocks, notices, front } = readMarkdown(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
   return { doc: { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks }, notices };
 }
 
-const noticeLine = (name, n) => `${name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
+export const noticeLine = (name, n) => `${name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
 
 /** Write `doc` to `file`, making its folder when `mkdir`; a failure as { kind: 'write', message }. */
 function write(file, doc, mkdir) {

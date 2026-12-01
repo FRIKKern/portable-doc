@@ -70,9 +70,16 @@ function problemsOf(input) {
   return result.ok ? { problems: [], more: 0 } : { problems: result.errors.map((e) => explainError(e, input.doc)), more: result.more ?? 0 };
 }
 
-function pageHtml({ title, problems, more = 0, watch, body, nonce, view = 'render', where = '/' }) {
+function pageHtml({ title, problems, more = 0, notices = [], watch, body, nonce, view = 'render', where = '/' }) {
   // The lost watch is its own line: it hides nothing, and the doc's problems stay as they were.
   const notice = watch ? `<p class="pd-watch" role="alert">${esc(watch)}</p>\n` : '';
+  // A Markdown file's import notices, in the box the problems use: what the import kept or changed.
+  const imported = notices.length
+    ? `<section class="pd-problems pd-notices" role="status">
+<h2>${notices.length === 1 ? '1 import notice' : `${notices.length} import notices`}</h2>
+<ol>${notices.map((line) => `<li><p>${esc(line)}</p></li>`).join('')}</ol>
+</section>\n`
+    : '';
   const reasons = problems.length
     ? `<section class="pd-problems" role="alert">
 <h2>${problems.length + more === 1 ? '1 problem' : `${problems.length + more} problems`}, so this version is not shown</h2>
@@ -115,7 +122,7 @@ new EventSource('/events').addEventListener('reload', () => location.reload());
 </head>
 <body>
 <main>
-${views}${notice}${reasons}${body ?? ''}
+${views}${notice}${imported}${reasons}${body ?? ''}
 </main>
 </body>
 </html>
@@ -168,6 +175,7 @@ const isFolder = (file) => {
  * Serve `file` until stopped. `deps` are the CLI's own `load` (read + parse,
  * with explain's words for a failure) and `renderHtml`, so the page says and
  * shows exactly what `explain` and `render --format html` do.
+ * A load may add `notices`, lines shown above the page (a Markdown file's import notices).
  * When `file` is a folder, `/` lists its .json docs, each served at /doc/<name>.
  * Resolves to { url, close({ graceMs }), waiting() } once it listens; `port` undefined tries 4317, then any free port.
  * `watch` is fs.watch, replaceable in tests.
@@ -186,7 +194,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
 
   // One doc's state, refreshed one load at a time: a change during a load runs it again.
   const docOf = (docFile) => {
-    const state = { title: path.basename(docFile), problems: [], more: 0, body: null, markdown: null, text: null };
+    const state = { title: path.basename(docFile), problems: [], more: 0, notices: [], body: null, markdown: null, text: null };
     let running = null;
     let again = false;
     async function refresh() {
@@ -215,6 +223,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
           }
           state.problems = problems;
           state.more = more;
+          state.notices = input.notices ?? [];
           reload();
         } while (again);
       })();
