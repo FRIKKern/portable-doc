@@ -38,6 +38,7 @@ import { sectionOf } from './section'
 import { omitBlocks } from './omit'
 import { headingAnchors } from './heading-anchors'
 import { contentsDepth, contentsNav } from './contents'
+import { type UrlResolver, withUrlResolver } from './url-resolver'
 
 export type { Block, Inline, InlineObjectRenderer, WikilinkRenderer } from './inline'
 export type { BlockAttributes, CoreBlockRenderer } from './blocks/chrome'
@@ -109,6 +110,9 @@ export interface PortableDocProps {
   /** Write a `bp-contents` nav linking each heading, h1 to h3 (`{ depth: 2 }`: to h2), before the
    * blocks, and give the headings ids as headingIds does. No heading writes no nav. Off by default. */
   contents?: boolean | { depth?: number }
+  /** Rewrites each link and media address (not `#anchors`) before it is written,
+   * still through the URL check. One that throws or returns a non-string keeps the address. */
+  resolveUrl?: UrlResolver
 }
 
 /**
@@ -157,10 +161,12 @@ export function renderPortableDocument(
   const kept = Array.isArray(options.omitTypes) ? omitBlocks(list, options.omitTypes) : list
   const blocks = kept.map((b) => capDepth(b, notice))
   const nav = options.contents ? contentsNav(headingAnchors(kept, { idPrefix: options.idPrefix ?? '' }), contentsDepth(options.contents), ctx.t) : ''
-  return nav + withExternalLinks(options.externalLinks, () =>
-    withWikilinkRenderer(options.wikilink, () =>
-      withInlineObjects(options.inlineObjects, () =>
-        withTooDeepNotice(notice, () => renderBlocks(blocks, ctx)),
+  return nav + withUrlResolver(options.resolveUrl, () =>
+    withExternalLinks(options.externalLinks, () =>
+      withWikilinkRenderer(options.wikilink, () =>
+        withInlineObjects(options.inlineObjects, () =>
+          withTooDeepNotice(notice, () => renderBlocks(blocks, ctx)),
+        ),
       ),
     ),
   )

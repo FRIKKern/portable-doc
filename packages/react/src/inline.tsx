@@ -60,7 +60,9 @@ const URL_STRIPPED = /[\t\n\r]/g
  * of `Render.Util.safe_url/1` (twin of web/lib/safe-href.ts & pdrender sanitizeURL).
  * Permitted: allowlisted scheme, root-relative `/…` (NOT protocol-relative
  * `//host`), or scheme-less in-doc `#`/`?`/`./`/`../` forms. */
-export function safeUrl(href: unknown): string {
+export function safeUrl(raw: unknown): string {
+  // A host's resolveUrl rewrites the address first; its answer is checked as any.
+  const href = resolveUrl(raw)
   if (typeof href !== 'string') return '#'
   // Remove the URL parser's own deletions FIRST and everywhere, not just at the
   // head: `/<TAB>/evil.example` is not a path segment named "<TAB>", it is the
@@ -186,6 +188,7 @@ import {
 import type { RenderCtx } from './blocks/chrome'
 import { inlineObjectText } from './inline-object'
 import { numberText } from '../../text/number-text.js'
+import { resolveUrl } from './url-resolver'
 export { inlineObjectText } from './inline-object'
 
 /** The fail-open sentinel (D11): an UNRECOGNIZED non-empty status renders here —
