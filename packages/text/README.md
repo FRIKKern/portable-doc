@@ -233,7 +233,11 @@ marks become `strong`, `em`, `strikethrough`, `code` and `link` nodes, in a
 heading's `content` as in a paragraph's, a
 bullet list with `[ ]` or `[x]` items is a checklist, an ordered list keeps
 its `start`, a fence keeps the first word of its info string as `lang`, `>`
-is a quote and `> [!tone]` a callout, `---` a divider. A callout's first
+is a quote and `> [!tone]` a callout, `---` a divider. A paragraph that is
+only an image, `![alt](src)`, is an `image` block, and so is an HTML block of
+one `<img>` and nothing else but wrapper tags (`p`, `div`, `center`, `span`,
+`figure`), with its `src`, `alt`, `width` and `height`. An image among words,
+a linked image and a row of badges stay inline. A callout's first
 paragraph is its `content`, and every block after it in the quote is read
 into its `slots.body`. Two fences do more:
 
@@ -276,6 +280,9 @@ Where it differs from Barkpark, on purpose:
   and fit where its blocks would sit, within `MAX_DEPTH` and `MAX_VALUE_DEPTH`
   from `@portable-doc/validate` (100 blocks, 1000 JSON levels, counted in the
   doc), or it stays code.
+- A paragraph of only an image, or an HTML block of one `<img>`, is an
+  `image` block, where Barkpark reads such an image as a link. Its address
+  takes the same check: a refused one (a bare `logo.png` too) reads as above.
 - A heading, paragraph, list item or quote that import leaves with no text
   (say, an unsafe image, a script or a blank code span) is dropped, never kept
   empty. "No text" is `toMarkdown`'s measure: it would write nothing for it. A
@@ -407,7 +414,8 @@ In readable mode, heading, paragraph, list, code, table,
 blockquote, divider and diagram come back from `fromMarkdown(toMarkdown(doc))`
 as an equivalent doc: the same blocks once ids are dropped, and inline content
 compared as text runs with their marks. Every other type comes back as whatever
-its Markdown reads as: an image as a link, a callout or pullquote as a quote, a
+its Markdown reads as: an image as an image of its `src` and `alt` alone, a
+callout or pullquote as a quote, a
 display equation as a `math` code block, an inline one as a paragraph holding
 its TeX as inline code between `$` signs.
 

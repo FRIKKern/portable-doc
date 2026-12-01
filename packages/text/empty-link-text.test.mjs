@@ -111,7 +111,7 @@ test('an unsafe address never shows, kept as text or not', () => {
 test('where the words decide a shape, an empty link is no word: alt, cite and caption are as before', () => {
   // An image's alt is its words (CommonMark): an empty link in it adds none.
   const alt = readMarkdown(`![a ${LINK} b](${I})`);
-  assert.deepEqual(alt.blocks, [{ type: 'paragraph', content: [{ type: 'link', href: I, children: [{ type: 'text', value: 'a  b' }] }] }]);
+  assert.deepEqual(alt.blocks, [{ type: 'image', src: I, alt: 'a  b' }]);
   // "— " and an empty link is no cite: the paragraph stays, the link with it.
   const cite = readMarkdown(`> q\n>\n> — ${LINK}`);
   assert.equal(cite.blocks.length, 1);
