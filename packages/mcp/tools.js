@@ -9,6 +9,7 @@ import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
+import { links as docLinks } from '../cli/commands/links.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -121,6 +122,15 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'links',
+    annotations: LOCAL,
+    description:
+      'List every address a PortableDoc holds, nested blocks too, as portable-doc links --json does: inline links (link marks and link nodes) and the href, src, poster and url of blocks such as an image or a card action. ' +
+      "Gives { links: [{ href, text, path }] } in document order: text is the link's words (or an image's alt, an action's label), path the JSON pointer of the block that holds it, such as /blocks/2/slots/body/0. " +
+      'A doc without links gives { links: [] }. Check each address before publishing, then fix a dead or unsafe one with apply_ops on that block.',
+    inputSchema: { type: 'object', properties: { doc: DOC }, required: ['doc'], additionalProperties: false },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -232,6 +242,10 @@ export function handlers(config) {
       if (typeof args.markdown !== 'string') throw bad('markdown must be a string');
       const { blocks, notices } = readMarkdown(args.markdown);
       return result({ doc: { blocks }, notices }, false, 'import_markdown');
+    },
+    links(args, size) {
+      checkDoc(args.doc, size);
+      return result({ links: docLinks(asDoc(args.doc).blocks) }, false, 'links');
     },
   };
 }
