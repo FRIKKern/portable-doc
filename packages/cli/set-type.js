@@ -8,6 +8,7 @@ import { isFolder, jsonFiles } from './check.js';
 import { lossyAt } from './json.js';
 import { UsageError, closest, errorLine, isRenderable, jsonText, moreLine, parseDoc, read, writeWords } from './shared.js';
 import { listTypes } from './commands/types.js';
+import { getPath, setPath } from './set-path.js';
 import { shown } from './words.js';
 
 const valueText = (v) => (v === undefined ? '(none)' : shown(JSON.stringify(v)));
@@ -54,15 +55,20 @@ export async function setType(type, paths, changes, { write }, io) {
       if (b.type === type) hits.push({ block: b, path });
     });
     const lines = [];
+    let failed = '';
     for (const { block, path } of hits) {
       for (const { key, value } of changes) {
-        const old = Object.hasOwn(block, key) ? block[key] : undefined;
-        if (JSON.stringify(old) === JSON.stringify(value)) continue;
+        const old = getPath(block, key);
+        if (failed || JSON.stringify(old) === JSON.stringify(value)) continue;
         lines.push(`${input.name}  ${shown(path)}  ${shown(key)}: ${valueText(old)} -> ${valueText(value)}\n`);
-        if (value === undefined) delete block[key];
-        // defineProperty, so a key such as __proto__ is an own field, as JSON.parse makes it.
-        else Object.defineProperty(block, key, { value, enumerable: true, writable: true, configurable: true });
+        const error = setPath(block, key, value);
+        if (error) failed = `${input.name}: ${shown(path)}: ${error}\n`;
       }
+    }
+    if (failed) {
+      io.stderr(failed);
+      worst(2);
+      continue;
     }
     if (!lines.length) continue;
     const result = validate(input.doc);
