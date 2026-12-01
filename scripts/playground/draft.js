@@ -4,6 +4,7 @@
 import { overCap } from './share.js';
 
 export const DRAFT_KEY = 'portable-doc:playground-draft';
+export const DRAFT_AT_KEY = 'portable-doc:playground-draft-at';
 
 /** The page's localStorage, or null when the browser has none or refuses it. */
 export function pageStorage() {
@@ -24,14 +25,37 @@ export function readDraft(storage) {
   }
 }
 
-/** Keeps `text` as the draft; text over the cap is not kept. */
-export function saveDraft(storage, text) {
+/** Keeps `text` as the draft, and `now` (ms) as when it last changed; text over the cap is not kept. */
+export function saveDraft(storage, text, now = Date.now()) {
   if (typeof text !== 'string' || overCap(text)) return;
   try {
     storage?.setItem(DRAFT_KEY, text);
+    storage?.setItem(DRAFT_AT_KEY, String(now));
   } catch {
     // A full or blocked store keeps no draft.
   }
+}
+
+/** When the draft last changed (ms), or null when it has no time (saved before times were kept) or the store refuses. */
+export function readDraftAt(storage) {
+  try {
+    const at = Number(storage?.getItem(DRAFT_AT_KEY) ?? NaN);
+    return Number.isFinite(at) && at > 0 ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const sameYear = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const otherYear = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** When `at` was, said from `now`: 'today at 14:02', '28 Nov', or '28 Nov 2025' in another year. */
+export function draftAge(at, now) {
+  const then = new Date(at);
+  const today = new Date(now);
+  if (then.toDateString() === today.toDateString()) return `today at ${clock.format(then)}`;
+  return (then.getFullYear() === today.getFullYear() ? sameYear : otherYear).format(then);
 }
 
 export const REPLACED_KEY = 'portable-doc:playground-replaced';
