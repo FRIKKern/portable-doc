@@ -1,5 +1,5 @@
 import { CODES, MAX_ERRORS, MAX_VALUE_DEPTH, validate } from '@portable-doc/validate';
-import { readMarkdown } from '@portable-doc/text';
+import { currentNames, readMarkdown } from '@portable-doc/text';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { explain } from './explain.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
@@ -9,6 +9,7 @@ import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
+import { changes } from '../cli/commands/upgrade.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -121,6 +122,14 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'upgrade',
+    annotations: LOCAL,
+    description:
+      "Move each field stored under an old name (a heading's text, a code block's code, ...) to its current name, as portable-doc upgrade does, by the rule every renderer reads it with, so the doc renders the same. " +
+      'Gives { doc, changes, dropped }: changes are [{ path, from, to }], each place whose keys changed, with the old names it lost and the current ones it gained; dropped are [{ path, name, field }], each value that lost to the current name. A doc with nothing old gives changes: [] and the doc as it was.',
+    inputSchema: { type: 'object', properties: { doc: DOC }, required: ['doc'], additionalProperties: false },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -232,6 +241,12 @@ export function handlers(config) {
       if (typeof args.markdown !== 'string') throw bad('markdown must be a string');
       const { blocks, notices } = readMarkdown(args.markdown);
       return result({ doc: { blocks }, notices }, false, 'import_markdown');
+    },
+    upgrade(args, size) {
+      checkDoc(args.doc, size);
+      const dropped = [];
+      const doc = currentNames(args.doc, (d) => dropped.push(d));
+      return result({ doc, changes: changes(args.doc, doc), dropped }, false, 'upgrade');
     },
   };
 }
