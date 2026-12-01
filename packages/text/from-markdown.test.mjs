@@ -510,11 +510,11 @@ test('a portabledoc fence with an unsafe value in any address field stays a code
   assert.deepEqual(fromMarkdown(fenceOf(safe)), safe);
 });
 
-test('a Markdown image or link with an unsafe address keeps its text and loses the address; a safe one links', () => {
+test('a Markdown image or link with an unsafe address keeps its text and loses the address; a safe link links and a safe image alone is an image block', () => {
   const para = (content) => [{ type: 'paragraph', content }];
   assert.deepEqual(fromMarkdown('![d](javascript:alert(1))'), para([{ type: 'text', value: 'd' }]));
   assert.deepEqual(fromMarkdown('[e](javascript:alert(1))'), para([{ type: 'text', value: 'e' }]));
-  assert.deepEqual(fromMarkdown('![d](https://example.com/a.png)'), para([{ type: 'link', href: 'https://example.com/a.png', children: [{ type: 'text', value: 'd' }] }]));
+  assert.deepEqual(fromMarkdown('![d](https://example.com/a.png)'), [{ type: 'image', src: 'https://example.com/a.png', alt: 'd' }]);
 });
 
 test('a Markdown image with an unsafe address and no alt text leaves no text: the address never shows', () => {
@@ -525,7 +525,8 @@ test('a Markdown image with an unsafe address and no alt text leaves no text: th
   }
   assert.deepEqual(fromMarkdown('![](javascript:alert(1))'), []);
   assert.deepEqual(fromMarkdown('a ![](javascript:alert(1)) b'), [{ type: 'paragraph', content: [{ type: 'text', value: 'a  b' }] }]);
-  assert.deepEqual(fromMarkdown('![](https://example.com/a.png)'), [{ type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/a.png', children: [{ type: 'text', value: 'https://example.com/a.png' }] }] }]);
+  assert.deepEqual(fromMarkdown('![](https://example.com/a.png)'), [{ type: 'image', src: 'https://example.com/a.png' }]);
+  assert.deepEqual(fromMarkdown('a ![](https://example.com/a.png)'), [{ type: 'paragraph', content: [{ type: 'text', value: 'a ' }, { type: 'link', href: 'https://example.com/a.png', children: [{ type: 'text', value: 'https://example.com/a.png' }] }] }]);
 });
 
 test('a heading, paragraph, list item or quote that import leaves with no text is dropped, never kept empty; a list with no items left goes too', () => {
