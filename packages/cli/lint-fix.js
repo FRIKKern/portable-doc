@@ -4,18 +4,13 @@
 // move with it; an empty paragraph is removed from the list that holds it.
 
 import fs from 'node:fs';
-import { toPlainText } from '@portable-doc/text';
-import { eachBlock, isHeading } from './block-walk.js';
-import { levelOf } from './commands/outline.js';
+import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { lossyAt } from './json.js';
-import { links } from './link-list.js';
+import { isEmptyParagraph } from './lint-core.js';
 import { UsageError, isRenderable, jsonText, parseDoc, read, sameFile, writeWords } from './shared.js';
 import { shown } from './words.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Is `b` a paragraph with no words and no link: what lint calls an empty paragraph. */
-export const isEmptyParagraph = (b) => b.type === 'paragraph' && toPlainText([b]).trim() === '' && !links([b]).length;
 
 function setLevel(b, level) {
   if (/^h[1-6]$/.test(b.type)) b.type = `h${level}`;

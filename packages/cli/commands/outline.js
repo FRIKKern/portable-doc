@@ -2,7 +2,7 @@
 // `portable-doc outline`: a doc's headings as an indented tree, each with its block path.
 
 import { toPlainText } from '@portable-doc/text';
-import { eachBlock, isHeading } from '../block-walk.js';
+import { eachBlock, isHeading, levelOf } from '../block-walk.js';
 import { anchors } from '../anchors.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -23,17 +23,9 @@ const flags = { '--json': 'json', '--markdown': 'markdown', '--numbered': 'numbe
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-// Each block under `blocks`, nested ones too, and whether a block is a heading; they live in
-// block-walk.js so the playground can bundle them.
-export { eachBlock, isHeading };
-
-/** A heading's level: h1–h6 by name, else a whole number or digit string 1 to 6, else 2, as the text renderer reads it. */
-export function levelOf(b) {
-  const named = /^h([1-6])$/.exec(b.type);
-  if (named) return Number(named[1]);
-  const n = typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level;
-  return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
-}
+// Each block under `blocks`, nested ones too, whether a block is a heading and its level; they
+// live in block-walk.js so the playground can bundle them.
+export { eachBlock, isHeading, levelOf };
 
 /** Every heading under `blocks`, in document order, nested ones too: { level, text, path, id }. */
 export function outline(blocks) {
