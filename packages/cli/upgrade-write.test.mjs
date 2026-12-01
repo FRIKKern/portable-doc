@@ -53,3 +53,19 @@ test('upgrade --write refuses stdin, -o and --check, and plain upgrade still tak
     assert.ok(r.stderr.includes(words), r.stderr);
   }
 });
+
+test('upgrade --write lays out the file as format does, so format --check passes and \\u202e stays escaped', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-upgrade-write-'));
+  const file = path.join(dir, 'bidi.json');
+  fs.writeFileSync(file, '{"blocks":[{"type":"heading","level":2,"text":"Harbour \\u202e notes"}]}');
+
+  const write = await call(['upgrade', file, '--write']);
+  assert.equal(write.status, 0, write.stderr);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.ok(text.includes('\\u202e'), text);
+  assert.ok(!text.includes('\u202e'), text);
+  assert.equal(JSON.parse(text).blocks[0].content, 'Harbour \u202e notes');
+
+  const format = await call(['format', '--check', file]);
+  assert.equal(format.status, 0, format.stdout + format.stderr);
+});

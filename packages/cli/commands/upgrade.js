@@ -79,7 +79,7 @@ async function many(files, opts, io) {
         continue;
       }
       try {
-        fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
+        fs.writeFileSync(file, jsonText(doc));
       } catch (error) {
         fail(input.name, `cannot write: ${writeWords(error)}`);
         continue;
