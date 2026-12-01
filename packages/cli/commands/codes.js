@@ -23,9 +23,12 @@ Exit: 0 listed, 1 no code holds the --find words, 2 usage error or unknown code 
 
 const flags = { '--find': 'find=', '--json': 'json', '--example': 'example', '--markdown': 'markdown' };
 
+// A block's content: one text run, as upgrade writes it. The text field is its old shorthand.
+const words = (value) => [{ type: 'text', value }];
+
 // 101 blocks, each in the one before's blocks: one past the 100 validate walks.
 function nested() {
-  let block = { type: 'paragraph', text: 'Too deep.' };
+  let block = { type: 'paragraph', content: words('Too deep.') };
   for (let i = 0; i < 100; i++) block = { type: 'section', blocks: [block] };
   return { blocks: [block] };
 }
@@ -34,17 +37,17 @@ function nested() {
 // is too long to print), and the fix.
 const EXAMPLES = {
   not_a_doc: { doc: { title: 'Notes' }, fix: 'Give the doc its blocks: a bare array of blocks, or { "blocks": [...] }.' },
-  block_not_object: { doc: { blocks: ['A loose string where a block goes.'] }, fix: 'Make each block an object with a type, such as { "type": "paragraph", "text": "…" }.' },
+  block_not_object: { doc: { blocks: ['A loose string where a block goes.'] }, fix: 'Make each block an object with a type, such as { "type": "paragraph", "content": [{ "type": "text", "value": "…" }] }.' },
   portable_text_block: {
     doc: { blocks: [{ _type: 'block', children: [{ _type: 'span', text: 'Pasted from Sanity.' }] }] },
-    fix: 'Rewrite the Portable Text as PortableDoc blocks, such as { "type": "paragraph", "text": "…" }.',
+    fix: 'Rewrite the Portable Text as PortableDoc blocks, such as { "type": "paragraph", "content": [{ "type": "text", "value": "…" }] }.',
   },
-  missing_required_field: { doc: { blocks: [{ id: 'a', text: 'A block with no type.' }] }, fix: 'Add the field the error names; every block and inline node needs a type.' },
-  unknown_block_type: { doc: { blocks: [{ type: 'paragraf', text: 'Hello.' }] }, fix: 'Use a block type from portable-doc types; explain names the closest one.' },
-  wrong_field_type: { doc: { blocks: [{ type: 'paragraph', text: 5 }] }, fix: 'Give the field the JSON type it takes; portable-doc types <type> lists each field\'s type.' },
-  value_not_allowed: { doc: { blocks: [{ type: 'heading', level: 7, text: 'Title' }] }, fix: 'Use a value the field allows; portable-doc types <type> lists them.' },
+  missing_required_field: { doc: { blocks: [{ id: 'a', content: words('A block with no type.') }] }, fix: 'Add the field the error names; every block and inline node needs a type.' },
+  unknown_block_type: { doc: { blocks: [{ type: 'paragraf', content: words('Hello.') }] }, fix: 'Use a block type from portable-doc types; explain names the closest one.' },
+  wrong_field_type: { doc: { blocks: [{ type: 'paragraph', content: 5 }] }, fix: 'Give the field the JSON type it takes; portable-doc types <type> lists each field\'s type.' },
+  value_not_allowed: { doc: { blocks: [{ type: 'heading', level: 7, content: words('Title') }] }, fix: 'Use a value the field allows; portable-doc types <type> lists them.' },
   duplicate_block_id: {
-    doc: { blocks: [{ id: 'intro', type: 'paragraph', text: 'First.' }, { id: 'intro', type: 'paragraph', text: 'Second.' }] },
+    doc: { blocks: [{ id: 'intro', type: 'paragraph', content: words('First.') }, { id: 'intro', type: 'paragraph', content: words('Second.') }] },
     fix: 'Give the later block its own id, or remove its id and run portable-doc ids to give it a stable one.',
   },
   too_deep: { doc: nested(), text: '101 section blocks, each in the one before\'s blocks', fix: 'Move the inner blocks up, so no block sits more than 100 blocks deep and no value more than 1000 JSON levels.' },
@@ -108,7 +111,7 @@ export const readme = `## Codes
 $ npx portable-doc codes duplicate_block_id
 duplicate_block_id
   Refused when two blocks in the tree share a non-empty id; a whitespace-only id such as " " counts.
-  Example:  {"blocks":[{"id":"intro","type":"paragraph","text":"First."},{"id":"intro","type":"paragraph","text":"Second."}]}
+  Example:  {"blocks":[{"id":"intro","type":"paragraph","content":[{"type":"text","value":"First."}]},{"id":"intro","type":"paragraph","content":[{"type":"text","value":"Second."}]}]}
   Gives:    duplicate_block_id at /blocks/1/id: id "intro" is already used at /blocks/0/id
   Fix:      Give the later block its own id, or remove its id and run portable-doc ids to give it a stable one.
 \`\`\`
