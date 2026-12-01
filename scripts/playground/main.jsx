@@ -3,46 +3,17 @@
 // and Markdown pasted in as a new doc. Bundled into one file by build.mjs.
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { validate } from '@portable-doc/validate';
-import { renderPortableDocument } from '../../packages/react/src/index.ts';
-import { fieldBlocks } from '../../packages/react/src/field-blocks.ts';
-import { embedBlocks } from '../../packages/react/src/embed.ts';
-import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
-import codesMarkdown from '../../packages/validate/CODES.md';
-import { blocksOf, lineColumn, parseJson, rangeOfPointer } from './parse.js';
+import { lineColumn, parseJson, rangeOfPointer } from './parse.js';
 import { isExampleHash, shareHashOf } from './share.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
-import { outputsOf } from './outputs.js';
-import { headingsOf } from './outline.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
+import { statsLine, viewOf } from './view.js';
 
-const explain = explainWith(readCodes(codesMarkdown));
-const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() } };
 const LONG_LINK = 8000;
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = MAC ? 'Cmd' : 'Ctrl';
 const pretty = (value) => JSON.stringify(value, null, 2);
-// Engine messages for a blown stack differ by browser and mean nothing to a reader.
-const plainWords = (error) => (error instanceof RangeError && /call stack|recursion/i.test(error.message) ? 'the doc nests too deep to draw' : error.message);
-
-// Everything the page shows for one text. `previous` supplies the last good render.
-function viewOf(text, previous) {
-  const parsed = parseJson(text);
-  if (!parsed.ok) return { ...previous, parseError: parsed.error, stale: true };
-  const blocks = blocksOf(parsed.value);
-  const result = validate(parsed.value);
-  const checks = result.ok ? [] : explain(result.errors, parsed.value);
-  // Past MAX_ERRORS validate only counts the rest; the page counts them too.
-  const more = result.ok ? 0 : (result.more ?? 0);
-  const outline = headingsOf(parsed.value);
-  try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
-  } catch (error) {
-    return { ...previous, checks, more, outline, parseError: null, renderError: plainWords(error), stale: true };
-  }
-}
-
 function dropHash() {
   try {
     history.replaceState(null, '', location.pathname + location.search);
@@ -318,6 +289,11 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
             <Checks view={view} onJump={jump} />
+            {view.stats ? (
+              <p className="pg-hint pg-size" data-state="size" aria-live="off">
+                {statsLine(view.stats)} {view.parseError ? <span className="pg-stale">last good JSON</span> : null}
+              </p>
+            ) : null}
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
