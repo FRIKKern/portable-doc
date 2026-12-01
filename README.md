@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 294 changes · render --standalone sets the page's lang and dir from the doc's meta.lang and meta.dir, not always lang="en" ([#634](https://github.com/FRIKKern/portable-doc/pull/634))
+- **Today** · 296 changes · Did-you-mean hints ignore case and count whole characters, so codes NOT_A_DOC names not_a_doc ([#636](https://github.com/FRIKKern/portable-doc/pull/636))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
