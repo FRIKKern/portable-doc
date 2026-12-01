@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 307 changes · feature: types --field &lt;name> lists every block type that has that field, with its JSON type and whether it is required ([#650](https://github.com/FRIKKern/portable-doc/pull/650))
+- **Today** · 309 changes · merge --headings writes its headings with content, and --nest moves each input's headings under them ([#652](https://github.com/FRIKKern/portable-doc/pull/652))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
