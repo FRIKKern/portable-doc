@@ -159,14 +159,14 @@ export const paras = (...parts) => parasOf(parts);
  * first paragraph, `body` what nests under it (indented to the item's content
  * column), `loose` puts a blank line before the body.
  */
-export function listOut(items, { ordered = false, start = 1, task = false, wrap = 0 } = {}) {
+export function listOut(items, { ordered = false, start = 1, task = false, wrap = 0, md = false } = {}) {
   return items
     .map((item, i) => {
       const marker = ordered ? `${start + i}.` : '-';
       const width = marker.length + 1;
       const box = task ? (item.checked ? '[x] ' : '[ ] ') : '';
       // With `wrap`, the head wraps so its first line, behind marker and box, fits; the rest hang under it.
-      const head = wrap ? wrapText(item.head ?? '', wrap - width - box.length) : item.head ?? '';
+      const head = wrap ? wrapText(item.head ?? '', wrap - width - box.length, md) : item.head ?? '';
       const [first = '', ...rest] = head.split('\n');
       let out = `${marker} ${box}${first}`.trimEnd();
       if (rest.length) out += '\n' + indent(rest.join('\n'), width);
@@ -201,17 +201,66 @@ const width = (s) => {
 export const listIndent = (count, { ordered = false, start = 1 } = {}) =>
   ordered ? Math.max(`${start}.`.length, `${start + Math.max(count - 1, 0)}.`.length) + 1 : 2;
 
+/** A word that would open a block at the start of a Markdown line: a heading, quote, list
+ * marker, setext underline or code fence. */
+const opensBlock = (w) => escLineStart(w) !== w || /^(?:`{3,}|~{3,})/.test(w);
+
+/**
+ * A Markdown line as wrapText's parts, words at even indices and space runs at odd: a space inside
+ * a link's text (`[…]`, unescaped brackets) or a code span is part of its word, and a word that
+ * would open a block at a line's start is joined to the word before it, so no break goes there.
+ */
+function mdParts(line) {
+  const parts = [];
+  let word = '';
+  let depth = 0;
+  const push = (w) => {
+    if (w === '' || parts.length === 0 || !opensBlock(w)) return parts.push(w);
+    const space = parts.pop();
+    parts[parts.length - 1] += space + w;
+  };
+  for (let i = 0; i < line.length; ) {
+    const c = line[i];
+    let take = 1;
+    if (c === '\\') take = 2;
+    else if (c === '`') {
+      const run = /^`+/.exec(line.slice(i))[0];
+      const ticks = /`+/g;
+      ticks.lastIndex = i + run.length;
+      let m;
+      while ((m = ticks.exec(line)) && m[0].length !== run.length);
+      take = m ? m.index + run.length - i : run.length;
+    } else if (c === '[') depth++;
+    else if (c === ']' && depth) depth--;
+    else if (c === ' ' && depth === 0) {
+      const run = /^ +/.exec(line.slice(i))[0];
+      push(word);
+      parts.push(run);
+      word = '';
+      i += run.length;
+      continue;
+    }
+    word += line.slice(i, i + take);
+    i += take;
+  }
+  push(word);
+  return parts;
+}
+
 /**
  * Each line of `text` broken at spaces into lines of at most `max` terminal cells. A word
- * longer than that (a URL) stays whole on its own line; the spaces at a break go.
+ * longer than that (a URL) stays whole on its own line; the spaces at a break go. With `md`
+ * the line is Markdown: it never breaks inside a link's text or a code span, nor before a
+ * word that would open a block (mdParts), and a line whose breaks would still open one (a
+ * table's delimiter row) stays whole.
  */
-export function wrapText(text, max) {
+export function wrapText(text, max, md = false) {
   const limit = Math.max(max, 1);
   return text
     .split('\n')
     .map((line) => {
       if (width(line) <= limit) return line;
-      const parts = line.split(/( +)/); // words at even indices, the space runs between at odd
+      const parts = md ? mdParts(line) : line.split(/( +)/); // words at even indices, the space runs between at odd
       const out = [];
       let cur = parts[0];
       let n = width(cur);
@@ -227,7 +276,9 @@ export function wrapText(text, max) {
         }
       }
       out.push(cur);
-      return out.map((l) => l.trimEnd()).join('\n');
+      const lines = out.map((l) => l.trimEnd());
+      if (md && lines.some((l, i) => i > 0 && opensBlock(l))) return line;
+      return lines.join('\n');
     })
     .join('\n');
 }

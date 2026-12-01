@@ -19,7 +19,7 @@ export const FENCE_TYPES = Object.freeze([...FENCE_TYPE_SET].sort());
 
 // `state` is shared by the whole render: the embeds being expanded and how many
 // have been, so a document that embeds itself, or doubles its embeds level by
-// level, stays small. `width` is plain text's line length in terminal cells for prose
+// level, stays small. `width` is the line length in terminal cells for prose
 // (0: no wrapping); `narrow(n)` is the context for blocks indented n cells.
 function makeCtx(md, options, depth, state, width = 0) {
   // Reference links (Markdown) and link notes (plain text): each address its number, the first time it is linked (state.refs).
@@ -32,7 +32,7 @@ function makeCtx(md, options, depth, state, width = 0) {
     depth,
     state,
     width,
-    wrap: (s) => (width ? wrapText(s, width) : s),
+    wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
     inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare }),
     text: (s, o) => renderInline(str(s), md, { ...o, ref, bare }),
@@ -44,7 +44,7 @@ function makeCtx(md, options, depth, state, width = 0) {
     list: (items, o) =>
       bare
         ? items.flatMap((i) => [i.head ?? '', i.body ?? '']).join('\n')
-        : listOut(md ? items.map((i) => ({ ...i, head: ctx.start(i.head ?? '') })) : items, { ...o, wrap: width }),
+        : listOut(md ? items.map((i) => ({ ...i, head: ctx.start(i.head ?? '') })) : items, { ...o, wrap: width, md }),
     blocks: (list) => renderBlocks(list, makeCtx(md, options, depth + 1, state, width)),
     bold: (t) => (md && t !== '' ? `**${t}**` : t),
     code: (s) => (md ? codeSpan(s) : s),
@@ -117,11 +117,11 @@ function renderBlocks(list, ctx) {
 /** A doc's blocks: the array itself, or `blocks` of an object. */
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 
-/** Plain text's `width` option: absent, or a whole number of cells from 20 to 1000. */
-function widthOf(options) {
+/** The `width` option: absent, or a whole number of cells from 20 to 1000. */
+function widthOf(options, name) {
   const w = isMap(options) ? options.width : undefined;
   if (w === undefined) return 0;
-  if (!Number.isInteger(w) || w < 20 || w > 1000) throw new TypeError('toPlainText: width must be a whole number from 20 to 1000');
+  if (!Number.isInteger(w) || w < 20 || w > 1000) throw new TypeError(`${name}: width must be a whole number from 20 to 1000`);
   return w;
 }
 
@@ -173,15 +173,22 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
  * With `{ links: 'reference' }` each link is written [text][n], and `[n]: address` under the text,
  * one number per address; images stay inline; round-trip mode refuses it. Any other value but
  * 'inline' (the default) is a TypeError.
+ * With `{ width }` (20 to 1000, else a TypeError) paragraphs, list items and quotes wrap at that
+ * many cells, as toPlainText's do, so a file kept in git changes by lines; a break never falls in a
+ * link's text or a code span, nor before a word that would open a block. Headings, tables and
+ * code are never wrapped; round-trip mode refuses a width.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
   const references = referenceLinksOf(options);
-  if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options, 0, references);
+  const width = widthOf(options, 'toMarkdown');
+  if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options, width, references);
   // Deeper headings would not read back as the same levels.
   if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');
   // Round-trip Markdown keeps its own link form.
   if (references) throw new TypeError("toMarkdown: round-trip mode cannot take links: 'reference'");
+  // Round-trip Markdown keeps each paragraph's own lines.
+  if (width) throw new TypeError('toMarkdown: round-trip mode cannot take a width');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
@@ -193,7 +200,7 @@ export const toMarkdown = (doc, options) => {
  * `{ links: 'notes' }` each link is written "text [n]", and "[n] address" under the text, one
  * number per address, as plain-text email does; 'inline' is the default, Markdown's 'reference'
  * is ignored, and any other value is a TypeError. */
-export const toPlainText = (doc, options) => render(doc, false, options, widthOf(options), linkNotesOf(options));
+export const toPlainText = (doc, options) => render(doc, false, options, widthOf(options, 'toPlainText'), linkNotesOf(options));
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 // A word counts when it holds a letter, a digit or a picture, so a lone "-", "§" or "—" is not one.

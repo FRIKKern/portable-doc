@@ -42,14 +42,15 @@ const paragraph = (b, ctx) => ctx.wrap(ctx.inline(body(b)));
 function pullquote(b, ctx) {
   const t = ctx.inline(body(b));
   if (t === '') return '';
-  return ctx.md ? quote(t) : ctx.wrap(`“${t}”`);
+  return ctx.md ? quote(ctx.narrow(2).wrap(t)) : ctx.wrap(`“${t}”`);
 }
 
 function blockquote(b, ctx) {
   const t = ctx.inline(body(b));
   const cite = ctx.text(nonblank(fieldOf(b, 'cite')));
   if (t === '' && cite === '') return '';
-  if (ctx.md) return quote(paras(t, cite && `— ${cite}`));
+  // Markdown wraps inside the quote's `> `.
+  if (ctx.md) return quote(ctx.narrow(2).wrap(paras(t, cite && `— ${cite}`)));
   return ctx.wrap([t && `“${t}”`, cite && `— ${cite}`].filter(Boolean).join('\n'));
 }
 
@@ -108,12 +109,14 @@ function callout(b, ctx) {
   const tone = CALLOUT_TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
   const label = ctx.text(nonblank(b.title) || capitalize(tone), { oneLine: true });
   const content = ctx.inline(body(b));
-  const rest = ctx.blocks(isMap(b.slots) ? asList(b.slots.body) : []);
+  // Markdown wraps inside the quote's `> `.
+  const within = ctx.md ? ctx.narrow(2) : ctx;
+  const rest = within.blocks(isMap(b.slots) ? asList(b.slots.body) : []);
   const head = ctx.md ? `**${label}:**` : `${label}:`;
   const after = (inner) => (inner === '' ? head.replace(/:(\**)$/, '$1') : /\n/.test(inner) ? `${head}\n\n${inner}` : `${head} ${inner}`);
   // Its content after the label, then each block of its body: a callout imported from Markdown carries both.
-  // Plain text wraps the label and content; the body's blocks wrap (or not) by their own kind.
-  const out = content === '' ? after(rest) : paras(ctx.md ? after(content) : ctx.wrap(after(content)), rest);
+  // The label and content wrap; the body's blocks wrap (or not) by their own kind.
+  const out = content === '' ? after(rest) : paras(within.wrap(after(content)), rest);
   return ctx.md ? quote(out) : out;
 }
 

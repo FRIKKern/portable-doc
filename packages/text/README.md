@@ -66,7 +66,12 @@ its target instead.
   `toPlainText(doc, { width: 72 })` wraps paragraphs, list items (hanging under
   the marker), quotes and callouts at that many terminal cells (20 to 1000, else
   a TypeError), breaking only at spaces, so a long word or URL stays whole;
-  tables, code and diffs are never wrapped. Markdown ignores `width`.
+  tables, code and diffs are never wrapped.
+  `toMarkdown(doc, { width: 80 })` wraps Markdown's paragraphs, list items and
+  quotes the same way, so a file kept in git changes by lines: a break never
+  falls inside a link's text or a code span, nor before a word that would open
+  a block (`#`, `>`, `-`, `1.`); headings, tables and code are never wrapped,
+  and round-trip mode refuses a width.
   `toMarkdown(doc, { headingOffset: 1 })` writes each heading one level deeper
   (`#` as `##`, capped at `######`), so a doc nests under a page's own title;
   0 to 5, else a TypeError, and round-trip mode refuses an offset.
