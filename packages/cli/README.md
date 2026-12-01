@@ -181,6 +181,16 @@ decisions and actions to check off). `--template list` prints the names. An
 unknown name exits 2 with the closest one.
 
 ```console
+$ npx portable-doc new notes.json --template templates/meeting.json --title "Weekly sync"
+```
+
+A `--template` value ending `.json` or holding a `/` is a template file a
+team keeps itself: a doc whose strings may hold `{{title}}` and `{{date}}`
+(today, `YYYY-MM-DD`), each filled. The filled doc must pass `validate`, or
+the first error is printed, nothing is written and it exits 2; so does a file
+that cannot be read.
+
+```console
 $ npx portable-doc new release-2.json --from release-1.json --title "Release 2"
 ```
 
