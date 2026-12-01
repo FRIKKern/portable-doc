@@ -195,6 +195,12 @@ and Hugo, Pandoc and kramdown use, imports with `id: 'name'` and its text
 without it: `## Install {#install}` is a heading with id `install` and text
 `Install`. A name an earlier heading or a fenced block already has stays text.
 
+Footnote definitions, a line `[^name]: text` outside a fence as GitHub and
+Obsidian write them, become one `footnote` block at the end of the doc, its
+notes in the order defined: `Text[^a].\n\n[^a]: The source.` is a paragraph
+and `{ type: 'footnote', notes: [{ text: 'The source.' }] }`. The `[^name]`
+markers stay in the text as typed.
+
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;
 `limits` is merged over `IMPORT_WORK`, so each limit left out keeps its
