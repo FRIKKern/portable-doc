@@ -338,7 +338,8 @@ function applyMarks(escaped: string, marks: unknown[], insideLink = false): stri
         break
       case 'link': {
         const href = markAttr(m, 'href')
-        acc = i === anchorAt ? `<a href="${safeUrl(href)}">${acc}</a>` : `<span>${acc}</span>`
+        const url = safeUrl(href)
+        acc = i === anchorAt ? `<a href="${url}"${linkTarget(url)}>${acc}</a>` : `<span>${acc}</span>`
         bare = false
         break
       }
@@ -575,10 +576,11 @@ export function renderInline(node: Inline, depth = 0, insideLink = false): strin
       // to their concatenated text, never to nested markup, so the emitted
       // `<code>` body stays escaped plain text exactly as the `value` path.
       return `<code>${escapeHtml(inlineCodeSource(node))}</code>`
-    case 'link':
-      return insideLink
-        ? `<span>${renderInlineChildren(node.children, depth + 1, true)}</span>`
-        : `<a href="${safeUrl(str(node.href))}">${renderInlineChildren(node.children, depth + 1, true)}</a>`
+    case 'link': {
+      if (insideLink) return `<span>${renderInlineChildren(node.children, depth + 1, true)}</span>`
+      const url = safeUrl(str(node.href))
+      return `<a href="${url}"${linkTarget(url)}>${renderInlineChildren(node.children, depth + 1, true)}</a>`
+    }
     case 'wikilink': {
       const target = escapeHtml(str(node.target))
       const alias = str(node.alias)
@@ -646,6 +648,16 @@ export type WikilinkRenderer = (node: Record<string, unknown>, defaultHtml: stri
 // withInlineObjects). Module state is safe here: a render never yields.
 let inlineObjectRenderers: Record<string, InlineObjectRenderer> | undefined
 let wikilinkRenderer: WikilinkRenderer | undefined
+let externalLinksNewTab = false
+
+/** The attributes for an `<a>` whose href went through `safeUrl`: under the
+ * `externalLinks: 'new-tab'` option an http(s) link opens in a new tab;
+ * `#anchors`, relative and mailto links, and every link without it, get ''. */
+export function linkTarget(safeHref: string): string {
+  return externalLinksNewTab && /^https?:\/\//i.test(safeHref)
+    ? ' target="_blank" rel="noopener noreferrer"'
+    : ''
+}
 
 function renderWikilink(node: Record<string, unknown>, defaultHtml: string): string {
   if (!wikilinkRenderer) return defaultHtml
@@ -717,6 +729,18 @@ export function withInlineObjects<T>(
     return fn()
   } finally {
     inlineObjectRenderers = prev
+  }
+}
+
+/** Run `fn` with off-site links opening in a new tab when `mode` is
+ * `'new-tab'`, then restore. */
+export function withExternalLinks<T>(mode: unknown, fn: () => T): T {
+  const prev = externalLinksNewTab
+  externalLinksNewTab = mode === 'new-tab'
+  try {
+    return fn()
+  } finally {
+    externalLinksNewTab = prev
   }
 }
 

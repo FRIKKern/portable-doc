@@ -10,6 +10,7 @@ import {
   escapeHtml,
   escapeAttr,
   safeUrl,
+  linkTarget,
   str,
   num,
   asList,
@@ -952,7 +953,7 @@ const action: Emit = (b) => {
   const label = escapeHtml(str(b.label))
   const href = safeUrl(str(b.href))
   const cls = b.priority === 'primary' ? 'bp-button bp-button--primary' : 'bp-button'
-  return `<a href="${href}" class="${cls}">${label}</a>`
+  return `<a href="${href}"${linkTarget(href)} class="${cls}">${label}</a>`
 }
 
 /* paper-links (compose.ex paper_links_html) — authored refs render everywhere;
