@@ -1,0 +1,9 @@
+{
+  "title": "Changelog",
+  "meta": { "description": "What changed in each release." },
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Changelog" },
+    { "type": "heading", "level": 2, "text": "1.0.0" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "The first release." }] }
+  ]
+}
