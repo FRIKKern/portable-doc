@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc links`: every address a doc holds, with its words and the block path it sits in.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { isFolder, jsonFiles } from '../check.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
@@ -11,16 +13,20 @@ import { markHref } from './stats.js';
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json]
+export const usage = `Usage: portable-doc links [file...] [--json | --check]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
 One line each: the address, its words and the block path it sits in.
 A folder stands for every .json file under it; each doc's links are listed under its name.
   --json   print the links as a JSON list of { href, text, path }; more than one doc as a list of { file, links }
-Exit: 0 listed (a doc without links says so), 2 usage error, unreadable file or bad JSON.`;
+  --check  look up each relative address (./guide.json, ../img/a.png, other.html#part) from the doc's folder
+           and print '<file>: missing <address> at <block path>' for each file that is not there; URLs,
+           mailto:, tel:, data:, '#part' and '/root' addresses are skipped and counted in one line
+Exit: 0 listed (a doc without links says so), or --check found every file; 1 --check found a missing file;
+2 usage error (--check of stdin with relative links: no folder), unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--check': 'check' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // The fields that hold an address, as @portable-doc/text names them (ADDRESS_KEYS).
@@ -79,6 +85,37 @@ export function links(blocks) {
   return out.map((l) => ({ ...l, text: l.text.trim() }));
 }
 
+// A scheme (https:, mailto:, data:), '//host', '#part', '/root' or no address: not a file beside the doc.
+const relative = (href) => href !== '' && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[#/\\]/.test(href);
+/** The file a relative address names, query and fragment cut, %-escapes read. */
+function target(dir, href) {
+  const bare = href.replace(/[?#].*$/s, '');
+  let file = bare;
+  try {
+    file = decodeURIComponent(bare);
+  } catch {
+    // a stray % stays as written
+  }
+  return path.resolve(dir, file === '' ? '.' : file);
+}
+
+/** --check: each relative address whose file is missing, beside each doc file. */
+function check(docs, io) {
+  let missing = 0;
+  let skipped = 0;
+  for (const d of docs) {
+    for (const l of d.links) {
+      if (!relative(l.href)) skipped++;
+      else if (!fs.existsSync(target(path.dirname(d.path), l.href))) {
+        missing++;
+        io.stdout(`${d.file}: missing ${shown(l.href)} at ${shown(l.path)}\n`);
+      }
+    }
+  }
+  if (skipped) io.stdout(`skipped ${skipped} ${skipped === 1 ? 'link' : 'links'} not to a file (URL, mailto:, tel:, data:, #part or /root)\n`);
+  return missing ? 1 : 0;
+}
+
 const line = (indent) => (l) => `${indent}${l.href === '' ? '(no address)' : shown(l.href)}  ${l.text === '' ? '(no text)' : shown(l.text)}  ${shown(l.path)}\n`;
 const listed = (d) => (d.links.length ? `${d.file}:\n${d.links.map(line('  ')).join('')}` : `${d.file}: no links\n`);
 
@@ -87,6 +124,7 @@ export async function run(args, io) {
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
+  if (opts.json && opts.check) throw new UsageError('--check prints lines; give --json or --check, not both');
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
   const docs = [];
   let failed = false;
@@ -99,7 +137,15 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, links: links(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []) });
+    const found = links(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
+    if (opts.check && file === '-' && found.some((l) => relative(l.href))) {
+      throw new UsageError('--check needs the doc as a file: its relative links are looked up from its folder');
+    }
+    docs.push({ file: input.name, path: file, links: found });
+  }
+  if (opts.check) {
+    const status = check(docs.filter((d) => !d.error), io);
+    return failed ? 2 : status;
   }
   if (one) {
     if (failed) return 2;
@@ -128,4 +174,12 @@ words (the link text, or an image's alt, an action's label) and the block path
 it sits in. \`--json\` prints a list of \`{ href, text, path }\`. Give a folder,
 or more than one file, and each doc's links are listed under its name (\`--json\`:
 a list of \`{ file, links }\`). A doc without links prints \`<file>: no links\`
-and exits 0; an unreadable file or bad JSON exits 2.`;
+and exits 0; an unreadable file or bad JSON exits 2.
+
+\`--check\` looks up each relative address (\`./guide.json\`, \`../img/a.png\`,
+\`other.html#part\`) from the doc's own folder and prints
+\`<file>: missing <address> at <block path>\` for each file that is not there,
+then exits 1; it exits 0 when every file is there. URLs, \`mailto:\`, \`tel:\`,
+\`data:\`, \`#part\` and \`/root\` addresses are skipped and counted in one line.
+A doc on stdin has no folder, so \`--check\` of one with relative links is a
+usage error.`;

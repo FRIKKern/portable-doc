@@ -423,6 +423,14 @@ or more than one file, and each doc's links are listed under its name (`--json`:
 a list of `{ file, links }`). A doc without links prints `<file>: no links`
 and exits 0; an unreadable file or bad JSON exits 2.
 
+`--check` looks up each relative address (`./guide.json`, `../img/a.png`,
+`other.html#part`) from the doc's own folder and prints
+`<file>: missing <address> at <block path>` for each file that is not there,
+then exits 1; it exits 0 when every file is there. URLs, `mailto:`, `tel:`,
+`data:`, `#part` and `/root` addresses are skipped and counted in one line.
+A doc on stdin has no folder, so `--check` of one with relative links is a
+usage error.
+
 ## Upgrade
 
 ```console
