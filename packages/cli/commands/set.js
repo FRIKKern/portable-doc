@@ -6,6 +6,7 @@ import { validate } from '@portable-doc/validate';
 import { lossyAt } from '../json.js';
 import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { setDoc } from '../set-doc.js';
+import { setPath } from '../set-path.js';
 import { setType } from '../set-type.js';
 import { shown } from '../words.js';
 import { getBlock } from './get.js';
@@ -20,9 +21,12 @@ export const usage = `Usage: portable-doc set <file> <path-or-id> <key=value>...
 
 Finds the block as get finds it (a block path such as /blocks/3, else its id; nested blocks
 count) and sets each key to its value. A value that parses as JSON is that JSON (level=3,
-ordered=true, items=[...]); anything else is a string (text=Hello there). key= with nothing
-after it removes the field; type and id cannot be removed. The changed doc must validate, else
-its errors are listed and nothing is written. Without -o or --write it prints the doc.
+ordered=true, items=[...]); anything else is a string (text=Hello there). A dotted key sets a
+field inside the block: action.href=... (objects are made when missing), items.2.checked=true
+(a whole-number step is an existing list item; a step past the end or through a string exits
+2). key= with nothing after it removes the field; type and id cannot be removed. The changed
+doc must validate, else its errors are listed and nothing is written. Without -o or --write it
+prints the doc.
   -o, --output <file>   write the doc to this file, not stdout; never the input
   --write               rewrite the file itself, laid out as format lays it out
   --block <file>        replace the whole block with the JSON object in this file ("-" reads
@@ -133,9 +137,8 @@ export async function run(args, io) {
   }
   if (next) replaceBlock(found.block, next.block);
   for (const { key: field, value } of onDoc ? [] : changes) {
-    if (value === undefined) delete found.block[field];
-    // defineProperty, so a key such as __proto__ is an own field, as JSON.parse makes it.
-    else Object.defineProperty(found.block, field, { value, enumerable: true, writable: true, configurable: true });
+    const error = setPath(found.block, field, value);
+    if (error) return io.stderr(`${input.name}: ${error}\n`), 2;
   }
   const result = validate(input.doc);
   if (!result.ok) {
@@ -166,7 +169,10 @@ One block's fields, by the block path \`outline\`, \`lint\` and \`validate\`
 print or by its id, found as \`get\` finds it: for a script or an agent that
 has the path and wants to fix that block without \`jq\`. A value that parses as
 JSON is that JSON (\`level=3\`, \`ordered=true\`, \`items=[...]\`); anything else
-is a string (\`text=Hello there\`). \`key=\` with nothing after it removes the
+is a string (\`text=Hello there\`). A dotted key sets a field inside the block:
+\`action.href=...\` (objects are made when missing) or \`items.2.checked=true\` (a
+whole-number step is an existing list item; a step past the end or through a
+string exits 2, naming it). \`key=\` with nothing after it removes the
 field; \`type\` and \`id\` cannot be removed. The changed doc must validate, else
 its errors are listed, nothing is written and it exits 1. Without \`-o\` or
 \`--write\` it prints the doc; \`--write\` rewrites the file, laid out as
@@ -181,7 +187,8 @@ It lists each change (file, block path, \`key: old -> new\`) and exits 1 when
 there is any; with \`--write\` it rewrites each changed file and exits 0. A doc
 that would no longer validate is refused with its errors and left as it is
 (exit 1); the others are still written. An unknown type exits 2 naming the
-nearest one; \`-o\` is refused with \`--type\`.
+nearest one; \`-o\` is refused with \`--type\`. A dotted key works as it does for
+one block, in each block of the type.
 
 \`set guide.json intro --block callout.json --write\` replaces the whole block
 with the JSON object in the file (\`--block -\` reads stdin): for a regenerated

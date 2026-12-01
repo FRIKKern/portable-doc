@@ -856,7 +856,10 @@ One block's fields, by the block path `outline`, `lint` and `validate`
 print or by its id, found as `get` finds it: for a script or an agent that
 has the path and wants to fix that block without `jq`. A value that parses as
 JSON is that JSON (`level=3`, `ordered=true`, `items=[...]`); anything else
-is a string (`text=Hello there`). `key=` with nothing after it removes the
+is a string (`text=Hello there`). A dotted key sets a field inside the block:
+`action.href=...` (objects are made when missing) or `items.2.checked=true` (a
+whole-number step is an existing list item; a step past the end or through a
+string exits 2, naming it). `key=` with nothing after it removes the
 field; `type` and `id` cannot be removed. The changed doc must validate, else
 its errors are listed, nothing is written and it exits 1. Without `-o` or
 `--write` it prints the doc; `--write` rewrites the file, laid out as
@@ -871,7 +874,8 @@ It lists each change (file, block path, `key: old -> new`) and exits 1 when
 there is any; with `--write` it rewrites each changed file and exits 0. A doc
 that would no longer validate is refused with its errors and left as it is
 (exit 1); the others are still written. An unknown type exits 2 naming the
-nearest one; `-o` is refused with `--type`.
+nearest one; `-o` is refused with `--type`. A dotted key works as it does for
+one block, in each block of the type.
 
 `set guide.json intro --block callout.json --write` replaces the whole block
 with the JSON object in the file (`--block -` reads stdin): for a regenerated
