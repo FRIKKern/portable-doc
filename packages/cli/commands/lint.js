@@ -3,13 +3,11 @@
 // images without alt text, links without words, empty paragraphs, headings sharing an anchor
 // and links whose words are their address.
 
-import { anchors } from '../anchors.js';
 import { isFolder, jsonFiles } from '../check.js';
-import { fixTarget, isEmptyParagraph, loadFixed } from '../lint-fix.js';
+import { RULES, lint as rules } from '../lint-core.js';
+import { fixTarget, loadFixed } from '../lint-fix.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
-import { links } from './links.js';
-import { eachBlock, outline } from './outline.js';
 
 export const order = 8.7;
 export const synopsis = '[file...]';
@@ -34,48 +32,11 @@ also a file that is not a doc, a doc whose repeated key or inexact number a rewr
 change (left as it is), or an output that cannot be written.`;
 
 const flags = { '--json': 'json', '--ignore': 'ignore=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=' };
-/** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url'];
-
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const ADDRESS = ['href', 'src', 'poster', 'url'];
-const blank = (v) => typeof v !== 'string' || v.trim() === '';
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. */
-export function lint(blocks) {
-  const out = [];
-  let previous = null;
-  for (const h of outline(blocks)) {
-    if (previous !== null && h.level > previous + 1) out.push({ rule: 'heading-jump', path: h.path, message: `h${previous} is followed by h${h.level}; make it h${previous + 1}` });
-    previous = h.level;
-  }
-  const byPath = new Map();
-  eachBlock(blocks, (b, path) => {
-    byPath.set(path, b);
-    if (b.type === 'image' && blank(b.alt)) out.push({ rule: 'image-alt', path, message: 'the image has no alt text; say what it shows in alt' });
-  });
-  for (const l of links(blocks)) {
-    if (l.text !== '') continue;
-    // A block's own address (an image's src, a video's poster) is not a link a reader clicks.
-    const b = byPath.get(l.path);
-    if (b && ADDRESS.some((k) => b[k] === l.href)) continue;
-    out.push({ rule: 'link-words', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : shown(l.href)} has no words; give it text that says where it goes` });
-  }
-  for (const [path, b] of byPath) {
-    if (isEmptyParagraph(b)) out.push({ rule: 'empty-paragraph', path, message: 'the paragraph has no words; write some or remove it' });
-  }
-  // Each heading's anchor before anchors() adds -2, -3: a repeat means #anchor reaches the first only.
-  const first = new Map();
-  for (const h of outline(blocks)) {
-    const id = anchors([h])[0];
-    if (!first.has(id)) first.set(id, h.path);
-    else out.push({ rule: 'duplicate-anchor', path: h.path, message: `the anchor #${shown(id)} is also the heading's at ${shown(first.get(id))}, so links reach that one only; give one other words or its own id` });
-  }
-  for (const l of links(blocks)) {
-    if (l.href !== '' && l.text === l.href) out.push({ rule: 'bare-url', path: l.path, message: `the link to ${shown(l.href)} shows the address as its words; give it words that say where it goes` });
-  }
-  return out;
-}
+export const lint = (blocks) => rules(blocks, shown);
+export { RULES };
 
 /** The rule names in --ignore's value; an unknown one is a usage error that lists the rules. */
 function ignored(value) {

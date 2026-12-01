@@ -65,6 +65,14 @@ export function eachBlock(blocks, visit) {
 /** Is `b` a heading: type heading, or h1 to h6. */
 export const isHeading = (b) => b.type === 'heading' || /^h[1-6]$/.test(b.type);
 
+/** A heading's level: h1–h6 by name, else a whole number or digit string 1 to 6, else 2, as the text renderer reads it. */
+export function levelOf(b) {
+  const named = /^h([1-6])$/.exec(b.type);
+  if (named) return Number(named[1]);
+  const n = typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level;
+  return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
+}
+
 const isLinkMark = (m) => m === 'link' || (isMap(m) && m.type === 'link');
 
 /** A text leaf's link address ('' for a bare link mark), or null when no mark links it. */
