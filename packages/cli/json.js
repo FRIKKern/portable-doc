@@ -116,3 +116,37 @@ export function parseJson(text) {
 
 /** The words for a failed parseJson: "the input is empty", or "bad JSON at line L, column C: what". */
 export const jsonFailureText = ({ empty, line, column, message }) => (empty ? message : `bad JSON${line ? ` at line ${line}, column ${column}` : ''}: ${message}`);
+
+/** A number's exact decimal value as sign, digits without leading or trailing zeros, and exponent. */
+function exact(numberText) {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(numberText);
+  if (!m) return null;
+  let digits = `${m[2]}${m[3] ?? ''}`.replace(/^0+/, '');
+  let exp = Number(m[4] ?? 0) - (m[3] ?? '').length;
+  if (!digits) return '0';
+  while (digits.endsWith('0')) (digits = digits.slice(0, -1)), exp++;
+  return `${m[1]}${digits}e${exp}`;
+}
+
+/** For valid JSON text: why JSON.parse would not keep it as written (a key repeated in one object, or a number
+ * whose value is rounded), with the line and column, or null when every key and number survives. */
+export function lossyAt(text) {
+  const token = /"(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*|[{}[\]:]/g;
+  const objects = [];
+  let key = null;
+  for (const m of text.matchAll(token)) {
+    const t = m[0];
+    if (t === '{') objects.push(new Set());
+    else if (t === '[') objects.push(null);
+    else if (t === '}' || t === ']') objects.pop();
+    else if (t === ':') {
+      if (objects.at(-1).has(key.name)) return { ...lineColumn(text, key.index), message: `the key ${JSON.stringify(key.name)} appears twice in one object, so only its last value would be kept` };
+      objects.at(-1).add(key.name);
+    } else if (t[0] === '"') key = { name: JSON.parse(t), index: m.index };
+    else {
+      const n = Number(t);
+      if (!Number.isFinite(n) || exact(t) !== exact(String(n))) return { ...lineColumn(text, m.index), message: `the number ${t} cannot be kept exactly; it would become ${JSON.stringify(n)}` };
+    }
+  }
+  return null;
+}
