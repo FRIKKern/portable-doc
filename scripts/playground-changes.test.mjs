@@ -23,7 +23,7 @@ const edited = (edit) => {
 
 test('one edited heading shows as one changed block', () => {
   const shown = changesOf(BASE, edited((doc) => (doc.blocks[0].text = 'Harbour log')));
-  assert.equal(shown.summary, '0 added, 0 removed, 0 moved, 1 changed');
+  assert.equal(shown.summary, '0 added, 0 removed, 0 moved, 1 changed · 1 word added, 1 removed');
   assert.equal(shown.rows.length, 1);
   const [row] = shown.rows;
   assert.deepEqual([row.kind, row.sign, row.label, row.moved], ['changed', '~', 'heading h', null]);
@@ -53,7 +53,7 @@ test('added, removed and moved blocks and other fields show as diff names them',
       doc.blocks = [doc.blocks[2], doc.blocks[0], { type: 'paragraph', text: 'New.' }];
     }),
   );
-  assert.equal(shown.summary, '1 added, 1 removed, 1 moved, 1 changed, doc keys changed');
+  assert.equal(shown.summary, '1 added, 1 removed, 1 moved, 1 changed, doc keys changed · 1 word added, 5 removed');
   assert.deepEqual(
     shown.rows.map((row) => [row.sign, row.label, row.moved]),
     [
