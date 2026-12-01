@@ -1,5 +1,6 @@
 import { validCardInline } from './inline.js';
 import { RAISED, normalizationSafe } from './persist.js';
+import { lowerSetLink } from './set-link.js';
 import { applyAction, mergeCells, project } from './table.js';
 import { exactKeys, isMap, isString, refusal } from './terms.js';
 import { blocksWithId, treeAuthoredIds } from './tree.js';
@@ -17,6 +18,7 @@ export function lowerEditorOp(blocks, op) {
   }
   if (op.op === 'patch-card-body') return lowerCardBody(blocks, op);
   if (TABLE_OPS.includes(op.op)) return lowerTable(blocks, op);
+  if (op.op === 'set-link') return lowerSetLink(blocks, op);
   return ok(op);
 }
 

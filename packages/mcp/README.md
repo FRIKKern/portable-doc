@@ -77,6 +77,8 @@ the shape is:
 
 Indexes count from 0: a cell's `row` and `column`, and the `:N` of `remove-row:N` and the other indexed actions. `row` counts body rows only; the head row is `area: "head"`, `row: 0`.
 
+`set-link { id, from, to }` points every address equal to `from` in the block with that `id` at `to`: its link marks and link nodes, an action's `href`, an image's `src`, and those of the blocks inside it, as the `links` tool lists them. So a dead address `links` found is fixed with one op, without rebuilding the block's inline JSON; the edit lands as one `replace-block` of the rewritten block. A block with no link to `from` is `invalid_op`, and so is a `from` or `to` that is not a string; an unknown `id` is `block_not_found`, a repeated one `duplicate_id`.
+
 Two ops succeed with the doc unchanged: `remove-block` on an unknown id, and `move-block` on an id that is not a top-level block (nested or unknown), since it moves top-level blocks only.
 
 Every answer is JSON in `content[0].text`, because many clients read only `content`. `structuredContent` repeats it when both copies fit in one reply. A reply stays under 10 MiB − 256 KiB on the wire, inside the 10 MiB an MCP stdio client reads per message. An answer too big to send twice comes as compact JSON text alone, with no `structuredContent`. One too big to send once is a tool error that gives its size.
