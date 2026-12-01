@@ -7,6 +7,7 @@ Run with no arguments from an MCP client; it reads JSON-RPC on stdin and answers
 
 Tools:
   validate         check a doc against the spec
+  lint             list what readers suffer from: heading jumps, missing alt text, wordless links, ...
   explain          turn validate errors into plain words
   apply_ops        apply a batch of edit ops, all or nothing
   render           render a doc as html, markdown or text
