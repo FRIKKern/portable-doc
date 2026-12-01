@@ -21,7 +21,7 @@ const IMPORT = [
     '> [!warning] Mind the gap\n>\n> - one\n> - two\n>\n> ```js\n> x()\n> ```',
     [callout([{ type: 'list', ordered: false, items: [[t('one')], [t('two')]] }, { type: 'code', value: 'x()', lang: 'js' }], 'warning', [t('Mind the gap')])],
   ],
-  ['a marker with no text on its line: empty content, then the body', '> [!tip]\n>\n> Only a body.', [callout([p('Only a body.')], 'info', [])]],
+  ['a marker with no text on its line: empty content, then the body', '> [!tip]\n>\n> Only a body.', [callout([p('Only a body.')], 'success', [])]],
   ['a callout in a callout', '> [!info] Outer\n>\n> > [!danger] Inner\n> >\n> > Deep.', [callout([callout([p('Deep.')], 'danger', [t('Inner')])], 'info', [t('Outer')])]],
   [
     'a portabledoc fence in the body is spliced, its ids counted with the fences after it',

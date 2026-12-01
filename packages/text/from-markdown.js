@@ -13,6 +13,7 @@ import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
 import { details } from './details-import.js';
+import { alertTitle } from './alert-title.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -24,7 +25,7 @@ export const FENCE_TYPES = new Set([
   'chart', 'stat', 'stats', 'heatmap', 'pullquote', 'eyebrow',
 ]);
 const TONES = new Set(['info', 'success', 'warning', 'danger', 'neutral']);
-const TONE_ALIASES = { note: 'info', warn: 'warning', error: 'danger' };
+const TONE_ALIASES = { note: 'info', important: 'info', tip: 'success', warn: 'warning', caution: 'danger', error: 'danger' };
 const LISTS = new Set(['bullet_list', 'ordered_list']);
 
 const codeBlock = (value, lang) => (lang ? { type: 'code', value, lang } : { type: 'code', value });
@@ -195,14 +196,16 @@ function list(node, depth, notes, base, level, ids) {
 
 const joined = (parts) => merge(parts.flatMap((p, i) => [...(i ? [text(' ')] : []), ...p]));
 
-// `[!type]` (or `[!type]+`, `[!type]-`) at the head of a quote: { tone, rest }, else null.
+// `[!type]` (or `[!type]+`, `[!type]-`) at the head of a quote: { tone, fold, rest }, else null.
+// `fold` is the callout's fields for Obsidian's fold sign: `-` folded, `+` foldable and open.
 function calloutMarker(content) {
   const first = content[0];
-  const m = first?.type === 'text' ? /^\[!(\w+)\][+-]?[ \t]*(.*)$/s.exec(first.value) : null;
+  const m = first?.type === 'text' ? /^\[!(\w+)\]([+-]?)[ \t]*(.*)$/s.exec(first.value) : null;
   if (!m) return null;
   const raw = m[1].toLowerCase();
   const tone = TONES.has(raw) ? raw : Object.hasOwn(TONE_ALIASES, raw) ? TONE_ALIASES[raw] : 'info';
-  return { tone, rest: merge([text(m[2]), ...content.slice(1)]) };
+  const fold = m[2] === '-' ? { collapsible: true, collapsed: true } : m[2] === '+' ? { collapsible: true } : {};
+  return { tone, fold, rest: merge([text(m[3]), ...content.slice(1)]) };
 }
 
 // A quote's last paragraph "— Name", as toMarkdown writes a cite: its words decide that it is one
@@ -258,22 +261,26 @@ function quote(node, state) {
   const first = children.length ? read(children[0], 'place') : [];
   const marker = calloutMarker(first);
   if (marker && state.depth + 1 < MAX_DEPTH) {
+    // A GitHub alert's bold title (alertTitle): the paragraph after it is the content.
+    const title = alertTitle(children[0]);
+    const next = title !== null && children[1]?.type === 'paragraph' ? 1 : 0;
+    const content = title === null ? marker.rest : next ? read(children[1], 'place') : [];
     const { at, blocks } = state;
     state.depth++;
     state.level += 3; // the callout's slots, its body, and the body's blocks
     state.blocks = `${at}/slots/body`;
-    const body = convert(children.slice(1), state);
+    const body = convert(children.slice(1 + next), state);
     state.blocks = blocks;
     state.level -= 3;
     state.depth--;
-    const callout = { type: 'callout', tone: marker.tone, content: marker.rest };
+    const callout = { type: 'callout', tone: marker.tone, ...(title !== null && { title }), ...marker.fold, content };
     return [body.length ? { ...callout, slots: { body } } : callout];
   }
   const parts = [first, ...children.slice(1).map((child) => read(child, marker ? 'depth' : 'place'))];
   const content = joined(parts);
   if (marker) {
     if (children.length > 1) state.past.past = true;
-    return [{ type: 'callout', tone: marker.tone, content: calloutMarker(content).rest }];
+    return [{ type: 'callout', tone: marker.tone, ...marker.fold, content: calloutMarker(content).rest }];
   }
   // A last paragraph "— Name" is the quote's cite (citeOf).
   const last = children.at(-1);
