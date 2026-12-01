@@ -6,7 +6,7 @@ import { currentNames } from '@portable-doc/text';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { printNames } from '../old-names.js';
-import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 9;
@@ -28,8 +28,8 @@ place it changed, and each value that lost to the current name and was dropped.
   --names               print each old name as <owner>.<old> -> <current>: <reason> (--json: rows)
 A folder stands for every .json file under it, as validate reads it (with --write or --check).
 Exit: 0 written, changed or not (with --check: no file holds old names), 1 with --check: some file
-does, 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or with
---write a file whose repeated key or inexact number a rewrite would change (left as it is).`;
+does, 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or a
+file whose repeated key or inexact number a rewrite would change (left as it is).`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--write': 'write', '--check': 'check', '--names': 'names' };
 
@@ -109,13 +109,17 @@ export async function run(args, io) {
   const output = opts.output === '-' ? undefined : opts.output;
   if (opts.json && output === undefined) throw new UsageError('--json prints to stdout, so the doc needs -o <file>');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
-  const input = await load(files[0] ?? '-', io);
+  const raw = await read(files[0] ?? '-', io);
+  const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   if (!isRenderable(input.doc)) return io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), 2;
+  // A rewrite must not lose a repeated key or round a number the file holds, as --write refuses too.
+  const lossy = lossyAt(raw.text);
+  if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const dropped = [];
   const doc = currentNames(input.doc, (d) => dropped.push(d));
   const changed = changes(input.doc, doc);
-  const text = `${JSON.stringify(doc, null, 2)}\n`;
+  const text = jsonText(doc);
   if (output === undefined) io.stdout(text);
   else {
     try {
@@ -145,8 +149,11 @@ the old and new names. Where a field held two values under two names, the one
 the renderers read is kept and the other is listed as \`dropped\`. A doc with
 no old names is written as it is and says \`no old names\`. \`--json\` prints
 \`{ changed, dropped }\` on stdout and needs \`-o\` to a file. \`-o\` never
-replaces the input file. Exit 0 whether or not anything changed; 2 for bad
-JSON, a file that is not a doc, or an output that cannot be written.
+replaces the input file. A doc with a key repeated in one object, or a number
+JSON cannot keep exactly, is left as it is: nothing is written and upgrade names
+the line and column. Exit 0 whether or not anything changed; 2 for bad JSON, a
+file that is not a doc, a doc a rewrite would change, or an output that cannot
+be written.
 
 \`\`\`console
 $ npx portable-doc upgrade --check content/

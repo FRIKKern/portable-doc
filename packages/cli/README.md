@@ -1136,8 +1136,11 @@ the old and new names. Where a field held two values under two names, the one
 the renderers read is kept and the other is listed as `dropped`. A doc with
 no old names is written as it is and says `no old names`. `--json` prints
 `{ changed, dropped }` on stdout and needs `-o` to a file. `-o` never
-replaces the input file. Exit 0 whether or not anything changed; 2 for bad
-JSON, a file that is not a doc, or an output that cannot be written.
+replaces the input file. A doc with a key repeated in one object, or a number
+JSON cannot keep exactly, is left as it is: nothing is written and upgrade names
+the line and column. Exit 0 whether or not anything changed; 2 for bad JSON, a
+file that is not a doc, a doc a rewrite would change, or an output that cannot
+be written.
 
 ```console
 $ npx portable-doc upgrade --check content/
