@@ -121,7 +121,7 @@ describe('over stdio with the SDK client', () => {
 
   test('lists seven tools, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
-    assert.deepEqual(tools.map((t) => t.name), ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown']);
+    assert.deepEqual(tools.map((t) => t.name), ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade']);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
   });
 
@@ -229,7 +229,7 @@ describe('over stdio with the SDK client', () => {
     const scalar = (await call(client, 'validate', { doc: 'x' })).structuredContent.errors;
     const told = (await call(client, 'explain', { errors: scalar, doc: 'x' })).structuredContent.explanations;
     assert.deepEqual(told.map(({ code, where }) => ({ code, where })), [{ code: 'not_a_doc', where: 'the doc' }]);
-    await protocolError(call(client, 'nope', {}), /no tool "nope"; tools: validate, explain, apply_ops, render, diff, blocks, import_markdown/);
+    await protocolError(call(client, 'nope', {}), /no tool "nope"; tools: validate, explain, apply_ops, render, diff, blocks, import_markdown, upgrade/);
     const emoji = `${'a'.repeat(99)}😀 more`;
     for (const [name, args, lead] of [['blocks', { type: emoji }, 'no block type'], ['render', { ...ARGS.render, [emoji]: 1 }, 'render takes no argument'], [emoji, {}, 'no tool']]) {
       await assert.rejects(call(client, name, args), (e) => {
@@ -539,7 +539,7 @@ describe('the bin run in a terminal', () => {
     const { status, stdout } = run('--help');
     assert.equal(status, 0);
     assert.match(stdout, /^Usage: portable-doc-mcp/m);
-    for (const word of ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
+    for (const word of ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
   });
 
   test('--version prints the package version and exits 0', () => {
