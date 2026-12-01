@@ -613,7 +613,10 @@ each stands for. With a type, or an alias such as `h2` (an alias of heading
 with level 2), its fields: name, JSON type, required or optional, and the
 allowed values where the schema names them. The facts come from the synced
 schema, as the MCP `blocks` tool shows them to agents. `--json` prints the
-same for scripts. An unknown type exits 2 and names the closest one.
+same for scripts. With `--example`, the smallest block of that type as JSON,
+its required fields filled with plain values, that `validate` passes; an alias
+gives the type it stands for. A type with no such block exits 1. An unknown
+type exits 2 and names the closest one.
 
 ## Schema
 
