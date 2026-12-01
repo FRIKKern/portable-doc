@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
+import { TABLE } from '../text/alias-table.js';
 
 // The `blocks` tool reads the synced spec and goldens from the repo root at startup. The
 // package is private and runs from a checkout, the same way @portable-doc/validate imports
@@ -84,6 +85,14 @@ const written = (write, example) => {
   try { return example ? write([example]) : null; } catch { return null; }
 };
 
+// The second names a reader still accepts on a type, its own fields and its list items' alike
+// ('list.items[].text'), so an agent writing new blocks does not reuse them.
+const oldNamesOf = (type) => Object.entries(TABLE.aliases).filter(([key]) => key.startsWith(`${type}.`))
+  .map(([key, row]) => ({ from: key.slice(type.length + 1), to: row.to.slice(type.length + 1), reason: row.reason }));
+
+const aliasesOf = (catalog, name) => Object.keys(catalog.aliases).sort()
+  .filter((a) => catalog.aliases[a]['x-alias-of'] === name).map((a) => ({ type: a, sets: catalog.aliases[a]['x-set'] ?? {} }));
+
 export function blockDetail(catalog, type) {
   const alias = Object.hasOwn(catalog.aliases, type) ? catalog.aliases[type] : null;
   const name = alias ? alias['x-alias-of'] : type;
@@ -94,6 +103,8 @@ export function blockDetail(catalog, type) {
     ...(alias ? { aliasOf: name, sets: alias['x-set'] ?? {} } : {}),
     tier: def['x-tier'] ?? null,
     fields: fieldsOf(def),
+    oldNames: oldNamesOf(name),
+    aliasedBy: aliasesOf(catalog, name),
     example,
     markdown: written(toMarkdown, example),
     text: written(toPlainText, example),
