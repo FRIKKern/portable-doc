@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 333 changes · Markdown import numbers footnote markers: Text[^src] becomes Text[1], matching the footnote block's order ([#690](https://github.com/FRIKKern/portable-doc/pull/690))
+- **Today** · 335 changes · toc --check names out-of-date docs on stdout and is quiet about current docs in a folder ([#693](https://github.com/FRIKKern/portable-doc/pull/693))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
