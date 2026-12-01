@@ -19,7 +19,7 @@ const writerCases = json('writers');
 
 const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
 
-const HTML = ['HTML', 'HTML with field and embed blocks'];
+const HTML = ['HTML', 'HTML with field and embed blocks', 'HTML page'];
 const READABLE = ['readable Markdown', 'plain text', ...HTML, 'editor export'];
 const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
