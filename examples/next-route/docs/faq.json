@@ -1,0 +1,8 @@
+{
+  "title": "FAQ",
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "FAQ" },
+    { "type": "heading", "level": 2, "text": "Can an agent read this?" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Yes: ask for ?format=md, or send Accept: text/markdown." }] }
+  ]
+}

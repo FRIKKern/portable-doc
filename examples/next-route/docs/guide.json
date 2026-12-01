@@ -1,0 +1,17 @@
+{
+  "title": "Writing a guide",
+  "meta": { "date": "2026-12-01", "description": "How a guide is laid out." },
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Writing a guide" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "A guide opens with what the reader will have at the end." }] },
+    { "type": "heading", "level": 2, "text": "Steps" },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "value": "Number the steps, and answer the usual questions in " },
+        { "type": "text", "value": "the FAQ", "marks": [{ "type": "link", "href": "/docs/faq" }] },
+        { "type": "text", "value": "." }
+      ]
+    }
+  ]
+}
