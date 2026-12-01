@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import { blockSchema } from '@portable-doc/validate';
+import { tsFor } from '../schema-ts.js';
 import { UsageError, closest, jsonText, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -18,10 +19,11 @@ checks, inlined, so the file stands alone. Give it to an editor to complete bloc
 types and field names and flag unknown types.
   --type <type>         the schema for one block of that type instead, for a CMS
                         field or a form (an alias such as h2 gives its type)
+  --ts                  TypeScript declarations instead (with --type, one interface)
   -o, --output <file>   write there instead of stdout ("-" is stdout)
 Exit: 0 printed or written, 2 usage error, unknown type or file cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--type': 'type=' };
+const flags = { '--output': 'output=', '-o': 'output=', '--type': 'type=', '--ts': 'ts' };
 
 // The block schema sits under definitions.block; its other definitions move to the top, so
 // their refs still resolve, and its "#" refs (a nested block) point at definitions.block.
@@ -87,18 +89,24 @@ export function blockTypeSchema(name) {
   };
 }
 
-function schemaFor(name) {
-  if (name === undefined) return docSchema();
-  const schema = blockTypeSchema(name);
-  if (schema) return schema;
+/** The block type `name` names, an alias resolved, or a UsageError naming the closest. */
+function typeFor(name) {
+  const type = Object.hasOwn(ALIASES, name) ? ALIASES[name]['x-alias-of'] : name;
+  if (Object.hasOwn(BLOCKS, type)) return type;
   const near = closest(name, [...Object.keys(BLOCKS), ...Object.keys(ALIASES)]);
   throw new UsageError(`unknown block type "${shown(name)}"\n${near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${near}?`}`);
+}
+
+function textFor(opts) {
+  const type = opts.type === undefined ? undefined : typeFor(opts.type);
+  if (opts.ts) return tsFor(blockDefinitions(), type);
+  return jsonText(type === undefined ? docSchema() : blockTypeSchema(type));
 }
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length) throw new UsageError('schema takes no file; give -o to write one');
-  const text = jsonText(schemaFor(opts.type));
+  const text = textFor(opts);
   const output = opts.output === '-' ? undefined : opts.output;
   if (output === undefined) return io.stdout(text), 0;
   try {
@@ -134,4 +142,8 @@ Or name it in one doc with a \`"$schema": "./portable-doc.schema.json"\` key.
 
 \`--type callout\` prints the schema for one block of that type instead, for a
 CMS field or a form builder that edits just that block; an alias such as \`h2\`
-gives the type it stands for, and an unknown type exits 2 naming the closest.`;
+gives the type it stands for, and an unknown type exits 2 naming the closest.
+
+\`--ts -o portable-doc.d.ts\` writes TypeScript instead: \`PortableDoc\`, \`Inline\`
+and \`Block\`, one interface per block type keyed by type, so a misspelt field or
+an unknown type is a type error; with \`--type\` it prints that interface alone.`;
