@@ -28,6 +28,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
 | [`outline [file]`](#outline) | list a doc's headings with their block paths |
+| [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
@@ -368,6 +369,26 @@ its id when set. `h1` to `h6` count as headings, and the text reads old
 field names as `render --format text` does. `--json` prints the same as a
 list of `{ level, text, path, id }`. A doc without headings prints
 `<file>: no headings` and exits 0; bad JSON exits 2.
+
+## Tree
+
+```console
+$ npx portable-doc tree guide.json
+heading  /blocks/0  id guide  Guide
+section  /blocks/1  Install Info: Run the installer.
+  heading  /blocks/1/blocks/0  Install
+  callout  /blocks/1/blocks/1  Info: Run the installer.
+    paragraph  /blocks/1/blocks/1/slots/body/0  Run the installer.
+```
+
+Every block, nested ones too (in a section, a callout's body, a tab), in
+document order, indented by nesting: its type, its block path, its id when set
+and the first 40 characters of its plain text. When a `validate` path such as
+`/blocks/3/body/2/items/0` is hard to picture, the tree shows where it is.
+`--depth N` lists blocks down to nesting level N; `--depth 1` lists only the
+top blocks. `--json` prints the same as a list of
+`{ type, id, path, depth, text }`, depth 1 for a top block. An empty doc prints
+`<file>: no blocks` and exits 0; bad JSON exits 2.
 
 ## Stats
 

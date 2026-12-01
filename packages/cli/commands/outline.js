@@ -66,11 +66,11 @@ function levelOf(b) {
   return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
 }
 
-/** Each block under `blocks`, in document order, nested ones too (where the schema says blocks sit): visit(block, path). */
+/** Each block under `blocks`, in document order, nested ones too (where the schema says blocks sit): visit(block, path, depth), depth 0 for a top block. */
 export function eachBlock(blocks, visit) {
   const block = (b, path, depth) => {
     if (!isMap(b) || typeof b.type !== 'string' || depth >= MAX_DEPTH) return;
-    visit(b, path);
+    visit(b, path, depth);
     const def = DEFINITIONS.get(b.type);
     if (def) for (const [k, v] of Object.entries(b)) value(v, step(open([def]), k), `${path}/${at(k)}`, depth);
   };
