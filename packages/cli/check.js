@@ -57,9 +57,12 @@ export function githubError(props, message, kind = 'error') {
  * Check each file (stdin when none) and print the results. `command` is 'validate' or 'explain'.
  * `loaded`, when given, is the inputs already loaded ({ name, doc } or { name, failure }), and `files` is not read.
  * With `opts.summary` the doc counts and the errors per code follow the results.
+ * `opts.quiet` leaves valid docs out; `opts.maxErrors` (1 to 1000) lists at most that many errors per doc, the rest counted.
  */
 export async function check(command, files, opts, io, loaded) {
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
+  const max = opts.maxErrors === undefined ? Infinity : /^[0-9]+$/.test(opts.maxErrors) && Number(opts.maxErrors) >= 1 && Number(opts.maxErrors) <= 1000 ? Number(opts.maxErrors) : null;
+  if (max === null) throw new UsageError(`--max-errors takes a whole number from 1 to 1000, not ${shown(opts.maxErrors)}`);
   const inputs = loaded ?? (files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-']);
   if (!loaded && inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!loaded && !files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -71,13 +74,15 @@ export async function check(command, files, opts, io, loaded) {
       continue;
     }
     const result = validate(input.doc);
-    const errors = result.ok ? [] : result.errors;
-    results.push({ file: input.name, ok: result.ok, errors, more: result.more ?? 0, doc: input.doc });
+    const all = result.ok ? [] : result.errors;
+    const errors = all.slice(0, max);
+    results.push({ file: input.name, ok: result.ok, errors, more: (result.more ?? 0) + all.length - errors.length, doc: input.doc });
   }
   const code = results.some((r) => r.failure) ? 2 : results.every((r) => r.ok) ? 0 : 1;
   const sum = opts.summary ? summary(results) : undefined;
+  const shownResults = opts.quiet ? results.filter((r) => !r.ok) : results;
   if (opts.json) {
-    const files = results.map(({ file, ok, failure, errors, more, doc }) => {
+    const files = shownResults.map(({ file, ok, failure, errors, more, doc }) => {
       if (failure) return { file, ok, error: failure };
       const list = command === 'explain' ? errors.map((e) => ({ ...e, explanation: explainError(e, doc, String).join(' '), refusedWhen: refusedWhen(e.code) })) : errors;
       return more ? { file, ok, errors: list, more } : { file, ok, errors: list };
@@ -86,7 +91,7 @@ export async function check(command, files, opts, io, loaded) {
     return code;
   }
   if (opts.github) {
-    for (const r of results) {
+    for (const r of shownResults) {
       if (r.failure) io.stdout(`${githubError({ file: r.file, title: r.failure.kind, line: r.failure.line, col: r.failure.column }, r.failure.message)}\n`);
       else if (r.ok) io.stdout(`${r.file}: ok\n`);
       else {
@@ -98,7 +103,7 @@ export async function check(command, files, opts, io, loaded) {
     if (sum) io.stdout(`::notice title=summary::${ghData(summaryLines(sum).join('; '))}\n`);
     return code;
   }
-  for (const r of results) {
+  for (const r of shownResults) {
     if (r.failure) io.stderr(`${r.file}: ${r.failure.message}\n`);
     else if (command === 'validate') io.stdout(r.ok ? `${r.file}: ok\n` : r.errors.map((e) => `${errorLine(r.file, e)}\n`).join('') + moreLine(r.file, r.more));
     else if (r.ok) io.stdout(`${r.file}: ok, nothing to explain\n`);

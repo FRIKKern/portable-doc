@@ -8,7 +8,7 @@ import { UsageError, parseArgs } from '../shared.js';
 export const order = 1;
 export const synopsis = '[file...] [--staged]';
 export const summary = 'check docs against the PortableDoc schema';
-export const usage = `Usage: portable-doc validate [file...] [--json | --github] [--summary]
+export const usage = `Usage: portable-doc validate [file...] [--json | --github] [--summary] [--quiet] [--max-errors <n>]
        portable-doc validate --staged [-- pathspec...] [--json | --github] [--summary]
        portable-doc validate --since <ref> [-- pathspec...] [--json | --github] [--summary]
 
@@ -23,9 +23,11 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
              since the merge base of <ref> and HEAD, uncommitted edits included; the files given are
              git pathspecs. Nothing changed: no output, exit 0. Cannot go with --staged.
   --summary  end with "N docs: M valid, K invalid, J unreadable" and one line per error code, most frequent first
+  --quiet    leave out valid docs: no "file: ok" lines, and none in --json's files
+  --max-errors <n>  list at most n errors per doc (1 to 1000), the rest counted
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary', '--since': 'since=' };
+const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary', '--since': 'since=', '--quiet': 'quiet', '--max-errors': 'maxErrors=' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -101,6 +103,17 @@ content/broken.json: unknown_block_type at /blocks/1/type: "nope" is not a Porta
 content/notes.json: ok
 2 docs: 1 valid, 1 invalid, 0 unreadable
 unknown_block_type 1 in 1 doc
+\`\`\`
+
+\`--quiet\` leaves out the \`file: ok\` lines, and valid docs in \`--json\`'s
+\`files\`, so a CI log over a big folder shows only the docs that fail.
+\`--max-errors N\` (1 to 1000) lists at most N errors per doc, then the
+\`file: N more errors, not listed\` line; in \`--json\` it cuts \`errors\` and sets
+\`more\`. Both go with \`--github\` and \`--summary\`, and exit codes do not change.
+
+\`\`\`console
+$ npx portable-doc validate --quiet content/
+content/broken.json: unknown_block_type at /blocks/1/type: "nope" is not a PortableDoc block type
 \`\`\`
 
 Exit codes, the same for \`explain\`:
