@@ -18,10 +18,13 @@ const ADDRESS = ['href', 'src', 'poster', 'url'];
 const blank = (v) => typeof v !== 'string' || v.trim() === '';
 const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|avif|svg|bmp|tiff?|heic|heif|ico)$/i;
 
+// One word with one slash between letters or digits (N/A, AC/DC, 24/7) is words, not a path.
+const SLASHED_WORD = /^[a-z\d]+\/[a-z\d]+$/i;
+
 /** Is `alt` a file name or path (IMG_1234.jpg, ./img/hero.png) rather than words about the image. */
 export const isFileName = (alt) => {
   const a = alt.trim();
-  return IMAGE_FILE.test(a) || (!/\s/.test(a) && (a.includes('/') || /_\d/.test(a)));
+  return IMAGE_FILE.test(a) || (!/\s/.test(a) && ((a.includes('/') && !SLASHED_WORD.test(a)) || /_\d/.test(a)));
 };
 
 /** Is `b` a paragraph with no words and no link: what lint calls an empty paragraph. */

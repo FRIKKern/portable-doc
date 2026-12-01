@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { main } from './index.js';
+import { lint } from './lint-core.js';
 
 async function call(args, input) {
   const r = { stdout: '', stderr: '' };
@@ -50,6 +51,12 @@ test('lint flags alt text that is a file name or path, not alt text in words', a
   assert.deepEqual(alt.map((p) => p.path), ['/blocks/2', '/blocks/3']);
   assert.match(alt[0].message, /IMG_1234\.jpg is a file name; say what the image shows/);
   assert.match(alt[1].message, /\.\/img\/hero\.png/);
+});
+
+test('alt-filename leaves one word with a slash (N/A, AC/DC, 24/7) alone but still flags a path', () => {
+  const blocks = ['N/A', 'AC/DC', '24/7', './img/hero.png', 'img/IMG_1234'].map(image);
+  const alt = lint(blocks).filter((p) => p.rule === 'alt-filename');
+  assert.deepEqual(alt.map((p) => p.path), ['/blocks/3', '/blocks/4']);
 });
 
 test('--ignore leaves both rules out; --max-words under 20 or not a number is a usage error', async () => {
