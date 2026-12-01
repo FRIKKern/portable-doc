@@ -61,6 +61,18 @@ loaded has `error: { kind, message, line, column }`: `kind` is `"read"` for
 a file that cannot be read or `"json"` for bad JSON, and `line` and `column`
 are there only for bad JSON whose place is known.
 
+`--github` prints each error as a GitHub Actions annotation, so a pull
+request shows it on the file. A file that cannot be loaded gets one annotation,
+with its line and column when known; a valid doc prints `file: ok`. In the
+message `%`, CR and LF are escaped, and in `file` and `title` also `:`
+and `,`, as GitHub's workflow commands ask. It cannot be given with `--json`.
+
+```console
+$ npx portable-doc validate --github content/
+content/notes.json: ok
+::error file=content/broken.json,title=unknown_block_type::/blocks/1/type: "nope" is not a PortableDoc block type
+```
+
 Exit codes, the same for `explain`:
 
 | Exit | When |
@@ -119,7 +131,8 @@ broken.json: 2 errors
 Each error gets the block it sits in, the validator's message and the rule it
 breaks, from the "Refused when" column of `CODES.md`. `--json` adds
 `explanation` and `refusedWhen` to each error; the doc's text in them is
-escaped once, by JSON itself.
+escaped once, by JSON itself. `--github` puts each explanation in a GitHub
+Actions annotation, titled with its code, as `validate --github` does.
 
 ## Render
 
