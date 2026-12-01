@@ -20,9 +20,16 @@ export function mistakeFixtures(names = fs.readdirSync(path.join(root, 'fixtures
   return [...first].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+// One alias fixture per old field name stored alone: fixtures/aliases/old-alone-<name>.json, by
+// name. [name, file name] pairs; the name labels the Old names example.
+export function oldNameFixtures(names = fs.readdirSync(path.join(root, 'fixtures', 'aliases'))) {
+  return names.filter((file) => /^old-alone-.+\.json$/.test(file)).sort().map((file) => [file.slice('old-alone-'.length, -'.json'.length), file]);
+}
+
 // The playground's example menu: two starter docs, one doc per golden block type
-// holding that golden's input, then one broken doc per reason code that has a
-// fixture. The first entry is what the page opens on.
+// holding that golden's input, one broken doc per reason code that has a fixture,
+// then one doc per field stored under its old name alone, to try Use current names
+// on. The first entry is what the page opens on.
 export function playgroundExamples() {
   const starters = [
     { id: 'starter', group: 'Start here', label: 'A tour of the format', doc: read('scripts', 'playground', 'starter.json') },
@@ -33,5 +40,6 @@ export function playgroundExamples() {
     return { id: `block-${golden.type}`, group: 'Block types', label: golden.type, doc: { blocks: [golden.input] } };
   });
   const mistakes = mistakeFixtures().map(([code, name]) => ({ id: mistakeExampleId(code), group: 'Mistakes', label: code, doc: read('fixtures', 'broken', name).doc }));
-  return [...starters, ...goldens, ...mistakes];
+  const oldNames = oldNameFixtures().map(([name, file]) => ({ id: `old-${name}`, group: 'Old names', label: name, doc: { blocks: [read('fixtures', 'aliases', file).block] } }));
+  return [...starters, ...goldens, ...mistakes, ...oldNames];
 }
