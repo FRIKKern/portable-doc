@@ -6,6 +6,7 @@
 
 import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { pairTags } from './inline-html.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
@@ -414,6 +415,11 @@ function inlineNode(node, level, past) {
     case 'em': return wrap('em');
     case 's': return wrap('strikethrough');
     case 'code_inline': return [{ type: 'code', value: str(node.tok.content) }];
+    // <code> in inline HTML (inline-html.js): its words as code, as `code` gives them.
+    case 'code_html': {
+      const value = flattenText(node.children, undefined, WORDS_ONLY);
+      return value ? [{ type: 'code', value }] : [];
+    }
     case 'softbreak': return [text(' ')];
     case 'hardbreak': return [text('\n')];
     case 'link': return link(attr(node, 'href'), inner());
@@ -423,7 +429,8 @@ function inlineNode(node, level, past) {
       const label = imageAlt(node) || imageSrc(node);
       return link(attr(node, 'src'), label ? [text(label)] : []);
     }
-    // An inline tag is dropped, but a <br> is a hard break; the text around it is a token of its own.
+    // An inline tag not paired (inline-html.js) is dropped, but a <br> is a hard break; the text
+    // around it is a token of its own.
     case 'html_inline': return isBr(node) ? [text('\n')] : [];
     default: return node.children.length ? inner() : [text(str(node.tok.content))];
   }
@@ -440,7 +447,8 @@ export function inline(nodes, level, past = undefined) {
   let gap = false; // a block tag (isGap) since the last node
   // The text a node starts or ends with; a node with no text of its own counts as a word.
   const edge = (node, end) => (typeof node.value === 'string' ? node.value : 'x').at(end ? -1 : 0) ?? '';
-  for (const n of asList(nodes)) {
+  // A paired <a>, <b>, <i>, <code>... is a node over the nodes it holds, as a Markdown mark is.
+  for (const n of pairTags(asList(nodes), rawTag, parser.utils.unescapeAll)) {
     if (n.type === 'html_inline') {
       if (!skipping && isBr(n)) out.push(text('\n'));
       else if (!skipping && isGap(n)) gap = true;
