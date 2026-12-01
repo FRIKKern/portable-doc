@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { main } from './index.js';
+import { cell } from './links-csv.js';
 
 async function call(args, input) {
   const r = { stdout: '', stderr: '' };
@@ -55,4 +56,12 @@ test('links --csv on a doc from stdin, and with --json or --check a usage error'
   const check = await call(['links', '--csv', '--check'], '{"blocks":[]}');
   assert.equal(check.status, 2);
   assert.match(check.stderr, /--csv and --check cannot be used together/);
+});
+
+test('links --csv defuses a cell that starts with a tab or a carriage return', async () => {
+  assert.equal(cell('\t=1+1'), "'\t=1+1");
+  assert.equal(cell('\r=1+1'), "\"'\r=1+1\"");
+  const r = await call(['links', '--csv'], JSON.stringify({ blocks: [linked('\t=1+1', 'tab'), linked('\r=1+1', 'return')] }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "file,href,text,path\r\n<stdin>,'\t=1+1,tab,/blocks/0\r\n<stdin>,\"'\r=1+1\",return,/blocks/1\r\n");
 });

@@ -913,8 +913,9 @@ places: [{ file, path }] }`; `--by-address` with `--check` is a usage error.
 
 `--csv` prints a header row and one RFC 4180 row per link (`file,href,text,path`),
 or per address with `--by-address` (`href,count,files`), for a link audit in a
-sheet; a cell starting with `=`, `+`, `-` or `@` gets a leading `'` so it is not
-run as a formula. `--csv` with `--json` or `--check` is a usage error.
+sheet; a cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a
+leading `'` so it is not run as a formula. `--csv` with `--json` or `--check` is
+a usage error.
 
 ```console
 $ npx portable-doc links --check docs
