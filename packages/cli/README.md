@@ -434,6 +434,9 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   A reload keeps the view.
 - A doc with bad JSON or validation errors shows its problems, in the words
   `explain` uses, above the last version that rendered.
+- A valid doc that `portable-doc lint` finds problems in shows them in a
+  For readers box above the page, one `rule at /path: fix` line each,
+  refreshed on every save. A clean doc shows no box.
 - A Markdown file (`portable-doc preview notes.md`, or `.markdown`) is
   imported as `import` does on every save and served as that doc. What the
   import kept or changed (a fence kept as code, nesting kept as text, front
