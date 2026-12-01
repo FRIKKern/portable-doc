@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { UsageError, closest, jsonText, load, parseArgs, writeWords } from '../shared.js';
 import { skeleton } from '../skeleton.js';
 import { TEMPLATES, templateList } from '../templates.js';
+import { fromTemplateFile } from '../template-file.js';
 import { shown } from '../words.js';
 
 export const order = 1.2;
@@ -18,11 +19,14 @@ Writes a small doc, { "title", "blocks" } with a heading, a paragraph, a list an
 callout, to the file, or to stdout for no file or "-". The doc passes validate.
   --title <T>          the doc's title and its heading (default "Untitled")
   --template <NAME>    a starter shaped for the job: guide, changelog or meeting;
-                       "list" prints the names with one line each
+                       "list" prints the names with one line each; a value ending
+                       .json or holding a / is a template file: its {{title}} and
+                       {{date}} (today, YYYY-MM-DD) are filled and it must validate
   --from <DOC>         copy DOC's headings (level and text, not ids), each with one
                        empty paragraph to fill in; keeps DOC's title unless --title
   --force              overwrite the file when it exists
-Exit: 0 written, 2 usage error, unknown template (with the closest name), a --from
+Exit: 0 written, 2 usage error, unknown template (with the closest name), a template
+file that cannot be read or does not validate once filled, a --from
 doc that cannot be read or has no headings, the file exists (without --force) or
 cannot be written.`;
 
@@ -43,9 +47,10 @@ export function starter(title = 'Untitled') {
   };
 }
 
-/** The template `name`, titled `title`, or a UsageError naming the closest template. */
+/** The template `name` (or file), titled `title`: { doc }, { error }, or a UsageError naming the closest template. */
 function shaped(name, title = 'Untitled') {
-  if (Object.hasOwn(TEMPLATES, name)) return TEMPLATES[name].make(title);
+  if (name.endsWith('.json') || /[/\\]/.test(name)) return fromTemplateFile(name, { title });
+  if (Object.hasOwn(TEMPLATES, name)) return { doc: TEMPLATES[name].make(title) };
   const near = closest(name, Object.keys(TEMPLATES));
   throw new UsageError(`unknown template ${shown(name)}${near === undefined ? '' : `\nDid you mean ${near}?`}`);
 }
@@ -62,7 +67,12 @@ export async function run(args, io) {
     if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
     made = skeleton(input.doc, opts.title);
     if (made === null) return io.stderr(`${input.name}: no headings to copy; --from keeps a doc's headings and empties their sections\n`), 2;
-  } else made = opts.template === undefined ? starter(opts.title) : shaped(opts.template, opts.title);
+  } else if (opts.template === undefined) made = starter(opts.title);
+  else {
+    const shape = shaped(opts.template, opts.title);
+    if (shape.error) return io.stderr(`${shape.error}\n`), 2;
+    made = shape.doc;
+  }
   const doc = jsonText(made);
   if (output === undefined) return io.stdout(doc), 0;
   try {
@@ -94,6 +104,16 @@ contents, two sections with steps and a code block), \`changelog\` (a heading pe
 version with added and fixed lists) or \`meeting\` (date, attendees, agenda,
 decisions and actions to check off). \`--template list\` prints the names. An
 unknown name exits 2 with the closest one.
+
+\`\`\`console
+$ npx portable-doc new notes.json --template templates/meeting.json --title "Weekly sync"
+\`\`\`
+
+A \`--template\` value ending \`.json\` or holding a \`/\` is a template file a
+team keeps itself: a doc whose strings may hold \`{{title}}\` and \`{{date}}\`
+(today, \`YYYY-MM-DD\`), each filled. The filled doc must pass \`validate\`, or
+the first error is printed, nothing is written and it exits 2; so does a file
+that cannot be read.
 
 \`\`\`console
 $ npx portable-doc new release-2.json --from release-1.json --title "Release 2"
