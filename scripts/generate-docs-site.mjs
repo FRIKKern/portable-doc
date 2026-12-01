@@ -15,6 +15,7 @@ import { oldNamesFor, writeOldNames } from './lib/docs-old-names.mjs';
 import { writeStarters } from './lib/docs-starters.mjs';
 import { writeExamples } from './lib/docs-examples.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
+import { searchBox, searchCss, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const defaultOutput = path.join(root, 'dist', 'docs-site');
@@ -130,6 +131,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
   .card { border: 1px solid #bcd0cb; border-radius: 14px; padding: 18px; background: #fff; } .card h3 { margin-top: 0; }
   .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .names { columns: 14em; padding: 0; list-style: none; line-height: 1.8; } .find { margin: 18px 0 6px; } .names .field { font-size: .85em; opacity: .75; } .find input { font: inherit; padding: 4px 8px; margin-right: 8px; } .fields { border-collapse: collapse; width: 100%; } .fields th, .fields td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid #d5e0dd; vertical-align: top; overflow-wrap: anywhere; }
+  ${searchCss}
   .golden { padding: 24px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; color: #111; overflow: auto; }
   .source { overflow: auto; padding: 16px; border: 1px solid #bcd0cb; border-radius: 12px; font-size: .86rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .spec { overflow-wrap: anywhere; padding: 20px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; line-height: 1.55; }
@@ -139,7 +141,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 </style>
 </head>
 <body>
-  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav></header>
+  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
   <main>${body}</main>
 </body>
 </html>\n`;
@@ -487,6 +489,8 @@ export function generateDocsSite(output = defaultOutput) {
       examples: writeExamples(staging, page, stamp),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
+    // Last, so the index holds every page above.
+    writeSearchIndex(staging);
     blockCount = blockPages.pages.length;
     writeMarker(staging);
     installGeneratedOutput(staging, out);
