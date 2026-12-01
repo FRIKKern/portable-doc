@@ -1,0 +1,13 @@
+{
+  "name": "portable-doc-feed-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@portable-doc/react": "0.0.0",
+    "@portable-doc/text": "0.0.0",
+    "react": "^19.2.0"
+  },
+  "scripts": {
+    "start": "node src/feed.mjs"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "title": "First release",
+  "meta": { "date": "2026-10-02" },
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "First release" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "The first version reads a doc and renders it as HTML, Markdown and plain text. Install it with npm and point it at a folder of docs." }] }
+  ]
+}
