@@ -8,6 +8,7 @@ import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { CODES } from '@portable-doc/validate';
 import { mistakeExampleId, mistakeFixtures } from './playground/examples.mjs';
 import { writePlayground } from './playground/page.mjs';
+import { codeAnchor } from './playground/code-link.js';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const defaultOutput = path.join(root, 'dist', 'docs-site');
@@ -93,7 +94,8 @@ export function codesBody(markdown, codes, broken = []) {
       ? `<h3>Example</h3><p>From <code>fixtures/broken/${escapeHtml(fixture.name)}</code>, refused at ${fixture.expect.filter((e) => e.code === code).map((e) => `<code>${escapeHtml(e.path)}</code>`).join(', ')}.</p><pre class="source"><code>${escapeHtml(JSON.stringify(fixture.doc, null, 2))}</code></pre>`
       : '';
     const tryIt = mistakes.has(code) ? `<p><a class="try-it" href="playground.html#example=${encodeURIComponent(mistakeExampleId(code))}">Try it in the playground</a></p>` : '';
-    return `<section class="code" id="${escapeHtml(code)}"><h2><a href="#${escapeHtml(code)}"><code>${escapeHtml(code)}</code></a></h2><p>Refused when ${md.renderInline(refused)}.</p><p>From: ${md.renderInline(from)}.</p>${tryIt}${example}</section>`;
+    const anchor = escapeHtml(codeAnchor(code) ?? code);
+    return `<section class="code" id="${anchor}"><h2><a href="#${anchor}"><code>${escapeHtml(code)}</code></a></h2><p>Refused when ${md.renderInline(refused)}.</p><p>From: ${md.renderInline(from)}.</p>${tryIt}${example}</section>`;
   }).join('');
   return `<h1>Reason codes</h1><p class="lede">Every error the check gives names one of these codes. Each has its own anchor, so a message can link straight to it: <code>codes.html#unknown_block_type</code>.</p>${sections}`;
 }
