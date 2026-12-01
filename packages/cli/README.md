@@ -408,8 +408,8 @@ key order or layout are the same.
 compare, nested blocks too, so a doc whose ids were regenerated (re-imported
 from Markdown, upgraded, saved by an editor) shows only its content changes.
 Blocks then match by content (rule 2 below) and print by position,
-`paragraph at [2]`. It goes with the plain listing, `--json` and
-`--markdown`, not with `--stat` or `--git` (exit 2).
+`paragraph at [2]`. It goes with the plain listing, `--json`,
+`--markdown` and `--stat`, not with `--git` (exit 2).
 
 How blocks are matched, so that a move never shows as a remove plus an add:
 
@@ -461,23 +461,30 @@ $ npx portable-doc diff old/ new/
 ~ a.json  2 added, 1 changed
 - c.json
 + d/e.json
-old/ → new/: 1 added, 1 removed, 1 changed
+> guides/setup.json → setup/index.json
+old/ → new/: 1 added, 1 removed, 1 moved, 1 changed
 ```
 
 Given two folders, `diff` pairs the `.json` docs under each by their path
 inside the folder (dot folders and `node_modules` skipped, as `validate`
 walks a folder) and prints one line per doc that differs, in path order: `+`
 only in the new folder, `-` only in the old one, `~` in both but different,
-with the counts `--stat` prints. Docs that are the same print nothing. A total
-line follows. `--markdown` prints the total line, a blank line and one bullet
-per doc, `- **changed** a\.json: 2 added, 1 changed`. `--json` prints
-`{ added, removed, changed }`: two lists of paths and a list of `{ path,
-summary }`, with `errors: [{ file, message }]` added when a doc cannot be
-loaded. `--ignore-ids` applies to each pair; `--git`, `--text` and `--stat`
-cannot go with folders, and neither can a folder with a file (exit 2). Folder
-listings are never colored. A doc that cannot be read, is bad JSON or is not a
-doc is named on stderr with why, the other docs are still compared, and the
-exit is 2; else 0 when the folders hold the same docs and 1 when they differ.
+with the counts `--stat` prints. A doc that moved to a new path prints one `>`
+line, `old → new`, with the counts when it also changed: a doc only in the old
+folder pairs with the first doc only in the new folder whose blocks and doc
+keys compare equal, or else with the one such doc that has the same block ids,
+when no other unpaired doc has them. Docs that are the same print nothing. A
+total line follows; `--stat` prints only its counts, `1 moved, 2 changed`.
+`--markdown` prints the total line, a blank line and one bullet per doc,
+`- **changed** a\.json: 2 added, 1 changed`. `--json` prints
+`{ added, removed, moved, changed }`: two lists of paths, a list of `{ from,
+to, summary }` and a list of `{ path, summary }`, with `errors: [{ file,
+message }]` added when a doc cannot be loaded. `--ignore-ids` applies to each
+pair and to the pairing of moved docs; `--git` and `--text` cannot go with
+folders, and neither can a folder with a file (exit 2). Folder listings are
+never colored. A doc that cannot be read, is bad JSON or is not a doc is named
+on stderr with why, the other docs are still compared, and the exit is 2; else
+0 when the folders hold the same docs and 1 when they differ.
 
 ### Against a commit
 
