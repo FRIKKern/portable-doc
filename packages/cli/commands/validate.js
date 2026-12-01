@@ -9,8 +9,8 @@ import { shown } from '../words.js';
 export const order = 1;
 export const synopsis = '[file...] [--staged]';
 export const summary = 'check docs against the PortableDoc schema';
-export const usage = `Usage: portable-doc validate [file...] [--json | --github]
-       portable-doc validate --staged [-- pathspec...] [--json | --github]
+export const usage = `Usage: portable-doc validate [file...] [--json | --github] [--summary]
+       portable-doc validate --staged [-- pathspec...] [--json | --github] [--summary]
 
 A folder is checked whole: every .json file under it, dot folders and node_modules skipped.
 Prints one line per error: "file: code at /path: message".
@@ -19,9 +19,10 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
   --github   print each error as a GitHub Actions annotation: ::error file=<file>,title=<code>::<path>: <message>
   --staged   check the staged version of each added, copied, modified or renamed .json file,
              read from the git index; the files given are git pathspecs. Nothing staged: no output, exit 0.
+  --summary  end with "N docs: M valid, K invalid, J unreadable" and one line per error code, most frequent first
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, or --staged outside a git checkout.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged' };
+const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary' };
 
 const git = (args) => spawnSync('git', args, { maxBuffer: 1 << 30 });
 
@@ -94,6 +95,21 @@ and \`,\`, as GitHub's workflow commands ask. It cannot be given with \`--json\`
 $ npx portable-doc validate --github content/
 content/notes.json: ok
 ::error file=content/broken.json,title=unknown_block_type::/blocks/1/type: "nope" is not a PortableDoc block type
+\`\`\`
+
+\`--summary\` ends a run with the size of the problem: how many docs were
+checked and how they fared, then one line per error code, the code met most
+often first, with how many errors and in how many docs. The codes count the
+listed errors only. \`--json\` adds \`summary: { docs, valid, invalid,
+unreadable, codes: [{ code, errors, docs }] }\`; \`--github\` prints it as one
+\`::notice\` line, its parts joined by \`; \`. Exit codes do not change.
+
+\`\`\`console
+$ npx portable-doc validate --summary content/
+content/broken.json: unknown_block_type at /blocks/1/type: "nope" is not a PortableDoc block type
+content/notes.json: ok
+2 docs: 1 valid, 1 invalid, 0 unreadable
+unknown_block_type 1 in 1 doc
 \`\`\`
 
 Exit codes, the same for \`explain\`:

@@ -94,6 +94,21 @@ content/notes.json: ok
 ::error file=content/broken.json,title=unknown_block_type::/blocks/1/type: "nope" is not a PortableDoc block type
 ```
 
+`--summary` ends a run with the size of the problem: how many docs were
+checked and how they fared, then one line per error code, the code met most
+often first, with how many errors and in how many docs. The codes count the
+listed errors only. `--json` adds `summary: { docs, valid, invalid,
+unreadable, codes: [{ code, errors, docs }] }`; `--github` prints it as one
+`::notice` line, its parts joined by `; `. Exit codes do not change.
+
+```console
+$ npx portable-doc validate --summary content/
+content/broken.json: unknown_block_type at /blocks/1/type: "nope" is not a PortableDoc block type
+content/notes.json: ok
+2 docs: 1 valid, 1 invalid, 0 unreadable
+unknown_block_type 1 in 1 doc
+```
+
 Exit codes, the same for `explain`:
 
 | Exit | When |
@@ -184,6 +199,8 @@ breaks, from the "Refused when" column of `CODES.md`. `--json` adds
 `explanation` and `refusedWhen` to each error; the doc's text in them is
 escaped once, by JSON itself. `--github` puts each explanation in a GitHub
 Actions annotation, titled with its code, as `validate --github` does.
+`--summary` ends the run with the doc counts and the errors per code, as
+`validate --summary` does.
 
 ## Codes
 
