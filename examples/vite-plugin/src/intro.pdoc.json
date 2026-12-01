@@ -1,0 +1,10 @@
+{
+  "title": "Docs in the bundle",
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Docs in the bundle" },
+    { "type": "paragraph", "text": "This page was rendered when the app was built, not in your browser." },
+    { "type": "heading", "level": 2, "text": "How it works" },
+    { "type": "paragraph", "text": "The Vite plugin reads each .pdoc.json import, checks it, and writes its HTML, plain text and headings into the bundle." },
+    { "type": "callout", "tone": "info", "text": "A doc that fails validate stops the build, naming the reason and where." }
+  ]
+}
