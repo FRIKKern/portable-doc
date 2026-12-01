@@ -5,28 +5,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, errorLine, isRenderable, load, moreLine, parseArgs, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
+import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
+import { isHeading, levelOf } from './outline.js';
 
 export const order = 3;
 export const synopsis = '[file]';
 export const summary = 'print a doc as html, markdown or text';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text] [--standalone] [--heading-ids] [--width n] [--round-trip] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text] [--standalone] [--heading-ids] [--width n] [--section name] [--round-trip] [-o out] [--force]
 
   --format <f>          html, markdown (the default) or text
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
+  --section <name>      only the top-level heading whose id, or slug of its text, is name, and the
+                        blocks after it up to the next heading of its level or higher
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
-html asked for before @portable-doc/react is built, or an output that cannot be written, 3 rendered
-with --round-trip but some blocks not kept (listed on stderr).`;
+html asked for before @portable-doc/react is built, no such --section, or an output that cannot be
+written, 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--heading-ids': 'headingIds', '--width': 'width=', '--round-trip': 'roundTrip', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--heading-ids': 'headingIds', '--width': 'width=', '--section': 'section=', '--round-trip': 'roundTrip', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 const FORMATS = ['html', 'markdown', 'text'];
 
 export async function run(args, io) {
@@ -50,10 +53,20 @@ export async function run(args, io) {
     io.stderr(result.errors.map((e) => `${errorLine(input.name, e)}\n`).join('') + moreLine(input.name, result.more));
     if (!opts.force) return io.stderr(`${input.name}: not rendered, the doc is invalid (--force renders it anyway)\n`), 1;
   }
+  let doc = input.doc;
+  if (opts.section !== undefined) {
+    const cut = sectionOf(doc, opts.section);
+    if (cut.names) {
+      const near = closest(opts.section, cut.names);
+      const hint = near !== undefined ? `Did you mean ${near}?` : cut.names.length ? `Sections: ${cut.names.map(shown).join(', ')}` : 'The doc has no top-level headings.';
+      return io.stderr(`${input.name}: no section "${shown(opts.section)}"\n${hint}\n`), 2;
+    }
+    doc = cut.doc;
+  }
   let out;
   let lost = null;
   if (format === 'html') {
-    const r = await renderHtml(isRenderable(input.doc) ? input.doc : [], { headingIds: Boolean(opts.headingIds) });
+    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     out = r.html;
     if (opts.standalone) {
@@ -61,10 +74,10 @@ export async function run(args, io) {
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       out = standalonePage({ title: titleOf(input.doc, files[0]), css, body: out });
     }
-  } else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(input.doc, { mode: 'round-trip' }));
-  else out = format === 'markdown' ? toMarkdown(input.doc) : toPlainText(input.doc, width === undefined ? undefined : { width });
+  } else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
+  else out = format === 'markdown' ? toMarkdown(doc) : toPlainText(doc, width === undefined ? undefined : { width });
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
-  const done = () => (lost === null ? 0 : (io.stderr(`${lost.map((l) => `${lostLine(input.name, l)}\n`).join('')}${keptLine(input.name, input.doc, lost)}\n`), lost.length ? 3 : 0));
+  const done = () => (lost === null ? 0 : (io.stderr(`${lost.map((l) => `${lostLine(input.name, l)}\n`).join('')}${keptLine(input.name, doc, lost)}\n`), lost.length ? 3 : 0));
   if (output === undefined) return io.stdout(out), done();
   try {
     fs.writeFileSync(output, out);
@@ -72,6 +85,34 @@ export async function run(args, io) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
   return done();
+}
+
+// A heading's slug as --heading-ids makes it: letters and digits of any script, lowercased, each other run one -.
+const slugOf = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'section';
+
+/** The doc cut to the top-level heading named `name` (its id, else its text's slug, -2, -3 when repeated) and the blocks after it up to the next heading of its level or higher: { doc }, or { names } of every section when none is called that. */
+function sectionOf(doc, name) {
+  const blocks = Array.isArray(doc) ? doc : doc !== null && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : [];
+  const isTop = (b) => b !== null && typeof b === 'object' && typeof b.type === 'string' && isHeading(b);
+  const names = [];
+  const seen = new Set();
+  let start = -1;
+  blocks.forEach((b, i) => {
+    if (!isTop(b)) return;
+    const own = typeof b.id === 'string' ? b.id.trim() : '';
+    const base = own || slugOf(toPlainText([b]).trim());
+    let slug = base;
+    for (let n = 2; seen.has(slug); n++) slug = `${base}-${n}`;
+    seen.add(slug);
+    names.push(slug);
+    if (start < 0 && (slug === name || own === name)) start = i;
+  });
+  if (start < 0) return { names };
+  const level = levelOf(blocks[start]);
+  let end = start + 1;
+  while (end < blocks.length && !(isTop(blocks[end]) && levelOf(blocks[end]) <= level)) end++;
+  const cut = blocks.slice(start, end);
+  return { doc: Array.isArray(doc) ? cut : { ...doc, blocks: cut } };
 }
 
 // The page's title: the doc's own title when it has one, else its file name, else a plain word for stdin.
@@ -141,6 +182,11 @@ $ cat notes.json | npx portable-doc render --format text
   The doc's title and meta, when strings, open the Markdown as front matter
   (\`---\` lines), so \`import\` gives them back; one that cannot be written so is
   left out and listed on stderr under its path (\`/title\`, \`/meta/<key>\`).
+- \`--section install\` renders only the top-level heading whose \`id\`, or
+  slug of its text as \`--heading-ids\` makes it, is \`install\`, and the blocks
+  after it up to the next heading of its level or higher, in any format and with
+  \`-o\` and \`--round-trip\`. An unknown section exits 2 and names the closest
+  one, or lists them all.
 - \`-o -\` writes to stdout. \`-o\` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
