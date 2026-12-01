@@ -1288,12 +1288,19 @@ With `--index`, `index.json` is written too: a doc titled as the input,
 with a heading and a list whose items link each part (`./01-install.json`)
 with its heading's words, in order, so `links --check` on the folder finds
 every one; it obeys `--force` like the parts.
+A `#link` whose heading or block went to another part becomes
+`./03-configure.json#configure`, its anchor in that part, and one whose
+anchor changes in its own part (`#setup-2` to `#setup`) follows it, so
+`links --check` on the folder finds every one; links to names the doc does
+not have are left. Each is one line on stderr, as `merge` names its links
+(`<part>: <path>: link #configure -> ./03-configure.json#configure`);
+`--keep-links` leaves every address as it was.
 With `--dry-run`, nothing is written and no folder is made: one line per
 file the split would write (the parts, and `index.json` with `--index`)
 with its blocks and words as `stats` counts them, and
 `exists, --force replaces it` after a file already there, so you can see
-where the cuts fall and try another `--level` first; `--json` prints
-`[{ file, blocks, words, exists }]` instead.
+where the cuts fall and try another `--level` first, and `N links would
+move` on stderr; `--json` prints `[{ file, blocks, words, exists }]` instead.
 Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
 a file already there, or a file that cannot be written.
 
