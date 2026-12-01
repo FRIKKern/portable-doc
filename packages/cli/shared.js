@@ -119,10 +119,10 @@ export function parseDoc(name, text) {
 }
 
 // Pretty JSON safe for a terminal: JSON.stringify escapes C0 controls; DEL, C1,
-// bidi marks and overrides and line separators are escaped here, inside
-// strings, the only place they occur, so the output still parses to the same
-// values.
-export const jsonSafe = (json) => json.replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+// bidi marks and overrides, line separators and invisibles (as words.js shown)
+// are escaped here, inside strings, the only place they occur, so the output
+// still parses to the same values. JSON.stringify escapes lone surrogates.
+export const jsonSafe = (json) => json.replace(/[\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const jsonText = (value) => `${jsonSafe(JSON.stringify(value, null, 2))}\n`;
 
 export const errorLine = (name, e) => `${name}: ${e.code} at ${shown(e.path) || '(root)'}: ${shown(e.message)}`;
