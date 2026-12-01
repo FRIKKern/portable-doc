@@ -6,19 +6,22 @@ import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
 import { anchorsOf } from '../doc-anchors.js';
 import { links } from '../link-list.js';
+import { csvByAddress, csvRows } from '../links-csv.js';
 import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json | --check] [--by-address]
+export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check] [--by-address]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
 One line each: the address, its words and the block path it sits in.
 A folder stands for every .json file under it; each doc's links are listed under its name.
   --json   print the links as a JSON list of { href, text, path }; more than one doc as a list of { file, links }
+  --csv    print a header row, then one RFC 4180 row per link: file, href, text, path; a cell starting with
+           =, +, - or @ gets a leading ' so a spreadsheet does not run it. Not with --json or --check.
   --check  look up each relative address (./guide.json, ../img/a.png, other.html#part) from the doc's folder,
            and each #name against the doc's heading anchors and block ids (a .json file's #name against
            that file's), and print '<file>: missing <address> at <block path>' for each that is not there,
@@ -26,11 +29,11 @@ A folder stands for every .json file under it; each doc's links are listed under
            URLs, /paths, mailto:, tel: and data: are skipped and counted on one summary line.
            Relative addresses are not for stdin.
   --by-address  each distinct address once, most used first: its count, the address and the files using it;
-           with --json a list of { href, count, places: [{ file, path }] }. Not with --check.
+           with --json a list of { href, count, places: [{ file, path }] }, with --csv rows of href, count, files. Not with --check.
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing,
 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--check': 'check', '--by-address': 'byAddress' };
+const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--by-address': 'byAddress' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -157,6 +160,7 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.json && opts.check) throw new UsageError('--json and --check cannot be used together');
+  if (opts.csv && (opts.json || opts.check)) throw new UsageError(`--csv and ${opts.json ? '--json' : '--check'} cannot be used together`);
   if (opts.byAddress && opts.check) throw new UsageError('--by-address and --check cannot be used together');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -173,8 +177,11 @@ export async function run(args, io) {
       docs.push({ file: input.name, error: input.failure });
       continue;
     }
-    const doc = input.doc;
-    docs.push({ file: input.name, links: links(blocksOf(doc)) });
+    docs.push({ file: input.name, links: links(blocksOf(input.doc)) });
+  }
+  if (opts.csv) {
+    io.stdout(opts.byAddress ? csvByAddress(byAddress(docs)) : csvRows(docs));
+    return failed ? 2 : 0;
   }
   if (opts.byAddress) {
     const groups = byAddress(docs);
@@ -221,6 +228,11 @@ many places use it and the files they are in, so before moving a page or
 retiring an image you see what points at it. Addresses that differ only in
 their \`#fragment\` stay separate. \`--json\` prints a list of \`{ href, count,
 places: [{ file, path }] }\`; \`--by-address\` with \`--check\` is a usage error.
+
+\`--csv\` prints a header row and one RFC 4180 row per link (\`file,href,text,path\`),
+or per address with \`--by-address\` (\`href,count,files\`), for a link audit in a
+sheet; a cell starting with \`=\`, \`+\`, \`-\` or \`@\` gets a leading \`'\` so it is not
+run as a formula. \`--csv\` with \`--json\` or \`--check\` is a usage error.
 
 \`\`\`console
 $ npx portable-doc links --check docs
