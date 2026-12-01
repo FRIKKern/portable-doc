@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { readWords, stylesheet } from './shared.js';
 import { explainError, shown } from './words.js';
@@ -41,6 +42,24 @@ const DEBOUNCE_MS = 120;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// The page's views: the rendered doc, and the doc as @portable-doc/text writes it.
+const VIEWS = { render: 'Render', markdown: 'Markdown', text: 'Text' };
+
+/** A page URL as { path, view }: no query is the render view, `?view=<name>` a named one, anything else null. */
+function viewOf(url) {
+  const q = url.indexOf('?');
+  if (q < 0) return { path: url, view: 'render' };
+  const view = /^\?view=(markdown|text)$/.exec(url.slice(q))?.[1] ?? null;
+  return { path: url.slice(0, q), view };
+}
+
+/** One doc's page in `view`: the render's html, or its Markdown or text escaped in a pre. */
+function viewPage(state, view, where) {
+  const text = view === 'render' ? null : state[view];
+  const body = view === 'render' ? state.body : text === null ? null : `<pre class="pd-source">${esc(text)}</pre>`;
+  return { ...state, body, view, where };
+}
+
 /**
  * The doc's problems as explain words, one list of lines per problem ([] when it is valid),
  * and `more`: how many errors past MAX_ERRORS validate only counted.
@@ -51,7 +70,7 @@ function problemsOf(input) {
   return result.ok ? { problems: [], more: 0 } : { problems: result.errors.map((e) => explainError(e, input.doc)), more: result.more ?? 0 };
 }
 
-function pageHtml({ title, problems, more = 0, watch, body, nonce }) {
+function pageHtml({ title, problems, more = 0, watch, body, nonce, view = 'render', where = '/' }) {
   // The lost watch is its own line: it hides nothing, and the doc's problems stay as they were.
   const notice = watch ? `<p class="pd-watch" role="alert">${esc(watch)}</p>\n` : '';
   const reasons = problems.length
@@ -63,6 +82,9 @@ function pageHtml({ title, problems, more = 0, watch, body, nonce }) {
 <p>${body ? 'Below is the last version that rendered.' : 'Nothing has rendered yet.'}</p>
 </section>`
     : '';
+  const views = `<nav class="pd-views">${Object.entries(VIEWS)
+    .map(([name, label]) => `<a href="${esc(name === 'render' ? where : `${where}?view=${name}`)}"${name === view ? ' aria-current="page"' : ''}>${label}</a>`)
+    .join(' ')}</nav>\n`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -78,6 +100,10 @@ main { max-width: 48rem; margin: 0 auto; }
 .pd-problems h2 { font-size: 1rem; margin: 0.5rem 0; }
 .pd-problems li p { margin: 0.25rem 0; overflow-wrap: anywhere; }
 .pd-watch { font: 15px/1.5 system-ui, sans-serif; border: 1px solid #c2410c; border-radius: 6px; padding: 0.5rem 1rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
+.pd-views { font: 15px/1.5 system-ui, sans-serif; margin: 0 0 1.5rem; }
+.pd-views a { margin-right: 0.75rem; }
+.pd-views a[aria-current] { font-weight: 600; text-decoration: none; }
+.pd-source { font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 <script nonce="${nonce}">
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -89,7 +115,7 @@ new EventSource('/events').addEventListener('reload', () => location.reload());
 </head>
 <body>
 <main>
-${notice}${reasons}${body ?? ''}
+${views}${notice}${reasons}${body ?? ''}
 </main>
 </body>
 </html>
@@ -160,7 +186,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
 
   // One doc's state, refreshed one load at a time: a change during a load runs it again.
   const docOf = (docFile) => {
-    const state = { title: path.basename(docFile), problems: [], more: 0, body: null };
+    const state = { title: path.basename(docFile), problems: [], more: 0, body: null, markdown: null, text: null };
     let running = null;
     let again = false;
     async function refresh() {
@@ -170,6 +196,14 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
           again = false;
           const input = await load(docFile, io);
           const { problems, more } = problemsOf(input);
+          if (!problems.length) {
+            try {
+              state.markdown = toMarkdown(input.doc);
+              state.text = toPlainText(input.doc);
+            } catch (error) {
+              problems.push([`${input.name}: the text writer failed: ${shown(error?.message ?? error)}`]);
+            }
+          }
           if (!problems.length) {
             try {
               const r = await renderHtml(input.doc);
@@ -269,13 +303,13 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     const { port: own } = server.address();
     const hostOk = req.headers.host === `${HOST}:${own}` || req.headers.host === `localhost:${own}`;
     if (!hostOk || (req.method !== 'GET' && req.method !== 'HEAD')) return send(404, 'text/plain; charset=utf-8', 'Not found\n');
-    if (req.url === '/') {
-      if (many) return html((nonce) => indexHtml({ title: shown(file), docs: [...docs].sort(([a], [b]) => (a < b ? -1 : 1)), watch: notice, nonce }));
-      return html((nonce) => pageHtml({ ...single.state, watch: notice, nonce }));
-    }
+    if (req.url === '/' && many) return html((nonce) => indexHtml({ title: shown(file), docs: [...docs].sort(([a], [b]) => (a < b ? -1 : 1)), watch: notice, nonce }));
+    // A doc page, with no query or ?view=markdown or ?view=text; any other query is a 404.
+    const { path: where, view } = viewOf(req.url);
+    if (!many && where === '/' && view) return html((nonce) => pageHtml({ ...viewPage(single.state, view, where), watch: notice, nonce }));
     // A doc is found by its name exactly as the index encodes it, among the folder's own docs only.
-    const doc = many && req.url.startsWith('/doc/') ? [...docs].find(([name]) => `/doc/${encodeURIComponent(name)}` === req.url)?.[1] : undefined;
-    if (doc) return html((nonce) => pageHtml({ ...doc.state, watch: notice, nonce }));
+    const doc = many && view && where.startsWith('/doc/') ? [...docs].find(([name]) => `/doc/${encodeURIComponent(name)}` === where)?.[1] : undefined;
+    if (doc) return html((nonce) => pageHtml({ ...viewPage(doc.state, view, where), watch: notice, nonce }));
     if (req.url === '/paper-surface.css') return send(200, 'text/css; charset=utf-8', css);
     if (req.url === '/events' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
