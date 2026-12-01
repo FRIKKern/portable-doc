@@ -541,7 +541,11 @@ line per part cut at each top-level heading of the shallowest level present
 (blocks before the first heading are the intro): the heading's text, its
 words, reading minutes and blocks; in JSON each doc gains
 `sections: [{ heading, path, words, minutes, blocks }]`, `heading` null
-for the intro and `path` the part's first block, as `/blocks/N`. An
+for the intro and `path` the part's first block, as `/blocks/N`.
+`--top N` keeps only the N docs with the most words, most first, ties in
+file-name order: one line each with its words, reading minutes and blocks
+(its sections under it with `--sections`), then the `total` line of every
+doc; in JSON, `{ top, total }`. N is a whole number from 1. An
 unreadable file or bad JSON exits 2.
 
 ## Find
