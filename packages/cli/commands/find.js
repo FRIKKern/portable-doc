@@ -1,26 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc find`: the blocks whose plain text holds the given words, with file and block path.
+// `portable-doc find`: the blocks whose plain text holds the given words, or of one type, with file and block path.
 
+import fs from 'node:fs';
 import { toPlainText } from '@portable-doc/text';
 import { isFolder, jsonFiles } from '../check.js';
-import { UsageError, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, closest, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 import { eachBlock } from './outline.js';
+import { listTypes } from './types.js';
 
 export const order = 7.6;
 export const synopsis = '<words> [file...]';
 export const summary = 'list the blocks whose text holds the words, with file and block path';
-export const usage = `Usage: portable-doc find <words> [file...] [--json]
+export const usage = `Usage: portable-doc find <words> [file...] [--type <type>] [--json]
+       portable-doc find --type <type> [words] [file...] [--json]
 
 Each block, nested ones too, whose plain text holds the words: case does not count and
 runs of spaces and line breaks count as one space. Quote words that hold a space.
 One line each: file, block path, type and the text around the words. When a block and a
 block inside it both hold the words, only the inner one is listed.
 A folder stands for every .json file under it.
+  --type   list only blocks of this type, such as image or table; the words are then optional,
+           and a first argument that names a file or folder is read as one
   --json   print the blocks as a JSON list of { file, path, type, snippet }
-Exit: 0 found, 1 nothing found, 2 usage error, unreadable file or bad JSON.`;
+Exit: 0 found, 1 nothing found, 2 usage error (an unknown type names the closest), unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--type': 'type=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const AROUND = 30; // characters of context on each side of the words
@@ -39,14 +44,18 @@ function snippet(text, at, end) {
 /**
  * Each block under `blocks` whose plain text holds `words`, in document order: { path, type, snippet }.
  * A block whose nested block also holds them is left out: only the innermost is listed.
+ * With `type`, only blocks of that type count; with no words too, every block of that type is listed.
  */
-export function find(blocks, words) {
-  const pattern = new RegExp(collapse(words).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+export function find(blocks, words, { type } = {}) {
+  const wanted = words === undefined ? '' : collapse(words);
+  const pattern = new RegExp(wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
   const out = [];
   eachBlock(blocks, (b, path) => {
+    if (type !== undefined && b?.type !== type) return;
     const text = collapse(toPlainText([b]));
     const hit = pattern.exec(text);
     if (!hit) return;
+    if (wanted === '') return void out.push({ path, type: b.type, snippet: snippet(text, 0, 0) });
     // Blocks come parent first, so a parent that holds the words is the last row when its nested block is found.
     while (out.length && path.startsWith(`${out[out.length - 1].path}/`)) out.pop();
     out.push({ path, type: b.type, snippet: snippet(text, hit.index, hit.index + hit[0].length) });
@@ -54,11 +63,26 @@ export function find(blocks, words) {
   return out;
 }
 
+// With --type the words are optional: a first argument that names a file or folder (or - for stdin) is read as one.
+const isPath = (arg) => arg === '-' || fs.existsSync(arg);
+
 const line = (r) => `${r.file}  ${shown(r.path)}  ${shown(r.type)}  ${shown(r.snippet)}\n`;
 
 export async function run(args, io) {
-  const { files: [words, ...files], opts } = parseArgs(flags, args);
-  if (words === undefined || collapse(words) === '') throw new UsageError('give the words to find');
+  const { files: all, opts } = parseArgs(flags, args);
+  const words = all.length && (opts.type === undefined || !isPath(all[0])) ? all[0] : undefined;
+  const files = words === undefined ? all : all.slice(1);
+  if (opts.type === undefined && (words === undefined || collapse(words) === '')) throw new UsageError('give the words to find');
+  if (opts.type !== undefined) {
+    const { blocks, aliases } = listTypes();
+    const known = [];
+    for (const t of blocks) known.push(t.type);
+    for (const t of aliases) known.push(t.type);
+    if (!known.includes(opts.type)) {
+      const near = closest(opts.type, known);
+      throw new UsageError(`unknown block type "${shown(opts.type)}"\n${near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${near}?`}`);
+    }
+  }
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -72,7 +96,7 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    for (const r of find(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [], words)) rows.push({ file: input.name, ...r });
+    for (const r of find(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [], words, { type: opts.type })) rows.push({ file: input.name, ...r });
   }
   io.stdout(opts.json ? jsonText(rows) : rows.map(line).join(''));
   return failed ? 2 : rows.length ? 0 : 1;
@@ -91,6 +115,9 @@ section, a callout's body, a tab), whose plain text holds the words. Case does
 not count, and runs of spaces and line breaks count as one space. Each line is
 the file, the block path, the type and the text around the words. When a block
 and a block inside it both hold the words, only the inner one is listed. Give a
-folder and every \`.json\` file under it is read. \`--json\` prints a list of
+folder and every \`.json\` file under it is read. \`--type image\` lists only
+blocks of that type, and the words become optional: \`find --type image docs\`
+lists every image in the folder, nested ones too. An unknown type exits 2 and
+names the closest one. \`--json\` prints a list of
 \`{ file, path, type, snippet }\`. Exit 0 when a block holds the words, 1 when
 none does, 2 for an unreadable file or bad JSON.`;
