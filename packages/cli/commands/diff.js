@@ -3,7 +3,7 @@
 // as a Markdown list or as JSON. The comparison itself is in ../diff-core.js.
 
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
-import { asDoc, diffDocs } from '../diff-core.js';
+import { asDoc, diffDocs, withoutIds } from '../diff-core.js';
 import { jsonFailureText, parseJson } from '../json.js';
 import { UsageError, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
 import { clip, shown } from '../words.js';
@@ -11,7 +11,7 @@ import { clip, shown } from '../words.js';
 export const order = 4;
 export const synopsis = '<a> <b>';
 export const summary = 'compare two docs block by block';
-export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown | --stat] [--color auto|always|never]
+export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown | --stat] [--ignore-ids] [--color auto|always|never]
        portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>
 
 Compares two docs block by block. One line per block that differs:
@@ -20,6 +20,8 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
   --json            print the changes as JSON (never colored)
   --markdown        print the changes as a Markdown list for a review comment (never colored)
   --stat            print only the counts, as one line: "2 added, 1 moved" ("no changes" when the same)
+  --ignore-ids      match and compare blocks without their ids (nested blocks too), for a doc whose ids
+                    were regenerated; not with --stat or --git
   --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
                     and when a side cannot be read, is bad JSON, is nested deeper than 1,000 levels
@@ -32,13 +34,14 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--color': 'color=' };
+const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--ignore-ids': 'ignoreIds', '--color': 'color=' };
 
 function parse(args) {
   const { files, opts } = parseArgs(flags, args);
   opts.color ??= 'auto';
   if (opts.markdown && (opts.json || opts.git)) throw new UsageError(`--markdown cannot go with ${opts.json ? '--json' : '--git'}`);
   if (opts.stat && (opts.json || opts.markdown || opts.git)) throw new UsageError(`--stat cannot go with ${opts.json ? '--json' : opts.markdown ? '--markdown' : '--git'}`);
+  if (opts.ignoreIds && (opts.stat || opts.git)) throw new UsageError(`--ignore-ids cannot go with ${opts.stat ? '--stat' : '--git'}`);
   if (!COLORS.includes(opts.color)) throw new UsageError(`--color must be auto, always or never, not "${shown(opts.color)}"`);
   if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== 2) throw new UsageError(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : 'give two files');
   if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -140,7 +143,8 @@ export async function run(args, io) {
   // Under git, a side that cannot be read is reported in the diff, and git goes on to the next file.
   if (failed.length && opts.git) return io.stdout(failed.map((f) => `${head}: ${f}\n`).join('')), 0;
   if (failed.length) return io.stderr(failed.map((f) => `${f}\n`).join('')), 2;
-  const result = diffDocs(sides[0].doc, sides[1].doc);
+  const [a, b] = sides.map((side) => (opts.ignoreIds ? withoutIds(side.doc) : side.doc));
+  const result = diffDocs(a, b);
   const ok = result.equal ? 0 : 1;
   if (opts.stat) {
     const s = result.summary;
@@ -227,6 +231,13 @@ cannot be read, bad JSON, JSON nested deeper than \`MAX_VALUE_DEPTH\` (1,000)
 levels of arrays and objects, counted as \`validate\` counts them, or JSON that
 is not a doc. Docs that differ only in
 key order or layout are the same.
+
+\`--ignore-ids\` leaves every block's \`id\` out on both sides before the
+compare, nested blocks too, so a doc whose ids were regenerated (re-imported
+from Markdown, upgraded, saved by an editor) shows only its content changes.
+Blocks then match by content (rule 2 below) and print by position,
+\`paragraph at [2]\`. It goes with the plain listing, \`--json\` and
+\`--markdown\`, not with \`--stat\` or \`--git\` (exit 2).
 
 How blocks are matched, so that a move never shows as a remove plus an add:
 
