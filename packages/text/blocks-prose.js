@@ -26,11 +26,15 @@ export function body(b) {
   return Array.isArray(b.content) && b.content.length ? b.content : str(b.text);
 }
 
+/** Set by round-trip mode on a heading it keeps in its own Markdown with its id as ` {#id}`. */
+export const NAMED = Symbol('a heading written with its id as {#id}');
+
 function heading(b, ctx) {
   const t = ctx.inline(body(b), { oneLine: true });
   // toMarkdown's headingIds: every heading takes an anchor, an empty one too, as the React renderer counts them.
   const seen = ctx.md ? ctx.state.anchors : null;
-  const id = seen ? ` {#${anchor(seen, b.id, inlineText(body(b)))}}` : '';
+  const named = ctx.md && b[NAMED] === true ? ` {#${b.id}}` : '';
+  const id = seen ? ` {#${anchor(seen, b.id, inlineText(body(b)))}}` : named;
   if (t === '' || !ctx.md) return t;
   // A safe integer or an all-digit string from 1 to 6, else 2: '0x3', true, [3], ' 3 ' are 2.
   const n = typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level;

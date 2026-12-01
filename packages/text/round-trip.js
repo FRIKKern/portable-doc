@@ -4,7 +4,7 @@
 // Decided by doing, never by a list of types: each block is written, read back and
 // compared, so a new block type is kept the day import can read it back.
 
-import { QUOTED } from './blocks-prose.js';
+import { NAMED, QUOTED } from './blocks-prose.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
 import { fromMarkdown } from './heading-attrs.js';
@@ -13,8 +13,12 @@ import { isMap } from './util.js';
 
 /** A copy of a callout that the writer writes in its `> [!tone]` form. */
 const quoted = (block) => ({ ...block, [QUOTED]: true });
-/** Whether a plan entry is its block in its own Markdown: the block, or a callout's quoted copy. */
-const ownForm = (entry, block) => entry === block || entry[QUOTED] === true;
+/** A copy of a heading with an id that the writer writes ending in ` {#id}`, as import reads ids. */
+const named = (block) => ({ ...block, [NAMED]: true });
+/** Whether a plan entry is its block in its own Markdown: the block, a callout's quoted copy or a heading's named one. */
+const ownForm = (entry, block) => entry === block || entry[QUOTED] === true || entry[NAMED] === true;
+/** A block's entry in its own Markdown: a callout quoted, a heading with an id named, else the block. */
+const ownEntry = (b) => (b.type === 'callout' ? quoted(b) : b.type === 'heading' && typeof b.id === 'string' ? named(b) : b);
 
 const sortKeys = (_key, value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value;
@@ -98,10 +102,11 @@ function planLevel(list, base, write, levels, depth = 0) {
     levels.set(entry, inner);
     return entry;
   };
-  // Any other block in its own Markdown, a callout in its `> [!tone]` form, else a fence.
+  // Any other block in its own Markdown, a callout in its `> [!tone]` form, a heading with its
+  // {#id} (one import would not take, a space or brace in it, reads back as text), else a fence.
   const own = (i) => {
     if (drops(i)) return blocks[i];
-    const entry = blocks[i].type === 'callout' ? quoted(blocks[i]) : blocks[i];
+    const entry = ownEntry(blocks[i]);
     return readsBack(write([entry]), [blocks[i]]) ? entry : fence(i);
   };
   level.plan = blocks.map((block, i) => (calloutBody(block) && depth + calloutDepth(block) < MAX_DEPTH ? nest(i) : own(i)));
@@ -123,13 +128,15 @@ function planLevel(list, base, write, levels, depth = 0) {
 /** Whether a level, or one nested in it, lists a block it cannot keep, as it stands now. */
 const lossy = (level, levels) => level.lost.size > 0 || level.plan.some((entry) => levels.has(entry) && lossy(levels.get(entry), levels));
 
-// Fences are counted in the order import reads them, a callout's body where the callout is, so
-// one that reuses an earlier fence's id is lost, and written as its block.
+// Fences and headings' {#id}s are counted in the order import reads them, a callout's body where
+// the callout is, so one that reuses an earlier one's id is lost, and written as its block: import
+// takes an id once in the doc (a heading's {#id} an earlier or later fence has stays text).
 function claimIds(level, used, levels) {
   level.plan.forEach((entry, i) => {
     if (levels.has(entry)) return claimIds(levels.get(entry), used, levels);
-    if (ownForm(entry, level.blocks[i])) return;
-    const check = checkFence([level.blocks[i]], used);
+    const isNamed = entry[NAMED] === true;
+    if (!isNamed && ownForm(entry, level.blocks[i])) return;
+    const check = isNamed ? (used.has(entry.id) ? { reason: 'id' } : { ids: [entry.id] }) : checkFence([level.blocks[i]], used);
     if (check.reason) return level.lost.set(level.kept[i].at, check.reason), (level.plan[i] = level.blocks[i]);
     for (const id of check.ids) used.add(id);
   });
