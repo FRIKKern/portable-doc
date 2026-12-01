@@ -131,13 +131,14 @@ test("source mode's checks in the editor answer a place or nothing, never a docu
   assert.deepEqual(sourceLoss(nestedList), { index: 0, type: 'list', path: 'items[0]', part: 'items' });
 });
 
-test('the registry holds these seven writers, each writing a string of its kind', () => {
+test('the registry holds these eight writers, each writing a string of its kind', () => {
   assert.deepEqual(WRITERS.map((w) => w.name), [
     'readable Markdown',
     'plain text',
     'round-trip Markdown',
     'HTML',
     'HTML with field and embed blocks',
+    'HTML page',
     'editor export',
     'editor source',
   ]);

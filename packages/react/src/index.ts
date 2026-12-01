@@ -12,4 +12,5 @@ export type {
 export type { ChromeStrings, RenderCtx } from './blocks/chrome'
 export { escapeHtml, escapeAttr } from './inline'
 export { headingAnchors } from './heading-anchors'
+export { renderPage } from './page'
 export type { HeadingAnchor } from './heading-anchors'
