@@ -202,10 +202,10 @@ const standalonePolicy = `default-src 'none'; script-src 'sha256-${crypto.create
 
 /**
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
- * light or dark as the reader's system asks.
+ * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
  */
-export const standalonePage = ({ title, css, body }) => `<!doctype html>
-<html lang="en">
+export const standalonePage = ({ title, css, body, lang = 'en', dir }) => `<!doctype html>
+<html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${standalonePolicy}">

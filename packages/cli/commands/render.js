@@ -75,7 +75,7 @@ export async function run(args, io) {
     if (opts.standalone) {
       const css = stylesheet();
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
-      out = standalonePage({ title: titleOf(doc, files[0]), css, body: out });
+      out = standalonePage({ title: titleOf(doc, files[0]), css, body: out, ...pageLang(doc) });
     }
   } else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
   else out = format === 'markdown' ? toMarkdown(doc, options) : toPlainText(doc, width === undefined ? options : { ...options, width });
@@ -115,6 +115,14 @@ function section(doc, name) {
 const titleOf = (doc, file) => {
   const title = doc !== null && typeof doc === 'object' && !Array.isArray(doc) && typeof doc.title === 'string' ? doc.title.trim() : '';
   return title || (file && file !== '-' ? path.basename(file) : 'Portable Doc');
+};
+
+// The page's lang and dir from the doc's meta, read as @portable-doc/react's rootAttrs reads them:
+// a lang that is not a language tag, or a dir other than ltr, rtl or auto, is left out.
+const pageLang = (doc) => {
+  const meta = doc !== null && typeof doc === 'object' && !Array.isArray(doc) && doc.meta !== null && typeof doc.meta === 'object' && !Array.isArray(doc.meta) ? doc.meta : {};
+  const { lang, dir } = meta;
+  return { ...(typeof lang === 'string' && /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(lang) ? { lang } : {}), ...(['ltr', 'rtl', 'auto'].includes(dir) ? { dir } : {}) };
 };
 
 const REASONS = {
@@ -158,7 +166,9 @@ $ cat notes.json | npx portable-doc render --format text
   installed, the command exits 2 and says what to run.
 - \`--format html --standalone\` writes one whole page instead: a doctype, a
   \`<title>\` from the doc's \`title\` or else its file name, and
-  \`paper-surface.css\` inline, light or dark as the reader's system asks. It
+  \`paper-surface.css\` inline, light or dark as the reader's system asks. The
+  page's \`lang\` and \`dir\` come from the doc's \`meta.lang\` (a language tag,
+  else \`en\`) and \`meta.dir\` (\`ltr\`, \`rtl\` or \`auto\`). It
   opens offline in any browser:
   \`npx portable-doc render notes.json --format html --standalone -o notes.html\`.
   With any other format it is a usage error (exit 2).

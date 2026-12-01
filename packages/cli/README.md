@@ -297,7 +297,9 @@ $ cat notes.json | npx portable-doc render --format text
   installed, the command exits 2 and says what to run.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
-  `paper-surface.css` inline, light or dark as the reader's system asks. It
+  `paper-surface.css` inline, light or dark as the reader's system asks. The
+  page's `lang` and `dir` come from the doc's `meta.lang` (a language tag,
+  else `en`) and `meta.dir` (`ltr`, `rtl` or `auto`). It
   opens offline in any browser:
   `npx portable-doc render notes.json --format html --standalone -o notes.html`.
   With any other format it is a usage error (exit 2).
