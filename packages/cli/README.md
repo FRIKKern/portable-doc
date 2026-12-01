@@ -28,7 +28,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`new [file] [--title T] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
-| [`format [file...] [--write] [--check] [--canonical] [--lines]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown or text |
@@ -196,6 +196,12 @@ blocks too (inline nodes are left as they are), and the envelope's `title`,
 one line, so a git diff shows one changed line per edited block. The JSON
 parses to the same value. `--check --lines` and `--write --lines` check or
 write that layout, and `--canonical` still orders the keys first.
+
+`--indent 4` or `--indent tab` lays the JSON out with four spaces or a tab per
+level instead of two (`--indent 2`, the default), so a repo whose JSON style is
+four spaces can run `format --check --indent 4` in CI; `--write` writes that
+indentation. With `--lines` each block stays one line and only the wrapper is
+indented. Any other value is a usage error.
 
 | Exit | When |
 |---|---|

@@ -6,13 +6,13 @@ import fs from 'node:fs';
 import { canonical } from '../canonical.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { firstDiff } from '../format-diff.js';
-import { linesText } from '../format-lines.js';
+import { indentUnit, laidWith } from '../format-indent.js';
 import { lossyAt } from '../json.js';
-import { UsageError, jsonText, parseArgs, parseDoc, readUtf8, readWords, writeWords } from '../shared.js';
+import { UsageError, parseArgs, parseDoc, readUtf8, readWords, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 1.5;
-export const synopsis = '[file...] [--write] [--check] [--canonical] [--lines]';
+export const synopsis = '[file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]';
 export const summary = "lay a doc's JSON out one way, or list the files that are not";
 export const usage = `Usage: portable-doc format [file]
        portable-doc format <file...> --write
@@ -27,11 +27,12 @@ as validate reads it.
                 blocks too, inline nodes untouched), and the envelope's title, meta, blocks, then
                 the rest. Values never change, only key order.
   --lines       lay each top-level block out as one line of compact JSON, and each envelope key too
+  --indent <n>  indent by 2 spaces (the default), 4 spaces, or tab; --lines indents only its wrapper
 Exit: 0 done (with --check: every file is laid out), 1 with --check: some file is not, 2 usage error,
 unreadable file, bad JSON (with its line and column), a file that cannot be written, or a file
 whose repeated key or inexact number a rewrite would change (it is left as it is).`;
 
-const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines' };
+const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=' };
 
 export { canonical };
 
@@ -50,11 +51,12 @@ async function lay(file, io, opts) {
   // Layout only: a file whose keys or numbers JSON.parse would not keep as written is refused, never rewritten.
   const lossy = lossyAt(body);
   if (lossy) return { name, failure: { message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
-  return { name, file, text, laid: (opts.lines ? linesText : jsonText)(opts.canonical ? canonical(parsed.doc) : parsed.doc) };
+  return { name, file, text, laid: laidWith(opts.canonical ? canonical(parsed.doc) : parsed.doc, opts.unit, opts.lines) };
 }
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  opts.unit = indentUnit(opts.indent);
   if (opts.write && opts.check) throw new UsageError('give --write or --check, not both');
   if (opts.write && (!files.length || files.includes('-'))) throw new UsageError('--write rewrites files, so it needs files, not stdin');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -120,6 +122,12 @@ blocks too (inline nodes are left as they are), and the envelope's \`title\`,
 one line, so a git diff shows one changed line per edited block. The JSON
 parses to the same value. \`--check --lines\` and \`--write --lines\` check or
 write that layout, and \`--canonical\` still orders the keys first.
+
+\`--indent 4\` or \`--indent tab\` lays the JSON out with four spaces or a tab per
+level instead of two (\`--indent 2\`, the default), so a repo whose JSON style is
+four spaces can run \`format --check --indent 4\` in CI; \`--write\` writes that
+indentation. With \`--lines\` each block stays one line and only the wrapper is
+indented. Any other value is a usage error.
 
 | Exit | When |
 |---|---|
