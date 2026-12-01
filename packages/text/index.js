@@ -156,6 +156,13 @@ function headingIdsOf(options) {
   return v === true;
 }
 
+/** Markdown's `frontMatter` option: absent or a boolean, else a TypeError. */
+function frontMatterFlagOf(options) {
+  const v = isMap(options) ? options.frontMatter : undefined;
+  if (v !== undefined && typeof v !== 'boolean') throw new TypeError('toMarkdown: frontMatter must be true or false');
+  return v === true;
+}
+
 /** The `images` option: absent or 'inline' (the default), 'alt' or 'none', else a TypeError. */
 function imagesOf(options, name) {
   const v = isMap(options) ? options.images : undefined;
@@ -198,6 +205,9 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
  * headingIds gives it, for Hugo, Pandoc and kramdown; round-trip mode refuses it.
  * With `{ images: 'alt' }` each image is its alt text alone, with no address; 'none' leaves it out
  * (a figure keeps its caption). 'inline' is the default; round-trip mode refuses the others.
+ * With `{ frontMatter: true }` readable Markdown opens with the same --- block round-trip mode
+ * writes (title, then each string meta key), for a static site's page; a value round-trip would
+ * list in `lost` is left out. Round-trip mode always writes it and ignores the option.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -205,7 +215,11 @@ export const toMarkdown = (doc, options) => {
   const width = widthOf(options, 'toMarkdown');
   const ids = headingIdsOf(options);
   const images = imagesOf(options, 'toMarkdown');
-  if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options, width, references);
+  const withFront = frontMatterFlagOf(options);
+  if (!isMap(options) || options.mode !== 'round-trip') {
+    const out = render(doc, true, options, width, references);
+    return withFront ? frontMatterOf(doc).text + out : out;
+  }
   // Deeper headings would not read back as the same levels.
   if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');
   // Round-trip Markdown keeps its own link form.
