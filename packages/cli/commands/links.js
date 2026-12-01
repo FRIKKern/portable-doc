@@ -11,7 +11,7 @@ import { shown } from '../words.js';
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json | --check]
+export const usage = `Usage: portable-doc links [file...] [--json | --check] [--by-address]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
@@ -21,10 +21,12 @@ A folder stands for every .json file under it; each doc's links are listed under
   --check  look up each relative address (./guide.json, ../img/a.png, other.html#part) from the doc's folder
            and print '<file>: missing <address> at <block path>' for each that is not there; URLs, /paths,
            mailto:, tel:, data: and #fragments are skipped and counted on one summary line. Not for stdin.
+  --by-address  each distinct address once, most used first: its count, the address and the files using it;
+           with --json a list of { href, count, places: [{ file, path }] }. Not with --check.
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address is missing,
 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--check': 'check' };
+const flags = { '--json': 'json', '--check': 'check', '--by-address': 'byAddress' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -73,11 +75,34 @@ async function check(inputs, io) {
   return failed ? 2 : missing ? 1 : 0;
 }
 
+/** --by-address: each distinct address once, with the places using it, most used first (ties: first seen). */
+function byAddress(docs) {
+  const groups = new Map();
+  for (const d of docs) {
+    if (d.error) continue;
+    for (const l of d.links) {
+      if (!groups.has(l.href)) groups.set(l.href, { href: l.href, count: 0, places: [] });
+      const g = groups.get(l.href);
+      g.count++;
+      g.places.push({ file: d.file, path: l.path });
+    }
+  }
+  return Array.from(groups.values()).sort((a, b) => b.count - a.count);
+}
+
+const files = (g) => {
+  const seen = [];
+  for (const p of g.places) if (!seen.includes(p.file)) seen.push(p.file);
+  return seen.join(', ');
+};
+const grouped = (g) => `${g.count}  ${g.href === '' ? '(no address)' : shown(g.href)}  ${files(g)}\n`;
+
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.json && opts.check) throw new UsageError('--json and --check cannot be used together');
+  if (opts.byAddress && opts.check) throw new UsageError('--by-address and --check cannot be used together');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -95,6 +120,11 @@ export async function run(args, io) {
     }
     const doc = input.doc;
     docs.push({ file: input.name, links: links(blocksOf(doc)) });
+  }
+  if (opts.byAddress) {
+    const groups = byAddress(docs);
+    io.stdout(opts.json ? jsonText(groups) : groups.length ? groups.map(grouped).join('') : failed ? '' : 'no links\n');
+    return failed ? 2 : 0;
   }
   if (one) {
     if (failed) return 2;
@@ -124,6 +154,18 @@ it sits in. \`--json\` prints a list of \`{ href, text, path }\`. Give a folder,
 or more than one file, and each doc's links are listed under its name (\`--json\`:
 a list of \`{ file, links }\`). A doc without links prints \`<file>: no links\`
 and exits 0; an unreadable file or bad JSON exits 2.
+
+\`\`\`console
+$ npx portable-doc links --by-address docs
+2  https://example.com/tides  docs/harbour.json, docs/tides.json
+1  ./guide.json  docs/harbour.json
+\`\`\`
+
+\`--by-address\` lists each distinct address once, most used first, with how
+many places use it and the files they are in, so before moving a page or
+retiring an image you see what points at it. Addresses that differ only in
+their \`#fragment\` stay separate. \`--json\` prints a list of \`{ href, count,
+places: [{ file, path }] }\`; \`--by-address\` with \`--check\` is a usage error.
 
 \`\`\`console
 $ npx portable-doc links --check docs

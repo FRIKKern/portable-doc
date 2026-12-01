@@ -603,6 +603,18 @@ a list of `{ file, links }`). A doc without links prints `<file>: no links`
 and exits 0; an unreadable file or bad JSON exits 2.
 
 ```console
+$ npx portable-doc links --by-address docs
+2  https://example.com/tides  docs/harbour.json, docs/tides.json
+1  ./guide.json  docs/harbour.json
+```
+
+`--by-address` lists each distinct address once, most used first, with how
+many places use it and the files they are in, so before moving a page or
+retiring an image you see what points at it. Addresses that differ only in
+their `#fragment` stay separate. `--json` prints a list of `{ href, count,
+places: [{ file, path }] }`; `--by-address` with `--check` is a usage error.
+
+```console
 $ npx portable-doc links --check docs
 docs/guide.json: missing ./img/map.png at /blocks/4
 3 relative links checked, 1 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:, #fragments)
