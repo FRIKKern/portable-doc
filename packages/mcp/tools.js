@@ -188,7 +188,8 @@ export const TOOLS = [
     annotations: LOCAL,
     description:
       'Read one section of a PortableDoc: a top-level heading and each block after it up to the next heading of the same or a higher level (h1 to h6 count by their level), so a doc too big for one reply is read and edited a section at a time. ' +
-      'id is the heading block\'s id, or its JSON pointer /blocks/<n> as find gives it. Gives { blocks, from, to }: from is the heading\'s top-level index and to the index after the last block, as slice takes them. ' +
+      'id is the heading block\'s id, its JSON pointer /blocks/<n> as find gives it, or its anchor in a page link such as install or #install (as render with headingIds and outline --markdown write it), when no block id equals it. ' +
+      'Gives { blocks, from, to, next }: from is the heading\'s top-level index and to the index after the last block, as slice takes them; next is the id of the heading that follows (its /blocks/<n> when it has none), or null at the end, to read the doc section after section. ' +
       'An id that names no top-level heading is InvalidParams.',
     inputSchema: {
       type: 'object',
@@ -397,7 +398,7 @@ export function handlers(config) {
       const got = section(Array.isArray(args.doc) ? args.doc : args.doc.blocks, args.id);
       if (got.ok) return result(got.value, false, 'section');
       const named = JSON.stringify(clip(args.id));
-      throw bad(got.type === undefined ? `no top-level block ${named}; section takes a top-level heading's id or /blocks/<n>` : `${named} is a block of type ${JSON.stringify(clip(got.type))}, not a heading; section takes a top-level heading`);
+      throw bad(got.type === undefined ? `no top-level block ${named}; section takes a top-level heading's id, anchor or /blocks/<n>` : `${named} is a block of type ${JSON.stringify(clip(got.type))}, not a heading; section takes a top-level heading`);
     },
     links(args, size) {
       checkDoc(args.doc, size);
