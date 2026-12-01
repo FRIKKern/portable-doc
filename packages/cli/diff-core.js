@@ -4,7 +4,7 @@
 // Pure: no I/O, no escaping. commands/diff.js prints the result.
 
 import { toMarkdown } from '@portable-doc/text';
-import { eachBlock } from './commands/outline.js';
+import { eachBlock } from './each-block.js';
 import { inOrder, matchBlocks } from './diff-match.js';
 import { blockId, blockType, canon, isMap } from './diff-shared.js';
 

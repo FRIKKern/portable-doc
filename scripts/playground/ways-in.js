@@ -87,12 +87,15 @@ const DEBOUNCE_MS = 200;
  * The editor's doc, held here and nowhere else: the only way to change it is `take(way, input,
  * now = true)`, which enters `input` by `way`, shows the result's status, and puts the text in
  * the editor only when it goes in (rendered at once when `now`, else after DEBOUNCE_MS of
- * quiet). Gives { text, settled, status, take, say }: `say` shows a status of the page's own.
- * Each settled text after the first is kept as the draft the next opening restores.
+ * quiet). Gives { text, settled, base, status, take, say }: `say` shows a status of the page's own;
+ * `base` is the text the doc was opened from (the opening text, then each text a way other than
+ * typed puts in), null for a restored draft. Each settled text after the first is kept as the
+ * draft the next opening restores.
  */
 export function useEditorDoc(initial) {
   const [text, setText] = useState(initial.text);
   const [settled, setSettled] = useState(initial.text);
+  const [base, setBase] = useState(initial.draft ? null : initial.text);
   const [status, say] = useState(initial.status ?? '');
   const opened = useRef(false);
   useEffect(() => {
@@ -104,18 +107,19 @@ export function useEditorDoc(initial) {
     if (opened.current) saveDraft(pageStorage(), settled);
     opened.current = true;
   }, [settled]);
-  const apply = (next, now) => {
+  const apply = (next, now, way) => {
     if (next.status !== undefined) say(next.status);
     if (!next.entered) return false;
     setText(next.text);
+    if (way !== 'typed') setBase(next.text);
     if (now) setSettled(next.text);
     return true;
   };
   const take = (way, input, now = true) => {
     const next = enter(way, input, text);
-    return next instanceof Promise ? next.then((n) => apply(n, now)) : apply(next, now);
+    return next instanceof Promise ? next.then((n) => apply(n, now, way)) : apply(next, now, way);
   };
-  return { text, settled, status, take, say };
+  return { text, settled, base, status, take, say };
 }
 
 const EXAMPLE = '#example=';
@@ -123,8 +127,8 @@ const EXAMPLE = '#example=';
 /**
  * What the page opens on: the example named by `#example=<id>` in `hash` (as a docs-site
  * block page links to), else the doc in a share link, else the draft saved in `storage`,
- * else the first example. { text, exampleId, status, broken }: `broken` when the link
- * could not be opened.
+ * else the first example. { text, exampleId, status, broken, draft }: `broken` when the link
+ * could not be opened, `draft` when the text is the restored draft.
  */
 export async function opening(examples, hash, storage = pageStorage()) {
   const first = examples[0];
@@ -146,6 +150,6 @@ export async function opening(examples, hash, storage = pageStorage()) {
   if (shared.entered) return { text: shared.text, exampleId: '', status: shared.status };
   if (shared.error) return { text: start.text, exampleId: first.id, status: `${shared.error}. Showing ${first.label} instead.`, broken: true };
   const draft = readDraft(storage);
-  if (draft !== null) return { text: draft, exampleId: '', status: 'Restored your draft.' };
+  if (draft !== null) return { text: draft, exampleId: '', status: 'Restored your draft.', draft: true };
   return { text: start.text, exampleId: first.id };
 }

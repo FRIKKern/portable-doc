@@ -13,6 +13,7 @@ import { blocksOf, lineColumn, parseJson, rangeOfPointer } from './parse.js';
 import { isExampleHash, shareHashOf } from './share.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
+import { changesOf } from './changes.js';
 import { headingsOf } from './outline.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
@@ -26,8 +27,9 @@ const pretty = (value) => JSON.stringify(value, null, 2);
 // Engine messages for a blown stack differ by browser and mean nothing to a reader.
 const plainWords = (error) => (error instanceof RangeError && /call stack|recursion/i.test(error.message) ? 'the doc nests too deep to draw' : error.message);
 
-// Everything the page shows for one text. `previous` supplies the last good render.
-function viewOf(text, previous) {
+// Everything the page shows for one text. `previous` supplies the last good render, and the
+// last changes from `base`, the text the doc was opened from, while the JSON does not parse.
+function viewOf(text, previous, base) {
   const parsed = parseJson(text);
   if (!parsed.ok) return { ...previous, parseError: parsed.error, stale: true };
   const blocks = blocksOf(parsed.value);
@@ -36,10 +38,11 @@ function viewOf(text, previous) {
   // Past MAX_ERRORS validate only counts the rest; the page counts them too.
   const more = result.ok ? 0 : (result.more ?? 0);
   const outline = headingsOf(parsed.value);
+  const changes = changesOf(base, parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, changes, parseError: null, renderError: null, stale: false };
   } catch (error) {
-    return { ...previous, checks, more, outline, parseError: null, renderError: plainWords(error), stale: true };
+    return { ...previous, checks, more, outline, changes, parseError: null, renderError: plainWords(error), stale: true };
   }
 }
 
@@ -103,8 +106,8 @@ function Outline({ headings, onJump }) {
 }
 
 function App({ examples, initial }) {
-  const { text, settled, status, take, say: setStatus } = useEditorDoc(initial);
-  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }));
+  const { text, settled, base, status, take, say: setStatus } = useEditorDoc(initial);
+  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }, base));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
@@ -113,7 +116,7 @@ function App({ examples, initial }) {
   const editor = useRef(null);
   const download = useRef(null);
 
-  useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+  useEffect(() => setView((previous) => viewOf(settled, previous, base)), [settled, base]);
 
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
