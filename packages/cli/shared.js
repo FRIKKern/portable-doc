@@ -145,13 +145,13 @@ function htmlMissing() {
   return null;
 }
 
-/** { html } or { missing }: why the React renderer cannot load. */
-export async function renderHtml(doc) {
+/** { html } or { missing }: why the React renderer cannot load. `headingIds` gives headings their anchors. */
+export async function renderHtml(doc, { headingIds = false } = {}) {
   const missing = htmlMissing();
   if (missing) return { missing };
   const [react, fields, embeds] = await Promise.all([import('@portable-doc/react'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
   const blocks = Array.isArray(doc) ? doc : doc.blocks;
-  const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() } });
+  const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, ...(headingIds ? { headingIds: true } : {}) });
   return { html: `<div class="bp-paper-surface">${html}</div>\n` };
 }
 
