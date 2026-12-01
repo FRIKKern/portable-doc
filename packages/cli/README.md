@@ -764,8 +764,21 @@ into a pull request or a wiki, under the header
 `| File | Words | Minutes | Blocks | Headings | Links | Images |`, with a
 bold `**Total**` row for more than one doc and, with `--sections`, each
 doc's sections as indented rows under it; a `|` or line break in a file
-name is escaped. It cannot go with `--json` or `--csv`. An unreadable
-file or bad JSON exits 2 and gets no row.
+name is escaped. It cannot go with `--json` or `--csv`.
+`--readability` adds how hard the prose is to read: its sentences, the
+words a sentence on average, the longest sentence in words with the path of
+its block, and a reading ease score, Flesch for English (`meta.lang`
+absent or `en`; higher is easier, syllables counted by vowel groups) and
+LIX for any other language, which reads Norwegian, Swedish and Danish (lower
+is easier). A sentence ends at `.`, `!`, `?` or `…` before a space, or at
+a line break; headings are not sentences, and code, terminal, table and
+equation blocks are left out. With `--sections` each section gets its own;
+in JSON a doc and each section gain `readability: { sentences, averageWords,
+longestWords, longestPath, measure, score }`, `measure` `Flesch` or
+`LIX`, `longestPath` and `score` null with no sentence; `--csv` adds
+the columns `sentences,average_words,longest_words,longest_path,measure,score`
+and `--markdown` the columns Sentences, Words a sentence, Longest and Score.
+An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
 

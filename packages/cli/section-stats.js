@@ -12,15 +12,16 @@ const isTopHeading = (b) => isMap(b) && typeof b.type === 'string' && isHeading(
 /**
  * The doc's top-level blocks cut at each heading of the shallowest level present, blocks before
  * the first heading being the intro: [{ heading, path, words, minutes, blocks }], heading null
- * for the intro, path the JSON pointer of the part's first block.
+ * for the intro, path the JSON pointer of the part's first block. `more(partBlocks, at)`, when
+ * given, adds its fields to each row, `at` the index of the part's first block.
  */
-export function sectionStats(blocks) {
+export function sectionStats(blocks, more) {
   let level = 7;
   for (const b of blocks) if (isTopHeading(b) && levelOf(b) < level) level = levelOf(b);
   let at = 0;
   return parts(blocks, level).map((p) => {
     const s = stats(p.blocks);
-    const row = { heading: p.heading ? toPlainText([p.heading]).trim() : null, path: `/blocks/${at}`, words: s.words, minutes: s.minutes, blocks: s.blocks };
+    const row = { heading: p.heading ? toPlainText([p.heading]).trim() : null, path: `/blocks/${at}`, words: s.words, minutes: s.minutes, blocks: s.blocks, ...(more ? more(p.blocks, at) : {}) };
     at += p.blocks.length;
     return row;
   });
