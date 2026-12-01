@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 311 changes · MCP render takes section, rendering one heading's part of a doc, and omit_types for Markdown and text ([#655](https://github.com/FRIKKern/portable-doc/pull/655))
+- **Today** · 313 changes · apply_ops refusals say how to fix them: list-item ops give a reason with the valid range, block_not_found names the nearest id ([#659](https://github.com/FRIKKern/portable-doc/pull/659))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
