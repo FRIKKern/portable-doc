@@ -13,6 +13,7 @@ import { codeAnchor } from './playground/code-link.js';
 import { writeLlms } from './lib/docs-llms.mjs';
 import { writeOldNames } from './lib/docs-old-names.mjs';
 import { writeStarters } from './lib/docs-starters.mjs';
+import { codesFinder } from './lib/docs-codes-find.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const defaultOutput = path.join(root, 'dist', 'docs-site');
@@ -101,7 +102,7 @@ export function codesBody(markdown, codes, broken = []) {
     const anchor = escapeHtml(codeAnchor(code) ?? code);
     return `<section class="code" id="${anchor}"><h2><a href="#${anchor}"><code>${escapeHtml(code)}</code></a></h2><p>Refused when ${md.renderInline(refused)}.</p><p>From: ${md.renderInline(from)}.</p>${tryIt}${example}</section>`;
   }).join('');
-  return `<h1>Reason codes</h1><p class="lede">Every error the check gives names one of these codes. Each has its own anchor, so a message can link straight to it: <code>codes.html#unknown_block_type</code>.</p>${sections}`;
+  return `<h1>Reason codes</h1><p class="lede">Every error the check gives names one of these codes. Each has its own anchor, so a message can link straight to it: <code>codes.html#unknown_block_type</code>.</p>${codesFinder()}${sections}`;
 }
 
 function brokenFixtures() {
