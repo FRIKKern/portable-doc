@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { tidyJson } from './parse.js';
 import { docFromMarkdown } from './outputs.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
-import { pageStorage, readDraft, saveDraft } from './draft.js';
+import { pageStorage, readDraft, replaced, saveDraft, saveReplaced } from './draft.js';
 
 const MB = MAX_DOC_BYTES / 1_000_000;
 const pretty = (value) => JSON.stringify(value, null, 2);
@@ -87,13 +87,18 @@ const DEBOUNCE_MS = 200;
  * The editor's doc, held here and nowhere else: the only way to change it is `take(way, input,
  * now = true)`, which enters `input` by `way`, shows the result's status, and puts the text in
  * the editor only when it goes in (rendered at once when `now`, else after DEBOUNCE_MS of
- * quiet). Gives { text, settled, status, take, say }: `say` shows a status of the page's own.
+ * quiet). Gives { text, settled, status, undo, take, say }: `say` shows a status of the page's own.
  * Each settled text after the first is kept as the draft the next opening restores.
+ * A way other than typing that swaps the doc for a different one sets `undo` to the text it
+ * replaced (one level); the next typed text, the Undo itself too, clears it.
  */
 export function useEditorDoc(initial) {
   const [text, setText] = useState(initial.text);
   const [settled, setSettled] = useState(initial.text);
   const [status, say] = useState(initial.status ?? '');
+  const [undo, setUndo] = useState(null);
+  const latest = useRef(text);
+  latest.current = text;
   const opened = useRef(false);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(text), DEBOUNCE_MS);
@@ -104,18 +109,23 @@ export function useEditorDoc(initial) {
     if (opened.current) saveDraft(pageStorage(), settled);
     opened.current = true;
   }, [settled]);
-  const apply = (next, now) => {
+  const apply = (way, before, next, now) => {
     if (next.status !== undefined) say(next.status);
     if (!next.entered) return false;
+    const offer = way === 'typed' ? null : replaced(before, next.text);
+    if (offer) saveReplaced(pageStorage(), offer.undo);
+    // Typing ends the offer; the same doc coming in again leaves the one already made.
+    if (way === 'typed' || offer) setUndo(offer ? offer.undo : null);
     setText(next.text);
     if (now) setSettled(next.text);
     return true;
   };
   const take = (way, input, now = true) => {
-    const next = enter(way, input, text);
-    return next instanceof Promise ? next.then((n) => apply(n, now)) : apply(next, now);
+    const before = latest.current;
+    const next = enter(way, input, before);
+    return next instanceof Promise ? next.then((n) => apply(way, before, n, now)) : apply(way, before, next, now);
   };
-  return { text, settled, status, take, say };
+  return { text, settled, status, undo, take, say };
 }
 
 const EXAMPLE = '#example=';
