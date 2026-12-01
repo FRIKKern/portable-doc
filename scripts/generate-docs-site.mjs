@@ -90,7 +90,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
   .card { border: 1px solid #bcd0cb; border-radius: 14px; padding: 18px; background: #fff; } .card h3 { margin-top: 0; }
   .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .names { columns: 14em; padding: 0; list-style: none; line-height: 1.8; } .fields { border-collapse: collapse; width: 100%; } .fields th, .fields td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid #d5e0dd; vertical-align: top; overflow-wrap: anywhere; }
+  .names { columns: 14em; padding: 0; list-style: none; line-height: 1.8; } .find { margin: 18px 0 6px; } .find input { font: inherit; padding: 4px 8px; margin-right: 8px; } .fields { border-collapse: collapse; width: 100%; } .fields th, .fields td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid #d5e0dd; vertical-align: top; overflow-wrap: anywhere; }
   .golden { padding: 24px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; color: #111; overflow: auto; }
   .source { overflow: auto; padding: 16px; border: 1px solid #bcd0cb; border-radius: 12px; font-size: .86rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .spec { overflow-wrap: anywhere; padding: 20px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; line-height: 1.55; }
@@ -279,6 +279,36 @@ function conformancePage(pages, reports, stamp) {
   return page('Conformance', stamp, body, { head: conformanceCss });
 }
 
+const spellingsOf = (aliases, type) => Object.entries(aliases).filter(([, alias]) => alias['x-alias-of'] === type).sort(([a], [b]) => a.localeCompare(b));
+
+// The index's Find a block type box: it shows once this runs, so with scripts off the full list stands as before.
+// A type stays when its name or one of its other spellings holds the letters typed; a tier left empty hides its heading.
+const findScript = `<script>(() => {
+  const box = document.getElementById('find-block');
+  const list = document.getElementById('block-list');
+  const items = [...list.querySelectorAll('li[data-names]')];
+  const count = document.getElementById('find-count');
+  const none = document.getElementById('find-none');
+  const run = () => {
+    const query = box.value.trim().toLowerCase();
+    let shown = 0;
+    for (const item of items) {
+      item.hidden = !item.dataset.names.toLowerCase().split(' ').some((name) => name.includes(query));
+      if (!item.hidden) shown += 1;
+    }
+    for (const names of list.querySelectorAll('ul.names')) {
+      const empty = [...names.children].every((item) => item.hidden);
+      names.hidden = empty;
+      names.previousElementSibling.hidden = empty;
+    }
+    count.textContent = query ? \`\${shown} of \${items.length} match\` : \`\${items.length} types\`;
+    none.hidden = shown > 0;
+  };
+  box.addEventListener('input', run);
+  box.closest('.find').hidden = false;
+  run();
+})();</script>`;
+
 function writeBlockPages(staging, stamp) {
   const { blocks, aliases } = JSON.parse(fs.readFileSync(path.join(root, 'spec', 'blocks.schema.json'), 'utf8')).definitions;
   const types = Object.keys(blocks).sort();
@@ -294,17 +324,18 @@ function writeBlockPages(staging, stamp) {
   const pages = types.map((type) => {
     const goldenFile = path.join(root, 'goldens', 'blocks', `${type}.golden.json`);
     const golden = fs.existsSync(goldenFile) ? JSON.parse(fs.readFileSync(goldenFile, 'utf8')) : null;
-    const spellings = Object.entries(aliases).filter(([, alias]) => alias['x-alias-of'] === type).sort(([a], [b]) => a.localeCompare(b));
+    const spellings = spellingsOf(aliases, type);
     fs.writeFileSync(path.join(staging, 'blocks', `${type}.html`), blockPage(type, blocks[type], spellings, golden, reports, stamp));
     return { type, tier: blocks[type]['x-tier'] ?? null, golden: golden ? sha256(goldenFile) : null, playground: golden ? tryItTarget(type) : null, unresolvedLocalReferences: golden ? localReferences(golden.expectedHtml) : [] };
   });
   const tiers = [...new Set(pages.map((entry) => entry.tier ?? 'none'))].sort();
   const cards = tiers.map((tier) => {
     const inTier = pages.filter((entry) => (entry.tier ?? 'none') === tier);
-    return `<h3>${escapeHtml(tier)} (${inTier.length})</h3><ul class="names">${inTier.map((entry) => `<li><a href="blocks/${entry.type}.html">${escapeHtml(entry.type)}</a></li>`).join('')}</ul>`;
+    return `<h3>${escapeHtml(tier)} (${inTier.length})</h3><ul class="names">${inTier.map((entry) => `<li data-names="${escapeHtml([entry.type, ...spellingsOf(aliases, entry.type).map(([name]) => name)].join(' '))}"><a href="blocks/${entry.type}.html">${escapeHtml(entry.type)}</a></li>`).join('')}</ul>`;
   }).join('');
+  const finder = `<div class="find" hidden><label for="find-block">Find a block type</label> <input id="find-block" type="search" autocomplete="off" spellcheck="false"> <span id="find-count" role="status"></span></div><p id="find-none" hidden>No block type or other spelling holds those letters.</p>`;
   fs.writeFileSync(path.join(staging, 'conformance.html'), conformancePage(pages, reports, stamp));
-  return { pages, css, section: `<h2 id="blocks">Block types</h2><p>${pages.length} types, one page each, from <code>spec/blocks.schema.json</code>, the goldens and the conformance reports.</p><p><a href="conformance.html">Conformance of every renderer</a>: all types and renderers in one table.</p>${cards}` };
+  return { pages, css, section: `<h2 id="blocks">Block types</h2><p>${pages.length} types, one page each, from <code>spec/blocks.schema.json</code>, the goldens and the conformance reports.</p><p><a href="conformance.html">Conformance of every renderer</a>: all types and renderers in one table.</p>${finder}<div id="block-list">${cards}</div>${findScript}` };
 }
 
 export function generateDocsSite(output = defaultOutput) {
