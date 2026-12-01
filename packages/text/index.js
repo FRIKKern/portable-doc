@@ -7,7 +7,7 @@ import { proseHandlers, unknown } from './blocks-prose.js';
 import { layoutHandlers } from './blocks-layout.js';
 import { dataHandlers } from './blocks-data.js';
 import { appHandlers } from './blocks-apps.js';
-import { roundTrip } from './round-trip.js';
+import { frontMatterOf, roundTrip } from './round-trip.js';
 import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
@@ -124,9 +124,15 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
  * The document as CommonMark with GFM tables, task lists and strikethrough: readable, one way.
  * With `{ mode: 'round-trip' }`, { markdown, lost }: Markdown that fromMarkdown reads back as the
  * same blocks, for each block import accepts, and the blocks it could not keep that way (round-trip.js).
+ * A doc's string title and meta open it as front matter; a value that cannot be written so is in `lost`.
  */
-export const toMarkdown = (doc, options) =>
-  isMap(options) && options.mode === 'round-trip' ? roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options)) : render(doc, true, options);
+export const toMarkdown = (doc, options) => {
+  if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options);
+  // The doc's title and meta open the Markdown as front matter, as import reads them back.
+  const front = frontMatterOf(doc);
+  const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
+  return { markdown: front.text + markdown, lost: [...front.lost, ...lost] };
+};
 
 /** The document as readable plain text: no markup, links as "text (url)". With `{ width }`,
  * paragraphs, list items, quotes and callouts wrap at that many terminal cells. */

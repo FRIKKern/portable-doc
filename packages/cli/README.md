@@ -161,6 +161,9 @@ $ cat notes.json | npx portable-doc render --format text
   with `kept N of M blocks`, or `kept every block, M of M blocks`. Blocks
   lost inside a kept callout's body add `, K blocks inside them not kept`. No
   flag hides it.
+  The doc's title and meta, when strings, open the Markdown as front matter
+  (`---` lines), so `import` gives them back; one that cannot be written so is
+  left out and listed on stderr under its path (`/title`, `/meta/<key>`).
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
