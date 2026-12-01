@@ -56,7 +56,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
-| [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
+| [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
@@ -1312,6 +1312,11 @@ doc has, so an id already set is never renamed. A `#` link keeps pointing at the
 browser reads it today, so no link changes meaning; stderr names each rename
 and says so. With `--check` it names each repeated id, writes nothing and
 exits 1 when one repeats.
+
+`--write` gives the ids in place (with `--dedupe`, renames repeats): each
+file or folder doc that changes is rewritten as `format` writes it and named
+(`docs/guide.json: 7 ids added`); one that needs nothing is untouched, and
+one whose repeated key or inexact number a rewrite would change is left, exit 2.
 
 `--check` names each block with no id and changes nothing, exiting 1, so a
 CI step fails on a doc whose blocks cannot be addressed. A folder stands for
