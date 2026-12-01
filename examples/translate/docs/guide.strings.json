@@ -1,0 +1,38 @@
+{
+  "/title": {
+    "source": "Welcome",
+    "nb": "Velkommen"
+  },
+  "/blocks/0/content/0/value": {
+    "source": "Before you start",
+    "nb": "Før du begynner"
+  },
+  "/blocks/1/content/0/value": {
+    "source": "Bring a ",
+    "nb": "Ta med en "
+  },
+  "/blocks/1/content/1/children/0/value": {
+    "source": "warm coat",
+    "nb": "varm jakke"
+  },
+  "/blocks/1/content/2/value": {
+    "source": " and good shoes.",
+    "nb": " og gode sko."
+  },
+  "/blocks/2/items/0/content/0/value": {
+    "source": "A map of the trail.",
+    "nb": "Et kart over stien."
+  },
+  "/blocks/2/items/1/content/0/value": {
+    "source": "Water for the day.",
+    "nb": "Vann for dagen."
+  },
+  "/blocks/3/caption": {
+    "source": "The view from the top.",
+    "nb": "Utsikten fra toppen."
+  },
+  "/blocks/3/child/alt": {
+    "source": "A valley under snow",
+    "nb": "En dal under snø"
+  }
+}
