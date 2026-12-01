@@ -28,7 +28,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`new [file] [--title T] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
-| [`format [file...] [--write] [--check] [--canonical]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`format [file...] [--write] [--check] [--canonical] [--lines]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown or text |
@@ -190,6 +190,12 @@ block's `type` and `id` come first, then its other keys in their order, nested
 blocks too (inline nodes are left as they are), and the envelope's `title`,
 `meta` and `blocks` come first. Only key order changes, never a value. With
 `--check` it names each file whose keys are not in that order.
+
+`--lines` writes each top-level block as one line of compact JSON inside the
+`blocks` array, and each other envelope key, such as `title` and `meta`, as
+one line, so a git diff shows one changed line per edited block. The JSON
+parses to the same value. `--check --lines` and `--write --lines` check or
+write that layout, and `--canonical` still orders the keys first.
 
 | Exit | When |
 |---|---|
