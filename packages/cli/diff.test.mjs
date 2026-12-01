@@ -182,11 +182,11 @@ test('an empty side says the input is empty, with no line or column', async () =
   assert.doesNotMatch(r.stderr, /bad JSON|line \d/);
 });
 
-test('a folder side says in plain words it is a folder, as validate does', async () => {
+test('a folder side with a file side is a usage error that names the folder', async () => {
   const folder = fs.mkdtempSync(path.join(tmp, 'side-'));
   const r = await call(['diff', write(before), folder]);
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /: is a folder, not a file$/m);
+  assert.match(r.stderr, new RegExp(`not a folder and a file: .*${path.basename(folder)} is a folder$`, 'm'));
   assert.doesNotMatch(r.stderr, /EISDIR/);
 });
 
