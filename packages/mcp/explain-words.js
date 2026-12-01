@@ -137,7 +137,37 @@ function headingAbove(path, doc, seen) {
   return under;
 }
 
+/** The block a missing /type belongs to, when the path sits where blocks go (not an inline node), else undefined. */
+function blockAt(path, doc) {
+  const keys = path.split('/').slice(1, -1).map(unescape);
+  const holders = [];
+  let node = doc;
+  for (const key of keys) {
+    holders.push(node);
+    node = (isMap(node) || Array.isArray(node)) && Object.hasOwn(node, key) ? node[key] : undefined;
+  }
+  const last = keys.length - 1;
+  return last >= 0 && isIndex(keys[last]) && holdsBlocks(keys, holders, last, Array.isArray(doc)) ? node : undefined;
+}
+
+// Each block type's own fields, and the fields every type has (id, role…), which say nothing about which it is.
+const TYPE_FIELDS = blockSchema.properties.type.enum.filter((name) => blockSchema.definitions.blocks[name]).map((name) => [name, new Set(Object.keys(blockSchema.definitions.blocks[name].properties ?? {}))]);
+const SHARED = [...TYPE_FIELDS[0][1]].filter((key) => TYPE_FIELDS.every(([, fields]) => fields.has(key)));
+
+/** The one block type whose fields hold every key of `block` with the fewest extra fields; undefined on none or a tie. */
+function guessType(block) {
+  if (!isMap(block)) return undefined;
+  const keys = Object.keys(block).filter((key) => key !== 'type' && !SHARED.includes(key));
+  if (!keys.length) return undefined;
+  const fits = TYPE_FIELDS.filter(([, fields]) => keys.every((key) => fields.has(key))).sort((a, b) => a[1].size - b[1].size);
+  return fits.length === 1 || (fits.length > 1 && fits[0][1].size < fits[1][1].size) ? fits[0][0] : undefined;
+}
+
 function hint(code, path, doc) {
+  if (code === 'missing_required_field' && path.endsWith('/type')) {
+    const guess = guessType(blockAt(path, doc));
+    return guess === undefined ? '' : `Did you mean type "${guess}"? `;
+  }
   if (code !== 'unknown_block_type' || !path.endsWith('/type')) return '';
   const near = nearestType(valueAt(path, doc));
   return near === undefined ? '' : `Did you mean ${near}? `;
