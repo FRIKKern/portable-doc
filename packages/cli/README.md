@@ -255,16 +255,21 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   and dark follow the system.
 - Save the file and the page reloads by itself, also when the editor saves by
   renaming a new file over the old one.
+- Render, Markdown and Text at the top of the page switch between the render
+  and the doc as `render --format markdown` and `--format text` write it
+  (`/?view=markdown`, `/?view=text`), so you see what email and prompts get.
+  A reload keeps the view.
 - A doc with bad JSON or validation errors shows its problems, in the words
   `explain` uses, above the last version that rendered.
 - The server listens on 127.0.0.1 only, on port 4317, or on any free port
   when that one is taken. `--port 0` always picks a free one. It answers GET
-  and HEAD for `/`, `/paper-surface.css` and `/events` (the reload stream, GET
-  only), with `127.0.0.1` or `localhost` as the host. Anything else is a 404.
+  and HEAD for `/` (also with `?view=markdown` or `?view=text`),
+  `/paper-surface.css` and `/events` (the reload stream, GET only), with `127.0.0.1` or `localhost` as the host. Anything else is a 404.
   No other site may frame the page.
 - Give a folder (`portable-doc preview docs/`) and `/` lists every `.json`
   file directly in it, each with `ok` or its error count, linked to
-  `/doc/<name>` (the name URL-encoded), which previews it as above. A doc
+  `/doc/<name>` (the name URL-encoded), which previews it as above, views
+  included. A doc
   added to or deleted from the folder updates the list. Only those docs are
   served: no other file, and nothing outside the folder. Symlinks are skipped.
   A change to any doc reloads every open page.
