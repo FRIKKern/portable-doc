@@ -1,6 +1,8 @@
 # Copy into .github/workflows/ of a repo whose docs are portable-doc JSON under docs/.
 # A pull request that touches docs/ fails when a doc is broken (validate), has an authoring
 # problem (lint), links to a file that is not there (links) or is not laid out (format).
+# The repo lists @portable-doc/cli in devDependencies; npm ci installs it, and npx --no runs
+# that copy and never downloads a package from the registry.
 name: docs
 
 on:
@@ -19,7 +21,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install the CLI
+        run: npm ci
       - name: Check the docs
-        run: npx portable-doc check docs/ --github
+        run: npx --no portable-doc check docs/ --github
       - name: Check the layout
-        run: npx portable-doc format --check docs/
+        run: npx --no portable-doc format --check docs/
