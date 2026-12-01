@@ -353,3 +353,21 @@ export function statusText(status) {
 }
 
 export const roleLabel = (role) => ROLE_LABEL[role] ?? role;
+
+/**
+ * A wikilink at the start of `s`, [[Target]] or [[Target|words]]: the target holds no '|', and
+ * neither part a bracket or a line break; each is trimmed, and no words are the target's. null
+ * when `s` does not start with one. Import reads wikilinks so (from-markdown-inline.js).
+ */
+export function wikiParts(s) {
+  const m = /^\[\[([^[\]|\r\n]+)(?:\|([^[\]\r\n]*))?\]\]/.exec(s);
+  const target = m ? m[1].trim() : '';
+  return target === '' ? null : { length: m[0].length, target, words: (m[2] ?? '').trim() || target };
+}
+
+/** A wikilink as Markdown, [[target]] or [[target|words]]; null when that would not read back as the same target and words. */
+export function wikiMarkdown(target, words) {
+  const md = `[[${target}${words === target ? '' : `|${words}`}]]`;
+  const back = wikiParts(md);
+  return back && back.length === md.length && back.target === target && back.words === words ? md : null;
+}

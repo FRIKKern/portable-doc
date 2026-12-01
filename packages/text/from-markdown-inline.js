@@ -7,7 +7,7 @@
 import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { pairTags } from './inline-html.js';
-import { asList, isMap, safeUrl, str } from './util.js';
+import { asList, isMap, safeUrl, str, wikiParts } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
 // (packages/validate/index.js:31): one Markdown level is one format level. A list in a list
@@ -27,6 +27,21 @@ export const parser = new MarkdownIt('default', { html: true, linkify: true, typ
 // Every link is parsed, and its URL kept as written; util.js safeUrl decides which become links.
 parser.validateLink = () => true;
 parser.normalizeLink = (url) => url;
+
+// [[…]] read as one wikilink token before the link rule sees its brackets. Code spans and
+// escapes are read first, so `[[x]]` and \[[x]] stay text.
+parser.inline.ruler.before('link', 'wikilink', (state, silent) => {
+  if (state.src.charCodeAt(state.pos) !== 0x5b || state.src.charCodeAt(state.pos + 1) !== 0x5b) return false;
+  const wiki = wikiParts(state.src.slice(state.pos, state.pos + 2048));
+  if (!wiki) return false;
+  if (!silent) {
+    const tok = state.push('wikilink', '', 0);
+    tok.content = wiki.words; // its plain text, as flattenText reads it
+    tok.meta = { target: wiki.target };
+  }
+  state.pos += wiki.length;
+  return true;
+});
 
 // What markdown-it re-scans, counted as it parses (env.work): each tokenize call adds the
 // lines it took and their characters, so a line nested d deep counts d + 1 times, in
@@ -400,7 +415,7 @@ function link(href, children) {
 // MAX_VALUE_DEPTH; past that it is its plain text, and every word is kept. `level` is the level of
 // the list the node goes into.
 function inlineNode(node, level, past) {
-  if ((node.children.length || node.type === 'link' || node.type === 'image') && level + 3 > MAX_VALUE_DEPTH) {
+  if ((node.children.length || node.type === 'link' || node.type === 'image' || node.type === 'wikilink') && level + 3 > MAX_VALUE_DEPTH) {
     if (past) past.past = true;
     return [text(flattenText([node]))];
   }
@@ -423,6 +438,8 @@ function inlineNode(node, level, past) {
     case 'softbreak': return [text(' ')];
     case 'hardbreak': return [text('\n')];
     case 'link': return link(attr(node, 'href'), inner());
+    // [[Target|words]]: the target as written, its words as its one text child.
+    case 'wikilink': return [{ type: 'wikilink', target: node.tok.meta.target, children: [text(str(node.tok.content))] }];
     case 'image': {
       // An image is a link to it, labelled by its alt text (Barkpark's chat rule), or by its
       // address when that is safe. An unsafe address never shows, not even as text.

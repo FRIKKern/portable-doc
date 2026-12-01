@@ -223,6 +223,17 @@ notes in the order defined: `Text[^a].\n\n[^a]: The source.` is a paragraph
 and `{ type: 'footnote', notes: [{ text: 'The source.' }] }`. The `[^name]`
 markers stay in the text as typed.
 
+Wikilinks, as Obsidian and Barkdown notes write them, import as `wikilink`
+nodes, the target as typed and the words as its one text child:
+`[[Setup|the setup]]` is `{ type: 'wikilink', target: 'Setup', children:
+[{ type: 'text', value: 'the setup' }] }`, and `[[Setup]]` and
+`[[Setup#Install]]` take their target as their words. `toMarkdown` writes one
+back as `[[Setup|the setup]]`, or `[[Setup]]` when its words are its target,
+in readable and round-trip Markdown alike; plain text and excerpts write its
+words. In code, escaped (`\[[x]]`), empty, or with a bracket or line break in
+it, it stays text, and a wikilink whose target or words could not read back
+from `[[…]]` is written as its words.
+
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;
 `limits` is merged over `IMPORT_WORK`, so each limit left out keeps its
