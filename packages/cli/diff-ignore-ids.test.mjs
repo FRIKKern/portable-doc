@@ -26,7 +26,7 @@ const doc = (ids, second = 'The quick brown fox jumps.') => ({
   blocks: [
     { id: ids[0], type: 'paragraph', text: 'Stays put.' },
     { id: ids[1], type: 'paragraph', text: second },
-    { id: ids[2], type: 'callout', children: [{ id: ids[3], type: 'paragraph', text: 'Inside.' }] },
+    { id: ids[2], type: 'callout', slots: { body: [{ id: ids[3], type: 'paragraph', text: 'Inside.' }] } },
   ],
 });
 const old = doc(['a1', 'a2', 'a3', 'a4']);
@@ -42,6 +42,14 @@ test('diff of docs equal but for every id exits 1 without --ignore-ids and 0 wit
   const json = await call(['diff', a, b, '--ignore-ids', '--json']);
   assert.equal(json.status, 0);
   assert.equal(JSON.parse(json.stdout).equal, true);
+});
+
+test('diff --ignore-ids leaves out the id of a block in a callout slots.body', async () => {
+  const callout = (id) => [{ id: 'c', type: 'callout', slots: { body: [{ id, type: 'paragraph', text: 'Inside.' }] } }];
+  const [a, b] = [write({ blocks: callout('x1') }), write({ blocks: callout('y1') })];
+  assert.equal((await call(['diff', a, b])).status, 1);
+  const r = await call(['diff', a, b, '--ignore-ids']);
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
 });
 
 test('diff --ignore-ids shows one changed paragraph as exactly one ~ line', async () => {
