@@ -21,6 +21,22 @@ export function asDoc(value) {
   return { blocks, rest };
 }
 
+/** Keys whose arrays hold nested blocks. */
+const NESTED = ['blocks', 'children', 'items'];
+
+/** A block, or an array of them, with every block's `id` left out, nested blocks too; other values as they are. */
+function stripIds(v) {
+  if (Array.isArray(v)) return v.map(stripIds);
+  if (!isMap(v)) return v;
+  const rest = { ...v };
+  delete rest.id;
+  for (const k of NESTED) if (Array.isArray(rest[k])) rest[k] = rest[k].map(stripIds);
+  return rest;
+}
+
+/** The doc with its blocks' ids left out (diff --ignore-ids), so blocks match and compare by content alone. */
+export const withoutIds = (doc) => ({ blocks: doc.blocks.map(stripIds), rest: doc.rest });
+
 // ---- words ----
 
 const tokens = (s) => s.match(/\s+|[^\s]+/g) ?? [];

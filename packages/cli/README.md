@@ -240,6 +240,13 @@ levels of arrays and objects, counted as `validate` counts them, or JSON that
 is not a doc. Docs that differ only in
 key order or layout are the same.
 
+`--ignore-ids` leaves every block's `id` out on both sides before the
+compare, nested blocks too, so a doc whose ids were regenerated (re-imported
+from Markdown, upgraded, saved by an editor) shows only its content changes.
+Blocks then match by content (rule 2 below) and print by position,
+`paragraph at [2]`. It goes with the plain listing, `--json` and
+`--markdown`, not with `--stat` or `--git` (exit 2).
+
 How blocks are matched, so that a move never shows as a remove plus an add:
 
 1. By `id`: a non-empty string id pairs the first block with it on each side.
