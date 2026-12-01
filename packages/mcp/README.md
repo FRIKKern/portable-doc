@@ -103,6 +103,7 @@ A client that lists prompts shows four, each one user message. The first two wal
 | `fix_doc` | `doc` | the repair steps, with the doc's JSON text |
 | `review_doc` | `doc` | the review steps, with the doc's JSON text |
 | `summarize_doc` | `doc`, `length` (optional words, default 100) | `stats`, `outline`, then `section` per top-level heading, a summary of about that length and a one-line excerpt |
+| `edit_section` | `doc`, `section` (a heading id or anchor such as `#install`), `request` | `section` to read only that part, `apply_ops` by id (`set-text`, `add-item`) with `diff: true` shown to the person, `validate`, `render` markdown of that section |
 
 A missing or blank argument, or an unknown prompt, is `InvalidParams` naming it. The prompts name only tools in this server; `prompts.test.mjs` checks each against `TOOLS`.
 

@@ -49,6 +49,15 @@ const SUMMARY_STEPS = (words) => [
   'Give a one-line excerpt of the doc for a preview.',
 ];
 
+// The edit path for one part of a long doc: read that section only, edit it by id with a diff, check, show it.
+const EDIT_STEPS = (section) => [
+  `Call \`section\` with the doc and id ${JSON.stringify(section)} (a heading id or an anchor such as #install) to read only that part; it gives the section's blocks with their ids.`,
+  'Plan the edits the request asks for, block by block, within that section.',
+  'Call `apply_ops` with ops that name blocks by id and diff: true: { op: "set-text", id, text } to reword a heading, paragraph or quote, { op: "add-item", id, text } to add a list item. Show the person the changes it gives. A refused op changes nothing; read its error and try again.',
+  'Call `validate` on the doc until it gives { ok: true }.',
+  'Call `render` with the doc (format markdown) and show the person that section of it.',
+];
+
 const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
@@ -93,6 +102,16 @@ export const PROMPTS = [
       { name: 'length', description: 'About how many words the summary has (default 100)', required: false },
     ],
     text: ({ doc, length }) => `Summarize this PortableDoc:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(SUMMARY_STEPS(/^\s*[1-9]\d{0,4}\s*$/.test(length ?? '') ? Number(length) : 100))}`,
+  },
+  {
+    name: 'edit_section',
+    description: 'Edit one section of a PortableDoc by its heading id or anchor: section, apply_ops with diff, validate, render.',
+    arguments: [
+      { name: 'doc', description: "The doc's JSON text", required: true },
+      { name: 'section', description: 'The heading id or anchor of the section, such as #install', required: true },
+      { name: 'request', description: 'What to change in that section', required: true },
+    ],
+    text: ({ doc, section, request }) => `Edit the section ${JSON.stringify(section)} of this PortableDoc. The request:\n\n${request}\n\nThe doc:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(EDIT_STEPS(section))}`,
   },
 ];
 
