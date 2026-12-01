@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
+import { readPairs } from '../relink-map.js';
 import { UsageError, jsonText, load, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { addresses } from './links.js';
@@ -12,6 +13,7 @@ export const order = 8.6;
 export const synopsis = '<old> <new> [file...] [--write]';
 export const summary = 'rewrite one address to another across docs, for a moved page or image';
 export const usage = `Usage: portable-doc relink <old> <new> [file...] [--write] [--prefix] [--json]
+       portable-doc relink --map <file> [file...] [--write] [--prefix] [--json]
 
 Finds each address equal to <old>, or <old>#fragment (the fragment is kept), in the places
 links reads: link marks and link nodes, and the href, src, poster and url of blocks, nested
@@ -20,13 +22,16 @@ A folder stands for every .json file under it.
   --write   rewrite each file that has one, laid out as format lays it out, and name it
   --prefix  move every address under <old> to <new>, keeping the rest (path, query, #fragment);
             each prefix ends with / or is a whole scheme and host, such as https://docs.example
+  --map <file>  move many addresses in one run: one old and new pair per line, separated by
+            spaces or a tab (blank and # lines skipped); each address takes the first pair that
+            matches, and a pair that moved nothing is named on stderr
   --json    print a JSON list of { file, path, from, to } for each place, with --write of
             { file, relinked } for each file rewritten, then { errors: [{ file, message }] }
             when a file could not be read or was left as it is
 Exit: 0 nothing to relink (with --write: rewritten), 1 without --write: some address to relink,
 2 usage error, unreadable file, bad JSON, or a file that cannot be written.`;
 
-const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json' };
+const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -52,10 +57,24 @@ export function moved(href, from, to, prefix = false) {
 
 export async function run(args, io) {
   const { files: words, opts } = parseArgs(flags, args);
-  if (words.length < 2) throw new UsageError('give the old address and the new one');
-  const [from, to, ...files] = words;
-  if (from === '' || to === '') throw new UsageError('an address cannot be empty');
-  if (opts.prefix && !(isPrefix(from) && isPrefix(to))) throw new UsageError('with --prefix, each prefix ends with / or is a whole scheme and host, such as https://docs.example');
+  const PREFIX_RULE = 'with --prefix, each prefix ends with / or is a whole scheme and host, such as https://docs.example';
+  const check = (from, to) => (from === '' || to === '' ? 'an address cannot be empty' : opts.prefix && !(isPrefix(from) && isPrefix(to)) ? PREFIX_RULE : undefined);
+  if (!opts.map && words.length < 2) throw new UsageError('give the old address and the new one, or --map <file>');
+  const pairs = opts.map ? readPairs(opts.map, check) : [{ from: words[0], to: words[1] }];
+  const files = opts.map ? words : words.slice(2);
+  const wrong = opts.map ? undefined : check(words[0], words[1]);
+  if (wrong) throw new UsageError(wrong);
+  const hits = pairs.map(() => 0);
+  const move = (href) => {
+    for (const [i, p] of pairs.entries()) {
+      const to = moved(href, p.from, p.to, opts.prefix);
+      if (to !== null) {
+        hits[i]++;
+        return to;
+      }
+    }
+    return null;
+  };
   if (opts.write && (!files.length || files.includes('-'))) throw new UsageError('--write rewrites files, so it needs files, not stdin');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
@@ -77,7 +96,7 @@ export async function run(args, io) {
     }
     const doc = input.doc;
     const places = addresses(Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [])
-      .map((a) => ({ ...a, to: moved(a.href, from, to, opts.prefix) }))
+      .map((a) => ({ ...a, to: move(a.href) }))
       .filter((a) => a.to !== null);
     if (!places.length) continue;
     found += places.length;
@@ -105,10 +124,11 @@ export async function run(args, io) {
       fail(input.name, `cannot write: ${writeWords(error)}`);
     }
   }
+  if (opts.map) for (const [i, p] of pairs.entries()) if (!hits[i]) io.stderr(`${shown(opts.map)}:${p.line}: nothing links ${opts.prefix ? 'under' : 'to'} ${shown(p.from)}\n`);
   if (opts.json) {
     if (errors.length) rows.push({ errors });
     io.stdout(jsonText(rows));
-  } else if (!found && code === 0) io.stdout(`no address ${opts.prefix ? 'starts with' : 'is'} ${shown(from)}\n`);
+  } else if (!found && code === 0) io.stdout(opts.map ? `no address matches a pair in ${shown(opts.map)}\n` : `no address ${opts.prefix ? 'starts with' : 'is'} ${shown(pairs[0].from)}\n`);
   return code || (found && !opts.write ? 1 : 0);
 }
 
@@ -152,4 +172,24 @@ Each prefix ends with \`/\` or is a whole scheme and host, such as
 scripts, and with \`--write\` the files it rewrote as \`{ file, relinked }\`.
 A file it could not read, or left as it is, adds one last entry
 \`{ errors: [{ file, message }] }\`. It works with \`--prefix\`; the exit
-codes are the same.`;
+codes are the same.
+
+When many pages move at once, \`--map <file>\` reads one old and new pair
+per line, separated by spaces or a tab (blank lines and \`#\` lines are
+skipped), and moves them all in one pass over each doc:
+
+\`\`\`console
+$ cat moves.txt
+# old            new
+./tides.json     ./harbour/tides.json
+./old-faq.json   ./help/faq.json
+$ npx portable-doc relink --map moves.txt content/ --write
+content/notes.json: relinked 2
+moves.txt:3: nothing links to ./old-faq.json
+\`\`\`
+
+Each address takes the first pair that matches, so an address a pair moved
+is not moved again by a later one. With \`--prefix\` every pair is a prefix
+pair. A pair that moved nothing is named on stderr; a line with one word or
+three is a usage error naming its line. The output, \`--json\` rows and exit
+codes are the same as for one pair.`;

@@ -977,6 +977,26 @@ A file it could not read, or left as it is, adds one last entry
 `{ errors: [{ file, message }] }`. It works with `--prefix`; the exit
 codes are the same.
 
+When many pages move at once, `--map <file>` reads one old and new pair
+per line, separated by spaces or a tab (blank lines and `#` lines are
+skipped), and moves them all in one pass over each doc:
+
+```console
+$ cat moves.txt
+# old            new
+./tides.json     ./harbour/tides.json
+./old-faq.json   ./help/faq.json
+$ npx portable-doc relink --map moves.txt content/ --write
+content/notes.json: relinked 2
+moves.txt:3: nothing links to ./old-faq.json
+```
+
+Each address takes the first pair that matches, so an address a pair moved
+is not moved again by a later one. With `--prefix` every pair is a prefix
+pair. A pair that moved nothing is named on stderr; a line with one word or
+three is a usage error naming its line. The output, `--json` rows and exit
+codes are the same as for one pair.
+
 ## Replace
 
 ```console
