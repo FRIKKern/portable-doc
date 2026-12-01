@@ -1,0 +1,9 @@
+{
+  "title": "Release notes",
+  "blocks": [
+    { "type": "heading", "level": 2, "text": "Options" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Each option has a default." }] },
+    { "type": "divider" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Read the guide first." }] }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "title": "Getting started",
+  "meta": { "date": "2026-12-01", "description": "Install the tool and write a first doc." },
+  "blocks": [
+    { "type": "heading", "level": 2, "text": "Install" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Add the package to your project." }] },
+    { "type": "heading", "level": 2, "text": "Write a first doc" },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "value": "Start with a " },
+        { "type": "strong", "children": [{ "type": "text", "value": "title" }] },
+        { "type": "text", "value": " and one paragraph." }
+      ]
+    },
+    { "type": "code", "lang": "sh", "value": "npm install @portable-doc/text" }
+  ]
+}

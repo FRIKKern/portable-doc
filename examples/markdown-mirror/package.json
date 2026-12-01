@@ -1,0 +1,12 @@
+{
+  "name": "portable-doc-markdown-mirror-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@portable-doc/text": "0.0.0"
+  },
+  "scripts": {
+    "out": "node src/mirror.mjs out",
+    "in": "node src/mirror.mjs in"
+  }
+}
