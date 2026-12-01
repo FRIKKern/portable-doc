@@ -14,6 +14,7 @@ import { isExampleHash, shareHashOf } from './share.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
+import { statsLine } from './stats-line.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
@@ -37,10 +38,11 @@ function viewOf(text, previous) {
   // Past MAX_ERRORS validate only counts the rest; the page counts them too.
   const more = result.ok ? 0 : (result.more ?? 0);
   const outline = headingsOf(parsed.value);
+  const stats = statsLine(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, stats, parseError: null, renderError: null, stale: false };
   } catch (error) {
-    return { ...previous, checks, more, outline, parseError: null, renderError: plainWords(error), stale: true };
+    return { ...previous, checks, more, outline, stats, parseError: null, renderError: plainWords(error), stale: true };
   }
 }
 
@@ -97,6 +99,14 @@ function Checks({ view, onJump, onJumpTo }) {
   );
 }
 
+// How big the doc is, as `portable-doc stats` counts it. Only a doc that parses is counted, so
+// while the JSON is broken the line keeps the last good numbers, tagged as such.
+function StatsLine({ view }) {
+  if (!view.stats) return null;
+  const stale = view.parseError ? <> <span className="pg-stale">last good JSON</span></> : null;
+  return <p className="pg-hint pg-stats" data-state="stats">{view.stats}{stale}</p>;
+}
+
 // The doc's headings, indented by level; one click selects a heading's block in the JSON.
 // Follows the last good parse, so it stays put while the JSON is broken.
 function Outline({ headings, onJump }) {
@@ -116,7 +126,7 @@ function Outline({ headings, onJump }) {
 
 function App({ examples, initial }) {
   const { text, settled, status, undo, take, say: setStatus } = useEditorDoc(initial);
-  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }));
+  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [], stats: '' }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
@@ -354,6 +364,7 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
             <Checks view={view} onJump={jump} onJumpTo={jumpTo} />
+            <StatsLine view={view} />
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
