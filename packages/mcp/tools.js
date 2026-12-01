@@ -9,6 +9,7 @@ import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
+import { links } from '../cli/commands/links.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -100,6 +101,19 @@ export const TOOLS = [
       type: 'object',
       properties: { a: { ...DOC, description: 'The doc before: an object with a blocks array, or a blocks array' }, b: { ...DOC, description: 'The doc after, the same shape' } },
       required: ['a', 'b'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'links',
+    annotations: LOCAL,
+    description:
+      'Every link a PortableDoc holds, nested blocks too, as portable-doc links --json lists them: inline links (link marks and link nodes) and the href, src, poster and url of blocks such as image, video and a card action. ' +
+      "Gives { links: [{ href, text, path }] }: the address, its words (the link text, or an image's alt, an action's label) and the JSON pointer of the block that holds it, such as /blocks/2/slots/body/0. A doc without links gives { links: [] }. Check the addresses before publishing, then fix a dead or unsafe one with apply_ops.",
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
+      required: ['doc'],
       additionalProperties: false,
     },
   },
@@ -230,6 +244,10 @@ export function handlers(config) {
       checkDoc(args.b, size, 'b');
       const { equal, summary, changes } = diffDocs(asDoc(args.a), asDoc(args.b));
       return result({ same: equal, summary, changes }, false, 'diff');
+    },
+    links(args, size) {
+      checkDoc(args.doc, size);
+      return result({ links: links(asDoc(args.doc).blocks) }, false, 'links');
     },
     blocks(args) {
       if (Object.hasOwn(args, 'type') && typeof args.type !== 'string') throw bad('type must be a string');
