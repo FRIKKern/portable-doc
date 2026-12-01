@@ -431,7 +431,8 @@ function table(node, past, level) {
       .filter((c) => c.type === section)
       .flatMap((s) => s.children.filter((r) => r.type === 'tr'))
       .map((r) => r.children.filter((c) => c.type === 'th' || c.type === 'td').map((c) => inline(c.children, cell, past)));
-  const head = rows('thead', level + 2)[0];
+  // A header row of only blank cells is the one toMarkdown writes for a table with no head: no head.
+  const [head] = rows('thead', level + 2).filter((r) => r.some((c) => !blank(c)));
   return head ? { type: 'table', head, rows: rows('tbody', level + 3) } : { type: 'table', rows: rows('tbody', level + 3) };
 }
 
