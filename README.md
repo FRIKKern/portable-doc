@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 66 changes · portable-doc new writes a starter doc that passes validate ([#294](https://github.com/FRIKKern/portable-doc/pull/294))
+- **Today** · 67 changes · docs(news): the day 2026-11-30 ([#297](https://github.com/FRIKKern/portable-doc/pull/297))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
