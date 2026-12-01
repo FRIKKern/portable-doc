@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { csvField as cell } from './csv.js';
 import { main } from './index.js';
-import { cell } from './links-csv.js';
 
 async function call(args, input) {
   const r = { stdout: '', stderr: '' };
