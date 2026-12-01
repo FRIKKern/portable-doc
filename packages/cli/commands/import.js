@@ -5,14 +5,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
+import { idLine, withIds } from '../import-ids.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json]
-       portable-doc import <folder> -o <folder> [--json]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids]
+       portable-doc import <folder> -o <folder> [--json] [--ids]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
@@ -20,6 +21,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --json                print { ok, file, doc, notices } (with -o, { ok, file, output, notices }), or { ok, file, error }
                         where error is { kind, message } and kind is "read" or "write"
+  --ids                 give every block an id as ids does, listing each on stderr (with --json, an id_added notice)
 Each notice (text cut by the work budget or a line limit, the cut runs past the cap counted as one,
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
@@ -29,17 +31,18 @@ to a .json doc at the same relative path under the -o folder, which is created i
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 Exit: 0 imported, 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids' };
 
-/** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc. */
-export function convert(text) {
+/** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
+export function convert(text, ids = false) {
   const { blocks, notices, front } = readMarkdown(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
-  return { doc: { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks }, notices };
+  const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
+  return ids ? withIds(doc, notices) : { doc, notices };
 }
 
-export const noticeLine = (name, n) => `${name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
+export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : `${name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
 
 /** Write `doc` to `file`, making its folder when `mkdir`; a failure as { kind: 'write', message }. */
 function write(file, doc, mkdir) {
@@ -68,7 +71,7 @@ async function runFolder(folder, outFolder, opts, io) {
     let entry;
     if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
     else {
-      const { doc, notices } = convert(input.text);
+      const { doc, notices } = convert(input.text, opts.ids);
       const error = write(target(note), doc, true);
       entry = error ? { ok: false, file: input.name, output, error } : { ok: true, file: input.name, output, notices };
     }
@@ -99,7 +102,7 @@ export async function run(args, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const { doc, notices } = convert(input.text);
+  const { doc, notices } = convert(input.text, opts.ids);
   if (output !== undefined) {
     const error = write(output, doc, false);
     if (error) return fail(shown(output), error, { output: shown(output) });
@@ -150,4 +153,10 @@ becomes \`docs/a/b.json\`), front matter included. \`-o\` is then required; its
 folder is made when missing and cannot be inside the input. Each file gets one
 line, \`file -> doc\`, and its notices on stderr start with its own name.
 \`--json\` prints \`{ ok, files: [...] }\`, one entry per note as above. A folder
-with no Markdown file is a usage error, exit 2.`;
+with no Markdown file is a usage error, exit 2.
+
+\`--ids\` gives every block of the new doc an id, nested ones too, as
+[\`ids\`](#ids) does (a heading a slug of its text, \`setup\`, \`setup-2\`; any
+other block its type and a number, \`paragraph-1\`), and lists each on stderr
+as \`file: path: id setup\`; with \`--json\` each is an \`id_added\` notice,
+\`{ code, path, id }\`. It works with \`-o\` and a folder too.`;
