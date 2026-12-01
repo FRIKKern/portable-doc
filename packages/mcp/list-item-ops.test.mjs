@@ -51,9 +51,9 @@ test('add-item and check-item are refused as set-text refuses', async () => {
   await refusal({ op: 'add-item', id: 'nope', text: 'x' }, { code: 'block_not_found', target: 'nope', op: 'add-item' });
   await refusal({ op: 'check-item', id: 'l', item: 0, checked: true }, { code: 'type_mismatch', target: 'l', op: 'check-item' });
   const past = { op: 'check-item', id: 't', item: 3, checked: true };
-  await refusal(past, { code: 'invalid_op', op: past });
+  await refusal(past, { code: 'invalid_op', op: past, reason: 'item 3 is past the 3 items of list t; item counts from 0, so 0 to 2' });
   const notString = { op: 'add-item', id: 'l', text: 3 };
-  await refusal(notString, { code: 'invalid_op', op: notString });
+  await refusal(notString, { code: 'invalid_op', op: notString, reason: 'text must be a string' });
 });
 
 test('the tool descriptions name the ops and what explain and find give', () => {
