@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 282 changes · MCP concat keeps a #link on its own doc's heading when an earlier doc's heading takes the plain anchor ([#616](https://github.com/FRIKKern/portable-doc/pull/616))
+- **Today** · 285 changes · MCP lint names all eight rules it reports, and takes ignore and max_words as portable-doc lint does ([#618](https://github.com/FRIKKern/portable-doc/pull/618))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
