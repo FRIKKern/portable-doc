@@ -37,14 +37,15 @@ test('move-item puts the item at index to, the others kept in order', async () =
 });
 
 test('remove-item and move-item are refused as add-item is', async () => {
-  for (const op of [
-    { op: 'remove-item', id: 'l', item: 5 },
-    { op: 'remove-item', id: 'l', item: -1 },
-    { op: 'move-item', id: 'l', item: 0, to: 3 },
-    { op: 'move-item', id: 'l', item: 3, to: 0 },
-    { op: 'move-item', id: 'l', item: 0 },
+  const past = (field, n) => `${field} ${n} is past the 3 items of list l; ${field} counts from 0, so 0 to 2`;
+  for (const [op, reason] of [
+    [{ op: 'remove-item', id: 'l', item: 5 }, past('item', 5)],
+    [{ op: 'remove-item', id: 'l', item: -1 }, 'item must be a whole number from 0 to 2'],
+    [{ op: 'move-item', id: 'l', item: 0, to: 3 }, past('to', 3)],
+    [{ op: 'move-item', id: 'l', item: 3, to: 0 }, past('item', 3)],
+    [{ op: 'move-item', id: 'l', item: 0 }, 'move-item takes id, item and to; missing to'],
   ]) {
-    await refusal(op, { code: 'invalid_op', op });
+    await refusal(op, { code: 'invalid_op', op, reason });
   }
   await refusal({ op: 'remove-item', id: 'p', item: 0 }, { code: 'type_mismatch', target: 'p', op: 'remove-item' });
   await refusal({ op: 'move-item', id: 'p', item: 0, to: 0 }, { code: 'type_mismatch', target: 'p', op: 'move-item' });
