@@ -402,7 +402,7 @@ function App({ examples, initial }) {
             <Links links={view.links ?? { list: [], more: 0 }} onJump={jump} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} downloadRef={download} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} />
       </div>
     </>
   );

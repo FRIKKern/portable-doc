@@ -1,9 +1,10 @@
 // The playground's output tabs (the live render, then its HTML, Markdown and
-// text, and what changed since the doc was opened) and the box that turns pasted
-// Markdown into a doc.
+// text, what changed since the doc was opened, and every block with its path) and
+// the box that turns pasted Markdown into a doc.
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
 import { downloadOf } from './outputs.js';
+import { treeOf } from './tree.js';
 
 const TABS = [
   ['render', 'Render'],
@@ -11,6 +12,7 @@ const TABS = [
   ['markdown', 'Markdown'],
   ['text', 'Text'],
   ['changes', 'Changes'],
+  ['blocks', 'Blocks'],
 ];
 
 const LABELS = Object.fromEntries(TABS);
@@ -52,14 +54,37 @@ function Changes({ base, view }) {
   );
 }
 
+/** Every block, nested ones too, as `portable-doc tree` lists them; a click selects one in the JSON through `onJump`. */
+function Blocks({ view, onJump }) {
+  const shown = useMemo(() => treeOf(view.doc), [view.doc]);
+  const stale = view.stale ? <p className="pg-round-trip" data-state="stale">These are the blocks in the last good render: the JSON in the editor now does not parse or draw.</p> : null;
+  if (shown.rows.length === 0) return <>{stale}<p className="pg-hint" data-state="no-blocks">No blocks in this doc.</p></>;
+  return (
+    <>
+      {stale}
+      <ul className="pg-outline pg-tree" aria-label="Blocks">
+        {shown.rows.map((row, index) => (
+          <li key={`${index}:${row.path}`} style={{ paddingInlineStart: `${row.depth - 1}em` }}>
+            <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump?.(row.path)}>
+              <strong>{row.type}</strong> <code className="pg-error-path">{row.path}</code>{row.id === null ? null : <> id <code>{row.id}</code></>} <span className="pg-error-text">{row.text}</span>
+            </button>
+          </li>
+        ))}
+        {shown.more > 0 ? <li className="pg-errors-more">{shown.more} more {shown.more === 1 ? 'block' : 'blocks'}, not listed</li> : null}
+      </ul>
+    </>
+  );
+}
+
 /**
  * The live render and the doc's HTML, Markdown and text, one tab each. Arrow keys, Home and
  * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
  * tab's output, named after the view's parsed `doc`; `say` puts a line in the status. Changes
- * lists what changed since `base`, the JSON the doc was opened with (null when it was not).
+ * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
+ * Blocks lists every block, and a click hands its path to `onJump`.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, downloadRef }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, downloadRef }) {
   const [tab, setTab] = useState('render');
   const buttons = useRef({});
   const choose = (id) => {
@@ -80,6 +105,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, downloadR
   const sources = { html: shown.html, markdown: shown.markdown, text: shown.text };
   const download = () => {
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
+    if (tab === 'blocks') return say?.('Nothing to download from the Blocks tab: it lists the blocks and their paths.');
     const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href, view.doc);
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
@@ -139,6 +165,9 @@ export function Outputs({ view, json, base = null, say, onRenderClick, downloadR
       ))}
       <div className="pg-source" role="tabpanel" id="pg-panel-changes" aria-labelledby="pg-tab-changes" hidden={tab !== 'changes'} tabIndex={0}>
         {tab === 'changes' ? <Changes base={base} view={view} /> : null}
+      </div>
+      <div className="pg-source" role="tabpanel" id="pg-panel-blocks" aria-labelledby="pg-tab-blocks" hidden={tab !== 'blocks'} tabIndex={0}>
+        {tab === 'blocks' ? <Blocks view={view} onJump={onJump} /> : null}
       </div>
     </section>
   );

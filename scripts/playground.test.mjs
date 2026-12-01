@@ -287,7 +287,7 @@ test('the "last good render" note sits outside the tablist, which holds only tab
   assert.deepEqual(tablist.replace(/<button[^>]*role="tab"[^>]*>[^<]*<\/button>/g, ''), '', 'nothing in the tablist but tabs');
   assert.ok(html.includes('last good render'), 'the note is still shown');
   const panels = html.match(/<div[^>]*role="tabpanel"[^>]*>/g) ?? [];
-  assert.equal(panels.length, 5, 'Render, HTML, Markdown, Text and Changes panels');
+  assert.equal(panels.length, 6, 'Render, HTML, Markdown, Text, Changes and Blocks panels');
   for (const panel of panels) assert.match(panel, /tabindex="0"/, `every output panel takes keyboard focus: ${panel}`);
   assert.ok(!render({ html: '', markdown: '', text: '', stale: false }).includes('last good render'));
 });
