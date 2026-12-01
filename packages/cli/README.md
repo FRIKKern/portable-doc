@@ -17,8 +17,8 @@ $ npx portable-doc preview my-doc.json
 A file can be a blocks array or `{ "blocks": [...] }`. These commands read
 stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `format`, `explain`, `render`, `import`, `outline`, `toc`, `tree`, `stats`,
-`find`, `words`, `get`, `set`, `links`, `relink`, `replace`, `lint`, `upgrade`,
-`ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
+`find`, `words`, `excerpt`, `get`, `set`, `links`, `relink`, `replace`, `lint`,
+`upgrade`, `ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
 real file.
 
 `portable-doc --help` (or `-h`) lists the commands and `--version` (or `-v`)
