@@ -8,17 +8,18 @@ export const MAX_MATCHES = 100;
 export const SNIPPET = 80;
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+// \s holds every space NFKD turns into U+0020 (no-break, thin, ideographic, …), so they read as one.
 const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
 const SINGLE = /[\u2018\u2019\u201A\u201B\u2032\u02BC]/u;
 const DOUBLE = /[\u201C-\u201F\u2033]/u;
 const DASH = /[\u2010-\u2015\u2212]/u;
 const MARK = /\p{M}/gu;
-// Letters with no accent for NFD to drop, read as the plain letters people type for them.
+// Letters with no accent for NFKD to drop, read as the plain letters people type for them.
 const LETTERS = { æ: 'ae', Æ: 'AE', ø: 'o', Ø: 'O', ß: 'ss', ẞ: 'SS', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'TH', œ: 'oe', Œ: 'OE' };
 
 /**
- * `text` folded for matching: accents dropped (NFD, combining marks removed), letters without one
- * as plain ones (æ as ae, ø as o, ß as ss, ł as l, …), curly quotes and apostrophes straight,
+ * `text` folded for matching: accents dropped and compatibility forms as plain ones (NFKD, combining
+ * marks removed: ﬁ as fi, Ａ as A, ² as 2), letters without one as plain ones (æ as ae, ø as o, ß as ss, ł as l, …), curly quotes and apostrophes straight,
  * dashes as -. `from[i]` and `to[i]` are where the character that gave
  * folded unit i starts and ends in `text`, so a hit in `folded` maps back to the original.
  */
@@ -28,7 +29,7 @@ export function fold(text) {
   const to = [];
   for (let i = 0; i < text.length; ) {
     const ch = String.fromCodePoint(text.codePointAt(i));
-    const out = SINGLE.test(ch) ? "'" : DOUBLE.test(ch) ? '"' : DASH.test(ch) ? '-' : LETTERS[ch] ?? ch.normalize('NFD').replace(MARK, '');
+    const out = SINGLE.test(ch) ? "'" : DOUBLE.test(ch) ? '"' : DASH.test(ch) ? '-' : LETTERS[ch] ?? ch.normalize('NFKD').replace(MARK, '');
     for (let k = 0; k < out.length; k++) {
       from.push(i);
       to.push(i + ch.length);
