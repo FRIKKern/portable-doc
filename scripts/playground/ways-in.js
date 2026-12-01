@@ -91,12 +91,16 @@ const DEBOUNCE_MS = 200;
  * Each settled text after the first is kept as the draft the next opening restores.
  * A way other than typing that swaps the doc for a different one sets `undo` to the text it
  * replaced (one level); the next typed text, the Undo itself too, clears it.
+ * `base` is the text the doc was opened with, by any way but typing (null for a restored draft),
+ * for the Changes tab; `undoBase()` puts back the base the last replace moved on from.
  */
 export function useEditorDoc(initial) {
   const [text, setText] = useState(initial.text);
   const [settled, setSettled] = useState(initial.text);
   const [status, say] = useState(initial.status ?? '');
   const [undo, setUndo] = useState(null);
+  const [base, setBase] = useState(initial.draft ? null : initial.text);
+  const bases = useRef({ now: base, before: null });
   const latest = useRef(text);
   latest.current = text;
   const opened = useRef(false);
@@ -116,6 +120,11 @@ export function useEditorDoc(initial) {
     if (offer) saveReplaced(pageStorage(), offer.undo);
     // Typing ends the offer; the same doc coming in again leaves the one already made.
     if (way === 'typed' || offer) setUndo(offer ? offer.undo : null);
+    if (way !== 'typed') {
+      if (offer) bases.current.before = bases.current.now;
+      bases.current.now = next.text;
+      setBase(next.text);
+    }
     setText(next.text);
     if (now) setSettled(next.text);
     return true;
@@ -125,7 +134,11 @@ export function useEditorDoc(initial) {
     const next = enter(way, input, before);
     return next instanceof Promise ? next.then((n) => apply(way, before, n, now)) : apply(way, before, next, now);
   };
-  return { text, settled, status, undo, take, say };
+  const undoBase = () => {
+    bases.current.now = bases.current.before;
+    setBase(bases.current.before);
+  };
+  return { text, settled, status, undo, take, say, base, undoBase };
 }
 
 const EXAMPLE = '#example=';
@@ -133,8 +146,8 @@ const EXAMPLE = '#example=';
 /**
  * What the page opens on: the example named by `#example=<id>` in `hash` (as a docs-site
  * block page links to), else the doc in a share link, else the draft saved in `storage`,
- * else the first example. { text, exampleId, status, broken }: `broken` when the link
- * could not be opened.
+ * else the first example. { text, exampleId, status, broken, draft }: `broken` when the link
+ * could not be opened, `draft` when the text is the saved draft.
  */
 export async function opening(examples, hash, storage = pageStorage()) {
   const first = examples[0];
@@ -156,6 +169,6 @@ export async function opening(examples, hash, storage = pageStorage()) {
   if (shared.entered) return { text: shared.text, exampleId: '', status: shared.status };
   if (shared.error) return { text: start.text, exampleId: first.id, status: `${shared.error}. Showing ${first.label} instead.`, broken: true };
   const draft = readDraft(storage);
-  if (draft !== null) return { text: draft, exampleId: '', status: 'Restored your draft.' };
+  if (draft !== null) return { text: draft, exampleId: '', status: 'Restored your draft.', draft: true };
   return { text: start.text, exampleId: first.id };
 }

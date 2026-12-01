@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Compare two PortableDoc docs block by block: match the blocks, then name
 // what was added, removed, moved and changed, down to the word or field.
-// Pure: no I/O, no escaping. commands/diff.js prints the result.
+// Pure: no I/O, no escaping, nothing Node-only, so the playground bundles it.
+// commands/diff.js prints the result.
 
 import { toMarkdown } from '@portable-doc/text';
-import { eachBlock } from './commands/outline.js';
+import { eachBlock } from './block-walk.js';
 import { inOrder, matchBlocks } from './diff-match.js';
 import { blockId, blockType, canon, isMap } from './diff-shared.js';
 
