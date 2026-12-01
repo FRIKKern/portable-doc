@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
 import { downloadOf } from './outputs.js';
 import { treeOf } from './tree.js';
+import { emailTextOf } from './wrap.js';
 
 const TABS = [
   ['render', 'Render'],
@@ -101,7 +102,10 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
   const [roundTrip, setRoundTrip] = useState(false);
   // With Round-trip ticked the Markdown tab shows, and Download saves, the round-trip Markdown.
   const lost = roundTrip ? (view.roundTrip?.lost ?? []) : null;
-  const shown = roundTrip ? { ...view, markdown: view.roundTrip?.markdown ?? '' } : view;
+  const [forEmail, setForEmail] = useState(false);
+  // With For email ticked the Text tab shows, and Download saves, the text wrapped at 72 with links as notes.
+  const emailText = useMemo(() => (forEmail && view.doc !== undefined ? emailTextOf(view.doc) : null), [forEmail, view.doc]);
+  const shown = { ...view, ...(roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : {}), ...(emailText === null ? {} : { text: emailText }) };
   const sources = { html: shown.html, markdown: shown.markdown, text: shown.text };
   const download = () => {
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
@@ -145,6 +149,11 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
           {id === 'markdown' ? (
             <label className="pg-round-trip">
               <input type="checkbox" checked={roundTrip} onChange={(event) => setRoundTrip(event.target.checked)} /> Round-trip: Markdown that import reads back as the same blocks
+            </label>
+          ) : null}
+          {id === 'text' ? (
+            <label className="pg-round-trip">
+              <input type="checkbox" checked={forEmail} onChange={(event) => setForEmail(event.target.checked)} /> For email: wrapped at 72 columns, links as numbered notes
             </label>
           ) : null}
           <pre>{source || '(nothing to show)'}</pre>
