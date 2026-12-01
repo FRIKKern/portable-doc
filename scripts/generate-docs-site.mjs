@@ -4,6 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import MarkdownIt from 'markdown-it';
+import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { CODES } from '@portable-doc/validate';
 import { writePlayground } from './playground/page.mjs';
 
@@ -216,6 +217,18 @@ function reportsInOrder() {
 // The playground's menu holds one example per golden, `block-<type>` (playground/examples.mjs).
 export const tryItTarget = (type) => `playground.html#example=block-${encodeURIComponent(type)}`;
 
+// A golden's input as one @portable-doc/text writer gives it; a writer that throws or gives '' says so.
+function textPart(heading, write, input) {
+  let text = '';
+  try {
+    text = write([input]);
+  } catch {
+    text = '';
+  }
+  const shown = typeof text === 'string' && text !== '' ? `<pre class="source"><code>${escapeHtml(text)}</code></pre>` : '<p>Writes nothing for this block.</p>';
+  return `<h2>${heading}</h2>${shown}`;
+}
+
 function blockPage(type, definition, spellings, golden, reports, stamp) {
   const required = new Set(definition.required ?? []);
   const fields = Object.entries(definition.properties ?? {}).filter(([name]) => name !== 'type').sort(([a], [b]) => a.localeCompare(b));
@@ -223,7 +236,7 @@ function blockPage(type, definition, spellings, golden, reports, stamp) {
   const fieldRows = fields.map(([name, node]) => `<tr><td><code>${escapeHtml(name)}</code></td><td>${escapeHtml(describeType(node))}</td><td>${required.has(name) ? 'yes' : 'no'}</td></tr>`).join('');
   const spellingList = spellings.length === 0 ? '' : `<h2>Other spellings</h2><ul>${spellings.map(([name, alias]) => `<li><code>${escapeHtml(name)}</code>${alias['x-set'] && Object.keys(alias['x-set']).length ? ` sets <code>${escapeHtml(JSON.stringify(alias['x-set']))}</code>` : ''}</li>`).join('')}</ul>`;
   const goldenPart = golden
-    ? `<h2>Reader output</h2><p>The Elixir reader's frozen output for the input below, drawn here with the pack's CSS.</p><div class="golden bp-paper-surface bp-paper-article">${golden.expectedHtml}</div><h2>Input</h2><pre class="source"><code>${escapeHtml(JSON.stringify(golden.input, null, 2))}</code></pre><h2>HTML</h2><pre class="source"><code>${escapeHtml(golden.expectedHtml)}</code></pre>`
+    ? `<h2>Reader output</h2><p>The Elixir reader's frozen output for the input below, drawn here with the pack's CSS.</p><div class="golden bp-paper-surface bp-paper-article">${golden.expectedHtml}</div><h2>Input</h2><pre class="source"><code>${escapeHtml(JSON.stringify(golden.input, null, 2))}</code></pre><h2>HTML</h2><pre class="source"><code>${escapeHtml(golden.expectedHtml)}</code></pre>${textPart('Markdown', toMarkdown, golden.input)}${textPart('Plain text', toPlainText, golden.input)}`
     : '<h2>Reader output</h2><p>The pack holds no golden for this type.</p>';
   const resultRows = reports.map((report) => {
     const row = report.rows.find((candidate) => candidate.type === type);
