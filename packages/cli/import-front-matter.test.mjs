@@ -31,7 +31,7 @@ test('a notice past the front matter still names its line in the note', async ()
 });
 
 test('front matter that is not all plain strings imports as before, with a front_matter_kept notice', async () => {
-  const odd = '---\ntitle: My note\ntags: [draft]\n---\nText\n';
+  const odd = '---\ntitle: My note\ntags: [1, 2]\n---\nText\n';
   const json = JSON.parse((await call(['import', '--json'], odd)).stdout);
   assert.equal(json.doc.title, undefined);
   assert.equal(json.doc.blocks[0].type, 'divider');
