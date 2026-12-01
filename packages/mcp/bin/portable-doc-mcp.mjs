@@ -18,6 +18,7 @@ Tools:
   upgrade          move fields under old names to their current names
   find             list the blocks whose text holds some words
   section          read one heading and the blocks under it
+  get              read one block by its JSON pointer, id or heading anchor
   links            list every link with its words and block path
   stats            count a doc's blocks, words, headings, links and reading time
   concat           join docs into one, renaming ids that would repeat

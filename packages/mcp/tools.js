@@ -14,7 +14,10 @@ import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './loc
 import { MAX_HEADING_OFFSET, textOptions } from './render-options.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
+import { anchors } from '../cli/anchors.js';
+import { getBlock } from '../cli/commands/get.js';
 import { fillIds } from '../cli/commands/ids.js';
+import { outline } from '../cli/commands/outline.js';
 import { lint as lintDoc } from '../cli/commands/lint.js';
 import { byAddress, links as listLinks } from '../cli/commands/links.js';
 import { stats } from '../cli/commands/stats.js';
@@ -209,6 +212,20 @@ export const TOOLS = [
       type: 'object',
       properties: { doc: DOC, id: { type: 'string', minLength: 1, description: "A top-level heading's id, or its JSON pointer such as /blocks/3" } },
       required: ['doc', 'id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get',
+    annotations: LOCAL,
+    description:
+      'Read one block of a PortableDoc, nested blocks too, as portable-doc get prints it, so a path find, links or lint gave is read without the whole doc again. ' +
+      'key is a JSON pointer such as /blocks/3/slots/body/1, else a block id, else a heading anchor such as install or #install. Gives { block, path }, path the block\'s JSON pointer. ' +
+      'A key that names no block is InvalidParams, with the closest path or id when one is within two edits.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC, key: { type: 'string', minLength: 1, description: 'A JSON pointer such as /blocks/3/slots/body/1, a block id, or a heading anchor' } },
+      required: ['doc', 'key'],
       additionalProperties: false,
     },
   },
@@ -419,6 +436,17 @@ export function handlers(config) {
       if (got.ok) return result(got.value, false, 'section');
       const named = JSON.stringify(clip(args.id));
       throw bad(got.type === undefined ? `no top-level block ${named}; section takes a top-level heading's id, anchor or /blocks/<n>` : `${named} is a block of type ${JSON.stringify(clip(got.type))}, not a heading; section takes a top-level heading`);
+    },
+    get(args, size) {
+      checkDoc(args.doc, size);
+      if (typeof args.key !== 'string' || args.key === '') throw bad('key must be a JSON pointer such as /blocks/3, a block id or a heading anchor');
+      const blocks = Array.isArray(args.doc) ? args.doc : args.doc.blocks;
+      const found = getBlock(blocks, args.key);
+      if (found.block) return result({ block: found.block, path: found.path }, false, 'get');
+      const heads = args.key.startsWith('/') ? [] : outline(blocks);
+      const at = anchors(heads).indexOf(args.key.replace(/^#/, ''));
+      if (at !== -1) return result({ block: getBlock(blocks, heads[at].path).block, path: heads[at].path }, false, 'get');
+      throw bad(`no block ${args.key.startsWith('/') ? 'at' : 'with id or anchor'} ${JSON.stringify(clip(args.key))}${found.near === undefined ? '' : `; Did you mean ${JSON.stringify(found.near)}?`}`);
     },
     links(args, size) {
       checkDoc(args.doc, size);
