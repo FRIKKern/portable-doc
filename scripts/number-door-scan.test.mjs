@@ -19,8 +19,11 @@
 //     markup, a CSS declaration's value after `name:`, quotes and all (the name a word, -webkit-
 //     and -- names too, or a hole directly before the colon with the value right after it).
 //     Nothing in an HTML comment is a tag or a style. Fixed text is a value whose type is a string literal or a
-//     union of them, or a ternary, ||, ??, template or + chain of fixed texts. A hole between a
-//     tag's attributes (`<i${styleAttr([…])}>`) writes attributes, not a style, and is not one;
+//     union of them, or a ternary, ||, ??, template or + chain of fixed texts. A hole that is a
+//     <style> element's whole text (only space around it) is a stylesheet, not a value, and passes
+//     when it is a string (renderPage's css, the caller's own): a sheet built in React's source is
+//     read where it is built. A hole between a tag's attributes (`<i${styleAttr([…])}>`) writes
+//     attributes, not a style, and is not one;
 //   - a styleAttr call whose list is not written out (a value, or a spread in it), and an item in
 //     the list that is neither a styleOf or styleColor call nor fixed text;
 //   - a styleOf or styleColor call whose property name is not fixed text;
@@ -123,7 +126,8 @@ const DECL = /(?:^|[;{\u0000])\s*(?:-{0,2}[a-z][a-z0-9-]*\s*|\u0000):(?!(?<=\u00
  * a style, names an attribute, or neither; and whether the text ends with a style left open, and
  * where it opens one. The text may start inside a tag (` style="…"`). safeName(i) tells whether hole i,
  * naming an attribute, cannot name style.
- * @returns {{ holes: { at: number, where: 'style' | 'name' | null }[], open: boolean, opens: [number, number][] }}
+ * A hole that is a <style> element's whole text is 'sheet'.
+ * @returns {{ holes: { at: number, where: 'style' | 'sheet' | 'name' | null }[], open: boolean, opens: [number, number][] }}
  */
 function readStyle(pieces, safeName) {
   const holes = [];
@@ -135,18 +139,24 @@ function readStyle(pieces, safeName) {
   let quote = '';
   let styled = false;
   let seen = '';
+  let bare = false; // in a <style> element with nothing but space in it so far
   const markup = pieces.some((p) => p.text?.includes('<'));
-  const endTag = () => (mode = tag === 'style' ? 'element' : 'text');
+  const endTag = () => {
+    mode = tag === 'style' ? 'element' : 'text';
+    bare = true;
+  };
   pieces.forEach((p, i) => {
     if (p.text === undefined) {
       let where = null;
-      if ((mode === 'value' && styled) || mode === 'element') where = 'style';
+      if (mode === 'element') where = bare && /^\s*<\/style/i.test(pieces[i + 1]?.text ?? '') ? 'sheet' : 'style';
+      else if (mode === 'value' && styled) where = 'style';
       else if (mode === 'tag' && /^\s*=/.test(pieces[i + 1]?.text ?? '')) {
         where = 'name';
         name = safeName(i) ? '' : '\u0000';
         gap = false;
       } else if (!markup && DECL.test(seen)) where = 'style';
       holes.push({ at: i, where });
+      bare = false;
       seen += '\u0000';
       return;
     }
@@ -165,6 +175,7 @@ function readStyle(pieces, safeName) {
         j += 3;
       } else if (mode === 'element') {
         if (t.slice(j, j + 7).toLowerCase() === '</style') mode = 'text';
+        else if (!/\s/.test(c)) bare = false;
       } else if (mode === 'value') {
         if (quote ? c === quote : /\s/.test(c)) {
           mode = 'tag';
@@ -329,6 +340,7 @@ function reactRoutes(only) {
         for (const { at: i, where } of read.holes) {
           const hole = pieces[i].hole;
           if (where === 'style' && !fixed(hole)) at(hole, WHY.hole);
+          if (where === 'sheet' && !fixed(hole) && !isString(typeOf(hole))) at(hole, WHY.hole);
           if (where === 'name' && !safeName(typeOf(hole))) at(hole, WHY.name);
         }
         if (read.open) at(node, WHY.open);
@@ -453,6 +465,11 @@ test('the scan finds each route it names, in React by type and in text by syntax
       ['`<i STYLE="width:${numberText(n)}%">`', hole],
       ['`<i style=width:${numberText(n)}%>`', hole],
       ['`<style>.x{width:${numberText(n)}px}</style>`', hole],
+      // A <style> element's whole text, a string, is a stylesheet; anything with it, or a number, is not.
+      ['`<style> ${s} </style>`', null],
+      ['`<style>${s}p{}</style>`', hole],
+      ['`<style>p{}${s}</style>`', hole],
+      ['`<style>${n}</style>`', ['a template span that may hold a number', hole]],
       ['`-webkit-transform:scale(${numberText(n)})`', hole],
       ['`${opener}width:${numberText(n)}%">`', hole],
       ['`<i style="width:${numberText(n)}`', [hole, open]],
