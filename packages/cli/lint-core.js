@@ -5,13 +5,24 @@
 import { toPlainText } from '@portable-doc/text';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
+import { wordCount } from './doc-stats.js';
 import { links } from './link-list.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename'];
+
+/** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
+export const MAX_WORDS = 150;
 
 const ADDRESS = ['href', 'src', 'poster', 'url'];
 const blank = (v) => typeof v !== 'string' || v.trim() === '';
+const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|avif|svg|bmp|tiff?|heic|heif|ico)$/i;
+
+/** Is `alt` a file name or path (IMG_1234.jpg, ./img/hero.png) rather than words about the image. */
+export const isFileName = (alt) => {
+  const a = alt.trim();
+  return IMAGE_FILE.test(a) || (!/\s/.test(a) && (a.includes('/') || /_\d/.test(a)));
+};
 
 /** Is `b` a paragraph with no words and no link: what lint calls an empty paragraph. */
 export const isEmptyParagraph = (b) => b.type === 'paragraph' && toPlainText([b]).trim() === '' && !links([b]).length;
@@ -28,9 +39,9 @@ function headings(blocks) {
 /**
  * A doc's problems, in rule order, each in document order: { rule, path, message }. `show` makes
  * an address, anchor or path from the doc safe to put in a message (the CLI escapes control and
- * bidi characters).
+ * bidi characters). `maxWords` is the most words a paragraph may hold (long-paragraph).
  */
-export function lint(blocks, show = String) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS } = {}) {
   const out = [];
   let previous = null;
   for (const h of headings(blocks)) {
@@ -61,6 +72,14 @@ export function lint(blocks, show = String) {
   }
   for (const l of links(blocks)) {
     if (l.href !== '' && l.text === l.href) out.push({ rule: 'bare-url', path: l.path, message: `the link to ${show(l.href)} shows the address as its words; give it words that say where it goes` });
+  }
+  for (const [path, b] of byPath) {
+    if (b.type !== 'paragraph') continue;
+    const words = wordCount(toPlainText([b]));
+    if (words > maxWords) out.push({ rule: 'long-paragraph', path, message: `the paragraph has ${words} words, more than ${maxWords}; split it` });
+  }
+  for (const [path, b] of byPath) {
+    if (b.type === 'image' && !blank(b.alt) && isFileName(b.alt)) out.push({ rule: 'alt-filename', path, message: `the alt text ${show(b.alt.trim())} is a file name; say what the image shows` });
   }
   return out;
 }
