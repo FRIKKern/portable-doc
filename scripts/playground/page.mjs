@@ -18,6 +18,7 @@ const style = `<style>
   .pg-bar button { cursor: pointer; } .pg-bar button:hover, .pg-bar select:hover { border-color: var(--pg-muted); }
   .pg-pick { display: flex; gap: 8px; align-items: center; } .pg-pick select { max-width: min(320px, 70vw); }
   .pg-status { font-size: .88rem; color: var(--pg-muted); overflow-wrap: anywhere; }
+  .pg-undo { font-size: .88rem; color: var(--pg-muted); }
   .pg-link { display: block; width: 100%; margin: 0 0 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .8rem; }
   .pg-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   @media (max-width: 880px) { .pg-grid { grid-template-columns: minmax(0, 1fr); } }

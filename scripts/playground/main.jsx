@@ -104,7 +104,7 @@ function Outline({ headings, onJump }) {
 }
 
 function App({ examples, initial }) {
-  const { text, settled, status, take, say: setStatus } = useEditorDoc(initial);
+  const { text, settled, status, take, say: setStatus, undo } = useEditorDoc(initial);
   const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
@@ -162,6 +162,14 @@ function App({ examples, initial }) {
     if (!file) return;
     event.preventDefault();
     openFile(file);
+  };
+  // One level back: the doc an example, file, Markdown paste or link replaced, until the next edit.
+  const undoReplace = () => {
+    if (!undo || !take('typed', undo.undo)) return;
+    setExampleId('');
+    setLink('');
+    dropHash();
+    setStatus('Put your doc back.');
   };
   const format = () => {
     const parsed = parseJson(text);
@@ -295,6 +303,7 @@ function App({ examples, initial }) {
         <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
         <input ref={fileInput} type="file" hidden accept=".json,.md,.markdown,application/json,text/markdown" aria-label="Open a .json or .md file" onChange={pickFile} />
         <span className="pg-status" role="status">{status}</span>
+        {undo ? <span className="pg-undo">Replaced your doc. <button type="button" onClick={undoReplace}>Undo</button></span> : null}
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onClose={() => setPasting(false)} /> : null}
