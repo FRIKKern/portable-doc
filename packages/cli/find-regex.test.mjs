@@ -27,7 +27,7 @@ test('find --regex lists the innermost block whose text matches the pattern', as
 
   const todo = await call(['find', '--regex', 'TODO|FIXME', dir]);
   assert.equal(todo.status, 0, todo.stderr);
-  assert.equal(todo.stdout, `${path.join(dir, 'harbour.json')}  /blocks/1/slots/body/0  paragraph  TODO: fix the fuel dock hours.\n`);
+  assert.equal(todo.stdout, `${path.join(dir, 'harbour.json')}  /blocks/1/slots/body/0  paragraph  TODO: fix the fuel dock hours.  (under Harbour notes)\n`);
 
   const phone = await call(['find', '--json', '--regex', '\\d{3}-\\d{4}', dir]);
   assert.equal(phone.status, 0, phone.stderr);

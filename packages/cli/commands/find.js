@@ -6,7 +6,7 @@ import { toPlainText } from '@portable-doc/text';
 import { isFolder, jsonFiles } from '../check.js';
 import { UsageError, closest, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
-import { eachBlock } from './outline.js';
+import { eachBlock, isHeading } from './outline.js';
 import { listTypes } from './types.js';
 
 export const order = 7.6;
@@ -18,7 +18,8 @@ export const usage = `Usage: portable-doc find <words> [file...] [--type <type>]
 
 Each block, nested ones too, whose plain text holds the words: case does not count and
 runs of spaces and line breaks count as one space. Quote words that hold a space.
-One line each: file, block path, type and the text around the words. When a block and a
+One line each: file, block path, type, the text around the words and, after the first
+heading, (under <heading>): the nearest heading before the block. When a block and a
 block inside it both hold the words, only the inner one is listed.
 A folder stands for every .json file under it.
   --type   list only blocks of this type, such as image or table; the words are then optional,
@@ -28,7 +29,8 @@ A folder stands for every .json file under it.
            match empty text, is a usage error
   --files  one line per file that has a match instead: the file, a tab and its count of
            blocks, in file-name order
-  --json   print the blocks as a JSON list of { file, path, type, snippet }; with --files,
+  --json   print the blocks as a JSON list of { file, path, type, snippet, under }, under
+           the heading's text or null; with --files,
            a list of { file, blocks }
 Exit: 0 found, 1 nothing found, 2 usage error (an unknown type names the closest), unreadable file or bad JSON.`;
 
@@ -61,7 +63,8 @@ export function compileRegex(source) {
 }
 
 /**
- * Each block under `blocks` whose plain text holds `words`, in document order: { path, type, snippet }.
+ * Each block under `blocks` whose plain text holds `words`, in document order: { path, type, snippet, under }.
+ * `under` is the text of the nearest heading before the block (itself for a heading), or null.
  * A block whose nested block also holds them is left out: only the innermost is listed.
  * With `regex`, a block counts when its plain text matches that pattern instead of the words.
  * With `type`, only blocks of that type count; with no words too, every block of that type is listed.
@@ -70,15 +73,17 @@ export function find(blocks, words, { type, regex } = {}) {
   const wanted = regex !== undefined ? regex : words === undefined ? '' : collapse(words);
   const pattern = regex !== undefined ? compileRegex(regex) : new RegExp(wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
   const out = [];
+  let under = null;
   eachBlock(blocks, (b, path) => {
+    if (isHeading(b)) under = collapse(toPlainText([b])) || null;
     if (type !== undefined && b?.type !== type) return;
     const text = collapse(toPlainText([b]));
     const hit = pattern.exec(text);
     if (!hit) return;
-    if (wanted === '') return void out.push({ path, type: b.type, snippet: snippet(text, 0, 0) });
+    if (wanted === '') return void out.push({ path, type: b.type, snippet: snippet(text, 0, 0), under });
     // Blocks come parent first, so a parent that holds the words is the last row when its nested block is found.
     while (out.length && path.startsWith(`${out[out.length - 1].path}/`)) out.pop();
-    out.push({ path, type: b.type, snippet: snippet(text, hit.index, hit.index + hit[0].length) });
+    out.push({ path, type: b.type, snippet: snippet(text, hit.index, hit.index + hit[0].length), under });
   });
   return out;
 }
@@ -86,7 +91,8 @@ export function find(blocks, words, { type, regex } = {}) {
 // With --type the words are optional: a first argument that names a file or folder (or - for stdin) is read as one.
 const isPath = (arg) => arg === '-' || fs.existsSync(arg);
 
-const line = (r) => `${r.file}  ${shown(r.path)}  ${shown(r.type)}  ${shown(r.snippet)}\n`;
+const tail = (under) => (under === null ? '' : `  (under ${shown(snippet(under, 0, 0))})`);
+const line = (r) => `${r.file}  ${shown(r.path)}  ${shown(r.type)}  ${shown(r.snippet)}${tail(r.under)}\n`;
 const fileLine = (r) => `${r.file}\t${r.blocks} ${r.blocks === 1 ? 'block' : 'blocks'}\n`;
 
 /** One { file, blocks } per file among `rows`, with its count of rows, in file-name order. */
@@ -138,14 +144,16 @@ export const readme = `## Find
 
 \`\`\`console
 $ npx portable-doc find "fuel dock" docs
-docs/harbour.json  /blocks/3/slots/body/0  paragraph  The fuel dock opens at six.
+docs/harbour.json  /blocks/3/slots/body/0  paragraph  The fuel dock opens at six.  (under Hours)
 docs/visits.json  /blocks/1  paragraph  …after the long swim, call the fuel dock on channel 9.
 \`\`\`
 
 Where a sentence lives in a folder of docs: each block, nested ones too (in a
 section, a callout's body, a tab), whose plain text holds the words. Case does
 not count, and runs of spaces and line breaks count as one space. Each line is
-the file, the block path, the type and the text around the words. When a block
+the file, the block path, the type and the text around the words, then
+\`(under Hours)\`: the nearest heading before the block, so you know which
+section to open; a block before any heading has none. When a block
 and a block inside it both hold the words, only the inner one is listed. Give a
 folder and every \`.json\` file under it is read. \`--type image\` lists only
 blocks of that type, and the words become optional: \`find --type image docs\`
@@ -158,6 +166,7 @@ A pattern that does not compile, or that can match empty text, exits 2.
 its count of blocks, such as \`2 blocks\`, in file-name order, so
 \`find --files TODO docs | cut -f1\` lists the docs to open; it works with
 \`--type\` and \`--regex\` too.
-\`--json\` prints a list of \`{ file, path, type, snippet }\`, or of
+\`--json\` prints a list of \`{ file, path, type, snippet, under }\`, \`under\`
+the heading's text or \`null\`, or of
 \`{ file, blocks }\` with \`--files\`. Exit 0 when a
 block holds the words, 1 when none does, 2 for an unreadable file or bad JSON.`;

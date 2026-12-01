@@ -29,11 +29,11 @@ test('find lists the innermost block holding the words, once, with file and bloc
 
   const text = await call(['find', 'fuel dock', dir]);
   assert.equal(text.status, 0, text.stderr);
-  assert.equal(text.stdout, `${file}  /blocks/2/slots/body/0  paragraph  The FUEL dock opens at six.\n`);
+  assert.equal(text.stdout, `${file}  /blocks/2/slots/body/0  paragraph  The FUEL dock opens at six.  (under Harbour notes)\n`);
 
   const json = await call(['find', '--json', 'Fuel\n dock', dir]);
   assert.equal(json.status, 0, json.stderr);
-  assert.deepEqual(JSON.parse(json.stdout), [{ file, path: '/blocks/2/slots/body/0', type: 'paragraph', snippet: 'The FUEL dock opens at six.' }]);
+  assert.deepEqual(JSON.parse(json.stdout), [{ file, path: '/blocks/2/slots/body/0', type: 'paragraph', snippet: 'The FUEL dock opens at six.', under: 'Harbour notes' }]);
 
   const none = await call(['find', 'ferry', dir]);
   assert.equal(none.status, 1);
@@ -52,7 +52,7 @@ test('find cuts a long text around the words and needs words', async () => {
   const long = [{ type: 'paragraph', text: `${'a'.repeat(40)} tide table ${'b'.repeat(40)}` }];
   const r = await call(['find', '--json', 'TIDE table'], JSON.stringify(long));
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), [{ file: '<stdin>', path: '/blocks/0', type: 'paragraph', snippet: `…${'a'.repeat(29)} tide table ${'b'.repeat(29)}…` }]);
+  assert.deepEqual(JSON.parse(r.stdout), [{ file: '<stdin>', path: '/blocks/0', type: 'paragraph', snippet: `…${'a'.repeat(29)} tide table ${'b'.repeat(29)}…`, under: null }]);
 
   const usage = await call(['find', '  '], JSON.stringify(long));
   assert.equal(usage.status, 2);
