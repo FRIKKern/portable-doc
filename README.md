@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 178 changes · The playground's Find pane lists the blocks holding some words, with a snippet, and selects each in the JSON ([#459](https://github.com/FRIKKern/portable-doc/pull/459))
+- **Today** · 183 changes · MCP section reads a heading nested in a section, tab or callout body, cut among its own sibling blocks ([#464](https://github.com/FRIKKern/portable-doc/pull/464))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
