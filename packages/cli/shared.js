@@ -76,20 +76,41 @@ export function parseArgs(flags, args) {
 }
 
 // The engine's text for a read that failed, in plain words where one is known.
-const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8' };
-export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? READ_WORDS[error.code] : shown(error?.message));
+const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8` };
+const worded = (words, error) => (typeof words === 'function' ? words(error) : words);
+export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? worded(READ_WORDS[error.code], error) : shown(error?.message));
 // The same for a write: there ENOENT means the folder to write into is missing,
 // and a read-only volume or a full disk or quota gets words, not the engine's text.
 const WRITE_WORDS = { ...READ_WORDS, ENOENT: 'its folder does not exist', EROFS: 'the disk is read-only', ENOSPC: 'the disk is full', EDQUOT: 'the disk quota is used up' };
-export const writeWords = (error) => (Object.hasOwn(WRITE_WORDS, error?.code ?? '') ? WRITE_WORDS[error.code] : shown(error?.message));
+export const writeWords = (error) => (Object.hasOwn(WRITE_WORDS, error?.code ?? '') ? worded(WRITE_WORDS[error.code], error) : shown(error?.message));
 
-/** Bytes as UTF-8 text; UTF-16 bytes (byte order mark FF FE or FE FF) throw code UTF16. Used for files and stdin alike. */
-export function utf8Text(bytes) {
-  if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))) throw Object.assign(new Error('UTF-16'), { code: 'UTF16' });
-  return bytes.toString('utf8');
+// Strict, as a lenient decode turns bad bytes into U+FFFD and a rewrite would lose them for good.
+const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+// The first byte that starts no valid UTF-8 sequence; after E0, ED, F0 and F4 the second byte's range is narrower.
+function firstBadByte(b) {
+  for (let i = 0, n = 0; i < b.length; i += n + 1) {
+    const c = b[i], lo = c === 0xe0 ? 0xa0 : c === 0xf0 ? 0x90 : 0x80, hi = c === 0xed ? 0x9f : c === 0xf4 ? 0x8f : 0xbf;
+    n = c < 0x80 ? 0 : c >= 0xc2 && c < 0xe0 ? 1 : c >= 0xe0 && c < 0xf0 ? 2 : c >= 0xf0 && c < 0xf5 ? 3 : -1;
+    if (n < 0) return i;
+    for (let k = 1; k <= n; k++) if (!(b[i + k] >= (k === 1 ? lo : 0x80) && b[i + k] <= (k === 1 ? hi : 0xbf))) return i;
+  }
+  return b.length;
 }
 
-/** A file's text as UTF-8; a UTF-16 file throws code UTF16. */
+/** Bytes as UTF-8 text, for files and stdin alike: UTF-16 (byte order mark FF FE or FE FF, or a zero first or second byte) throws code UTF16, other bytes that are not UTF-8 code NOT_UTF8 with the first bad byte's line and column. */
+export function utf8Text(bytes) {
+  if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff) || bytes[0] === 0 || bytes[1] === 0)) throw Object.assign(new Error('UTF-16'), { code: 'UTF16' });
+  try {
+    return strict.decode(bytes);
+  } catch {
+    const at = firstBadByte(bytes), lines = strict.decode(bytes.subarray(0, at)).replace(/^﻿/, '').split('\n');
+    const line = lines.length, column = Array.from(lines[line - 1]).length + 1;
+    const byte = `0x${(bytes[at] ?? 0).toString(16).toUpperCase().padStart(2, '0')}`;
+    throw Object.assign(new Error('not UTF-8'), { code: 'NOT_UTF8', byte, line, column });
+  }
+}
+
+/** A file's text as UTF-8; a UTF-16 file throws code UTF16, one not UTF-8 code NOT_UTF8. */
 export const readUtf8 = (file) => utf8Text(fs.readFileSync(file));
 
 /** Read one input: { name, text } or { name, failure: { kind: 'read', message } }. */
