@@ -615,6 +615,14 @@ nearest path or id), 2 for a usage error, an unreadable file, bad JSON, a file
 that is not a doc, a doc whose repeated key or inexact number a rewrite would
 change, or a file that cannot be written.
 
+`set --type code docs language=js` sets the fields on every block of that type,
+nested ones too, in each file given (a folder reads every `.json` under it).
+It lists each change (file, block path, `key: old -> new`) and exits 1 when
+there is any; with `--write` it rewrites each changed file and exits 0. A doc
+that would no longer validate is refused with its errors and left as it is
+(exit 1); the others are still written. An unknown type exits 2 naming the
+nearest one; `-o` is refused with `--type`.
+
 ## Types
 
 ```console

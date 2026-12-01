@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { validate } from '@portable-doc/validate';
 import { lossyAt } from '../json.js';
 import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { setType } from '../set-type.js';
 import { shown } from '../words.js';
 import { getBlock } from './get.js';
 
@@ -12,6 +13,7 @@ export const order = 7.8;
 export const synopsis = '<file> <path-or-id> <key=value>...';
 export const summary = 'change fields of one block, by its block path or id, if the doc still validates';
 export const usage = `Usage: portable-doc set <file> <path-or-id> <key=value>... [-o file | --write]
+       portable-doc set --type <type> <file-or-folder>... <key=value>... [--write]
 
 Finds the block as get finds it (a block path such as /blocks/3, else its id; nested blocks
 count) and sets each key to its value. A value that parses as JSON is that JSON (level=3,
@@ -20,11 +22,15 @@ after it removes the field; type and id cannot be removed. The changed doc must 
 its errors are listed and nothing is written. Without -o or --write it prints the doc.
   -o, --output <file>   write the doc to this file, not stdout; never the input
   --write               rewrite the file itself, laid out as format lays it out
+  --type <type>         set the fields on every block of this type, nested ones too, in each
+                        file (a folder reads every .json under it); lists each change, file,
+                        block path, key: old -> new, and exits 1 when there is any; --write
+                        rewrites each changed doc that still validates (no -o)
 Exit: 0 set, 1 no such block (names the nearest path or id) or the changed doc does not
 validate, 2 usage error, unreadable file, bad JSON, not a doc, a doc whose repeated key or
 inexact number a rewrite would change, or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--write': 'write' };
+const flags = { '--output': 'output=', '-o': 'output=', '--write': 'write', '--type': 'type=' };
 
 /** `key=value` words as [{ key, value }]; value undefined removes the key. Throws UsageError for a bad one. */
 export function assignments(words) {
@@ -50,6 +56,14 @@ export function assignments(words) {
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.type !== undefined) {
+    if (opts.output !== undefined) throw new UsageError('-o writes one file; --type changes many, so give --write or neither');
+    // The key=value words come last; every word before them is a file or folder.
+    let at = files.length;
+    while (at > 0 && files[at - 1].includes('=')) at--;
+    if (at === files.length) throw new UsageError('give at least one key=value');
+    return setType(opts.type, files.slice(0, at), assignments(files.slice(at)), { write: Boolean(opts.write) }, io);
+  }
   if (files.length < 3) throw new UsageError('give a file ("-" for stdin), a block path or id, and at least one key=value');
   const [file, key, ...words] = files;
   if (key === '') throw new UsageError('give a block path or id');
@@ -112,4 +126,12 @@ its errors are listed, nothing is written and it exits 1. Without \`-o\` or
 \`format\` lays it out. Exit 1 also when the block is not there (naming the
 nearest path or id), 2 for a usage error, an unreadable file, bad JSON, a file
 that is not a doc, a doc whose repeated key or inexact number a rewrite would
-change, or a file that cannot be written.`;
+change, or a file that cannot be written.
+
+\`set --type code docs language=js\` sets the fields on every block of that type,
+nested ones too, in each file given (a folder reads every \`.json\` under it).
+It lists each change (file, block path, \`key: old -> new\`) and exits 1 when
+there is any; with \`--write\` it rewrites each changed file and exits 0. A doc
+that would no longer validate is refused with its errors and left as it is
+(exit 1); the others are still written. An unknown type exits 2 naming the
+nearest one; \`-o\` is refused with \`--type\`.`;
