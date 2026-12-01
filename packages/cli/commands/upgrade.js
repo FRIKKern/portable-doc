@@ -45,6 +45,13 @@ export function changes(before, after, path = '', out = []) {
   return out;
 }
 
+/** `doc` as upgrade writes it: { doc, changed, dropped }, `changed` as changes() lists it, `dropped` each value that lost to its current name. */
+export function upgraded(doc) {
+  const dropped = [];
+  const out = currentNames(doc, (d) => dropped.push(d));
+  return { doc: out, changed: changes(doc, out), dropped };
+}
+
 const changeLine = (name, c) => `${name}: ${c.path}: ${c.to.length ? `${c.from.join(', ')} -> ${c.to.join(', ')}` : `removed ${c.from.join(', ')}`}\n`;
 const dropLine = (name, d) => `${name}: ${d.path}: dropped, ${d.field} kept\n`;
 
@@ -64,9 +71,7 @@ async function many(files, opts, io) {
     if (parsed.failure) fail(input.name, parsed.failure.message);
     else if (!isRenderable(parsed.doc)) fail(input.name, 'not a doc: a blocks array or { "blocks": [...] }');
     else {
-      const dropped = [];
-      const doc = currentNames(parsed.doc, (d) => dropped.push(d));
-      const changed = changes(parsed.doc, doc);
+      const { doc, changed, dropped } = upgraded(parsed.doc);
       if (!changed.length) continue;
       if (opts.check) {
         io.stdout(`${input.name}: old names\n` + changed.map((c) => changeLine(input.name, c)).join(''));
