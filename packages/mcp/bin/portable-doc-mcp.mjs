@@ -14,6 +14,7 @@ Tools:
   render           render a doc as html, markdown or text
   diff             compare two docs block by block
   blocks           list the block types, or describe one
+  outline          list the headings with their levels and block paths
   import_markdown  turn Markdown into a doc, with notices
   upgrade          move fields under old names to their current names
   find             list the blocks whose text holds some words
