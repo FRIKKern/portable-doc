@@ -11,7 +11,7 @@ import { mistakeExampleId, mistakeFixtures } from './playground/examples.mjs';
 import { writePlayground } from './playground/page.mjs';
 import { codeAnchor } from './playground/code-link.js';
 import { writeLlms } from './lib/docs-llms.mjs';
-import { writeOldNames } from './lib/docs-old-names.mjs';
+import { oldNamesFor, writeOldNames } from './lib/docs-old-names.mjs';
 import { writeStarters } from './lib/docs-starters.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
 
@@ -293,7 +293,7 @@ function blockPage(type, definition, spellings, golden, reports, stamp, { previo
   }).join('');
   const tryIt = golden ? `<p><a class="try-it" href="../${escapeHtml(tryItTarget(type))}">Try it in the playground</a></p>` : '';
   const neighbours = neighbourLinks(previous, next);
-  const body = `<h1>${escapeHtml(type)}</h1>${neighbours}${tryIt}<p class="stamp">Tier <code>${escapeHtml(definition['x-tier'] ?? 'none')}</code> · pack stamp <code>${stamp}</code></p>${goldenPart}<h2>Fields</h2><table class="fields"><thead><tr><th>Field</th><th>Takes</th><th>Required</th></tr></thead><tbody>${fieldRows}</tbody></table>${examplePart(type)}${spellingList}<h2>Renderers</h2><p>Each renderer's result on this golden, from <code>conformance/</code>.</p><table class="fields"><thead><tr><th>Renderer</th><th>Compared by</th><th>Result</th></tr></thead><tbody>${resultRows}</tbody></table>${neighbours}`;
+  const body = `<h1>${escapeHtml(type)}</h1>${neighbours}${tryIt}<p class="stamp">Tier <code>${escapeHtml(definition['x-tier'] ?? 'none')}</code> · pack stamp <code>${stamp}</code></p>${goldenPart}<h2>Fields</h2><table class="fields"><thead><tr><th>Field</th><th>Takes</th><th>Required</th></tr></thead><tbody>${fieldRows}</tbody></table>${oldNamesFor(type)}${examplePart(type)}${spellingList}<h2>Renderers</h2><p>Each renderer's result on this golden, from <code>conformance/</code>.</p><table class="fields"><thead><tr><th>Renderer</th><th>Compared by</th><th>Result</th></tr></thead><tbody>${resultRows}</tbody></table>${neighbours}`;
   return page(type, stamp, body, { base: '../', htmlAttrs: ' data-theme="light"', head: '<link rel="stylesheet" href="../css/paper-surface.css"><link rel="stylesheet" href="../css/code-tokens.css">' });
 }
 
