@@ -555,8 +555,12 @@ document order, indented by nesting: its type, its block path, its id when set
 and the first 40 characters of its plain text. When a `validate` path such as
 `/blocks/3/body/2/items/0` is hard to picture, the tree shows where it is.
 `--depth N` lists blocks down to nesting level N; `--depth 1` lists only the
-top blocks. `--json` prints the same as a list of
-`{ type, id, path, depth, text }`, depth 1 for a top block. An empty doc prints
+top blocks. `--at PATH` prints only the branch holding one block: each of
+its ancestors, then the block and what it holds, indented as above; `--depth`
+then counts from that block. A path with no block exits 2 naming the deepest
+block path on the way. `--json` prints the same as a list of
+`{ type, id, path, depth, text }`, depth 1 for a top block, with
+`ancestor: true` or `false` on each row under `--at`. An empty doc prints
 `<file>: no blocks` and exits 0; bad JSON exits 2.
 
 ## Stats
