@@ -7,12 +7,14 @@ import { validate } from '@portable-doc/validate';
 import { renderPortableDocument } from '../../packages/react/src/index.ts';
 import { fieldBlocks } from '../../packages/react/src/field-blocks.ts';
 import { embedBlocks } from '../../packages/react/src/embed.ts';
+import { safeUrl } from '../../packages/react/src/inline.tsx';
 import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, lineColumn, parseJson, rangeOfPointer } from './parse.js';
 import { isExampleHash, shareHashOf } from './share.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
+import { linksOf } from './links.js';
 import { headingsOf } from './outline.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
@@ -36,10 +38,11 @@ function viewOf(text, previous) {
   // Past MAX_ERRORS validate only counts the rest; the page counts them too.
   const more = result.ok ? 0 : (result.more ?? 0);
   const outline = headingsOf(parsed.value);
+  const links = linksOf(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, parseError: null, renderError: null, stale: false };
   } catch (error) {
-    return { ...previous, checks, more, outline, parseError: null, renderError: plainWords(error), stale: true };
+    return { ...previous, checks, more, outline, links, parseError: null, renderError: plainWords(error), stale: true };
   }
 }
 
@@ -102,9 +105,32 @@ function Outline({ headings, onJump }) {
   );
 }
 
+// The doc's links, as `portable-doc links` lists them: href, words, and a click selects the link's block
+// in the JSON. An empty href, or one the renderer would not keep, is marked. Follows the last good parse.
+function Links({ list, onJump }) {
+  const { links, more } = list;
+  if (links.length === 0) return <p className="pg-hint" data-state="no-links">No links in this doc.</p>;
+  return (
+    <ul className="pg-outline pg-links">
+      {links.map((link, index) => {
+        const flag = link.href === '' ? 'no address' : safeUrl(link.href) === '#' && link.href.trim() !== '#' ? 'unsafe: the renderer drops it' : '';
+        return (
+          <li key={`${index}:${link.path}`}>
+            <button type="button" className="pg-jump" title="Select its block in the JSON" onClick={() => onJump(link.path)}>
+              {link.text === '' ? <em>(no text)</em> : link.text} <code className="pg-error-path">{link.href === '' ? '(no address)' : link.href}</code>
+              {flag ? <span className="pg-link-flag" data-state="bad-href"> {flag}</span> : null}
+            </button>
+          </li>
+        );
+      })}
+      {more > 0 ? <li className="pg-errors-more">{more} more {more === 1 ? 'link' : 'links'}, not listed</li> : null}
+    </ul>
+  );
+}
+
 function App({ examples, initial }) {
   const { text, settled, status, take, say: setStatus } = useEditorDoc(initial);
-  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [] }));
+  const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [], links: { links: [], more: 0 } }));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
@@ -220,7 +246,7 @@ function App({ examples, initial }) {
     event.preventDefault();
     shiftLines(event.currentTarget, event.shiftKey);
   };
-  // A check's or a heading's path selected in the editor and scrolled to; a path gone since selects its nearest parent.
+  // A check's, a heading's or a link's path selected in the editor and scrolled to; a path gone since selects its nearest parent.
   const jump = (path) => {
     const area = editor.current;
     const range = area ? rangeOfPointer(area.value, path) : null;
@@ -322,6 +348,10 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
             <Outline headings={view.outline ?? []} onJump={jump} />
+          </section>
+          <section className="pg-pane pg-outline-pane" aria-labelledby="pg-links">
+            <h2 id="pg-links">Links</h2>
+            <Links list={view.links ?? { links: [], more: 0 }} onJump={jump} />
           </section>
         </div>
         <Outputs view={view} json={text} say={setStatus} onRenderClick={openLinksElsewhere} downloadRef={download} />
