@@ -65,6 +65,14 @@ export interface TextOptions {
    */
   omitTypes?: readonly string[];
   /**
+   * toMarkdown and toPlainText: write each relative address (./a.json, ../b.json, /img/c.png,
+   * ?tab=2) in links, images, actions, cards, video, reference links and link notes as the full
+   * address new URL(address, baseUrl) gives, for a page or an email outside the doc's folder.
+   * #anchors and full addresses stay as written. An absolute http or https address (else a
+   * TypeError); round-trip mode refuses it.
+   */
+  baseUrl?: string;
+  /**
    * toMarkdown only. 'round-trip' writes Markdown that fromMarkdown reads back as the same
    * blocks, for each block import accepts, and returns { markdown, lost } instead of a string. The default is readable
    * Markdown, one way.

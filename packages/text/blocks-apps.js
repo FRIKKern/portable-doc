@@ -147,7 +147,7 @@ function fieldImage(b, ctx) {
     const label = one(ctx, stringish(b.label));
     return label === '' ? '' : ctx.md ? ctx.start(label) : label;
   }
-  return row(b, ctx, ctx.md ? `![${one(ctx, stringish(b.label))}](${ctx.url(url)})` : url);
+  return row(b, ctx, ctx.md ? `![${one(ctx, stringish(b.label))}](${ctx.url(url)})` : ctx.url(url));
 }
 
 function fieldNumber(b, ctx) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // @portable-doc/text: a PortableDoc document as Markdown or as plain text.
 
-import { MAX_DEPTH, TOO_DEEP, codeSpan, escInline, escLineStart, isMap, listOut, mdUrl, str, wrapText } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, codeSpan, escInline, escLineStart, fullUrl, isMap, listOut, mdUrl, str, wrapText } from './util.js';
 import { renderInline } from './inline.js';
 import { proseHandlers, unknown } from './blocks-prose.js';
 import { layoutHandlers } from './blocks-layout.js';
@@ -27,6 +27,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const ref = state.refs ? (url) => state.refs.get(url) ?? state.refs.set(url, state.refs.size + 1).get(url) : null;
   // An excerpt (toExcerpt) writes a link as its words alone.
   const bare = state.excerpt === true;
+  // The baseUrl option: each relative address written full against it.
+  const base = state.base ?? null;
   const ctx = {
     md,
     options,
@@ -35,10 +37,10 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -49,9 +51,11 @@ function makeCtx(md, options, depth, state, width = 0) {
     blocks: (list) => renderBlocks(list, makeCtx(md, options, depth + 1, state, width)),
     bold: (t) => (md && t !== '' ? `**${t}**` : t),
     code: (s) => (md ? codeSpan(s) : s),
-    url: mdUrl,
+    // An address as written in the mode's text, made full against the base.
+    url: (u) => (md ? mdUrl(fullUrl(u, base)) : fullUrl(u, base)),
     // `label` is already rendered for the mode; `url` already passed safeUrl.
-    link: (label, url) => {
+    link: (label, href) => {
+      const url = fullUrl(href, base);
       if (md) return `[${label || escInline(url)}]${ref ? `[${ref(url)}]` : `(${mdUrl(url)})`}`;
       if (bare) return label || url;
       if (label === '' || label === url) return url;
@@ -182,6 +186,15 @@ function imagesOf(options, name) {
   return v;
 }
 
+/** The `baseUrl` option: absent (null), or an absolute http or https address, else a TypeError. */
+function baseUrlOf(options, name) {
+  const v = isMap(options) ? options.baseUrl : undefined;
+  if (v === undefined) return null;
+  const u = typeof v === 'string' && URL.canParse(v) ? new URL(v) : null;
+  if (u === null || (u.protocol !== 'http:' && u.protocol !== 'https:')) throw new TypeError(`${name}: baseUrl must be an absolute http or https address`);
+  return u.href;
+}
+
 /** Markdown's `callouts` option: absent or 'label' (the default), or 'github', else a TypeError. */
 function calloutsOf(options) {
   const v = isMap(options) ? options.callouts : undefined;
@@ -197,10 +210,11 @@ function render(doc, md, options, width = 0, references = false) {
   // Each heading anchor written so far (toMarkdown's headingIds), so a repeat takes -2, -3.
   const anchors = md && headingIdsOf(options) ? new Set() : null;
   const omit = omitTypesOf(options, md ? 'toMarkdown' : 'toPlainText');
+  const base = baseUrlOf(options, md ? 'toMarkdown' : 'toPlainText');
   const opts = isMap(options) ? options : {};
   // A section's headings keep the anchors the whole doc gives them: the blocks before it take theirs first, unwritten.
   if (anchors && from > 0) renderBlocks(all.slice(0, from), makeCtx(md, opts, 0, { open: [], expanded: 0, refs: null, anchors, omit }, width));
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit };
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -243,6 +257,10 @@ export { fromMarkdown, readMarkdown } from './heading-attrs.js';
  * With `{ omitTypes: ['chat-thinking'] }` blocks of those types are left out wherever they sit (a
  * section, a callout's body, a tab), as the React renderer's omitTypes does; toPlainText takes it
  * too. Not an array of strings is a TypeError; round-trip mode refuses it.
+ * With `{ baseUrl: 'https://docs.example.com/guide/' }` each relative address (./a.json, ../b,
+ * /img/c.png, ?tab=2) in links, images, actions, cards, video and reference links is written as
+ * the full address new URL gives; #anchors and full addresses stay. toPlainText takes it too. Not an
+ * absolute http or https address is a TypeError; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -253,6 +271,7 @@ export const toMarkdown = (doc, options) => {
   const withFront = frontMatterFlagOf(options);
   const callouts = calloutsOf(options);
   omitTypesOf(options, 'toMarkdown');
+  const base = baseUrlOf(options, 'toMarkdown');
   if (!isMap(options) || options.mode !== 'round-trip') {
     const out = render(doc, true, options, width, references);
     return withFront ? frontMatterOf(doc).text + out : out;
@@ -272,6 +291,8 @@ export const toMarkdown = (doc, options) => {
   // Part of the doc would not read back as the doc.
   if (options.section !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take a section');
   if (options.omitTypes !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take omitTypes');
+  // Import would keep the full addresses, not the doc's own relative ones.
+  if (base) throw new TypeError('toMarkdown: round-trip mode cannot take a baseUrl');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
@@ -283,7 +304,8 @@ export const toMarkdown = (doc, options) => {
  * `{ links: 'notes' }` each link is written "text [n]", and "[n] address" under the text, one
  * number per address, as plain-text email does; 'inline' is the default, Markdown's 'reference'
  * is ignored, and any other value is a TypeError. `{ images: 'alt' }` writes each image as its alt
- * alone, 'none' leaves it out, as toMarkdown's do. `{ section }` writes one heading's section, as toMarkdown's does. */
+ * alone, 'none' leaves it out, as toMarkdown's do. `{ section }` writes one heading's section, and
+ * `{ baseUrl }` makes each relative address full (notes too), as toMarkdown's do. */
 export const toPlainText = (doc, options) => (imagesOf(options, 'toPlainText'), render(doc, false, options, widthOf(options, 'toPlainText'), linkNotesOf(options)));
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
