@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { tidyJson } from './parse.js';
 import { docFromMarkdown } from './outputs.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
+import { closestExample } from './near.js';
 import { draftAge, pageStorage, readDraft, readDraftAt, replaced, saveDraft, saveReplaced } from './draft.js';
 
 const MB = MAX_DOC_BYTES / 1_000_000;
@@ -142,7 +143,8 @@ const EXAMPLE = '#example=';
 /**
  * What the page opens on: the example named by `#example=<id>` in `hash` (as a docs-site
  * block page links to), else the doc in a share link, else the draft saved in `storage`,
- * else the first example. { text, exampleId, status, broken, draft }: `broken` when the link
+ * else the first example; an unknown id opens the closest example when one is near (near.js).
+ * { text, exampleId, status, broken, draft }: `broken` when the link
  * could not be opened, `draft` when the text is the saved draft (its status says when it last changed, from `now`).
  */
 export async function opening(examples, hash, storage = pageStorage(), now = Date.now()) {
@@ -158,6 +160,13 @@ export async function opening(examples, hash, storage = pageStorage(), now = Dat
     const named = examples.find((example) => example.id === id);
     const picked = named ? enter('example', named, start.text) : null;
     if (picked?.entered) return { text: picked.text, exampleId: named.id, status: picked.status };
+    // A renamed or misspelled id opens the closest example, saying so; the link is still broken.
+    const near = named ? undefined : closestExample(examples, id);
+    const guessed = near ? enter('example', near, start.text) : null;
+    if (guessed?.entered) {
+      const status = `There is no example called "${id.slice(0, 60)}"; did you mean ${near.group}: ${near.label}?`;
+      return { text: guessed.text, exampleId: near.id, status, broken: true };
+    }
     const why = picked ? picked.error : `There is no example called "${id.slice(0, 60)}"`;
     return { text: start.text, exampleId: first.id, status: `${why}. Showing ${first.label} instead.`, broken: true };
   }
