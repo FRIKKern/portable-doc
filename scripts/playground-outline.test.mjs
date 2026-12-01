@@ -16,8 +16,8 @@ const DOC = {
 test('headingsOf lists nested headings with JSON pointers', () => {
   const headings = headingsOf(DOC);
   assert.deepEqual(headings, [
-    { level: 1, text: 'Harbour notes', path: '/blocks/0', id: null },
-    { level: 2, text: 'Moorings', path: '/blocks/2/slots/body/1', id: null },
+    { level: 1, text: 'Harbour notes', path: '/blocks/0', id: null, number: '1' },
+    { level: 2, text: 'Moorings', path: '/blocks/2/slots/body/1', id: null, number: '1.1' },
   ]);
   const text = JSON.stringify(DOC, null, 2);
   for (const heading of headings) {
@@ -30,6 +30,6 @@ test('headingsOf lists nested headings with JSON pointers', () => {
 
 test('headingsOf gives an empty list for a doc without headings, and reads a bare blocks array', () => {
   assert.deepEqual(headingsOf({ blocks: [{ type: 'paragraph', text: 'Only words.' }] }), []);
-  assert.deepEqual(headingsOf([{ type: 'h3', text: 'Fuel' }]), [{ level: 3, text: 'Fuel', path: '/0', id: null }]);
+  assert.deepEqual(headingsOf([{ type: 'h3', text: 'Fuel' }]), [{ level: 3, text: 'Fuel', path: '/0', id: null, number: '1' }]);
   assert.deepEqual(headingsOf('not a doc'), []);
 });

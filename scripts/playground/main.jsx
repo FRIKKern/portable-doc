@@ -117,9 +117,11 @@ function Size({ view }) {
 
 // The doc's headings, indented by level; one click selects a heading's block in the JSON.
 // Follows the last good parse, so it stays put while the JSON is broken. Copy contents copies
-// them as a linked Markdown list, as `portable-doc outline --markdown` prints it.
+// them as a linked Markdown list, as `portable-doc outline --markdown` prints it; Numbered shows
+// each heading's section number, as `portable-doc outline --numbered` prints it.
 function Outline({ headings, onJump }) {
   const [copied, setCopied] = useState('');
+  const [numbered, setNumbered] = useState(false);
   if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
   const copy = async () => {
     const n = headings.length;
@@ -129,12 +131,14 @@ function Outline({ headings, onJump }) {
     <>
       <p className="pg-hint">
         <button type="button" title="Copy a Markdown list linking each heading's anchor" onClick={copy}>Copy contents</button>{' '}
+        <label><input type="checkbox" checked={numbered} onChange={(e) => setNumbered(e.target.checked)} /> Numbered</label>{' '}
         <span role="status" data-state="contents-copied">{copied}</span>
       </p>
       <ul className="pg-outline">
         {headings.map((heading, index) => (
           <li key={`${index}:${heading.path}`} style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}>
             <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(heading.path)}>
+              {numbered ? `${heading.number} ` : null}
               {heading.text === '' ? <em>(no text)</em> : heading.text}
             </button>
           </li>
