@@ -109,6 +109,13 @@ its target instead.
   `section` option cuts it, in both writers; no such heading writes `''`. With
   `headingIds` its headings keep the anchors the whole doc gives them. A
   string, else a TypeError, and round-trip mode refuses it.
+  `{ baseUrl: 'https://docs.example.com/guide/' }` writes each relative address
+  (`./setup.json`, `../faq.json`, `/img/a.png`, `?tab=2`) as the full address
+  `new URL(address, baseUrl)` gives, in links, images, actions, cards, video,
+  reference links and link notes, in both writers, so Markdown pasted into
+  another site or text sent by email still links; `#…` anchors and full
+  addresses stay as written. An absolute http or https address, else a
+  TypeError, and round-trip mode refuses it.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,

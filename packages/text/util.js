@@ -47,6 +47,17 @@ export function safeUrl(href) {
   return ALLOWED_SCHEME.test(t) || IN_DOC.test(t) ? t : null;
 }
 
+/** A relative address (`./`, `../`, `/`, `?`) made full against `base`, as new URL gives it; a
+ * `#` anchor stays in the doc, and a full address or no base leaves it as written. */
+export function fullUrl(url, base) {
+  if (!base || !/^(?:\.\.?\/|\/|\?)/.test(url)) return url;
+  try {
+    return new URL(url, base).href;
+  } catch {
+    return url;
+  }
+}
+
 /** Fields that hold an address, wherever they sit: a link's or action's `href`, a media
  * `src` (image, video, captions, card media), a video `poster`, and `url`. A fence with an
  * unsafe value in one stays code. address-fields.test.mjs renders every string field of

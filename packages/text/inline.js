@@ -5,7 +5,7 @@
 // neighbouring leaves that share a mark share one `**…**` or one link.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, isMap, mdUrl, safeUrl, str } from './util.js';
+import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
 
 const STRONG = { key: 'strong' };
@@ -124,18 +124,20 @@ function flatten(nodes, marks, out, depth) {
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
 /** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL;
- * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it. */
-function emit(leaves, md, ref, bare) {
+ * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
+ * A relative URL is written full against `base` (the baseUrl option), when there is one. */
+function emit(leaves, md, ref, bare, base) {
   let out = '';
   let pending = '';
   const stack = [];
   const close = (m) => {
     if (m.url === undefined) return void (out += OPEN[m.key]);
-    if (md) return void (out += ref ? `][${ref(m.url)}]` : `](${mdUrl(m.url)})`);
+    const url = fullUrl(m.url, base);
+    if (md) return void (out += ref ? `][${ref(url)}]` : `](${mdUrl(url)})`);
     // `bare` (an excerpt) keeps a link's words and leaves its address out.
     if (bare) return;
     const label = out.slice(m.start).trim();
-    if (!m.url.startsWith('#') && label !== m.url && label !== m.url.replace(/^(mailto|tel):/i, '')) out += ref ? ` [${ref(m.url)}]` : ` (${m.url})`;
+    if (!url.startsWith('#') && label !== url && label !== url.replace(/^(mailto|tel):/i, '')) out += ref ? ` [${ref(url)}]` : ` (${url})`;
   };
   for (const leaf of leaves) {
     const marks = md ? leaf.marks : leaf.marks.filter((m) => m.url !== undefined);
@@ -182,12 +184,12 @@ function emit(leaves, md, ref, bare) {
  * cells, "Label: value") every break becomes a space and only `lineStart`
  * asks for the line-start escape; with `breaks` too, a break stays one "\n",
  * for a table cell to write as <br>. `ref` gives a URL its number: a reference link in Markdown, a note in plain text.
- * With `bare`, plain text writes a link as its text alone.
+ * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;

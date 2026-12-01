@@ -183,7 +183,8 @@ function image(b, ctx) {
   if (images === 'alt') return ctx.md ? ctx.start(alt) : alt;
   if (ctx.md) return url === null ? ctx.start(alt) : `![${alt}](${ctx.url(url)})`;
   // Like a link, an address already shown as the alt is not written twice.
-  return [alt ? `Image: ${alt}` : 'Image', url && url !== alt && `(${url})`].filter(Boolean).join(' ');
+  const shown = url && ctx.url(url);
+  return [alt ? `Image: ${alt}` : 'Image', shown && shown !== alt && `(${shown})`].filter(Boolean).join(' ');
 }
 
 function caption(b, ctx) {
