@@ -14,6 +14,7 @@ import { isExampleHash, shareHashOf } from './share.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
+import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
 
@@ -51,6 +52,15 @@ function dropHash() {
   }
 }
 
+// An error's code: a link to its entry on codes.html, in a new tab so the doc stays; a code
+// codes.html has no entry for stays text. It sits beside the jump button, since a link
+// cannot go inside a button.
+function CodeChip({ code }) {
+  const href = codeHref(code);
+  if (href === null) return <code className="pg-error-code">{code}</code>;
+  return <a className="pg-error-code" href={href} target="_blank" rel="noopener" title={`What ${code} means`}>{code}</a>;
+}
+
 function Checks({ view, onJump, onJumpTo }) {
   if (view.parseError) {
     const { line, column, message } = view.parseError;
@@ -74,8 +84,9 @@ function Checks({ view, onJump, onJumpTo }) {
       <ol className="pg-errors">
         {view.checks.map((check, index) => (
           <li key={`${index}:${check.path}`}>
+            <CodeChip code={check.code} />
             <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(check.path)}>
-              <code className="pg-error-code">{check.code}</code> <code className="pg-error-path">{check.path || '(the doc)'}</code>
+              <code className="pg-error-path">{check.path || '(the doc)'}</code>
               <span className="pg-error-text">{check.text}</span>
             </button>
           </li>
