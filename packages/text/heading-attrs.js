@@ -7,8 +7,24 @@ import { takeFootnotes } from './footnote-import.js';
 import { readMarkdown as readBody } from './from-markdown.js';
 import { isMap } from './util.js';
 
-// ' {#name}' ending the text: spaces or tabs, then a name with no space or brace in it.
-const TRAILING_ID = /[ \t]+\{#([^\s{}]+)\}$/u;
+// A brace block ending the text after spaces or tabs: ' {#name}', Pandoc's ' {#name .class key=value}'
+// or kramdown's ' {: #name}'. attrId says whether its inside is attributes with one #name.
+const TRAILING_ATTRS = /[ \t]+\{:?([^{}\n]*)\}$/u;
+// One #name (no space or brace in it), .class or key=value (a value in double quotes may hold spaces).
+const ATTR = /[ \t]*(?:#([^\s{}]+)|\.[^\s{}"#.=]+|[^\s{}"#.=]+=(?:"[^"\n]*"|[^\s{}"]+))(?=[ \t]|$)/uy;
+
+/** The one #name in an attribute block's inside, or null when it has none, two, or a part that is no attribute. */
+function attrId(inner) {
+  const body = inner.trimEnd();
+  let id = null;
+  for (let at = 0; at < body.length; at = ATTR.lastIndex) {
+    ATTR.lastIndex = at;
+    const m = ATTR.exec(body);
+    if (!m || (m[1] !== undefined && id !== null)) return null;
+    if (m[1] !== undefined) id = m[1];
+  }
+  return id;
+}
 
 /** Every non-empty block id in `value`, as validate counts them (a fence's blocks bring ids). Iterative. */
 function blockIds(value) {
@@ -26,21 +42,22 @@ function blockIds(value) {
   return ids;
 }
 
-/** A heading with no id whose last text node ends in {#name}: with that id and without it, unless `ids` holds it. */
+/** A heading with no id whose last text node ends in an attribute block with a #name: with that id and without the block, unless `ids` holds it. */
 function withId(h, ids) {
   if (Object.hasOwn(h, 'id') || !Array.isArray(h.content)) return h;
   const last = h.content.at(-1);
   if (!isMap(last) || last.type !== 'text' || typeof last.value !== 'string') return h;
-  const m = TRAILING_ID.exec(last.value);
-  if (!m || ids.has(m[1])) return h;
+  const m = TRAILING_ATTRS.exec(last.value);
+  const id = m && attrId(m[1]);
+  if (!id || ids.has(id)) return h;
   const value = last.value.slice(0, m.index);
   const content = value === '' ? h.content.slice(0, -1) : [...h.content.slice(0, -1), { ...last, value }];
   if (!content.length) return h;
-  ids.add(m[1]);
-  return { ...h, id: m[1], content };
+  ids.add(id);
+  return { ...h, id, content };
 }
 
-/** `value` with each heading's trailing {#id} taken as its id, in document order; what is unchanged is the same object. */
+/** `value` with each heading's trailing {#id} (or attribute block's #id) taken as its id, in document order; what is unchanged is the same object. */
 function walk(value, ids) {
   if (Array.isArray(value)) {
     let out = value;
@@ -64,7 +81,7 @@ function walk(value, ids) {
 }
 
 /**
- * Imported blocks with each heading's trailing ' {#name}' taken off its last text node and set as
+ * Imported blocks with each heading's trailing ' {#name}' (or ' {#name .class}', ' {: #name}') taken off its last text node and set as
  * its id. A heading that has an id keeps it and its text; a name an earlier heading, or any block
  * in the doc, already has as its id stays as text, so ids stay unique.
  */
