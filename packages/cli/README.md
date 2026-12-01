@@ -48,7 +48,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
-| [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
+| [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
@@ -904,6 +904,18 @@ folder stands for every `.json` file under it, as `validate` reads it.
 They take no `-o` or `--json`, cannot be used together, and `--write`
 needs files, not stdin. `--write` leaves a file with a key repeated in one
 object, or a number JSON cannot keep exactly, as it is and exits 2.
+
+```console
+$ npx portable-doc upgrade --names
+asciicast.poster -> posterAt: renamed 2026-11-19; poster means an address on every other block
+...
+```
+
+`--names` prints each old name upgrade renames, one line each with its owner
+(a block type, an item path, or an inline node), its current name and why it
+was renamed, and reads no doc; with `--json` it prints
+`[{ owner, from, to, reason }]`. It takes no file, `-o`, `--write` or
+`--check`.
 
 ## Ids
 

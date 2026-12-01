@@ -5,15 +5,17 @@ import fs from 'node:fs';
 import { currentNames } from '@portable-doc/text';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
+import { oldNameLines, oldNames } from '../old-names.js';
 import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 9;
-export const synopsis = '[file...] [--write] [--check]';
+export const synopsis = '[file...] [--write] [--check] [--names]';
 export const summary = 'move fields stored under old names to their current names';
 export const usage = `Usage: portable-doc upgrade [file] [-o out] [--json]
        portable-doc upgrade <file...> --write
        portable-doc upgrade [file...] --check
+       portable-doc upgrade --names [--json]
 
 Writes the doc with each old field name (a heading's text, a code block's code, ...) moved to its
 current name, by the rule every renderer reads it with, so it renders the same. stderr lists each
@@ -23,12 +25,15 @@ place it changed, and each value that lost to the current name and was dropped.
   --write               rewrite in place each file that holds old names, and name it
   --check               name each file that holds old names, and each place under it as
                         <file>: <path>: <old> -> <current>, and change nothing
+  --names               print each old name upgrade renames, as <owner>.<old> -> <current>: <why>,
+                        and read no doc (with --json: [{ owner, from, to, reason }])
 A folder stands for every .json file under it, as validate reads it (with --write or --check).
-Exit: 0 written, changed or not (with --check: no file holds old names), 1 with --check: some file
-does, 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or with
---write a file whose repeated key or inexact number a rewrite would change (left as it is).`;
+Exit: 0 written, changed or not (with --check: no file holds old names; with --names: printed), 1
+with --check: some file does, 2 usage error, unreadable file, bad JSON, not a doc, an output that
+cannot be written, or with --write a file whose repeated key or inexact number a rewrite would
+change (left as it is).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--write': 'write', '--check': 'check' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--write': 'write', '--check': 'check', '--names': 'names' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const at = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
@@ -94,6 +99,10 @@ async function many(files, opts, io) {
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.names) {
+    if (files.length || opts.write || opts.check || opts.output !== undefined) throw new UsageError('--names prints the old name table, so it takes no file, -o, --write or --check');
+    return io.stdout(opts.json ? jsonText(oldNames()) : oldNameLines()), 0;
+  }
   if (opts.write || opts.check) return many(files, opts, io);
   if (files.length > 1) throw new UsageError('upgrade takes one file');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -155,4 +164,16 @@ and changes nothing, exiting 1, so a CI step fails on a doc saved with old names
 folder stands for every \`.json\` file under it, as \`validate\` reads it.
 They take no \`-o\` or \`--json\`, cannot be used together, and \`--write\`
 needs files, not stdin. \`--write\` leaves a file with a key repeated in one
-object, or a number JSON cannot keep exactly, as it is and exits 2.`;
+object, or a number JSON cannot keep exactly, as it is and exits 2.
+
+\`\`\`console
+$ npx portable-doc upgrade --names
+asciicast.poster -> posterAt: renamed 2026-11-19; poster means an address on every other block
+...
+\`\`\`
+
+\`--names\` prints each old name upgrade renames, one line each with its owner
+(a block type, an item path, or an inline node), its current name and why it
+was renamed, and reads no doc; with \`--json\` it prints
+\`[{ owner, from, to, reason }]\`. It takes no file, \`-o\`, \`--write\` or
+\`--check\`.`;
