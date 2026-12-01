@@ -31,6 +31,15 @@ const REVIEW_STEPS = [
   'Propose edits with `apply_ops`: ops that name blocks by id, with diff: true. Show the person the changes it gives and apply them only once they agree.',
 ];
 
+// The translate path: set-text rewords a block by id, so ids, levels and every other field are kept.
+const TRANSLATE_STEPS = [
+  'Call `ids` with the doc so every block has an id; keep the doc it gives.',
+  'For a long doc, call `section` with the id of its first heading and go on with next until it is null, so you translate one section at a time.',
+  'Translate each heading, paragraph and quote: call `apply_ops` with one op "set-text" per block, { op: "set-text", id, text }, the text being its translated words. Leave code, addresses and ids as they are.',
+  'Call `validate` on the doc until it gives { ok: true }.',
+  'Call `render` with the doc (format markdown) and show it to the user.',
+];
+
 const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
@@ -57,6 +66,15 @@ export const PROMPTS = [
     description: 'Review a PortableDoc: validate, lint, links, stats, then propose apply_ops edits with diff.',
     arguments: [{ name: 'doc', description: "The doc's JSON text", required: true }],
     text: ({ doc }) => `Review this PortableDoc and say what would make it better:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(REVIEW_STEPS)}`,
+  },
+  {
+    name: 'translate_doc',
+    description: 'Translate a PortableDoc into a language, keeping ids and structure: ids, section, apply_ops with set-text, validate, render.',
+    arguments: [
+      { name: 'doc', description: "The doc's JSON text", required: true },
+      { name: 'language', description: 'The language to translate into, such as Norwegian', required: true },
+    ],
+    text: ({ doc, language }) => `Translate this PortableDoc into ${language}, keeping its ids and structure:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(TRANSLATE_STEPS)}`,
   },
 ];
 
