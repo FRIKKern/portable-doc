@@ -781,6 +781,11 @@ line on stderr, so the merged doc validates when the inputs do. Without
 Exit 2 for a usage error, bad JSON, a file that is not a doc, or a file that
 cannot be written.
 
+`--headings` puts a heading (level 2, or `--level n`) above each input's
+blocks: its title, else its file name without `.json`, so the joined guide
+shows where each chapter starts. Its id is a slug of that text, with `-2` when
+an id is taken.
+
 ## Completion
 
 ```console
