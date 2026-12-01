@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 195 changes · format --lines writes one top-level block per line, so a git diff names the block that changed ([#480](https://github.com/FRIKKern/portable-doc/pull/480))
+- **Today** · 197 changes · portable-doc get takes a heading anchor such as #install as the key, as the rendered page links it ([#481](https://github.com/FRIKKern/portable-doc/pull/481))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
