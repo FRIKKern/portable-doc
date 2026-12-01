@@ -1,0 +1,44 @@
+// llms.txt and llms-full.txt for the docs site, so an AI agent reads the format in one fetch.
+// llms.txt is the llms.txt layout: a title, a one-paragraph summary, then relative links to the
+// site's pages, each block type with its tier. llms-full.txt is SPEC.md, then the reason codes from
+// packages/validate/CODES.md, as plain Markdown.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const summary = 'PortableDoc is a JSON document: an ordered list of blocks, each with a type from a closed set and a composition tier (element, widget or section). A validator refuses a doc that breaks the schema with a reason code, and every renderer turns the same doc into the same output. llms-full.txt holds the whole specification and the reason codes as Markdown.';
+const pagesIndex = [
+  ['Specification', 'spec.html', 'the format, its block types and rules'],
+  ['Reason codes', 'codes.html', 'every code the validator gives, and when'],
+  ['Command line', 'cli.html', 'the portable-doc command and what each subcommand does'],
+  ['MCP server', 'mcp.html', 'the tools, prompts and resources an agent gets over MCP'],
+  ['Conformance', 'conformance.html', 'every block type against every renderer'],
+  ['Playground', 'playground.html', 'edit a doc as JSON and see it render and get checked'],
+];
+
+/** The llms.txt index: `pages` are the block pages, `{ type, tier }`, in the order to list them. */
+export function llmsIndex({ pages }) {
+  const docs = pagesIndex.map(([title, href, note]) => `- [${title}](${href}): ${note}`);
+  const blocks = pages.map(({ type, tier }) => `- [${type}](blocks/${type}.html): ${tier ?? 'no tier'}`);
+  return `# PortableDoc\n\n> ${summary}\n\n## Docs\n\n${docs.join('\n')}\n\n## Block types\n\n${blocks.join('\n')}\n\n## Optional\n\n- [Full text](llms-full.txt): SPEC.md then CODES.md in one file\n`;
+}
+
+/** llms-full.txt: the spec's Markdown, then the reason codes' Markdown. */
+export function llmsFull({ spec, codes }) {
+  return `${spec.trimEnd()}\n\n${codes.trimEnd()}\n`;
+}
+
+/** Writes both files into `staging` and returns their build manifest entry. */
+export function writeLlms(staging, pages) {
+  const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+  const files = [
+    ['llms.txt', llmsIndex({ pages })],
+    ['llms-full.txt', llmsFull({ spec: read('SPEC.md'), codes: read('packages/validate/CODES.md') })],
+  ];
+  return files.map(([file, text]) => {
+    fs.writeFileSync(path.join(staging, file), text);
+    return { file, sha256: createHash('sha256').update(text).digest('hex') };
+  });
+}
