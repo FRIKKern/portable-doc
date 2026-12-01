@@ -7,9 +7,9 @@
 // order and the blocks reached are the render's own.
 
 import { type Block, inlineText, str } from './inline'
+import { headingInline } from './section'
 import { type PortableDocument, renderPortableDocument } from './PortableDoc'
 import type { CoreBlockRenderer } from './blocks/chrome'
-import { namesOf, readItem } from '../../text/read-aliases.js'
 import { numberText } from '../../text/number-text.js'
 
 /** One heading of a doc: its level (1 to 3, before any headingOffset), plain text and anchor id. */
@@ -17,19 +17,6 @@ export interface HeadingAnchor {
   level: number
   text: string
   id: string
-}
-
-// A heading's body, as the heading emitter reads it (blocks/core.ts paragraphInline).
-function headingInline(b: Block): unknown {
-  if (typeof b.type === 'string' && namesOf(b.type, 'content').length > 1) {
-    const { name, value } = readItem(b, b.type, 'content')
-    if (Array.isArray(value)) return value
-    const text = name === 'content' ? '' : str(value)
-    return text !== '' ? text : []
-  }
-  if (Array.isArray(b.content) && b.content.length) return b.content
-  const text = str(b.text)
-  return text !== '' ? text : []
 }
 
 // The anchor rule of headingIdAttr (blocks/core.ts): its own non-blank `id`, else a slug of
