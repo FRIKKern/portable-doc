@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 49 changes · diff --ignore-ids also leaves out the ids of blocks in slots, such as a callout body ([#261](https://github.com/FRIKKern/portable-doc/pull/261))
+- **Today** · 51 changes · MCP apply_ops with diff: true also returns the block changes the batch made ([#265](https://github.com/FRIKKern/portable-doc/pull/265))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
