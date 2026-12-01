@@ -45,7 +45,7 @@ test('upgrade --write refuses stdin, -o and --check, and plain upgrade still tak
   for (const [args, words] of [
     [['upgrade', '--write'], '--write rewrites files'],
     [['upgrade', 'a.json', '--write', '--check'], 'give --write or --check, not both'],
-    [['upgrade', 'a.json', '--check', '-o', 'b.json'], 'take no -o or --json'],
+    [['upgrade', 'a.json', '--check', '-o', 'b.json'], 'take no -o'],
     [['upgrade', 'a.json', 'b.json'], 'upgrade takes one file'],
   ]) {
     const r = await call(args, '[]');

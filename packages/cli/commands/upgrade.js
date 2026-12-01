@@ -13,15 +13,17 @@ export const order = 9;
 export const synopsis = '[file...] [--write] [--check] [--names]';
 export const summary = 'move fields stored under old names to their current names';
 export const usage = `Usage: portable-doc upgrade [file] [-o out] [--json]
-       portable-doc upgrade <file...> --write
-       portable-doc upgrade [file...] --check
+       portable-doc upgrade <file...> --write [--json]
+       portable-doc upgrade [file...] --check [--json]
        portable-doc upgrade --names [--json]
 
 Writes the doc with each old field name (a heading's text, a code block's code, ...) moved to its
 current name, by the rule every renderer reads it with, so it renders the same. stderr lists each
 place it changed, and each value that lost to the current name and was dropped.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
-  --json                print what changed as JSON on stdout (needs -o to a file)
+  --json                print what changed as JSON on stdout (needs -o to a file); with --check or
+                        --write: { ok, files: [{ file, changes }], errors: [{ file, message }] },
+                        --write adding each file's dropped
   --write               rewrite in place each file that holds old names, and name it
   --check               name each file that holds old names, and each place under it as
                         <file>: <path>: <old> -> <current>, and change nothing
@@ -61,13 +63,14 @@ const dropLine = (name, d) => `${name}: ${d.path}: dropped, ${d.field} kept\n`;
 /** --write and --check: each file or folder doc that holds old names is rewritten in place, or named. */
 async function many(files, opts, io) {
   if (opts.write && opts.check) throw new UsageError('give --write or --check, not both');
-  if (opts.output !== undefined || opts.json) throw new UsageError('--write and --check name files, so they take no -o or --json');
+  if (opts.output !== undefined) throw new UsageError('--write and --check name files, so they take no -o');
   if (opts.write && (!files.length || files.includes('-'))) throw new UsageError('--write rewrites files, so it needs files, not stdin');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   let code = 0;
-  const fail = (name, message) => void (io.stderr(`${name}: ${message}\n`), (code = 2));
+  const [rows, errors] = [[], []];
+  const fail = (name, message) => void (io.stderr(`${name}: ${message}\n`), errors.push({ file: name, message }), (code = 2));
   for (const file of inputs) {
     const input = await read(file, io);
     const parsed = input.failure ? input : parseDoc(input.name, input.text);
@@ -77,7 +80,8 @@ async function many(files, opts, io) {
       const { doc, changed, dropped } = upgraded(parsed.doc);
       if (!changed.length) continue;
       if (opts.check) {
-        io.stdout(`${input.name}: old names\n` + changed.map((c) => changeLine(input.name, c)).join(''));
+        if (opts.json) rows.push({ file: input.name, changes: changed });
+        else io.stdout(`${input.name}: old names\n` + changed.map((c) => changeLine(input.name, c)).join(''));
         code ||= 1;
         continue;
       }
@@ -93,10 +97,14 @@ async function many(files, opts, io) {
         fail(input.name, `cannot write: ${writeWords(error)}`);
         continue;
       }
-      io.stderr(changed.map((c) => changeLine(input.name, c)).join('') + dropped.map((d) => dropLine(input.name, d)).join(''));
-      io.stdout(`${input.name}: upgraded\n`);
+      if (opts.json) rows.push({ file: input.name, changes: changed, dropped });
+      else {
+        io.stderr(changed.map((c) => changeLine(input.name, c)).join('') + dropped.map((d) => dropLine(input.name, d)).join(''));
+        io.stdout(`${input.name}: upgraded\n`);
+      }
     }
   }
+  if (opts.json) io.stdout(jsonText({ ok: code === 0, files: rows, errors }));
   return code;
 }
 
@@ -169,8 +177,10 @@ stdout and lists its changes on stderr; \`--check\` names each such file, and
 under it each place with its old and current names, as \`--write\` lists them,
 and changes nothing, exiting 1, so a CI step fails on a doc saved with old names. A
 folder stands for every \`.json\` file under it, as \`validate\` reads it.
-They take no \`-o\` or \`--json\`, cannot be used together, and \`--write\`
-needs files, not stdin. \`--write\` leaves a file with a key repeated in one
+With \`--json\` they print \`{ ok, files: [{ file, changes: [{ path, from, to
+}] }], errors: [{ file, message }] }\` instead, \`--write\` adding each file's
+\`dropped\`, with the same exit. They take no \`-o\`, cannot be used together,
+and \`--write\` needs files, not stdin. \`--write\` leaves a file with a key repeated in one
 object, or a number JSON cannot keep exactly, as it is and exits 2.
 
 \`\`\`console

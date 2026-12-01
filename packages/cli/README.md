@@ -1238,8 +1238,10 @@ stdout and lists its changes on stderr; `--check` names each such file, and
 under it each place with its old and current names, as `--write` lists them,
 and changes nothing, exiting 1, so a CI step fails on a doc saved with old names. A
 folder stands for every `.json` file under it, as `validate` reads it.
-They take no `-o` or `--json`, cannot be used together, and `--write`
-needs files, not stdin. `--write` leaves a file with a key repeated in one
+With `--json` they print `{ ok, files: [{ file, changes: [{ path, from, to
+}] }], errors: [{ file, message }] }` instead, `--write` adding each file's
+`dropped`, with the same exit. They take no `-o`, cannot be used together,
+and `--write` needs files, not stdin. `--write` leaves a file with a key repeated in one
 object, or a number JSON cannot keep exactly, as it is and exits 2.
 
 ```console
