@@ -1,4 +1,5 @@
 // Small editor helpers for the playground's plain <textarea>.
+import { currentNames } from '@portable-doc/text';
 import { parseJson } from './parse.js';
 
 // Replace the selection, keeping the browser's undo history where it can.
@@ -51,15 +52,19 @@ export async function copyText(text) {
   }
 }
 
+const notParsed = ({ line, column, message }) => ({ error: `the JSON does not parse (${line ? `line ${line}, column ${column}: ` : ''}${message})` });
+// Laid out as `text` was: one line stays one line, an indent and a last newline are kept.
+const laidOutAs = (text, doc) => {
+  const indent = text.includes('\n') ? (/\n([ \t]+)\S/.exec(text)?.[1] ?? '  ') : '';
+  return JSON.stringify(doc, null, indent) + (/\n\s*$/.test(text) ? '\n' : '');
+};
+
 // The doc's text with `block` added at the end of its blocks, a bare array or { blocks } kept
 // as it is. One-line JSON stays on one line; laid-out JSON keeps its indent. A block id
 // already in the doc gets -2, -3, ... so ids stay unique. { text } or { error } for the status line.
 export function appendBlock(text, block) {
   const parsed = parseJson(text);
-  if (!parsed.ok) {
-    const { line, column, message } = parsed.error;
-    return { error: `the JSON does not parse (${line ? `line ${line}, column ${column}: ` : ''}${message})` };
-  }
+  if (!parsed.ok) return notParsed(parsed.error);
   const doc = parsed.value;
   const blocks = Array.isArray(doc) ? doc : doc && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : null;
   if (!blocks) return { error: 'the doc has no blocks list to add to' };
@@ -71,7 +76,36 @@ export function appendBlock(text, block) {
     id = `${block.id}-${n}`;
   }
   blocks.push(typeof id === 'string' ? { ...block, id } : { ...block });
-  const laidOut = text.includes('\n');
-  const indent = laidOut ? (/\n([ \t]+)\S/.exec(text)?.[1] ?? '  ') : '';
-  return { text: JSON.stringify(doc, null, indent) + (/\n\s*$/.test(text) ? '\n' : '') };
+  return { text: laidOutAs(text, doc) };
+}
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const pointerKey = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
+// The JSON pointer of each key under `before` that is gone from `after`.
+function goneKeys(before, after, path = '', out = []) {
+  if (Array.isArray(before) && Array.isArray(after)) before.forEach((x, i) => goneKeys(x, after[i], `${path}/${i}`, out));
+  else if (isMap(before) && isMap(after)) {
+    for (const k of Object.keys(before)) {
+      if (Object.hasOwn(after, k)) goneKeys(before[k], after[k], `${path}/${pointerKey(k)}`, out);
+      else out.push(`${path}/${pointerKey(k)}`);
+    }
+  }
+  return out;
+}
+
+// The Use current names button: the doc's text with each field stored under an old name moved to
+// its current name, by currentNames (@portable-doc/text, the rule every renderer reads by), laid out
+// as it was. { text, moved, dropped }: `moved` the old names moved, `dropped` the values that lost to
+// a current name that already held one. { error } for the status line.
+export function currentNamesIn(text) {
+  const parsed = parseJson(text);
+  if (!parsed.ok) return notParsed(parsed.error);
+  const doc = parsed.value;
+  if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) return { error: 'the doc has no blocks list' };
+  const lost = new Set();
+  const next = currentNames(doc, (drop) => lost.add(drop.path));
+  const gone = goneKeys(doc, next);
+  const dropped = gone.filter((path) => lost.has(path)).length;
+  const moved = gone.length - dropped;
+  return { text: moved || dropped ? laidOutAs(text, next) : text, moved, dropped };
 }
