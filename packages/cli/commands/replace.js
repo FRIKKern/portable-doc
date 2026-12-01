@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc replace`: rewrite a word or phrase in the text of docs, never in ids, types or addresses.
+
+import fs from 'node:fs';
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { eachBlock } from '../block-walk.js';
+import { isFolder, jsonFiles } from '../check.js';
+import { lossyAt } from '../json.js';
+import { UsageError, jsonText, load, parseArgs, readUtf8, writeWords } from '../shared.js';
+import { shown } from '../words.js';
+
+export const order = 8.65;
+export const synopsis = '<old> <new> [file...] [--write] [--ignore-case]';
+export const summary = 'rewrite a word or phrase in the text of docs, leaving ids and addresses alone';
+export const usage = `Usage: portable-doc replace <old> <new> [file...] [--write] [--ignore-case]
+
+Finds <old> in the words of docs: each inline text leaf's value and the text, title, caption,
+alt and label of blocks, nested ones too. Ids, types and addresses are never changed (relink
+moves addresses). Without --write it names each place, one line each: the file, the block
+path, the text around it -> the same text with <new>. A match is found within one text leaf:
+a phrase split across marks, such as bold and plain, is not changed, only counted on a last line.
+A folder stands for every .json file under it.
+  --write         rewrite each file that has one, laid out as format lays it out, and name it
+  --ignore-case   match <old> whatever its case
+Exit: 0 nothing found (with --write: rewritten), 1 without --write: some text to replace,
+2 usage error, unreadable file, bad JSON, a doc whose repeated key or inexact number a rewrite
+would change, or a file that cannot be written.`;
+
+const flags = { '--write': 'write', '--ignore-case': 'ignoreCase' };
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+// The string fields of a block (or of a node in it) that a reader sees as words.
+const FIELDS = ['text', 'title', 'caption', 'alt', 'label'];
+const AROUND = 30; // characters of context on each side
+// One JSON Pointer step: ~ and / escaped, as eachBlock writes block paths.
+const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
+const isLeaf = (n) => isMap(n) && n.type === 'text';
+// A text leaf's words: value, else its old name text.
+const leafText = (n) => (typeof n.value === 'string' ? n.value : typeof n.text === 'string' ? n.text : null);
+
+/**
+ * Each place under `blocks` whose words hold `pattern` (a global RegExp): { path, text, set },
+ * path the block's, set the writer that puts new words back. `split` counts the matches that
+ * only appear when neighbouring text leaves are read together, which are not changed.
+ */
+export function places(blocks, pattern) {
+  const paths = new Set();
+  eachBlock(blocks, (_, path) => paths.add(path));
+  const out = [];
+  let split = 0;
+  const count = (s) => (s.match(pattern) ?? []).length;
+  eachBlock(blocks, (block, path) => {
+    // A nested block is skipped here: eachBlock visits it with its own path.
+    const walk = (v, at, depth) => {
+      if (depth >= MAX_VALUE_DEPTH) return;
+      if (Array.isArray(v)) {
+        let joined = '';
+        let apart = 0;
+        const close = () => {
+          split += Math.max(0, count(joined) - apart);
+          joined = '';
+          apart = 0;
+        };
+        v.forEach((x, i) => {
+          const text = isLeaf(x) && !paths.has(`${at}/${i}`) ? leafText(x) : null;
+          if (text === null) close();
+          else (joined += text), (apart += count(text));
+          if (!paths.has(`${at}/${i}`)) walk(x, `${at}/${i}`, depth + 1);
+        });
+        close();
+        return;
+      }
+      if (!isMap(v)) return;
+      const keys = isLeaf(v) && typeof v.value === 'string' ? ['value', ...FIELDS] : FIELDS;
+      for (const k of keys) if (typeof v[k] === 'string' && count(v[k])) out.push({ path, text: v[k], set: (s) => void (v[k] = s) });
+      for (const [k, x] of Object.entries(v)) if (k !== 'marks' && typeof x === 'object' && !paths.has(`${at}/${step(k)}`)) walk(x, `${at}/${step(k)}`, depth + 1);
+    };
+    walk(block, path, 0);
+  });
+  return { out, split };
+}
+
+const lowSurrogate = (s, i) => /[\udc00-\udfff]/.test(s[i] ?? '');
+
+/** Each match of `pattern` in `text`: { before, after }, the text around it with old and new words, `…` where cut. */
+function changes(text, pattern, to) {
+  const rows = [];
+  for (const hit of text.matchAll(pattern)) {
+    const end = hit.index + hit[0].length;
+    let from = Math.max(0, hit.index - AROUND);
+    let until = Math.min(text.length, end + AROUND);
+    if (lowSurrogate(text, from)) from--;
+    if (lowSurrogate(text, until)) until++;
+    const left = `${from > 0 ? '…' : ''}${text.slice(from, hit.index)}`;
+    const right = `${text.slice(end, until)}${until < text.length ? '…' : ''}`;
+    rows.push({ before: left + hit[0] + right, after: left + to + right });
+  }
+  return rows;
+}
+
+export async function run(args, io) {
+  const { files: words, opts } = parseArgs(flags, args);
+  if (words.length < 2) throw new UsageError('give the old words and the new ones');
+  const [from, to, ...files] = words;
+  if (from === '') throw new UsageError('the old words cannot be empty');
+  if (from === to) throw new UsageError('the old and new words are the same');
+  if (opts.write && (!files.length || files.includes('-'))) throw new UsageError('--write rewrites files, so it needs files, not stdin');
+  if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
+  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
+  if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
+  const pattern = new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), opts.ignoreCase ? 'giu' : 'gu');
+  let code = 0;
+  let found = 0;
+  let split = 0;
+  for (const file of inputs) {
+    const input = await load(file, io);
+    if (input.failure) {
+      io.stderr(`${input.name}: ${input.failure.message}\n`);
+      code = 2;
+      continue;
+    }
+    const doc = input.doc;
+    const seen = places(Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [], pattern);
+    split += seen.split;
+    if (!seen.out.length) continue;
+    const count = seen.out.reduce((n, p) => n + (p.text.match(pattern) ?? []).length, 0);
+    found += count;
+    if (!opts.write) {
+      let lines = '';
+      for (const p of seen.out) for (const c of changes(p.text, pattern, to)) lines += `${input.name}: ${shown(p.path)}: ${shown(c.before)} -> ${shown(c.after)}\n`;
+      io.stdout(lines);
+      continue;
+    }
+    // A file whose keys or numbers JSON.parse would not keep as written is left as it is, as format leaves it.
+    const lossy = lossyAt(readUtf8(file).replace(/^﻿/, ''));
+    if (lossy) {
+      io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`);
+      code = 2;
+      continue;
+    }
+    for (const p of seen.out) p.set(p.text.replace(pattern, () => to));
+    try {
+      fs.writeFileSync(file, jsonText(doc));
+      io.stdout(`${input.name}: replaced ${count}\n`);
+    } catch (error) {
+      io.stderr(`${input.name}: cannot write: ${writeWords(error)}\n`);
+      code = 2;
+    }
+  }
+  if (!found && code === 0) io.stdout(`no text holds ${shown(from)}\n`);
+  if (split) io.stdout(`${split} more split across marks (such as bold and plain), not changed\n`);
+  return code || (found && !opts.write ? 1 : 0);
+}
+
+export const readme = `## Replace
+
+\`\`\`console
+$ npx portable-doc replace Harbor Harbour content/
+content/notes.json: /blocks/0: Boats leave Harbor at noon. -> Boats leave Harbour at noon.
+content/notes.json: /blocks/2: Harbor rules -> Harbour rules
+$ npx portable-doc replace Harbor Harbour content/ --write
+content/notes.json: replaced 2
+\`\`\`
+
+When a product or a term is renamed, every doc that names it must change,
+and \`sed\` on JSON also hits keys, ids and escapes. \`replace\` finds the old
+words only where a reader sees them: each inline text leaf's value and the
+\`text\`, \`title\`, \`caption\`, \`alt\` and \`label\` of blocks, nested blocks
+too. Ids, types and addresses are left alone (\`relink\` moves addresses).
+Without \`--write\` it names each place (the file, the block path, the text
+around it before and after) and exits 1 when there is one. \`--write\`
+rewrites each file that has one, laid out as \`format\` lays it out, and names
+it. \`--ignore-case\` matches the old words whatever their case. A match is
+found within one text leaf: a phrase split across bold and plain text is not
+changed, only counted on a last line. A folder stands for every \`.json\` file
+under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or
+inexact number a rewrite would change, or a file that cannot be written.`;
