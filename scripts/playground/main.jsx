@@ -11,6 +11,7 @@ import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, lineColumn, offsetOf, parseJson, rangeOfPointer } from './parse.js';
 import { isExampleHash, shareHashOf } from './share.js';
+import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
@@ -219,6 +220,14 @@ function App({ examples, initial }) {
     }
     if (take('typed', pretty(parsed.value))) setStatus('Formatted.');
   };
+  // Type and id first: the doc laid out as `portable-doc format --canonical` lays it out, through the typed way.
+  const typeFirst = () => {
+    const laid = canonicalIn(text);
+    if (laid.error) return setStatus(`Cannot reorder: ${laid.error}.`);
+    if (!laid.moved && !laid.envelope) return setStatus('Already in order: each block has its type and id first.');
+    if (!take('typed', laid.text)) return;
+    setStatus(laid.moved ? `Reordered keys in ${laid.moved} block${laid.moved === 1 ? '' : 's'}.` : 'Reordered the title, meta and blocks keys.');
+  };
   const share = async () => {
     const parsed = parseJson(text);
     let hash;
@@ -345,6 +354,7 @@ function App({ examples, initial }) {
           </select>
         </label>
         <button type="button" onClick={format}>Format JSON</button>
+        <button type="button" title="Lay the JSON out as portable-doc format --canonical does" onClick={typeFirst}>Type and id first</button>
         <button type="button" onClick={share}>Share link</button>
         <button type="button" onClick={copyHtml}>Copy HTML</button>
         <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
