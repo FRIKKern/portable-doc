@@ -101,7 +101,7 @@ function tail(words) {
 }
 
 /** Edit distance between two strings (insert, delete or change one character). */
-function distance(a, b) {
+export function distance(a, b) {
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];

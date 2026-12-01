@@ -2,6 +2,7 @@
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../cli/block-walk.js';
 import { headingsAbove } from './heading-above.js';
+import { nearWords } from './near-words.js';
 
 export const MAX_MATCHES = 100;
 export const SNIPPET = 80;
@@ -56,6 +57,7 @@ function snippetOf(text, at, length) {
  * in document order, a block holding others before them: { matches: [{ id, type, path, snippet, section }], more? },
  * section the top-level heading above the hit's top-level block, as headingsAbove gives it (null before the first),
  * at most MAX_MATCHES, more counting the rest. `words` must hold more than whitespace.
+ * With no match, near holds the doc's words closest to `words` (nearWords), left out when none is close.
  */
 export function find(blocks, words) {
   const needle = fold(oneLine(words)).folded;
@@ -64,17 +66,20 @@ export function find(blocks, words) {
   const pattern = new RegExp(escaped, 'iu');
   const matches = [];
   let more = 0;
+  const texts = [];
   const above = headingsAbove(blocks);
   eachBlock(blocks, (b, path) => {
     const text = oneLine(toPlainText([b]));
     const { folded, from, to } = fold(text);
     const hit = pattern.exec(folded);
-    if (!hit) return;
+    if (!hit) return void (matches.length || texts.push(folded));
     if (matches.length === MAX_MATCHES) return void more++;
     const id = typeof b.id === 'string' && b.id !== '' ? b.id : null;
     const at = from[hit.index];
     const section = above[Number(/^\/blocks\/(\d+)/.exec(path)[1])];
     matches.push({ id, type: b.type, path, snippet: snippetOf(text, at, to[hit.index + hit[0].length - 1] - at), section });
   });
-  return more ? { matches, more } : { matches };
+  if (more) return { matches, more };
+  const near = matches.length ? [] : nearWords(texts, needle);
+  return near.length ? { matches, near } : { matches };
 }
