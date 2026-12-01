@@ -35,7 +35,7 @@ export function getBlock(blocks, key) {
 }
 
 /** The block `key` names: by path or id, else a heading by its page anchor; else { near }, the closest. */
-function findKey(blocks, key) {
+export function findKey(blocks, key) {
   const found = getBlock(blocks, key);
   // After paths and ids, a heading's page anchor; set leaves anchors out, as they move when a heading's text does.
   if (found.block || key.startsWith('/')) return found;

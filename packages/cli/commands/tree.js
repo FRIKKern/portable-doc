@@ -10,14 +10,15 @@ import { eachBlock } from './outline.js';
 export const order = 7.2;
 export const synopsis = '[file]';
 export const summary = 'list every block, nested ones too, with its block path';
-export const usage = `Usage: portable-doc tree [file] [--at PATH] [--depth N] [--json]
+export const usage = `Usage: portable-doc tree [file] [--at PATH|ID|#anchor] [--depth N] [--json]
 
 Every block, nested ones too, indented by nesting: type, id when set, block path
 and the start of its text.
-  --at PATH   only the block at PATH: its ancestors, then it and what it holds
+  --at KEY    one block, by block path, id or #anchor as get finds it: its ancestors, then it
+              and what it holds
   --depth N   list blocks down to nesting level N (1: top blocks only; with --at, 1: the block alone)
   --json      print the blocks as a JSON list
-Exit: 0 listed (an empty doc says so), 2 usage error, unreadable file, bad JSON or no block at PATH.`;
+Exit: 0 listed (an empty doc says so), 2 usage error, unreadable file, bad JSON or no block for the --at key.`;
 
 const flags = { '--at': 'at=', '--depth': 'depth=', '--json': 'json' };
 
@@ -48,7 +49,7 @@ export async function run(args, io) {
   const blocks = Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [];
   const max = opts.depth === undefined ? Infinity : Number(opts.depth);
   const branch = opts.at === undefined ? { rows: tree(blocks, max) } : branchAt(blocks, opts.at, max);
-  if (branch.missing) return io.stderr(`${input.name}: no block at ${shown(branch.missing)}; the nearest is ${shown(branch.nearest)}\n`), 2;
+  if (branch.missing) return io.stderr(`${input.name}: ${branch.what} ${shown(branch.missing)}${branch.nearest === undefined ? '' : `; the nearest is ${shown(branch.nearest)}`}\n`), 2;
   const rows = branch.rows;
   if (opts.json) return io.stdout(jsonText(rows)), 0;
   io.stdout(rows.length ? rows.map(line).join('') : `${input.name}: no blocks\n`);
@@ -71,10 +72,13 @@ document order, indented by nesting: its type, its block path, its id when set
 and the first 40 characters of its plain text. When a \`validate\` path such as
 \`/blocks/3/body/2/items/0\` is hard to picture, the tree shows where it is.
 \`--depth N\` lists blocks down to nesting level N; \`--depth 1\` lists only the
-top blocks. \`--at PATH\` prints only the branch holding one block: each of
+top blocks. \`--at PATH\`, \`--at ID\` or \`--at '#anchor'\` prints only the
+branch holding one block, found as \`get\` finds it (a block path, else a block
+id, else a heading's page anchor as \`render --heading-ids\` writes it): each of
 its ancestors, then the block and what it holds, indented as above; \`--depth\`
 then counts from that block. A path with no block exits 2 naming the deepest
-block path on the way. \`--json\` prints the same as a list of
+block path on the way; an id or anchor with none exits 2 naming the nearest id
+or anchor. \`--json\` prints the same as a list of
 \`{ type, id, path, depth, text }\`, depth 1 for a top block, with
 \`ancestor: true\` or \`false\` on each row under \`--at\`. An empty doc prints
 \`<file>: no blocks\` and exits 0; bad JSON exits 2.`;
