@@ -6,7 +6,7 @@
 import { isFolder, jsonFiles } from '../check.js';
 import { MAX_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
-import { UsageError, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, isRenderable, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export { RULES };
@@ -32,12 +32,11 @@ A folder stands for every .json file under it.
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
 Then the fixed doc is linted, so the exit says what is left.
-Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file or bad JSON; with --fix
-also a file that is not a doc, a doc whose repeated key or inexact number a rewrite would
-change (left as it is), or an output that cannot be written.`;
+Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON or a file
+that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
+would change (left as it is), or an output that cannot be written.`;
 
 const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=' };
-const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -83,7 +82,8 @@ export async function run(args, io) {
   const docs = [];
   let failed = false;
   for (const file of inputs) {
-    const input = target ? await loadFixed(file, io, target, ignore) : await load(file, io);
+    const loaded = target ? await loadFixed(file, io, target, ignore) : await load(file, io);
+    const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);
@@ -91,11 +91,13 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [], { maxWords: max }).filter((p) => !ignore.has(p.rule)) });
+    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max }).filter((p) => !ignore.has(p.rule)) });
   }
   const found = docs.some((d) => d.problems?.length);
-  if (one && !failed) say(opts.json ? jsonText(docs[0].problems) : docs[0].problems.map(line(docs[0].file)).join(''));
-  else if (!one) say(opts.json ? jsonText(docs) : docs.filter((d) => !d.error).flatMap((d) => d.problems.map(line(d.file))).join(''));
+  // One doc that failed: its error row under --json, so stdout is always JSON; else stderr said it.
+  if (one && failed) say(opts.json ? jsonText(docs) : '');
+  else if (one) say(opts.json ? jsonText(docs[0].problems) : docs[0].problems.map(line(docs[0].file)).join(''));
+  else say(opts.json ? jsonText(docs) : docs.filter((d) => !d.error).flatMap((d) => d.problems.map(line(d.file))).join(''));
   return failed ? 2 : found ? 1 : 0;
 }
 
@@ -130,7 +132,10 @@ runs just those rules, so a team can turn on one rule at a time; it takes
 the same names, and cannot go with \`--ignore\`. \`--json\` prints a list of
 \`{ rule, path, message }\`; give a folder, or more than one file, and
 \`--json\` prints a list of \`{ file, problems }\`. Exit 1 when any doc has a
-problem, 0 when none; an unreadable file or bad JSON exits 2.
+problem, 0 when none; an unreadable file, bad JSON or a file that is not a
+doc (no blocks array, such as a \`package.json\` in the folder) exits 2, and
+with \`--json\` a file that failed is a row \`{ file, error: { kind, message } }\`,
+one file too.
 
 \`--fix\` first repairs what needs no words from a person: a heading that
 jumps becomes the level after the one before it (h2 then h4 gives h3), and
