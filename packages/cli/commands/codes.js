@@ -4,20 +4,23 @@
 // the "Refused when" words explain prints, from CODES.md.
 
 import { CODES, validate } from '@portable-doc/validate';
+import { exampleText, markdownTable } from '../codes-out.js';
 import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
 import { clip, refusedWhen, shown } from '../words.js';
 
 export const order = 2.1;
 export const synopsis = '[code]';
 export const summary = 'list the reason codes validate gives, or explain one with an example and the fix';
-export const usage = `Usage: portable-doc codes [code] [--json]
+export const usage = `Usage: portable-doc codes [code] [--json | --example | --markdown]
 
 With no code, every reason code validate and explain give, with what it means.
 With a code, what it means, a small doc that gets it, the error validate gives that doc, and the fix.
-  --json   print the same as JSON
+  --json      print the same as JSON
+  --example   with a code, print only its example doc, as JSON to pipe into validate or explain
+  --markdown  print the list as a Markdown table, each code linked to its section on codes.html
 Exit: 0 listed, 2 usage error or unknown code (with the closest code).`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown' };
 
 // 101 blocks, each in the one before's blocks: one past the 100 validate walks.
 function nested() {
@@ -69,9 +72,11 @@ function detailText(d) {
 export async function run(args, io) {
   const { files: names, opts } = parseArgs(flags, args);
   if (names.length > 1) throw new UsageError('codes takes one code');
+  if (opts.markdown && (names.length || opts.json || opts.example)) throw new UsageError('--markdown takes no code and no other option');
+  if (opts.example && (!names.length || opts.json)) throw new UsageError(names.length ? '--example prints JSON already; drop --json' : '--example needs a code');
   if (!names.length) {
     const list = listCodes();
-    return io.stdout(opts.json ? jsonText(list) : listText(list)), 0;
+    return io.stdout(opts.markdown ? markdownTable(list) : opts.json ? jsonText(list) : listText(list)), 0;
   }
   const detail = codeDetail(names[0]);
   if (!detail) {
@@ -79,6 +84,7 @@ export async function run(args, io) {
     io.stderr(`portable-doc codes: unknown reason code "${shown(names[0])}"\n${near === undefined ? 'Run "portable-doc codes" for the list.' : `Did you mean ${near}?`}\n`);
     return 2;
   }
+  if (opts.example) return io.stdout(exampleText(detail)), 0;
   // The example doc itself stays out of the JSON: too_deep's is 101 blocks deep.
   io.stdout(opts.json ? jsonText({ ...detail, example: { text: detail.example.text, errors: detail.example.errors } }) : detailText(detail));
   return 0;
@@ -99,4 +105,8 @@ With no code, every reason code \`validate\` and \`explain\` give, each with
 what it means: the "Refused when" words \`explain\` prints, from \`CODES.md\`.
 With a code, the same meaning, a small doc that gets the code, the error
 \`validate\` gives that doc, and the fix. It works offline. \`--json\` prints
-the same for scripts. An unknown code exits 2 and names the closest one.`;
+the same for scripts. \`--example\` with a code prints only its example doc,
+so \`portable-doc codes duplicate_block_id --example | portable-doc explain -\`
+shows the error live. \`--markdown\` prints the list as a Markdown table, each
+code linked to its section on \`codes.html\`, to paste into a wiki or a PR
+comment. An unknown code exits 2 and names the closest one.`;
