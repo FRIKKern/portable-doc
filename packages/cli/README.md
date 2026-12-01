@@ -802,8 +802,12 @@ order over the same files. A folder stands for every `.json` file under it.
 One line per problem, `file: check rule at /path: message`, then one line per
 check with its count. `--skip lint,links` leaves checks out; an unknown check
 name is a usage error. `--json` prints a list of `{ file, check, rule, path,
-message }`. Exit 0 when every check is clean, 1 when any lists a problem, 2 for
-a usage error, an unreadable file or bad JSON. It does not read stdin.
+message }`. `--github` prints each problem as a GitHub Actions annotation on
+its file, titled `check rule` (validate as `::error`, lint and links as
+`::warning`), then a `::notice` with the counts, so a pull request shows each
+problem where it is; it cannot go with `--json`. Exit 0 when every check
+is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
+bad JSON. It does not read stdin.
 
 ## Upgrade
 

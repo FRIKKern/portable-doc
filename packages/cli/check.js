@@ -44,10 +44,13 @@ export const jsonFiles = (folder) => filesUnder(folder, ['.json'], '.json');
 const ghData = (s) => shown(String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'));
 const ghProp = (s) => ghData(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
 
-/** One GitHub Actions `::error` line (no newline): `props` is { file, title, line, col }, unset ones left out. */
-export function githubError(props, message) {
+/**
+ * One GitHub Actions annotation line (no newline), `::error` unless `kind` says otherwise: `props` is { file, title, line, col }, unset ones left out.
+ * `kind` is the workflow command: 'error', 'warning' or 'notice'.
+ */
+export function githubError(props, message, kind = 'error') {
   const set = Object.entries(props).filter(([, v]) => v !== undefined && v !== '');
-  return `::error ${set.map(([k, v]) => `${k}=${ghProp(v)}`).join(',')}::${ghData(message)}`;
+  return `::${kind} ${set.map(([k, v]) => `${k}=${ghProp(v)}`).join(',')}::${ghData(message)}`;
 }
 
 /**

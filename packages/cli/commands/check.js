@@ -3,7 +3,7 @@
 // validate (schema errors), lint (authoring problems) and links --check (relative links to missing files).
 
 import { validate } from '@portable-doc/validate';
-import { isFolder, jsonFiles } from '../check.js';
+import { githubError, isFolder, jsonFiles } from '../check.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 import { lint } from './lint.js';
@@ -12,17 +12,19 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint and links --check over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json] [--skip check[,check]]
+export const usage = `Usage: portable-doc check <file...> [--json | --github] [--skip check[,check]]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check).
 A folder stands for every .json file under it. Not for stdin.
 One line per problem: file: check rule at /block/path: message; then one line per check with its count.
   --json   print the problems as a JSON list of { file, check, rule, path, message }
+  --github print each problem as a GitHub Actions annotation on its file (validate as
+           ::error, lint and links as ::warning), then a ::notice with the counts
   --skip   leave these checks out, comma-separated: validate, lint, links
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--skip': 'skip=' };
+const flags = { '--json': 'json', '--github': 'github', '--skip': 'skip=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links'];
 
@@ -48,10 +50,13 @@ function skipped(value) {
 }
 
 const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
-const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}\n`;
+const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
+/** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
+const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   const skip = skipped(opts.skip);
   if (!files.length || files.includes('-')) throw new UsageError('give a file or folder; check does not read stdin');
   const checks = CHECKS.filter((c) => !skip.has(c));
@@ -62,7 +67,9 @@ export async function run(args, io) {
     const input = await load(file, io);
     if (input.failure) {
       failed = true;
-      io.stderr(`${input.name}: ${input.failure.message}\n`);
+      const f = input.failure;
+      if (opts.github) io.stdout(`${githubError({ file: input.name, title: f.kind, line: f.line, col: f.column }, f.message)}\n`);
+      else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file, name: input.name, doc: input.doc });
   }
   const problems = [];
@@ -71,11 +78,10 @@ export async function run(args, io) {
       for (const p of RUN[check](d.file, d.doc)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
     }
   }
+  const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
   if (opts.json) io.stdout(jsonText(problems));
-  else {
-    io.stdout(problems.map(line).join(''));
-    for (const check of checks) io.stdout(count(check, problems.filter((p) => p.check === check).length));
-  }
+  else if (opts.github) io.stdout(problems.map(annotation).join('') + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
+  else io.stdout(problems.map(line).join('') + counts.map((c) => `${c}\n`).join(''));
   return failed ? 2 : problems.length ? 1 : 0;
 }
 
@@ -98,5 +104,9 @@ order over the same files. A folder stands for every \`.json\` file under it.
 One line per problem, \`file: check rule at /path: message\`, then one line per
 check with its count. \`--skip lint,links\` leaves checks out; an unknown check
 name is a usage error. \`--json\` prints a list of \`{ file, check, rule, path,
-message }\`. Exit 0 when every check is clean, 1 when any lists a problem, 2 for
-a usage error, an unreadable file or bad JSON. It does not read stdin.`;
+message }\`. \`--github\` prints each problem as a GitHub Actions annotation on
+its file, titled \`check rule\` (validate as \`::error\`, lint and links as
+\`::warning\`), then a \`::notice\` with the counts, so a pull request shows each
+problem where it is; it cannot go with \`--json\`. Exit 0 when every check
+is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
+bad JSON. It does not read stdin.`;
