@@ -21,8 +21,8 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const unescape = (key) => key.replaceAll('~1', '/').replaceAll('~0', '~');
 const plain = (text) => text.replaceAll('`', '');
 const isIndex = (key) => /^(0|[1-9]\d*)$/.test(key);
-// Cut at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
-const clip = (text) => (text.length > 100 ? `${text.slice(0, /[\ud800-\udbff]/.test(text[99]) && /[\udc00-\udfff]/.test(text[100]) ? 99 : 100)}…` : text);
+// Cut at max UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
+const clip = (text, max = 100) => (text.length > max ? `${text.slice(0, /[\ud800-\udbff]/.test(text[max - 1]) && /[\udc00-\udfff]/.test(text[max]) ? max - 1 : max)}…` : text);
 
 function describe(block) {
   if (!isMap(block)) return '';
@@ -189,6 +189,11 @@ function hint(code, path, doc) {
   if (code === 'missing_required_field' && path.endsWith('/type')) {
     const guess = guessType(blockAt(path, doc));
     return guess === undefined ? '' : `Did you mean type "${guess}"? `;
+  }
+  if (code === 'wrong_field_type' && path.endsWith('/content')) {
+    const value = valueAt(path, doc);
+    // The commonest wrong shape: content written as a plain string.
+    if (typeof value === 'string') return `content takes inline nodes: [{ "type": "text", "value": ${JSON.stringify(clip(value, 40))} }], or put the words in text. `;
   }
   if (code !== 'unknown_block_type' || !path.endsWith('/type')) return '';
   const near = nearestType(valueAt(path, doc));
