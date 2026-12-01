@@ -23,7 +23,7 @@ test('upgrade --check names only the folder doc with old names and exits 1; --wr
 
   const check = await call(['upgrade', '--check', dir]);
   assert.equal(check.status, 1, check.stderr);
-  assert.equal(check.stdout, `${old}: old names\n`);
+  assert.equal(check.stdout, `${old}: old names\n${old}: /blocks/0: text -> content\n${old}: /blocks/1: code -> value\n`);
   assert.equal(fs.readFileSync(old, 'utf8'), oldText);
 
   const write = await call(['upgrade', dir, '--write']);

@@ -863,14 +863,16 @@ JSON, a file that is not a doc, or an output that cannot be written.
 ```console
 $ npx portable-doc upgrade --check content/
 content/old.json: old names
+content/old.json: /blocks/0: text -> content
 $ npx portable-doc upgrade content/ --write
 content/old.json: upgraded
 $ npx portable-doc upgrade --check content/
 ```
 
 `--write` rewrites in place each file that holds old names, names it on
-stdout and lists its changes on stderr; `--check` names each such file and
-changes nothing, exiting 1, so a CI step fails on a doc saved with old names. A
+stdout and lists its changes on stderr; `--check` names each such file, and
+under it each place with its old and current names, as `--write` lists them,
+and changes nothing, exiting 1, so a CI step fails on a doc saved with old names. A
 folder stands for every `.json` file under it, as `validate` reads it.
 They take no `-o` or `--json`, cannot be used together, and `--write`
 needs files, not stdin. `--write` leaves a file with a key repeated in one
