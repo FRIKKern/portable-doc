@@ -1,8 +1,9 @@
 // The playground's output tabs (the live render, then its HTML, Markdown and
 // text, what changed since the doc was opened, and every block with its path) and
-// the box that turns pasted Markdown into a doc.
+// the box that turns pasted Markdown into a doc, and the Find pane.
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
+import { findIn } from './find.js';
 import { downloadOf } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
@@ -204,5 +205,29 @@ export function MarkdownBox({ onDoc, onClose }) {
         <button type="button" onClick={onClose}>Cancel</button>
       </div>
     </section>
+  );
+}
+
+// The blocks holding some words, nested ones too, as MCP find lists them: type, id and a snippet;
+// one click selects the block in the JSON. Follows the last good render, as the Outline does.
+export function FindPane({ doc, onJump }) {
+  const [words, setWords] = useState('');
+  const found = useMemo(() => findIn(doc ?? [], words), [doc, words]);
+  return (
+    <>
+      <input className="pg-find" type="search" value={words} placeholder="Words to find" aria-label="Words to find" onChange={(event) => setWords(event.target.value)} />
+      {words.trim() !== '' && found.list.length === 0 ? <p className="pg-hint" data-state="no-finds">No block holds these words.</p> : null}
+      <ul className="pg-outline pg-finds">
+        {found.list.map((hit, index) => (
+          <li key={`${index}:${hit.path}`}>
+            <button type="button" className="pg-jump" title="Select its block in the JSON" onClick={() => onJump(hit.path)}>
+              <code className="pg-error-path">{hit.type}{hit.id === null ? '' : ` #${hit.id}`}</code>
+              <span className="pg-error-text">{hit.snippet}</span>
+            </button>
+          </li>
+        ))}
+        {found.more > 0 ? <li className="pg-errors-more">{found.more} more {found.more === 1 ? 'block' : 'blocks'}, not listed</li> : null}
+      </ul>
+    </>
   );
 }

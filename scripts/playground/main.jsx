@@ -20,7 +20,7 @@ import { linksOf } from './links.js';
 import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
-import { MarkdownBox, Outputs } from './panes.jsx';
+import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
 
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() } };
@@ -423,6 +423,10 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
             <Links links={view.links ?? { list: [], more: 0 }} onJump={jump} />
+          </section>
+          <section className="pg-pane pg-find-pane" aria-labelledby="pg-find">
+            <h2 id="pg-find">Find</h2>
+            <FindPane doc={view.doc} onJump={jump} />
           </section>
         </div>
         <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} />
