@@ -26,8 +26,9 @@ function save(file) {
  * The live render and the doc's HTML, Markdown and text, one tab each. Arrow keys, Home and
  * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
  * tab's output, named after the view's parsed `doc`; `say` puts a line in the status.
+ * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S.
  */
-export function Outputs({ view, json, say, onRenderClick }) {
+export function Outputs({ view, json, say, onRenderClick, downloadRef }) {
   const [tab, setTab] = useState('render');
   const buttons = useRef({});
   const choose = (id) => {
@@ -52,6 +53,7 @@ export function Outputs({ view, json, say, onRenderClick }) {
     save(file);
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
   };
+  if (downloadRef) downloadRef.current = download;
   return (
     <section className="pg-pane" aria-label="Output">
       <div className="pg-tabbar">
