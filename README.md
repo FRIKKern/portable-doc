@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 306 changes · Markdown import reads a | or > block of text in front matter, such as a Hugo description: >, as the key's text ([#648](https://github.com/FRIKKern/portable-doc/pull/648))
+- **Today** · 307 changes · feature: types --field &lt;name> lists every block type that has that field, with its JSON type and whether it is required ([#650](https://github.com/FRIKKern/portable-doc/pull/650))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
