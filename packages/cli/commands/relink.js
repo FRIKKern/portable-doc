@@ -26,7 +26,7 @@ const flags = { '--write': 'write' };
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** `href` with <old> swapped for <new>, its #fragment kept; null when it is not <old>. */
-function moved(href, from, to) {
+export function moved(href, from, to) {
   if (href === from) return to;
   if (!from.includes('#') && href.startsWith(`${from}#`)) return to + href.slice(from.length);
   return null;
