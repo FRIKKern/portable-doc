@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 127 changes · portable-doc check runs validate, lint and links --check over docs with one exit code ([#396](https://github.com/FRIKKern/portable-doc/pull/396))
+- **Today** · 128 changes · Readable toMarkdown opens with the doc's title and meta as front matter with frontMatter: true ([#397](https://github.com/FRIKKern/portable-doc/pull/397))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
