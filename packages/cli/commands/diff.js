@@ -11,7 +11,7 @@ import { clip, shown } from '../words.js';
 export const order = 4;
 export const synopsis = '<a> <b>';
 export const summary = 'compare two docs block by block';
-export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown] [--color auto|always|never]
+export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown | --stat] [--color auto|always|never]
        portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>
 
 Compares two docs block by block. One line per block that differs:
@@ -19,6 +19,7 @@ Compares two docs block by block. One line per block that differs:
 with a word diff ([-old-]{+new+}) inside changed text and "old → new" for other fields.
   --json            print the changes as JSON (never colored)
   --markdown        print the changes as a Markdown list for a review comment (never colored)
+  --stat            print only the counts, as one line: "2 added, 1 moved" ("no changes" when the same)
   --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
                     and when a side cannot be read, is bad JSON, is nested deeper than 1,000 levels
@@ -31,12 +32,13 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--color': 'color=' };
+const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--color': 'color=' };
 
 function parse(args) {
   const { files, opts } = parseArgs(flags, args);
   opts.color ??= 'auto';
   if (opts.markdown && (opts.json || opts.git)) throw new UsageError(`--markdown cannot go with ${opts.json ? '--json' : '--git'}`);
+  if (opts.stat && (opts.json || opts.markdown || opts.git)) throw new UsageError(`--stat cannot go with ${opts.json ? '--json' : opts.markdown ? '--markdown' : '--git'}`);
   if (!COLORS.includes(opts.color)) throw new UsageError(`--color must be auto, always or never, not "${shown(opts.color)}"`);
   if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== 2) throw new UsageError(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : 'give two files');
   if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -140,6 +142,12 @@ export async function run(args, io) {
   if (failed.length) return io.stderr(failed.map((f) => `${f}\n`).join('')), 2;
   const result = diffDocs(sides[0].doc, sides[1].doc);
   const ok = result.equal ? 0 : 1;
+  if (opts.stat) {
+    const s = result.summary;
+    const parts = ['added', 'removed', 'moved', 'changed'].filter((k) => s[k]).map((k) => `${s[k]} ${k}`);
+    if (s.doc) parts.push('doc keys changed');
+    return io.stdout(`${parts.join(', ') || 'no changes'}\n`), ok;
+  }
   if (opts.json) return io.stdout(jsonText({ equal: result.equal, from: names[0], to: names[1], summary: result.summary, changes: result.changes })), opts.git ? 0 : ok;
   const color = !opts.markdown && (opts.color === 'always' || (opts.color === 'auto' && io.stdoutIsTTY && !process.env.NO_COLOR));
   const paint = (op, text) => (color ? `\u001b[${SGR[op]}m${text}\u001b[0m` : text);
@@ -193,6 +201,12 @@ with \`added\`, \`removed\`, \`moved\` or \`changed\` in bold. Every ASCII
 punctuation mark from a doc or a file name is escaped with a backslash, so doc
 text cannot open a link, a mark or a mention. It is never colored, exits as the
 text does, and cannot go with \`--json\` or \`--git\` (exit 2).
+
+\`--stat\` prints only how much changed, as one line of the non-zero counts:
+\`2 added, 1 removed, 1 moved, 3 changed\`, ending \`doc keys changed\` when the
+doc's own keys differ, or \`no changes\` when the docs are the same. It exits as
+the full listing does, and cannot go with \`--json\`, \`--markdown\` or \`--git\`
+(exit 2).
 
 Color: \`--color auto\` (the default) colors only on a terminal, and not when
 \`NO_COLOR\` is set; \`always\` and \`never\` force it. \`--json\` is never colored

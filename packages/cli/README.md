@@ -208,6 +208,12 @@ punctuation mark from a doc or a file name is escaped with a backslash, so doc
 text cannot open a link, a mark or a mention. It is never colored, exits as the
 text does, and cannot go with `--json` or `--git` (exit 2).
 
+`--stat` prints only how much changed, as one line of the non-zero counts:
+`2 added, 1 removed, 1 moved, 3 changed`, ending `doc keys changed` when the
+doc's own keys differ, or `no changes` when the docs are the same. It exits as
+the full listing does, and cannot go with `--json`, `--markdown` or `--git`
+(exit 2).
+
 Color: `--color auto` (the default) colors only on a terminal, and not when
 `NO_COLOR` is set; `always` and `never` force it. `--json` is never colored
 and prints `{ equal, from, to, summary: { added, removed, moved, changed, doc },
