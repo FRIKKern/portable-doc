@@ -4,3 +4,4 @@ dist/
 .barkpark/
 examples/react-app/out/
 examples/email/out/
+examples/hugo/content/
