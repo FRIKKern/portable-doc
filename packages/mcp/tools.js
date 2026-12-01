@@ -4,6 +4,7 @@ import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_DOCS, MIN_DOCS, concat } from './concat.js';
 import { explain } from './explain.js';
 import { MAX_MATCHES, SNIPPET, find } from './find.js';
+import { getByKey } from './get.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
 import { applyOps } from './ops/apply.js';
 import { TABLE_OPS } from './ops/intents.js';
@@ -228,6 +229,19 @@ export const TOOLS = [
     },
   },
   {
+    name: 'get',
+    annotations: LOCAL,
+    description:
+      'Read one block of a PortableDoc, nested blocks too, as portable-doc get does, without fetching the whole doc again: key is its JSON pointer as find, outline and links give it, such as /blocks/3/blocks/1, else its block id, else a heading\'s anchor in a page link such as install or #install. ' +
+      'Gives { block, path }: the block as it is in the doc and its JSON pointer. A key that names no block is InvalidParams, with Did you mean the closest path or id within two edits.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC, key: { type: 'string', minLength: 1, description: 'A JSON pointer such as /blocks/3/blocks/1, a block id, or a heading anchor' } },
+      required: ['doc', 'key'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'links',
     annotations: LOCAL,
     description:
@@ -438,6 +452,14 @@ export function handlers(config) {
       if (got.ok) return result(got.value, false, 'section');
       const named = JSON.stringify(clip(args.id));
       throw bad(got.type === undefined ? `no top-level block ${named}; section takes a top-level heading's id, anchor or /blocks/<n>` : `${named} is a block of type ${JSON.stringify(clip(got.type))}, not a heading; section takes a top-level heading`);
+    },
+    get(args, size) {
+      checkDoc(args.doc, size);
+      if (typeof args.key !== 'string' || args.key === '') throw bad('key must be a JSON pointer such as /blocks/3, a block id or a heading anchor');
+      const got = getByKey(Array.isArray(args.doc) ? args.doc : args.doc.blocks, args.key);
+      if (got.block) return result({ block: got.block, path: got.path }, false, 'get');
+      const near = got.near === undefined ? '' : `; Did you mean ${JSON.stringify(clip(got.near))}?`;
+      throw bad(`no block ${args.key.startsWith('/') ? 'at' : 'with id or anchor'} ${JSON.stringify(clip(args.key))}${near}`);
     },
     links(args, size) {
       checkDoc(args.doc, size);
