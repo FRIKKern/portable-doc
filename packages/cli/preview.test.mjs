@@ -84,13 +84,13 @@ test('preview serves the rendered doc, and a change to the file sends reload on 
   const { url, child, exited } = await start(file);
   const html = await page(url);
   assert.match(html, /<link rel="stylesheet" href="\/paper-surface\.css">/);
-  assert.match(html, /<div class="bp-paper-surface"><h2>First draft<\/h2><\/div>/);
+  assert.match(html, /<div class="bp-paper-surface"><h2 id="first-draft">First draft<\/h2><\/div>/);
   const { event } = await nextEvent(url, 'reload');
   // An editor that saves by writing a new file and renaming it over the old one.
   fs.writeFileSync(`${file}.tmp`, heading('Second draft'));
   fs.renameSync(`${file}.tmp`, file);
   await event;
-  await waitFor(async () => (await page(url)).includes('<h2>Second draft</h2>'));
+  await waitFor(async () => (await page(url)).includes('<h2 id="second-draft">Second draft</h2>'));
   child.kill('SIGINT');
   assert.deepEqual(await exited, { code: 0, signal: null });
 });
@@ -106,12 +106,12 @@ test('a broken doc shows its reasons, escaped, in explain\'s words, above the la
   };
   const badJson = await rewrite('{\n  "blocks": [\n    {"type": nope}\n  ]\n}');
   assert.match(badJson, /bad JSON at line 3, column 14: unexpected &#34;n&#34;/);
-  assert.match(badJson, /<h2>Good version<\/h2>/);
+  assert.match(badJson, /<h2 id="good-version">Good version<\/h2>/);
   const invalid = await rewrite(JSON.stringify({ blocks: [{ type: '<script>alert(1)</script>' }] }));
   assert.match(invalid, /unknown_block_type at \/blocks\/0\/type, in the &#60;script&#62;alert\(1\)&#60;\/script&#62; block at \/blocks\/0/);
   assert.match(invalid, /Refused when a block&#39;s type is not in the schema&#39;s type enum\./);
   assert.doesNotMatch(invalid, /<script>alert/);
-  assert.match(invalid, /<h2>Good version<\/h2>/);
+  assert.match(invalid, /<h2 id="good-version">Good version<\/h2>/);
   child.kill('SIGINT');
   assert.equal((await exited).code, 0);
 });
