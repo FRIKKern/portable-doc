@@ -8,6 +8,11 @@ import { shown } from './words.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
 
+// The commands that read stdin for a file of "-" (and, where the file is optional, for none), in usage order.
+// stdin-usage.test.mjs pipes a doc to every command and holds this list, the usage and the README to it.
+export const STDIN = Object.freeze(['validate', 'format', 'explain', 'render', 'import', 'outline', 'toc', 'tree', 'stats', 'find', 'words', 'get', 'set', 'links', 'relink', 'replace', 'lint', 'upgrade', 'ids', 'split', 'merge']);
+const stdinLine = `${STDIN.slice(0, -1).join(', ')} and ${STDIN.at(-1)} read stdin for a file of "-", or no file where the file is optional; diff takes "-" for one side.`;
+
 /** The top-level usage, with one line per command. */
 export function mainUsage(commands) {
   const heads = [...commands.values()].map((c) => `${c.name} ${c.synopsis}`);
@@ -18,7 +23,7 @@ export function mainUsage(commands) {
 Commands:
 ${lines.join('\n')}
 
-validate, explain, format, render, import, outline and upgrade read stdin for a file of "-", or no file; diff takes "-" for one side.
+${stdinLine}
 A doc is a blocks array or { "blocks": [...] }.
 Options: --help (-h), --version (-v). Run "portable-doc help <command>" or "portable-doc <command> --help" for its options.`;
 }
