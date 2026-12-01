@@ -1,5 +1,6 @@
 // JSON parsing for the playground editor: on failure, say where (line and column)
 // and what was found there, the same in every browser (engine messages differ).
+import { hintAt } from './json-hints.js';
 import { overCap, utf8Length } from './share.js';
 
 const LITERAL = /true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
@@ -217,7 +218,8 @@ export function parseJson(text) {
     const offset = errorOffset(text);
     if (offset === null) return { ok: false, error: { line: null, column: null, message: error.message } };
     const found = text[offset] === undefined ? 'the text ends too early' : `unexpected ${JSON.stringify(text[offset])}`;
-    return { ok: false, error: { ...lineColumn(text, offset), message: found } };
+    const hint = hintAt(text, offset);
+    return { ok: false, error: { ...lineColumn(text, offset), message: hint ? `${found}: ${hint}` : found } };
   }
 }
 
