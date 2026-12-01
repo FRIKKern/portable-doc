@@ -8,6 +8,7 @@ import { renderPortableDocument } from '../../packages/react/src/index.ts';
 import { fieldBlocks } from '../../packages/react/src/field-blocks.ts';
 import { embedBlocks } from '../../packages/react/src/embed.ts';
 import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
+import { stats } from '../../packages/cli/stats-core.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, lineColumn, offsetOf, parseJson, rangeOfPointer } from './parse.js';
 import { isExampleHash, shareHashOf } from './share.js';
@@ -25,8 +26,10 @@ const MOD = MAC ? 'Cmd' : 'Ctrl';
 const pretty = (value) => JSON.stringify(value, null, 2);
 // Engine messages for a blown stack differ by browser and mean nothing to a reader.
 const plainWords = (error) => (error instanceof RangeError && /call stack|recursion/i.test(error.message) ? 'the doc nests too deep to draw' : error.message);
+const counted = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 // Everything the page shows for one text. `previous` supplies the last good render.
+// `counts` comes from the function `portable-doc stats` prints, so the two agree.
 function viewOf(text, previous) {
   const parsed = parseJson(text);
   if (!parsed.ok) return { ...previous, parseError: parsed.error, stale: true };
@@ -37,10 +40,21 @@ function viewOf(text, previous) {
   const more = result.ok ? 0 : (result.more ?? 0);
   const outline = headingsOf(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), counts: stats(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, parseError: null, renderError: null, stale: false };
   } catch (error) {
     return { ...previous, checks, more, outline, parseError: null, renderError: plainWords(error), stale: true };
   }
+}
+
+// The doc's size under the checks; while the JSON is broken or the renderer failed, the last good numbers, tagged.
+function Counts({ counts, stale }) {
+  if (!counts) return null;
+  return (
+    <p className="pg-hint" data-state="counts">
+      {counted(counts.words, 'word')} · {counted(counts.headings, 'heading')} · {counted(counts.links, 'link')} · about {counts.minutes} min read
+      {stale ? <> <span className="pg-stale">last good render</span></> : null}
+    </p>
+  );
 }
 
 function dropHash() {
@@ -330,6 +344,7 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
             <Checks view={view} onJump={jump} onJumpTo={jumpTo} />
+            <Counts counts={view.counts} stale={view.stale} />
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
