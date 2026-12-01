@@ -36,6 +36,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
 | [`outline [file]`](#outline) | list a doc's headings with their block paths |
+| [`toc <file>`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
@@ -545,6 +546,29 @@ level present. Each anchor is the id `render --format html --heading-ids`
 gives the heading: its own `id`, else a slug of its text, `-2`, `-3` for
 repeats. A doc without headings prints
 `<file>: no headings` and exits 0; bad JSON exits 2.
+
+## Toc
+
+```console
+$ npx portable-doc toc guide.json --write
+guide.json: wrote the toc at /blocks/1
+$ npx portable-doc toc guide.json --check
+guide.json: toc up to date
+```
+
+Keeps a doc's `toc` block in step with its headings. The items of the first
+block of type `toc` (nested ones too) become the doc's headings, nested ones
+too, each `{ text, level, anchor }`; the anchor is the heading's `id`, else
+the slug `render --format html --heading-ids` gives it (`-2`, `-3` for
+repeats), so the rendered page's links land. A doc with no `toc` block gets
+one after its first top-level heading, or at the top. `--depth N` (1 to 6)
+and `--numbered` set the block's `depth` and `numbered` fields. The changed
+doc must validate, else its errors are listed, nothing is written and it exits
+1. Without `-o` or `--write` it prints the doc; `--write` rewrites the file,
+laid out as `format` lays it out. `--check` writes nothing and exits 1 when
+the block is missing or out of date, for CI. A doc whose repeated key or
+inexact number a rewrite would change is refused (exit 2), as `merge`
+refuses it.
 
 ## Tree
 
