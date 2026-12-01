@@ -7,7 +7,7 @@ import { applyOps } from './ops/apply.js';
 import { TABLE_OPS } from './ops/intents.js';
 import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
-import { FORMATS, MODES, renderLocal } from './local.js';
+import { FORMATS, MODES, pageOf, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
 
@@ -78,13 +78,14 @@ export const TOOLS = [
   {
     name: 'render',
     annotations: NETWORK,
-    description: "Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. A local render validates first: a broken doc is a tool error with the validator's errors.",
+    description: "Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. standalone: true, for html only, gives { html } as one whole page that opens offline, as portable-doc render --standalone writes it: the doc's title (else PortableDoc) and the stylesheet inline. A local render validates first: a broken doc is a tool error with the validator's errors.",
     inputSchema: {
       type: 'object',
       properties: {
         doc: DOC,
         format: { type: 'string', enum: FORMATS, default: 'html', description: 'html, markdown or text' },
         mode: { type: 'string', enum: MODES, description: 'markdown only: leave it out for readable, or round-trip for Markdown that reads back' },
+        standalone: { type: 'boolean', default: false, description: 'html only: true gives one whole page, title and stylesheet inline' },
       },
       required: ['doc'],
       additionalProperties: false,
@@ -232,11 +233,16 @@ export function handlers(config) {
       const mode = Object.hasOwn(args, 'mode') ? args.mode : 'readable';
       if (!MODES.includes(mode)) throw bad(`mode must be one of ${MODES.join(', ')}`);
       if (Object.hasOwn(args, 'mode') && format !== 'markdown') throw bad(`mode applies only to format markdown, not ${format}`);
+      const standalone = Object.hasOwn(args, 'standalone') ? args.standalone : false;
+      if (typeof standalone !== 'boolean') throw bad('standalone must be true or false');
+      if (standalone && format !== 'html') throw bad(`standalone applies only to format html, not ${format}`);
       if (format === 'html' && config.base) {
         const rendered = await render(args.doc, config);
-        return rendered.ok ? result({ html: rendered.html }, false, 'render') : result({ error: rendered.error }, true, 'render');
+        if (!rendered.ok) return result({ error: rendered.error }, true, 'render');
+        const page = standalone ? pageOf(args.doc, rendered.html) : { ok: true, value: { html: rendered.html } };
+        return result(page.value, !page.ok, 'render');
       }
-      const local = await renderLocal(args.doc, format, mode);
+      const local = await renderLocal(args.doc, format, mode, standalone);
       return result(local.value, !local.ok, 'render');
     },
     diff(args, size) {
