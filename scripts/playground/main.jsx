@@ -15,6 +15,7 @@ import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from '.
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
 import { linksOf } from './links.js';
+import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { MarkdownBox, Outputs } from './panes.jsx';
@@ -39,10 +40,11 @@ function viewOf(text, previous) {
   const more = result.ok ? 0 : (result.more ?? 0);
   const outline = headingsOf(parsed.value);
   const links = linksOf(parsed.value);
+  const size = sizeOf(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, size, parseError: null, renderError: null, stale: false };
   } catch (error) {
-    return { ...previous, checks, more, outline, links, parseError: null, renderError: plainWords(error), stale: true };
+    return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
 }
 
@@ -96,6 +98,18 @@ function Checks({ view, onJump, onJumpTo }) {
         {more > 0 ? <li className="pg-errors-more">{more} more {more === 1 ? 'error' : 'errors'}, not listed</li> : null}
       </ol>
     </>
+  );
+}
+
+// The Check pane's last line: the doc's words, headings, links and reading time, as portable-doc
+// stats counts them. While the JSON does not parse it keeps the last good numbers, tagged.
+function Size({ view }) {
+  if (!view.size) return null;
+  return (
+    <p className="pg-hint pg-size" data-state="size">
+      {view.size.line}
+      {view.parseError ? <> <span className="pg-stale">last good render</span></> : null}
+    </p>
   );
 }
 
@@ -377,6 +391,7 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
             <Checks view={view} onJump={jump} onJumpTo={jumpTo} />
+            <Size view={view} />
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>

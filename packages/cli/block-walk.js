@@ -61,6 +61,10 @@ export function eachBlock(blocks, visit) {
   };
   if (Array.isArray(blocks)) blocks.forEach((b, i) => block(b, `/blocks/${i}`, 0));
 }
+
+/** Is `b` a heading: type heading, or h1 to h6. */
+export const isHeading = (b) => b.type === 'heading' || /^h[1-6]$/.test(b.type);
+
 const isLinkMark = (m) => m === 'link' || (isMap(m) && m.type === 'link');
 
 /** A text leaf's link address ('' for a bare link mark), or null when no mark links it. */
