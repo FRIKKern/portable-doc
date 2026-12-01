@@ -8,7 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, jsonText, load, moreLine } from './shared.js';
 import { explainError, refusedWhen, shown } from './words.js';
 
-const isFolder = (file) => {
+export const isFolder = (file) => {
   try {
     return fs.statSync(file).isDirectory();
   } catch {
@@ -17,7 +17,7 @@ const isFolder = (file) => {
 };
 
 /** Every .json file under `folder`, sorted; dot folders, node_modules and symlinked folders are skipped. */
-function jsonFiles(folder) {
+export function jsonFiles(folder) {
   const found = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
