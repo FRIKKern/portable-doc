@@ -16,6 +16,7 @@ import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from '.
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
 import { linksOf } from './links.js';
+import { findIn } from './find.js';
 import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
@@ -149,6 +150,31 @@ function Links({ links, onJump }) {
       ))}
       {links.more > 0 ? <li className="pg-errors-more">{links.more} more {links.more === 1 ? 'link' : 'links'}, not listed</li> : null}
     </ul>
+  );
+}
+
+// Find: each block, nested ones too, whose plain text holds some words, as MCP find lists them:
+// type, id, snippet; a click selects the block in the JSON. Searches the last good parse.
+function FindPane({ doc, onJump }) {
+  const [words, setWords] = useState('');
+  const found = findIn(doc, words);
+  const none = words.trim() !== '' && found.list.length === 0;
+  return (
+    <>
+      <input type="search" className="pg-link" value={words} placeholder="Words to find" aria-label="Words to find" onChange={(event) => setWords(event.target.value)} />
+      {none ? <p className="pg-hint" data-state="no-matches">No block holds these words.</p> : null}
+      <ul className="pg-outline pg-links">
+        {found.list.map((match, index) => (
+          <li key={`${index}:${match.path}`}>
+            <button type="button" className="pg-jump" title="Select its block in the JSON" onClick={() => onJump(match.path)}>
+              <code className="pg-error-path">{match.id === null ? match.type : `${match.type} ${match.id}`}</code>
+              <span className="pg-error-text">{match.snippet}</span>
+            </button>
+          </li>
+        ))}
+        {found.more > 0 ? <li className="pg-errors-more">{found.more} more {found.more === 1 ? 'block' : 'blocks'}, not listed</li> : null}
+      </ul>
+    </>
   );
 }
 
@@ -410,6 +436,10 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
             <Links links={view.links ?? { list: [], more: 0 }} onJump={jump} />
+          </section>
+          <section className="pg-pane pg-find-pane" aria-labelledby="pg-find">
+            <h2 id="pg-find">Find</h2>
+            <FindPane doc={view.doc} onJump={jump} />
           </section>
         </div>
         <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} />
