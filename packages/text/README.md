@@ -328,6 +328,11 @@ back and compares, never by a list of types.
 - Otherwise it is written readably and listed in `lost` as
   `{ path, id, type, reason }`, with a `fix` when the reason is
   `old_name_dropped`.
+- A doc's `title` and `meta` open the Markdown as front matter (`---` lines of
+  `key: value`, quoted when `portable-doc import` would not read the value
+  plain). A value it cannot hold, not text on one line or under a key import
+  does not read, is left out and listed in `lost` with reason `front-matter`
+  and a `fix`.
 - A block whose neighbour changes how it reads, such as an emphasised
   paragraph right after a diagram, is fenced.
 - A fence reusing an earlier fence's id is lost, as import would keep it back.

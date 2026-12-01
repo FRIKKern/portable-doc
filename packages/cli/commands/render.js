@@ -85,9 +85,12 @@ const REASONS = {
   neighbours: 'the blocks around it change how it reads',
   'not-a-block': 'it is not a block',
   old_name_dropped: 'it holds a field under its old name and its current name, with different values',
+  'front-matter': 'front matter holds it only as a key: text line',
 };
 const keptLine = (name, doc, lost) => {
   const total = (Array.isArray(doc) ? doc : doc !== null && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : []).length;
+  // A title or meta value not kept is listed, never counted as a block.
+  lost = lost.filter((l) => l.path.startsWith('/blocks/'));
   // A block lost inside a kept callout's body is listed too, under the callout's path; it counts apart.
   const nested = lost.filter((l) => !/^\/blocks\/\d+$/.test(l.path)).length;
   const of = `${total - (lost.length - nested)} of ${total} block${total === 1 ? '' : 's'}`;
@@ -95,7 +98,7 @@ const keptLine = (name, doc, lost) => {
   return lost.length ? `${name}: kept ${of}${inside}` : `${name}: kept every block, ${of}`;
 };
 const lostLine = (name, l) =>
-  `${name}: ${l.path}${l.type === null ? '' : ` ${shown(l.type)}`}${l.id === null ? '' : ` id ${shown(l.id)}`}: not kept, written readably: ${REASONS[l.reason] ?? l.reason}${l.fix ? `: ${shown(l.fix)}` : ''}`;
+  `${name}: ${l.path}${l.type === null ? '' : ` ${shown(l.type)}`}${l.id === null ? '' : ` id ${shown(l.id)}`}: not kept${l.path.startsWith('/blocks/') ? ', written readably' : ''}: ${REASONS[l.reason] ?? l.reason}${l.fix ? `: ${shown(l.fix)}` : ''}`;
 
 export const readme = `## Render
 
@@ -118,7 +121,9 @@ $ cat notes.json | npx portable-doc render --format text
   With any other format it is a usage error (exit 2).
 - \`--round-trip\` writes Markdown that \`import\` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
-  README). Each block it cannot keep that way is written readably and listed on
+  README). It opens with the doc's \`title\` and \`meta\` as front matter, which
+  \`import\` reads back; a value front matter cannot hold (not text on one line)
+  is listed on stderr and left out. Each block it cannot keep that way is written readably and listed on
   stderr with its path, type, id and reason, and the exit is then 3. stderr ends
   with \`kept N of M blocks\`, or \`kept every block, M of M blocks\`. Blocks
   lost inside a kept callout's body add \`, K blocks inside them not kept\`. No

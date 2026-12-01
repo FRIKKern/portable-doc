@@ -32,13 +32,16 @@ export interface TextOptions {
  * `count`), or `changed` (the fence reads back different), `neighbours` (the blocks around
  * it change how it reads), `not-a-block` or `old_name_dropped` (folding an old name into the
  * current one loses a value; `fix` then says how to keep it). It is written readably.
+ * `front-matter` is a doc's title or meta value the front matter cannot hold ("/title",
+ * "/meta/<key>", "/meta"): not a string on one line, or a key import does not read; it is left
+ * out, with a `fix`.
  */
 export interface LostBlock {
   path: string;
   id: string | null;
   type: string | null;
-  reason: 'type' | 'address' | 'invalid' | 'depth' | 'id' | 'count' | 'changed' | 'neighbours' | 'not-a-block' | 'old_name_dropped';
-  /** Only with `old_name_dropped`: how to keep the value the fold drops. */
+  reason: 'type' | 'address' | 'invalid' | 'depth' | 'id' | 'count' | 'changed' | 'neighbours' | 'not-a-block' | 'old_name_dropped' | 'front-matter';
+  /** Only with `old_name_dropped` and `front-matter`: how to keep the value. */
   fix?: string;
 }
 

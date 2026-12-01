@@ -180,3 +180,38 @@ export function roundTrip(doc, write) {
   if (!lossy(top, levels) && !readsBack(markdown, top.blocks)) top.plan.forEach((entry, i) => ownForm(entry, top.blocks[i]) && top.lost.set(top.kept[i].at, 'neighbours'));
   return { markdown, lost: collect(top, levels) };
 }
+
+// Front matter as `portable-doc import` reads it: a first line ---, key: value lines, a line ---.
+// Its title: is the doc's title and its other keys go under meta, each value a string on one line.
+const KEY = /^[A-Za-z_][\w-]*$/;
+const NOT_STRING = /^(?:~|null|true|false|yes|no|on|off|[-+]?(?:\d[\d_]*(?:\.\d*)?(?:e[-+]?\d+)?|\.\d+|\.inf|\.nan)|0x[\da-f]+|0o[0-7]+)$/i;
+const BREAK = /[\n\r\u2028\u2029]/;
+/** A value import reads as plain text written bare, any other in single quotes ('' for each '). */
+const frontValue = (v) => (/^[\p{L}\p{N}][^#:"'\\]*$/u.test(v) && v === v.trimEnd() && !NOT_STRING.test(v) ? v : `'${v.replaceAll("'", "''")}'`);
+const pointer = (key) => key.replaceAll('~', '~0').replaceAll('/', '~1');
+
+/**
+ * A doc's title and meta as front matter: { lines, lost }. `lines` is '' or the --- lines ending
+ * in a newline; `lost` lists each value front matter cannot hold as { path, id: null, type: null,
+ * reason: 'front-matter', fix }: a title or meta value that is not a string on one line, a meta
+ * that is not an object, or a meta key import would not read as one (or reads as the title).
+ */
+export function frontMatter(doc) {
+  const lines = [];
+  const lost = [];
+  if (!isMap(doc)) return { lines: '', lost };
+  const lose = (path, fix) => lost.push({ path, id: null, type: null, reason: 'front-matter', fix });
+  const put = (path, key, value) => {
+    if (typeof value !== 'string' || BREAK.test(value)) return lose(path, 'write it as text on one line');
+    lines.push(`${key}: ${frontValue(value)}`);
+  };
+  if (doc.title !== undefined) put('/title', 'title', doc.title);
+  if (doc.meta !== undefined && !isMap(doc.meta)) lose('/meta', 'write meta as an object of key: text');
+  else if (doc.meta !== undefined) {
+    for (const [key, value] of Object.entries(doc.meta)) {
+      if (!KEY.test(key) || key === 'title') lose(`/meta/${pointer(key)}`, 'name the key with letters, digits, _ and -, not title');
+      else put(`/meta/${pointer(key)}`, key, value);
+    }
+  }
+  return { lines: lines.length ? `---\n${lines.join('\n')}\n---\n` : '', lost };
+}
