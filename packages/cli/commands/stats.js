@@ -13,16 +13,18 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--json]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--top N] [--json]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
 A folder stands for every .json file under it; more than one doc adds a total line.
   --sections   after each doc's line, one line per top-level section: words, minutes, blocks
-  --json       print the same as JSON: one doc's object, or { docs, total }
+  --top N      only the N docs with the most words, most first (ties by file name):
+               file, words, minutes and blocks, then the total line of every doc
+  --json       print the same as JSON: one doc's object, or { docs, total }; with --top, { top, total }
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--sections': 'sections' };
+const flags = { '--json': 'json', '--sections': 'sections', '--top': 'top=' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -47,9 +49,15 @@ const docBlocks = (doc) => (Array.isArray(doc) ? doc : Array.isArray(doc?.blocks
 const sectionLine = (s) =>
   `  ${s.heading === null ? '(intro)' : s.heading === '' ? '(no text)' : shown(s.heading)}: ${counted(s.words, 'word')}, ${s.minutes} min read, ${counted(s.blocks, 'block')}\n`;
 const lines = (d) => line(d.file, d) + (d.sections ? d.sections.map(sectionLine).join('') : '');
+const topLine = (d) =>
+  `${d.file}: ${counted(d.words, 'word')}, ${d.minutes} min read, ${counted(d.blocks, 'block')}\n` + (d.sections ? d.sections.map(sectionLine).join('') : '');
+/** The `n` docs with the most words, most first; ties keep file-name order. */
+const longest = (list, n) =>
+  [...list].sort((a, b) => b.words - a.words || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)).slice(0, n);
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.top !== undefined && !/^[1-9][0-9]*$/.test(opts.top)) throw new UsageError(`--top takes a whole number from 1, not ${shown(opts.top)}`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -69,6 +77,11 @@ export async function run(args, io) {
     }
   }
   const read = docs.filter((d) => !d.error);
+  if (opts.top !== undefined) {
+    const top = longest(read, Number(opts.top));
+    io.stdout(opts.json ? jsonText({ top, total: total(read) }) : top.map(topLine).join('') + line('total', total(read)));
+    return failed ? 2 : 0;
+  }
   if (one) {
     if (failed) return 2;
     io.stdout(opts.json ? jsonText(docs[0]) : lines(docs[0]));
@@ -97,5 +110,9 @@ line per part cut at each top-level heading of the shallowest level present
 (blocks before the first heading are the intro): the heading's text, its
 words, reading minutes and blocks; in JSON each doc gains
 \`sections: [{ heading, path, words, minutes, blocks }]\`, \`heading\` null
-for the intro and \`path\` the part's first block, as \`/blocks/N\`. An
+for the intro and \`path\` the part's first block, as \`/blocks/N\`.
+\`--top N\` keeps only the N docs with the most words, most first, ties in
+file-name order: one line each with its words, reading minutes and blocks
+(its sections under it with \`--sections\`), then the \`total\` line of every
+doc; in JSON, \`{ top, total }\`. N is a whole number from 1. An
 unreadable file or bad JSON exits 2.`;
