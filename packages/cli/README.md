@@ -31,6 +31,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
+| [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown or text |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
@@ -455,6 +456,23 @@ and a block inside it both hold the words, only the inner one is listed. Give a
 folder and every `.json` file under it is read. `--json` prints a list of
 `{ file, path, type, snippet }`. Exit 0 when a block holds the words, 1 when
 none does, 2 for an unreadable file or bad JSON.
+
+## Get
+
+```console
+$ npx portable-doc get guide.json /blocks/5/blocks/1 --format markdown
+### On a Mac
+$ npx portable-doc get guide.json instal
+guide.json: no block with id instal
+Did you mean install?
+```
+
+One block, by the block path `outline`, `find`, `links` and `diff` print,
+or by its id, nested blocks too: for a script or an agent that has the path
+and wants the block without `jq`. `--format` is `json` (the default, the
+block as it is in the doc), `markdown` or `text`. Exit 0 when the block is
+there, 1 when it is not (naming the nearest path or id within two edits), 2 for
+a usage error, an unreadable file, bad JSON or a file that is not a doc.
 
 ## Types
 
