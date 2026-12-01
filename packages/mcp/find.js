@@ -1,0 +1,42 @@
+// The find tool: each block, nested ones too, whose plain text holds some words.
+import { toPlainText } from '@portable-doc/text';
+import { eachBlock } from '../cli/commands/outline.js';
+
+export const MAX_MATCHES = 100;
+export const SNIPPET = 80;
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
+
+/** At most SNIPPET graphemes of `text` around the hit at `at`, `length` UTF-16 units long; an emoji is never cut. */
+function snippetOf(text, at, length) {
+  const parts = [...graphemes.segment(text)];
+  if (parts.length <= SNIPPET) return text;
+  const end = (s) => s.index + s.segment.length;
+  const first = parts.findIndex((s) => end(s) > at);
+  const last = parts.findIndex((s) => end(s) >= at + length);
+  const before = Math.max(0, Math.floor((SNIPPET - (last - first + 1)) / 2));
+  const start = Math.max(0, Math.min(first - before, parts.length - SNIPPET));
+  return text.slice(parts[start].index, end(parts[start + SNIPPET - 1]));
+}
+
+/**
+ * Every block under `blocks` whose plain text holds `words` (case-insensitive, runs of whitespace as one space),
+ * in document order, a block holding others before them: { matches: [{ id, type, path, snippet }], more? },
+ * at most MAX_MATCHES, more counting the rest. `words` must hold more than whitespace.
+ */
+export function find(blocks, words) {
+  const escaped = oneLine(words).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(escaped, 'iu');
+  const matches = [];
+  let more = 0;
+  eachBlock(blocks, (b, path) => {
+    const text = oneLine(toPlainText([b]));
+    const hit = pattern.exec(text);
+    if (!hit) return;
+    if (matches.length === MAX_MATCHES) return void more++;
+    const id = typeof b.id === 'string' && b.id !== '' ? b.id : null;
+    matches.push({ id, type: b.type, path, snippet: snippetOf(text, hit.index, hit[0].length) });
+  });
+  return more ? { matches, more } : { matches };
+}

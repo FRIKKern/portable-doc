@@ -2,6 +2,7 @@ import { CODES, MAX_ERRORS, MAX_VALUE_DEPTH, validate } from '@portable-doc/vali
 import { currentNames, readMarkdown } from '@portable-doc/text';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { explain } from './explain.js';
+import { MAX_MATCHES, SNIPPET, find } from './find.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
 import { applyOps } from './ops/apply.js';
 import { TABLE_OPS } from './ops/intents.js';
@@ -141,6 +142,20 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'find',
+    annotations: LOCAL,
+    description:
+      'Find the blocks of a PortableDoc whose plain text holds some words, nested blocks too, so an apply_ops edit can name the right id without reading the whole doc. ' +
+      `Case-insensitive; a run of whitespace matches any run. Gives { matches: [{ id, type, path, snippet }] } in document order, a block that holds others before them: id is the block's id or null, path its JSON pointer, snippet up to ${SNIPPET} characters of its text around the first hit. ` +
+      `At most ${MAX_MATCHES} matches; when there were more, more counts the rest.`,
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC, text: { type: 'string', minLength: 1, description: 'The words to find, such as pricing' } },
+      required: ['doc', 'text'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -272,6 +287,12 @@ export function handlers(config) {
       const dropped = [];
       const doc = currentNames(args.doc, (d) => dropped.push(d));
       return result({ doc, changes: renamed(args.doc, doc), dropped }, false, 'upgrade');
+    },
+    find(args, size) {
+      checkDoc(args.doc, size);
+      if (typeof args.text !== 'string') throw bad('text must be a string');
+      if (args.text.trim() === '') throw bad('text must hold a word, not only whitespace');
+      return result(find(Array.isArray(args.doc) ? args.doc : args.doc.blocks, args.text), false, 'find');
     },
   };
 }
