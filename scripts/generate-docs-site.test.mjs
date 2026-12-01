@@ -50,20 +50,11 @@ test('the site is deterministic, linked and carries exact synced evidence', () =
   assert.equal(build.packStamp, stamp);
   assert.equal(build.hosts.length, 7);
   assert.deepEqual(build.spec, { file: 'SPEC.md', sha256: createHash('sha256').update(fs.readFileSync(path.join(root, 'SPEC.md'))).digest('hex') });
+  // The list follows the synced pages: every root-relative href, src and url() in their bytes, so a Barkpark sync that adds an asset still passes.
+  const synced = new Set(['light-en', 'dark-en', 'light-nb-NO', 'dark-nb-NO'].flatMap((name) => [...fs.readFileSync(path.join(root, 'goldens', 'pages', `${name}.html`), 'utf8').matchAll(/(?:href|src)="(\/[^"]+)"|url\(["']?(\/[^)"']+)/g)].map((match) => match[1] ?? match[2])));
   const unresolved = [...new Set(build.fixtures.flatMap((fixture) => fixture.unresolvedLocalReferences))].sort();
-  assert.deepEqual(unresolved, [
-    '/assets/asciinema-player.css',
-    '/assets/asciinema-player.min.js',
-    '/assets/bp-graph.js',
-    '/assets/bp-modal-focus.js',
-    '/assets/bp-paper-code.js',
-    '/assets/bp-paper-mermaid.js',
-    '/assets/phoenix.js',
-    '/assets/phoenix_live_view.js',
-    '/fonts/SourceSerif4Variable-Italic.woff2',
-    '/fonts/SourceSerif4Variable-Roman.woff2',
-    '/papers/example-authoring-guide',
-  ]);
+  assert.ok(synced.size > 0, 'the synced pages hold no root-relative reference');
+  assert.deepEqual(unresolved, [...synced].sort());
 });
 
 test('every schema block type gets a page: its fields, its golden and every renderer\'s result', () => {
