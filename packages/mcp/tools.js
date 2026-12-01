@@ -88,11 +88,11 @@ export const TOOLS = [
       'replace-block { id, block }; remove-block { id }; move-block { id, after } (after: a top-level block id, or null for the top); ' +
       'patch-card-body { id, content } (content: the card body inline nodes); ' +
       'set-text { id, text } (the words of a heading, paragraph or quote become one plain text node); set-link { id, from, to } (every address from in that block and the blocks inside it becomes to); ' +
-      'add-item { id, text, after? } (a plain-text item at the end of a list, or after the item at index after); check-item { id, item, checked } (true ticks, false clears the item at index item of a task list); ' +
+      'add-item { id, text, after? } (a plain-text item at the end of a list, or after the item at index after); check-item { id, item, checked } (true ticks, false clears the item at index item of a task list); remove-item { id, item } (drops the item at index item); move-item { id, item, to } (the item at index item ends at index to); ' +
       'patch-table-cells { id, shape, cells } (cells: [{ area: head or body, row, column, content }] in order); ' +
       'patch-table-structure { id, shape, action } (action: add-row, add-column, add-header, remove-header, or remove-row, up-row, down-row, remove-column, left-column, right-column with :index, such as remove-row:2). ' +
       "shape is the table's current shape, { v: 1, head: { state, row? }, rows: [{ kind, cells }] } (see the README); an edit against any other is refused. " +
-      'row, column, :index and the after of add-item and the item of check-item count from 0; row counts body rows, and the head row is area head, row 0.',
+      'row, column, :index and the after, item and to of the item ops count from 0; row counts body rows, and the head row is area head, row 0.',
     inputSchema: {
       type: 'object',
       properties: {
