@@ -121,7 +121,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
   .card { border: 1px solid #bcd0cb; border-radius: 14px; padding: 18px; background: #fff; } .card h3 { margin-top: 0; }
   .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .names { columns: 14em; padding: 0; list-style: none; line-height: 1.8; } .find { margin: 18px 0 6px; } .find input { font: inherit; padding: 4px 8px; margin-right: 8px; } .fields { border-collapse: collapse; width: 100%; } .fields th, .fields td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid #d5e0dd; vertical-align: top; overflow-wrap: anywhere; }
+  .names { columns: 14em; padding: 0; list-style: none; line-height: 1.8; } .find { margin: 18px 0 6px; } .names .field { font-size: .85em; opacity: .75; } .find input { font: inherit; padding: 4px 8px; margin-right: 8px; } .fields { border-collapse: collapse; width: 100%; } .fields th, .fields td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid #d5e0dd; vertical-align: top; overflow-wrap: anywhere; }
   .golden { padding: 24px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; color: #111; overflow: auto; }
   .source { overflow: auto; padding: 16px; border: 1px solid #bcd0cb; border-radius: 12px; font-size: .86rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .spec { overflow-wrap: anywhere; padding: 20px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; line-height: 1.55; }
@@ -267,9 +267,12 @@ function neighbourLinks(previous, next) {
   return `<nav class="neighbours" aria-label="Block types">${[link('prev', 'Previous', previous), link('next', 'Next', next)].filter(Boolean).join(' · ')}</nav>`;
 }
 
+// The field names a block page's Fields table lists, in its order; the index's finder matches them too.
+const fieldNames = (definition) => Object.keys(definition.properties ?? {}).filter((name) => name !== 'type').sort((a, b) => a.localeCompare(b));
+
 function blockPage(type, definition, spellings, golden, reports, stamp, { previous = null, next = null } = {}) {
   const required = new Set(definition.required ?? []);
-  const fields = Object.entries(definition.properties ?? {}).filter(([name]) => name !== 'type').sort(([a], [b]) => a.localeCompare(b));
+  const fields = fieldNames(definition).map((name) => [name, definition.properties[name]]);
   if (fields.length === 0) throw new Error(`${type}: the schema names no fields`);
   const fieldRows = fields.map(([name, node]) => `<tr><td><code>${escapeHtml(name)}</code></td><td>${escapeHtml(describeType(node))}</td><td>${required.has(name) ? 'yes' : 'no'}</td></tr>`).join('');
   const spellingList = spellings.length === 0 ? '' : `<h2>Other spellings</h2><ul>${spellings.map(([name, alias]) => `<li><code>${escapeHtml(name)}</code>${alias['x-set'] && Object.keys(alias['x-set']).length ? ` sets <code>${escapeHtml(JSON.stringify(alias['x-set']))}</code>` : ''}</li>`).join('')}</ul>`;
@@ -320,28 +323,53 @@ function conformancePage(pages, reports, stamp) {
 
 const spellingsOf = (aliases, type) => Object.entries(aliases).filter(([, alias]) => alias['x-alias-of'] === type).sort(([a], [b]) => a.localeCompare(b));
 
+// The finder's pure match: a type whose name or other spelling holds the letters comes first with no field;
+// then a type with a field name holding them, with that field. Case-insensitive; an empty query keeps every type.
+export function filterBlocks(items, query) {
+  const letters = String(query).trim().toLowerCase();
+  const byName = [];
+  const byField = [];
+  items.forEach((item, index) => {
+    if (item.names.some((name) => name.toLowerCase().includes(letters))) byName.push({ index, field: null });
+    else {
+      const field = item.fields.find((name) => name.toLowerCase().includes(letters));
+      if (field !== undefined) byField.push({ index, field });
+    }
+  });
+  return [...byName, ...byField];
+}
+
 // The index's Find a block type box: it shows once this runs, so with scripts off the full list stands as before.
-// A type stays when its name or one of its other spellings holds the letters typed; a tier left empty hides its heading.
+// A type stays when its name, other spelling or field name holds the letters typed; a field match says which field
+// and sorts after the name matches in its tier; a tier left empty hides its heading.
 const findScript = `<script>(() => {
+  const filterBlocks = ${filterBlocks};
   const box = document.getElementById('find-block');
   const list = document.getElementById('block-list');
   const items = [...list.querySelectorAll('li[data-names]')];
+  const entries = items.map((item) => ({ names: item.dataset.names.split(' '), fields: (item.dataset.fields || '').split(' ').filter(Boolean) }));
   const count = document.getElementById('find-count');
   const none = document.getElementById('find-none');
   const run = () => {
-    const query = box.value.trim().toLowerCase();
-    let shown = 0;
-    for (const item of items) {
-      item.hidden = !item.dataset.names.toLowerCase().split(' ').some((name) => name.includes(query));
-      if (!item.hidden) shown += 1;
-    }
+    const query = box.value.trim();
+    const kept = filterBlocks(entries, query);
+    const rank = new Map(kept.map((match, order) => [match.index, { order, field: match.field }]));
+    items.forEach((item, index) => {
+      const match = rank.get(index);
+      item.hidden = !match;
+      const label = item.querySelector('.field');
+      label.hidden = !match || match.field === null;
+      label.textContent = match && match.field !== null ? \`field: \${match.field}\` : '';
+    });
     for (const names of list.querySelectorAll('ul.names')) {
+      const order = (item) => rank.get(items.indexOf(item))?.order ?? items.length + items.indexOf(item);
+      [...names.children].sort((a, b) => order(a) - order(b)).forEach((item) => names.appendChild(item));
       const empty = [...names.children].every((item) => item.hidden);
       names.hidden = empty;
       names.previousElementSibling.hidden = empty;
     }
-    count.textContent = query ? \`\${shown} of \${items.length} match\` : \`\${items.length} types\`;
-    none.hidden = shown > 0;
+    count.textContent = query ? \`\${kept.length} of \${items.length} match\` : \`\${items.length} types\`;
+    none.hidden = kept.length > 0;
   };
   box.addEventListener('input', run);
   box.closest('.find').hidden = false;
@@ -373,7 +401,7 @@ function writeBlockPages(staging, stamp) {
   });
   const cards = tiers.map((tier) => {
     const inTier = pages.filter((entry) => (entry.tier ?? 'none') === tier);
-    return `<h3>${escapeHtml(tier)} (${inTier.length})</h3><ul class="names">${inTier.map((entry) => `<li data-names="${escapeHtml([entry.type, ...spellingsOf(aliases, entry.type).map(([name]) => name)].join(' '))}"><a href="blocks/${entry.type}.html">${escapeHtml(entry.type)}</a></li>`).join('')}</ul>`;
+    return `<h3>${escapeHtml(tier)} (${inTier.length})</h3><ul class="names">${inTier.map((entry) => `<li data-names="${escapeHtml([entry.type, ...spellingsOf(aliases, entry.type).map(([name]) => name)].join(' '))}" data-fields="${escapeHtml(fieldNames(blocks[entry.type]).join(' '))}"><a href="blocks/${entry.type}.html">${escapeHtml(entry.type)}</a> <span class="field" hidden></span></li>`).join('')}</ul>`;
   }).join('');
   const finder = `<div class="find" hidden><label for="find-block">Find a block type</label> <input id="find-block" type="search" autocomplete="off" spellcheck="false"> <span id="find-count" role="status"></span></div><p id="find-none" hidden>No block type or other spelling holds those letters.</p>`;
   fs.writeFileSync(path.join(staging, 'conformance.html'), conformancePage(pages, reports, stamp));
