@@ -1,0 +1,17 @@
+{
+  "title": "Getting started",
+  "meta": { "date": "2026-12-01", "description": "Install the tool and write a first doc." },
+  "blocks": [
+    { "type": "heading", "level": 2, "text": "Install" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Add the package to your project." }] },
+    { "type": "heading", "level": 2, "text": "Write a first doc" },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "value": "Then read " },
+        { "type": "text", "value": "the notes", "marks": [{ "type": "link", "href": "./notes" }] },
+        { "type": "text", "value": "." }
+      ]
+    }
+  ]
+}
