@@ -1,4 +1,5 @@
 import { validCardInline } from './inline.js';
+import { lowerAddItem, lowerCheckItem } from './list-items.js';
 import { RAISED, normalizationSafe } from './persist.js';
 import { lowerSetLink } from './set-link.js';
 import { lowerSetText } from './set-text.js';
@@ -21,6 +22,7 @@ export function lowerEditorOp(blocks, op) {
   if (op.op === 'patch-card-body') return lowerCardBody(blocks, op);
   if (TABLE_OPS.includes(op.op)) return lowerTable(blocks, op);
   if (op.op === 'set-link') return lowerSetLink(blocks, op);
+  if (op.op === 'add-item' || op.op === 'check-item') return (op.op === 'add-item' ? lowerAddItem : lowerCheckItem)(blocks, op);
   return ok(op);
 }
 
