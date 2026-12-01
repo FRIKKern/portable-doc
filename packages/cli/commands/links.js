@@ -55,10 +55,10 @@ const decoded = (text) => {
 };
 
 // The file a relative address names: its ?query and #fragment dropped, %-escapes decoded.
-const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
+export const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
 
 // The #name an address ends in, %-escapes decoded; '' when it has none.
-const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');
+export const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');
 
 // The anchors and ids of the doc at `file`, null when it is not a .json file that parses.
 function fileAnchors(file, cache) {

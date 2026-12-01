@@ -1167,6 +1167,13 @@ blocks: its title, else its file name without `.json`, so the joined guide
 shows where each chapter starts. Its id is a slug of that text, with `-2` when
 an id is taken.
 
+A link from one input to another (`./02-setup.json#setup`), or to its own
+`#name`, becomes the `#anchor` that place has in the merged doc: `#setup`,
+or `#setup-2` when merge renamed it, so the parts `split` wrote link each
+other again once joined. A bare file link goes to that input's `--headings`
+heading, else its first block. Each is one line on stderr (`link <old> ->
+<new>`); `--keep-links` leaves every address as it was.
+
 ## Completion
 
 ```console
