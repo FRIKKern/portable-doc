@@ -15,6 +15,7 @@ Tools:
   import_markdown  turn Markdown into a doc, with notices
   upgrade          move fields under old names to their current names
   find             list the blocks whose text holds some words
+  links            list every address with its words and block path
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)

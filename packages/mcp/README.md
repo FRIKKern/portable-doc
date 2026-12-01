@@ -15,6 +15,7 @@ MCP client ──stdio──► portable-doc-mcp
                         import_markdown ─► @portable-doc/text readMarkdown ─► { doc: { title?, meta?, blocks }, notices }
                         upgrade    ─► @portable-doc/text currentNames ─► { doc, changes, dropped }
                         find       ─► each block's toPlainText ─► { matches: [{ id, type, path, snippet }], more? }
+                        links      ─► packages/cli/commands/links.js links ─► { links: [{ href, text, path }] }
 ```
 
 | Tool | Takes | Gives |
@@ -28,6 +29,7 @@ MCP client ──stdio──► portable-doc-mcp
 | `import_markdown` | `markdown` (a string) | `{ doc: { title?, meta?, blocks }, notices }`, the same import as `portable-doc import`: a doc `validate` accepts, its title and meta from plain front matter, and one notice `{ code, path, line, lines?, fix? }` for each thing the import kept or changed (such as `fence_not_json` for a `portabledoc` fence that is not JSON); a `markdown` that is not a string is `InvalidParams` |
 | `upgrade` | `doc` | `{ doc, changes, dropped }`, as `portable-doc upgrade` writes it: the doc with each field stored under an old name (a heading's `text`, a code block's `code`, ...) moved to its current name, `changes` `[{ path, from, to }]` for each object whose keys moved, as `portable-doc upgrade --json` lists them, and `dropped` `[{ path, name, field }]` for each value that lost to the current name; a doc with no old names gives `changes: []` and the doc as it was; a `doc` that is not a doc is `InvalidParams` |
 | `find` | `doc`, `text` (the words) | `{ matches: [{ id, type, path, snippet }] }`: each block, nested ones too (in a list item, a section, a callout's body), whose plain text holds `text`, case-insensitive and with any run of whitespace as one space, in document order, a block that holds others before them; `id` is the block's id or `null`, `path` its JSON pointer, `snippet` up to 80 characters of its text around the first hit, never cutting an emoji; at most 100 matches, with `more` counting the rest; an empty or blank `text` is `InvalidParams` |
+| `links` | `doc` | `{ links: [{ href, text, path }] }`, the list `portable-doc links --json` prints: each address the doc holds, nested blocks too, in document order: inline links (a link mark, neighbouring text under one mark being one link, or a link node) and the `href`, `src`, `poster` and `url` of blocks such as an image, a video or a card's action; `text` is its words (the link text, an image's `alt`, an action's `label`), `path` the JSON pointer of the block that holds it, so a dead or unsafe address is fixed with one `apply_ops` patch; a doc without links gives `{ links: [] }`; a `doc` that is not a doc is `InvalidParams` |
 
 Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint: true`: nothing is stored, and the same arguments give the same answer. Only `render` sets `openWorldHint: true`, because with `BARKPARK_URL` set its `html` format posts the doc to Barkpark; the others set it to `false`.
 
