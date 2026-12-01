@@ -76,7 +76,7 @@ async function check(inputs, io) {
 }
 
 /** --by-address: each distinct address once, with the places using it, most used first (ties: first seen). */
-function byAddress(docs) {
+export function byAddress(docs) {
   const groups = new Map();
   for (const d of docs) {
     if (d.error) continue;

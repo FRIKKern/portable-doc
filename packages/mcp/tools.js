@@ -15,7 +15,7 @@ import { MAX_HEADING_OFFSET, textOptions } from './render-options.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
 import { lint as lintDoc } from '../cli/commands/lint.js';
-import { links as listLinks } from '../cli/commands/links.js';
+import { byAddress, links as listLinks } from '../cli/commands/links.js';
 import { stats } from '../cli/commands/stats.js';
 
 export const MAX_OPS = 100;
@@ -203,10 +203,11 @@ export const TOOLS = [
     description:
       "List every link a PortableDoc holds, nested blocks too, as portable-doc links --json does: inline links (a link mark or a link node) and the href, src, poster and url of blocks such as an image or a card's action. " +
       "Gives { links: [{ href, text, path }] } in document order: href the address, text its words (the link text, an image's alt, an action's label), path the JSON pointer of the block that holds it, such as /blocks/2/slots/action/0. " +
-      'A doc without links gives { links: [] }. Check each address before publishing, then fix a dead or unsafe one with one apply_ops edit to the block at its path.',
+      'A doc without links gives { links: [] }. Check each address before publishing, then fix a dead or unsafe one with one apply_ops edit to the block at its path. ' +
+      'With by_address: true it gives { addresses: [{ href, count, paths }] } instead, as portable-doc links --by-address groups them: each distinct address once, most used first (ties: first seen), paths the JSON pointers using it, so each address is checked once.',
     inputSchema: {
       type: 'object',
-      properties: { doc: DOC },
+      properties: { doc: DOC, by_address: { type: 'boolean', default: false, description: 'true lists each distinct address once with its count and paths' } },
       required: ['doc'],
       additionalProperties: false,
     },
@@ -400,7 +401,10 @@ export function handlers(config) {
     },
     links(args, size) {
       checkDoc(args.doc, size);
-      return result({ links: listLinks(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'links');
+      if (Object.hasOwn(args, 'by_address') && typeof args.by_address !== 'boolean') throw bad('by_address must be true or false');
+      const found = listLinks(Array.isArray(args.doc) ? args.doc : args.doc.blocks);
+      if (args.by_address !== true) return result({ links: found }, false, 'links');
+      return result({ addresses: byAddress([{ links: found }]).map((g) => ({ href: g.href, count: g.count, paths: g.places.map((p) => p.path) })) }, false, 'links');
     },
     stats(args, size) {
       checkDoc(args.doc, size);
