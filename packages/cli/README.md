@@ -564,9 +564,12 @@ and a block inside it both hold the words, only the inner one is listed. Give a
 folder and every `.json` file under it is read. `--type image` lists only
 blocks of that type, and the words become optional: `find --type image docs`
 lists every image in the folder, nested ones too. An unknown type exits 2 and
-names the closest one. `--json` prints a list of
-`{ file, path, type, snippet }`. Exit 0 when a block holds the words, 1 when
-none does, 2 for an unreadable file or bad JSON.
+names the closest one. `find --regex 'TODO|FIXME' docs` matches a JavaScript
+regular expression (`u` and `i` flags) instead of the words, such as
+`\d{3}-\d{4}` for a phone number; every argument is then a file or folder.
+A pattern that does not compile, or that can match empty text, exits 2.
+`--json` prints a list of `{ file, path, type, snippet }`. Exit 0 when a
+block holds the words, 1 when none does, 2 for an unreadable file or bad JSON.
 
 ## Get
 
