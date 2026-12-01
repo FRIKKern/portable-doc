@@ -218,7 +218,11 @@ With no code, every reason code `validate` and `explain` give, each with
 what it means: the "Refused when" words `explain` prints, from `CODES.md`.
 With a code, the same meaning, a small doc that gets the code, the error
 `validate` gives that doc, and the fix. It works offline. `--json` prints
-the same for scripts. An unknown code exits 2 and names the closest one.
+the same for scripts. `--example` with a code prints only its example doc,
+so `portable-doc codes duplicate_block_id --example | portable-doc explain -`
+shows the error live. `--markdown` prints the list as a Markdown table, each
+code linked to its section on `codes.html`, to paste into a wiki or a PR
+comment. An unknown code exits 2 and names the closest one.
 
 ## Render
 
