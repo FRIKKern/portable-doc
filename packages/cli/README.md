@@ -478,6 +478,12 @@ line, `file -> doc`, and its notices on stderr start with its own name.
 `--json` prints `{ ok, files: [...] }`, one entry per note as above. A folder
 with no Markdown file is a usage error, exit 2.
 
+`--ids` gives every block of the new doc an id, nested ones too, as
+[`ids`](#ids) does (a heading a slug of its text, `setup`, `setup-2`; any
+other block its type and a number, `paragraph-1`), and lists each on stderr
+as `file: path: id setup`; with `--json` each is an `id_added` notice,
+`{ code, path, id }`. It works with `-o` and a folder too.
+
 ## Outline
 
 ```console
