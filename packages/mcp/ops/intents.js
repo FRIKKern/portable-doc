@@ -1,6 +1,7 @@
 import { validCardInline } from './inline.js';
 import { RAISED, normalizationSafe } from './persist.js';
 import { lowerSetLink } from './set-link.js';
+import { lowerSetText } from './set-text.js';
 import { applyAction, mergeCells, project } from './table.js';
 import { exactKeys, isMap, isString, refusal } from './terms.js';
 import { blocksWithId, treeAuthoredIds } from './tree.js';
@@ -12,6 +13,7 @@ const invalid = (op) => ({ ok: false, error: { code: 'invalid_op', op } });
 
 export function lowerEditorOp(blocks, op) {
   if (!isMap(op)) return ok(op);
+  if (op.op === 'set-text') return lowerSetText(blocks, op);
   if (TABLE_OPS.includes(op.op)) {
     const refused = tablePreflight(blocks, op);
     if (refused) return refused;
