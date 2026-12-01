@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderPortableDocument } from '@portable-doc/react';
 import { bundlePlayground } from './build.mjs';
 import { playgroundExamples } from './examples.mjs';
 import { PRINT_CSS } from './print.mjs';
@@ -52,6 +53,13 @@ export const style = `<style>
 
 const json = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
 
+// The first example's doc, drawn at build time inside the paper surface, where the script mounts the
+// playground. A slow connection, a search engine and a reader without JavaScript see a real doc; the
+// script replaces it. Pure: same examples, same HTML. The renderer escapes the doc's text.
+export function fallbackHtml(examples) {
+  return `<div class="pg-render"><div class="bp-paper-surface bp-paper-article">${renderPortableDocument(examples[0].doc)}</div></div>`;
+}
+
 // Write playground.html and its files into the staging folder; return the build-manifest entry.
 export function writePlayground(staging, { page, stamp }) {
   const bundle = bundlePlayground();
@@ -61,7 +69,7 @@ export function writePlayground(staging, { page, stamp }) {
   fs.writeFileSync(path.join(staging, 'playground', 'playground.js'), bundle);
   fs.writeFileSync(path.join(staging, 'playground', 'paper-surface.css'), css);
   const head = `<link rel="stylesheet" href="playground/paper-surface.css">${style}<script src="playground/playground.js" defer></script>`;
-  const body = `<h1>Playground</h1><p class="lede">Write a PortableDoc document as JSON, or paste Markdown to start one. It renders with <code>@portable-doc/react</code>, shows as HTML, Markdown and text, and is checked with <code>@portable-doc/validate</code> as you type. Nothing leaves this page.</p><div id="playground"><p>Loading the playground…</p></div><noscript><p>The playground needs JavaScript.</p></noscript><script type="application/json" id="pd-examples">${json(examples)}</script>`;
+  const body = `<h1>Playground</h1><p class="lede">Write a PortableDoc document as JSON, or paste Markdown to start one. It renders with <code>@portable-doc/react</code>, shows as HTML, Markdown and text, and is checked with <code>@portable-doc/validate</code> as you type. Nothing leaves this page.</p><div id="playground">${fallbackHtml(examples)}</div><noscript><p>Above is the tour doc the playground opens on; editing it needs JavaScript.</p></noscript><script type="application/json" id="pd-examples">${json(examples)}</script>`;
   const html = page('Playground', stamp, body, { head });
   fs.writeFileSync(path.join(staging, 'playground.html'), html);
   return {

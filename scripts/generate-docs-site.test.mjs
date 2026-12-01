@@ -7,6 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { describeType, generateDocsSite } from './generate-docs-site.mjs';
+import { playgroundExamples } from './playground/examples.mjs';
+import { fallbackHtml } from './playground/page.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-site-'));
@@ -98,7 +100,11 @@ test('every schema block type gets a page: its fields, its golden and every rend
 test('the site ships a self-contained playground, linked and listed in the build manifest', () => {
   const out = path.join(tmp, 'playground');
   generateDocsSite(out);
-  const html = fs.readFileSync(path.join(out, 'playground.html'), 'utf8');
+  const page = fs.readFileSync(path.join(out, 'playground.html'), 'utf8');
+  // The pre-rendered tour doc may link out (a reader's click, not a load); the rest of the page may not.
+  const fallback = fallbackHtml(playgroundExamples());
+  assert.ok(page.includes(fallback), 'the page carries the tour doc pre-rendered');
+  const html = page.replace(fallback, '');
   const targets = [...html.matchAll(/(?:href|src)="([^"]*)"/g)].map((match) => match[1]);
   assert.ok(targets.includes('playground/playground.js') && targets.includes('playground/paper-surface.css'), targets.join(' '));
   for (const target of targets) {
