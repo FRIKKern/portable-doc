@@ -6,7 +6,8 @@
 
 import { QUOTED } from './blocks-prose.js';
 import { currentNames } from './current-names.js';
-import { checkFence, fromMarkdown } from './from-markdown.js';
+import { checkFence } from './from-markdown.js';
+import { fromMarkdown } from './heading-attrs.js';
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { isMap } from './util.js';
 

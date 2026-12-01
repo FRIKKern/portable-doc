@@ -178,6 +178,11 @@ fromMarkdown('## Plan\n\n- [x] parse\n- [ ] ship');
 //    { content: [{ type: 'text', value: 'ship' }], checked: false } ] }]
 ```
 
+A heading that ends in ` {#name}`, as `toMarkdown`'s `headingIds` writes it
+and Hugo, Pandoc and kramdown use, imports with `id: 'name'` and its text
+without it: `## Install {#install}` is a heading with id `install` and text
+`Install`. A name an earlier heading or a fenced block already has stays text.
+
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;
 `limits` is merged over `IMPORT_WORK`, so each limit left out keeps its
