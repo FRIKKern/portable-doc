@@ -111,6 +111,14 @@ function widthOf(options) {
   return w;
 }
 
+/** Markdown's `headingOffset` option: absent, or a whole number of levels from 0 to 5. */
+function headingOffsetOf(options) {
+  const n = isMap(options) ? options.headingOffset : undefined;
+  if (n === undefined) return 0;
+  if (!Number.isInteger(n) || n < 0 || n > 5) throw new TypeError('toMarkdown: headingOffset must be a whole number from 0 to 5');
+  return n;
+}
+
 function render(doc, md, options, width = 0) {
   const blocks = blocksOf(doc);
   const out = renderBlocks(blocks, makeCtx(md, isMap(options) ? options : {}, 0, { open: [], expanded: 0 }, width));
@@ -125,9 +133,14 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
  * With `{ mode: 'round-trip' }`, { markdown, lost }: Markdown that fromMarkdown reads back as the
  * same blocks, for each block import accepts, and the blocks it could not keep that way (round-trip.js).
  * A doc's string title and meta open it as front matter; a value that cannot be written so is in `lost`.
+ * With `{ headingOffset: n }` (0 to 5, else a TypeError) each heading is n levels deeper, capped at
+ * ######, so the doc nests under a page's own title; round-trip mode refuses an offset.
  */
 export const toMarkdown = (doc, options) => {
+  const offset = headingOffsetOf(options);
   if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options);
+  // Deeper headings would not read back as the same levels.
+  if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));

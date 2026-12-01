@@ -11,6 +11,12 @@ export interface TextOptions {
    */
   embeds?: Record<string, Doc>;
   /**
+   * toMarkdown only: write each heading this many levels deeper, capped at ######, so a doc
+   * nests under a page's own title. A whole number from 0 to 5 (else a TypeError); default 0.
+   * Round-trip mode refuses any offset but 0 with a TypeError.
+   */
+  headingOffset?: number;
+  /**
    * toMarkdown only. 'round-trip' writes Markdown that fromMarkdown reads back as the same
    * blocks, for each block import accepts, and returns { markdown, lost } instead of a string. The default is readable
    * Markdown, one way.
@@ -54,7 +60,7 @@ export const FENCE_TYPES: readonly string[];
 /**
  * The document as CommonMark with GFM tables, task lists and strikethrough.
  * Returns '' for a document with nothing to show, else text ending in exactly
- * one newline. Never throws.
+ * one newline. Throws a TypeError only for a bad `headingOffset`; otherwise never throws.
  */
 export function toMarkdown(doc: Doc | unknown, options: TextOptions & { mode: 'round-trip' }): { markdown: string; lost: LostBlock[] };
 export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;
