@@ -79,6 +79,10 @@ its target instead.
   `{#install}`, the anchor the React renderer's `headingIds` gives it, so a
   Hugo, Pandoc or kramdown page keeps its links; a boolean, and round-trip
   mode refuses it.
+  `toMarkdown(doc, { frontMatter: true })` opens readable Markdown with the
+  doc's title and string meta as a `---` block, as round-trip mode writes it,
+  for a Hugo, Jekyll or Astro page; a value it cannot write is left out. A
+  boolean; plain text ignores it, and round-trip mode always writes it.
   `toMarkdown(doc, { links: 'reference' })` writes `[the docs][1]` in the text
   and `[1]: https://example.com` under it, one number per address, so a long
   doc reads cleanly in a terminal; images stay inline. `'inline'` is the

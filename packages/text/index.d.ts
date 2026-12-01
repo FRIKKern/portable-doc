@@ -29,6 +29,12 @@ export interface TextOptions {
    */
   headingIds?: boolean;
   /**
+   * toMarkdown only: open readable Markdown with the doc's title and string meta as front
+   * matter, the same --- block round-trip mode writes; a value it cannot write is left out.
+   * A boolean (else a TypeError); default false. Round-trip mode always writes it.
+   */
+  frontMatter?: boolean;
+  /**
    * toMarkdown: 'reference' writes each link as [text][n] and `[n]: address` under the
    * text, one number per address in the order first linked; images stay inline. 'inline' (the
    * default) writes [text](address); 'notes' is ignored. Round-trip mode refuses 'reference'.
