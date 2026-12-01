@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 93 changes · split --index also writes index.json, a front page linking each part in order ([#345](https://github.com/FRIKKern/portable-doc/pull/345))
+- **Today** · 97 changes · merge --headings puts each input's title as a heading above its blocks ([#348](https://github.com/FRIKKern/portable-doc/pull/348))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
