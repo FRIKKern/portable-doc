@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 327 changes · lint refuses a file that is not a doc with exit 2, as lint --fix does, and --json always prints JSON ([#681](https://github.com/FRIKKern/portable-doc/pull/681))
+- **Today** · 329 changes · A value or word that starts with - gets a way through: --regex=-1, -- before -foo, and -o=out.json read as -o out.json ([#683](https://github.com/FRIKKern/portable-doc/pull/683))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
