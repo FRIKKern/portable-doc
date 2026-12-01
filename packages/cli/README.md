@@ -788,6 +788,12 @@ Each prefix ends with `/` or is a whole scheme and host, such as
 `https://docs.example`, so `https://old.example/docs/` never matches
 `https://old.example/docs-old/`; any other prefix is a usage error (exit 2).
 
+`--json` prints the places as a list of `{ file, path, from, to }` for
+scripts, and with `--write` the files it rewrote as `{ file, relinked }`.
+A file it could not read, or left as it is, adds one last entry
+`{ errors: [{ file, message }] }`. It works with `--prefix`; the exit
+codes are the same.
+
 ## Replace
 
 ```console
