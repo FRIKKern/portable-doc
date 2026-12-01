@@ -49,6 +49,18 @@ function target(href) {
   }
 }
 
+/**
+ * One doc's relative addresses looked up from the folder of `file`: { missing: [{ href, path }], checked, skipped }.
+ * A doc read from stdin ('-') with a relative address is a usage error: it has no folder.
+ */
+export function missingLinks(file, doc) {
+  const all = links(blocksOf(doc));
+  const near = all.filter((l) => isRelative(l.href));
+  if (near.length && file === '-') throw new UsageError('--check cannot look up relative links in a doc read from stdin: give its file');
+  const missing = near.filter((l) => !fs.existsSync(path.resolve(path.dirname(file), target(l.href)))).map((l) => ({ href: l.href, path: l.path }));
+  return { missing, checked: near.length, skipped: all.length - near.length };
+}
+
 /** --check: each relative address looked up from its doc's folder; exit 1 when one is missing. */
 async function check(inputs, io) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
@@ -59,16 +71,11 @@ async function check(inputs, io) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       continue;
     }
-    const all = links(blocksOf(input.doc));
-    const near = all.filter((l) => isRelative(l.href));
-    if (near.length && file === '-') throw new UsageError('--check cannot look up relative links in a doc read from stdin: give its file');
-    skipped += all.length - near.length;
-    for (const l of near) {
-      checked++;
-      if (fs.existsSync(path.resolve(path.dirname(file), target(l.href)))) continue;
-      missing++;
-      io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}\n`);
-    }
+    const found = missingLinks(file, input.doc);
+    checked += found.checked;
+    skipped += found.skipped;
+    missing += found.missing.length;
+    for (const l of found.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}\n`);
   }
   const s = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   io.stdout(`${s(checked, 'relative link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, /paths, mailto:, tel:, data:, #fragments)\n`);

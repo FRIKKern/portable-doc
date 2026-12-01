@@ -47,6 +47,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
 | [`replace <old> <new> [file...] [--write] [--ignore-case]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
+| [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
@@ -776,6 +777,28 @@ with `--write` each file that had a fix is rewritten. Then the fixed doc is
 linted, so the exit says what is left: alt text and link words need a
 person. `--ignore` leaves a rule unfixed too. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.
+
+## Check
+
+```console
+$ npx portable-doc check content/
+content/broken.json: validate unknown_block_type at /blocks/1/type: "nope" is not a PortableDoc block type
+content/notes.json: lint image-alt at /blocks/5: the image has no alt text; say what it shows in alt
+content/notes.json: links missing at /blocks/6: ./guide.json is not there
+validate: 1 problem
+lint: 1 problem
+links: 1 problem
+```
+
+The three checks a docs folder needs before a merge, in one step with one exit
+code: `validate` (schema errors), `lint` (authoring problems) and `links`
+(relative links to files that are not there, as `links --check`), run in that
+order over the same files. A folder stands for every `.json` file under it.
+One line per problem, `file: check rule at /path: message`, then one line per
+check with its count. `--skip lint,links` leaves checks out; an unknown check
+name is a usage error. `--json` prints a list of `{ file, check, rule, path,
+message }`. Exit 0 when every check is clean, 1 when any lists a problem, 2 for
+a usage error, an unreadable file or bad JSON. It does not read stdin.
 
 ## Upgrade
 
