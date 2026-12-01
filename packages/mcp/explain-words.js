@@ -1,6 +1,8 @@
 // The plain words for validation errors, with no Node imports, so a browser bundle
 // (the docs-site playground) can explain errors the same way the MCP server does.
 import { CODES, blockSchema } from '@portable-doc/validate';
+import { toPlainText } from '@portable-doc/text';
+import { isHeading } from '../cli/block-walk.js';
 
 export function readCodes(markdown) {
   const rows = new Map();
@@ -112,6 +114,29 @@ function valueAt(path, doc) {
   return node;
 }
 
+// A heading's words on one line, or null when it has none or cannot be read.
+function headingText(block) {
+  try {
+    return clip(toPlainText([block]).replace(/\s+/g, ' ').trim()) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The plain text of the nearest top-level heading at or before the path's top-level block, or null; seen caches it by index. */
+function headingAbove(path, doc, seen) {
+  const keys = path.split('/').slice(1);
+  const key = Array.isArray(doc) ? keys[0] : keys[0] === 'blocks' ? keys[1] : undefined;
+  const blocks = Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : undefined;
+  if (key === undefined || !isIndex(key) || !Array.isArray(blocks)) return null;
+  const start = Math.min(Number(key), blocks.length - 1);
+  let i = start;
+  while (i >= 0 && !seen.has(i) && !(isMap(blocks[i]) && typeof blocks[i].type === 'string' && isHeading(blocks[i]))) i--;
+  const under = i < 0 ? null : seen.has(i) ? seen.get(i) : headingText(blocks[i]);
+  seen.set(start, under);
+  return under;
+}
+
 function hint(code, path, doc) {
   if (code !== 'unknown_block_type' || !path.endsWith('/type')) return '';
   const near = nearestType(valueAt(path, doc));
@@ -120,9 +145,12 @@ function hint(code, path, doc) {
 
 // An explain function over one code → words map (from readCodes).
 export function explainWith(refusedWhen) {
-  return (errors, doc) => errors.map(({ code, path, message }) => {
-    const at = where(path, doc);
-    const why = plain(refusedWhen.get(code));
-    return { code, path, where: at, text: `${at}: ${message ? `${message}. ` : ''}${hint(code, path, doc)}Refused when ${why}.` };
-  });
+  return (errors, doc) => {
+    const seen = new Map();
+    return errors.map(({ code, path, message }) => {
+      const at = where(path, doc);
+      const why = plain(refusedWhen.get(code));
+      return { code, path, where: at, under: headingAbove(path, doc, seen), text: `${at}: ${message ? `${message}. ` : ''}${hint(code, path, doc)}Refused when ${why}.` };
+    });
+  };
 }
