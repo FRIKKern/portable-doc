@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { fromMarkdown, readMarkdown } from './index.js';
+import { fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 
 test("'A[^x] and B[^y].' with [^y] defined first reads 'A[2] and B[1].' and notes [Y, X]", () => {
   const blocks = fromMarkdown('A[^x] and B[^y].\n\n[^y]: Y.\n[^x]: X.');
@@ -46,4 +46,28 @@ test("the README's From Markdown footnote paragraph says a defined marker become
   assert.match(para, /a marker with no definition, or in inline code or a code block, stays as typed/);
   assert.doesNotMatch(para, /markers stay in the text as typed/);
   assert.deepEqual(fromMarkdown('Text[^a].\n\n[^a]: The source.')[0], { type: 'paragraph', content: [{ type: 'text', value: 'Text[1].' }] });
+});
+
+test('an escaped marker stays as typed while an unescaped one is numbered', () => {
+  assert.deepEqual(fromMarkdown('Fact\\[^a\\].\n\n[^a]: X.'), [
+    { type: 'paragraph', content: [{ type: 'text', value: 'Fact[^a].' }] },
+    { type: 'footnote', notes: [{ text: 'X.' }] },
+  ]);
+  assert.deepEqual(fromMarkdown('A\\[^a] and B[^a] and C\\\\[^a].\n\n[^a]: X.')[0].content, [
+    { type: 'text', value: 'A[^a] and B[1] and C\\[1].' },
+  ]);
+  assert.deepEqual(fromMarkdown('`\\[^a]` and \\[^a\\].\n\n[^a]: X.')[0].content, [
+    { type: 'code', value: '\\[^a]' },
+    { type: 'text', value: ' and [^a].' },
+  ]);
+});
+
+test('a paragraph holding [^1] before a footnote block comes back from toMarkdown then fromMarkdown', () => {
+  const blocks = [
+    { type: 'paragraph', content: [{ type: 'text', value: 'Fact[^1] stays.' }] },
+    { type: 'footnote', notes: [{ text: 'The source.' }] },
+  ];
+  const { markdown, lost } = toMarkdown(blocks, { mode: 'round-trip' });
+  assert.deepEqual(lost, []);
+  assert.deepEqual(fromMarkdown(markdown), blocks);
 });

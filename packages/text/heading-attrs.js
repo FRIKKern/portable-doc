@@ -89,9 +89,9 @@ export const headingAttrs = (blocks) => walk(blocks, blockIds(blocks));
 
 /** from-markdown.js's readMarkdown, its blocks through headingAttrs, [^name] markers numbered, then a footnote block of the [^name]: lines. Never throws. */
 export function readMarkdown(markdown, limits) {
-  const { markdown: body, notes, numbers } = takeFootnotes(markdown);
+  const { markdown: body, notes, numbers, kept } = takeFootnotes(markdown);
   const read = readBody(body, limits);
-  const blocks = numberMarkers(headingAttrs(read.blocks), numbers);
+  const blocks = numberMarkers(headingAttrs(read.blocks), numbers, kept);
   return { ...read, blocks: notes.length ? [...blocks, { type: 'footnote', notes }] : blocks };
 }
 
