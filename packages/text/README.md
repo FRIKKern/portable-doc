@@ -38,8 +38,8 @@ its target instead.
 - **Round trip**, `toMarkdown(doc, { mode: 'round-trip' })`, returns
   `{ markdown, lost }`. Every block import accepts comes back the same, and the
   rest are written readably and reported in `lost`. The types it keeps are
-  listed under [Round trip](#round-trip). A doc's string title and meta open
-  it as front matter (`---` lines), which `readMarkdown`, `fromMarkdown` and
+  listed under [Round trip](#round-trip). A doc's string title and meta (meta
+  also true, false or a plain number) open it as front matter (`---` lines), which `readMarkdown`, `fromMarkdown` and
   `portable-doc import` leave out of the blocks; a value it cannot write so is
   in `lost` with reason `front_matter`.
 
@@ -80,7 +80,7 @@ its target instead.
   Hugo, Pandoc or kramdown page keeps its links; a boolean, and round-trip
   mode refuses it.
   `toMarkdown(doc, { frontMatter: true })` opens readable Markdown with the
-  doc's title and string meta as a `---` block, as round-trip mode writes it,
+  doc's title and string, true, false or number meta as a `---` block, as round-trip mode writes it,
   for a Hugo, Jekyll or Astro page; a value it cannot write is left out. A
   boolean; plain text ignores it, and round-trip mode always writes it.
   `toMarkdown(doc, { links: 'reference' })` writes `[the docs][1]` in the text
@@ -200,7 +200,7 @@ without it: `## Install {#install}` is a heading with id `install` and text
 `limits` is merged over `IMPORT_WORK`, so each limit left out keeps its
 default: `readMarkdown(text, { lineBytes: 4096 })` sets the line limit and
 keeps the budget. Text that opens with front matter whose keys are each
-`key: plain text` gives `front: { lines, keys }` and those lines are not
+`key: plain text` (or true, false or a plain number such as `weight: 10`) gives `front: { lines, keys }` and those lines are not
 blocks; other front matter gives `keys: null` and reads as Markdown. A fence
 that is not JSON stays code:
 

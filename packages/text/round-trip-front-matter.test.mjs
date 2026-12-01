@@ -42,7 +42,7 @@ test('a value import would not read plain is quoted and comes back the same', as
 });
 
 test('a value front matter cannot hold is left out and listed in lost; the rest still comes back', async () => {
-  const doc = { title: 'Kept', meta: { n: 3, lines: 'a\nb', title: 'twice', 'bad key': 'x', ok: 'fine' }, blocks };
+  const doc = { title: 'Kept', meta: { n: null, lines: 'a\nb', title: 'twice', 'bad key': 'x', ok: 'fine' }, blocks };
   const { markdown, lost } = toMarkdown(doc, ROUND_TRIP);
   assert.deepEqual(
     lost.map((l) => [l.path, l.reason, l.id, l.type]),

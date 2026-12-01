@@ -282,7 +282,7 @@ $ cat notes.json | npx portable-doc render --format text
   with `kept N of M blocks`, or `kept every block, M of M blocks`. Blocks
   lost inside a kept callout's body add `, K blocks inside them not kept`. No
   flag hides it.
-  The doc's title and meta, when strings, open the Markdown as front matter
+  The doc's title and meta, when strings (meta also true, false or numbers), open the Markdown as front matter
   (`---` lines), so `import` gives them back; one that cannot be written so is
   left out and listed on stderr under its path (`/title`, `/meta/<key>`).
 - `--section install` renders only the top-level heading whose `id`, or slug
