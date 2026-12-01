@@ -11,16 +11,17 @@ import { clip, refusedWhen, shown } from '../words.js';
 export const order = 2.1;
 export const synopsis = '[code]';
 export const summary = 'list the reason codes validate gives, or explain one with an example and the fix';
-export const usage = `Usage: portable-doc codes [code] [--json | --example | --markdown]
+export const usage = `Usage: portable-doc codes [code] [--find <words>] [--json | --example | --markdown]
 
 With no code, every reason code validate and explain give, with what it means.
 With a code, what it means, a small doc that gets it, the error validate gives that doc, and the fix.
+  --find      list only the codes whose name or meaning holds all the words, name matches first
   --json      print the same as JSON
   --example   with a code, print only its example doc, as JSON to pipe into validate or explain
   --markdown  print the list as a Markdown table, each code linked to its section on codes.html
-Exit: 0 listed, 2 usage error or unknown code (with the closest code).`;
+Exit: 0 listed, 1 no code holds the --find words, 2 usage error or unknown code (with the closest code).`;
 
-const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown' };
+const flags = { '--find': 'find=', '--json': 'json', '--example': 'example', '--markdown': 'markdown' };
 
 // 101 blocks, each in the one before's blocks: one past the 100 validate walks.
 function nested() {
@@ -59,6 +60,15 @@ export function codeDetail(code) {
   return { code, meaning: refusedWhen(code), example: { doc, text: text ?? JSON.stringify(doc), errors: validate(doc).errors }, fix };
 }
 
+/** The codes of listCodes() whose name or meaning holds every word (any case), name matches first. */
+export function findCodes({ codes }, words) {
+  const want = words.toLowerCase().split(/\s+/).filter(Boolean);
+  const holds = (text) => want.every((w) => text.includes(w));
+  const name = (c) => holds(`${c.code} ${c.code.replace(/_/g, ' ')}`);
+  const found = codes.filter((c) => name(c) || holds(`${c.code.replace(/_/g, ' ')} ${c.meaning}`.toLowerCase()));
+  return { codes: [...found.filter(name), ...found.filter((c) => !name(c))] };
+}
+
 function listText({ codes }) {
   const width = codes.reduce((w, c) => Math.max(w, c.code.length), 0);
   return `Reason codes:\n${codes.map((c) => `  ${c.code.padEnd(width)}  ${c.meaning}`).join('\n')}\n\nRun "portable-doc codes <code>" for an example and the fix.\n`;
@@ -74,8 +84,10 @@ export async function run(args, io) {
   if (names.length > 1) throw new UsageError('codes takes one code');
   if (opts.markdown && (names.length || opts.json || opts.example)) throw new UsageError('--markdown takes no code and no other option');
   if (opts.example && (!names.length || opts.json)) throw new UsageError(names.length ? '--example prints JSON already; drop --json' : '--example needs a code');
+  if (opts.find !== undefined && (names.length || !opts.find.trim())) throw new UsageError(names.length ? '--find takes no code' : '--find needs words');
   if (!names.length) {
-    const list = listCodes();
+    const list = opts.find === undefined ? listCodes() : findCodes(listCodes(), opts.find);
+    if (!list.codes.length) return io.stderr(`portable-doc codes: no reason code holds "${shown(opts.find)}"\n`), 1;
     return io.stdout(opts.markdown ? markdownTable(list) : opts.json ? jsonText(list) : listText(list)), 0;
   }
   const detail = codeDetail(names[0]);
@@ -109,4 +121,7 @@ the same for scripts. \`--example\` with a code prints only its example doc,
 so \`portable-doc codes duplicate_block_id --example | portable-doc explain -\`
 shows the error live. \`--markdown\` prints the list as a Markdown table, each
 code linked to its section on \`codes.html\`, to paste into a wiki or a PR
-comment. An unknown code exits 2 and names the closest one.`;
+comment. \`--find <words>\` lists only the codes whose name or meaning holds
+all the words, in any case, name matches first, so \`codes --find "too deep"\`
+finds a code by the words of its message; none found exits 1. An unknown
+code exits 2 and names the closest one.`;
