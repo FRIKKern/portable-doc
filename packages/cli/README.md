@@ -38,6 +38,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`outline [file]`](#outline) | list a doc's headings with their block paths |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
+| [`words [file...]`](#words) | list each distinct word in the docs with its count and first place |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
@@ -594,6 +595,28 @@ file-name order: one line each with its words, reading minutes and blocks
 (its sections under it with `--sections`), then the `total` line of every
 doc; in JSON, `{ top, total }`. N is a whole number from 1. An
 unreadable file or bad JSON exits 2.
+
+## Words
+
+```console
+$ npx portable-doc words docs --min 2
+4  harbour  docs/harbour.json:/blocks/0
+2  fuel  docs/harbour.json:/blocks/2/slots/body/0
+```
+
+Every distinct word of a folder of docs, for a spell checker or a reviewer:
+spell checkers do not read PortableDoc JSON, and a list with places finds
+typos and product names spelled two ways. Each line is the count, the word
+and the first place it is seen, as file and block path, most frequent first.
+A word is a run of letters and digits in any script, with apostrophes and
+hyphens inside it, compared lowercased with Unicode case folding, so
+`Harbour` and `harbour` are one word. A word in a nested block counts
+once, at that block. `--not-in words.txt` reads a project dictionary, one
+word per line and `#` comments, and lists only the words not in it; it
+exits 1 when it lists any, so CI shows a new or misspelled word.
+`--min 2` hides words seen fewer than 2 times. `--json` prints a list of
+`{ word, count, places: [{ file, path }] }`, at most 5 places per word.
+Exit 2 for an unreadable file or bad JSON.
 
 ## Find
 
