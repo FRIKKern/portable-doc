@@ -59,6 +59,12 @@ export interface TextOptions {
    */
   links?: 'inline' | 'reference' | 'notes';
   /**
+   * toMarkdown and toPlainText: leave out every block of these types wherever it sits (a
+   * section, a callout's body, a tab), as the React renderer's omitTypes does. An array of
+   * strings (else a TypeError); round-trip mode refuses it, as the doc would not read back whole.
+   */
+  omitTypes?: readonly string[];
+  /**
    * toMarkdown only. 'round-trip' writes Markdown that fromMarkdown reads back as the same
    * blocks, for each block import accepts, and returns { markdown, lost } instead of a string. The default is readable
    * Markdown, one way.
