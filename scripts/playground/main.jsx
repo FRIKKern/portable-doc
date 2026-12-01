@@ -11,7 +11,7 @@ import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, lineColumn, parseJson, rangeOfPointer } from './parse.js';
 import { encodeShare } from './share.js';
-import { appendBlock, copyText, shiftLines } from './editing.js';
+import { appendBlock, copyText, currentNamesIn, shiftLines } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
 import { opening, useEditorDoc } from './ways-in.js';
@@ -238,6 +238,16 @@ function App({ examples, initial }) {
     setExampleId('');
     setStatus(`Added a ${example.label} block.`);
   };
+  // Use current names: each field stored under an old name moved to its current one, through the typed way.
+  const useCurrentNames = () => {
+    const named = currentNamesIn(text);
+    if (named.error) return setStatus(`Cannot rename: ${named.error}.`);
+    if (!named.moved && !named.dropped) return setStatus('No old field names: the doc already uses the current ones.');
+    if (!take('typed', named.text)) return;
+    const fields = (n) => `${n} field${n === 1 ? '' : 's'}`;
+    const lost = named.dropped ? ` Dropped ${fields(named.dropped)} whose current name already held a value.` : '';
+    setStatus(`Moved ${fields(named.moved)} to ${named.moved === 1 ? 'its' : 'their'} current name.${lost}`);
+  };
 
   return (
     <>
@@ -272,6 +282,7 @@ function App({ examples, initial }) {
                 <option value="">Add block…</option>
                 {blockTypes.map((example) => <option key={example.id} value={example.id}>{example.label}</option>)}
               </select>
+              <button type="button" onClick={useCurrentNames}>Use current names</button>
             </h2>
             <textarea
               ref={editor}
