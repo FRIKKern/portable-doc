@@ -7,7 +7,7 @@
 // declares in its type declarations (`HTMLElementTagNameMap`), keyed `<package> <tag>.method`: a
 // writer names the one it runs as `method`. A writer exported as a property of an exported object
 // is not seen: fieldBlocks is the one known, and the field-and-embed HTML writer below covers it.
-import { renderPortableDocument } from '@portable-doc/react';
+import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
@@ -43,6 +43,8 @@ export const WRITERS = [
     writes: 'html',
     write: (blocks) => ({ output: renderPortableDocument(blocks, { blocks: { ...fieldBlocks, ...embedBlocks() } }) }),
   },
+  // One whole page around the HTML, for a server that is not React: renderPage.
+  { name: 'HTML page', package: '@portable-doc/react', export: 'renderPage', writes: 'html', write: (blocks) => ({ output: renderPage(blocks) }) },
   // The editor's Markdown for a file a person takes away: the canvas element's toMarkdown(),
   // which runs blocksToExportMarkdown.
   {
