@@ -12,6 +12,7 @@ Tools:
   render           render a doc as html, markdown or text
   blocks           list the block types, or describe one
   import_markdown  turn Markdown into a doc, with notices
+  upgrade          move fields under old names to their current names
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)

@@ -1,5 +1,6 @@
 import { CODES, MAX_ERRORS, MAX_VALUE_DEPTH, validate } from '@portable-doc/validate';
-import { readMarkdown } from '@portable-doc/text';
+import { currentNames, readMarkdown } from '@portable-doc/text';
+import { changes } from '../cli/commands/upgrade.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { explain } from './explain.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
@@ -106,6 +107,13 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'upgrade',
+    annotations: LOCAL,
+    description:
+      "Move each field stored under an old name (a heading's text, a code block's code, the rest of the alias table) to its current name, as portable-doc upgrade does, by the rule every renderer reads it with, so the doc renders the same. Gives { doc, changes, dropped }: changes holds one { path, from, to } for each object whose keys moved; dropped holds one { path, name, field } for each value that lost to the current name. A doc with no old names comes back as it was, with changes [].",
+    inputSchema: { type: 'object', properties: { doc: DOC }, required: ['doc'], additionalProperties: false },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -211,6 +219,12 @@ export function handlers(config) {
       if (typeof args.markdown !== 'string') throw bad('markdown must be a string');
       const { blocks, notices } = readMarkdown(args.markdown);
       return result({ doc: { blocks }, notices }, false, 'import_markdown');
+    },
+    upgrade(args, size) {
+      checkDoc(args.doc, size);
+      const dropped = [];
+      const doc = currentNames(args.doc, (d) => dropped.push(d));
+      return result({ doc, changes: changes(args.doc, doc), dropped }, false, 'upgrade');
     },
   };
 }
