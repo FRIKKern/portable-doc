@@ -8,6 +8,7 @@ import { TABLE_OPS } from './ops/intents.js';
 import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
+import { outline } from '../cli/commands/outline.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -93,6 +94,13 @@ export const TOOLS = [
       required: [],
       additionalProperties: false,
     },
+  },
+  {
+    name: 'outline',
+    annotations: LOCAL,
+    description:
+      "A PortableDoc's headings, nested ones too, in document order, as portable-doc outline --json lists them. Gives { headings: [{ level, text, path, id }] }: level 1 to 6, the heading's plain text, its block's JSON pointer (such as /blocks/2/blocks/1) for apply_ops and validate paths, and its id or null. A doc without headings gives headings: [].",
+    inputSchema: { type: 'object', properties: { doc: DOC }, required: ['doc'], additionalProperties: false },
   },
   {
     name: 'import_markdown',
@@ -206,6 +214,10 @@ export function handlers(config) {
       if (!Object.hasOwn(args, 'type')) return result(listBlocks(catalog), false, 'blocks');
       if (!hasType(catalog, args.type)) throw bad(`no block type ${JSON.stringify(clip(args.type))}; call blocks with no argument for the list`);
       return result(blockDetail(catalog, args.type), false, 'blocks');
+    },
+    outline(args, size) {
+      checkDoc(args.doc, size);
+      return result({ headings: outline(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'outline');
     },
     import_markdown(args) {
       if (typeof args.markdown !== 'string') throw bad('markdown must be a string');
