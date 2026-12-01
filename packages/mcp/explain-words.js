@@ -1,6 +1,6 @@
 // The plain words for validation errors, with no Node imports, so a browser bundle
 // (the docs-site playground) can explain errors the same way the MCP server does.
-import { CODES } from '@portable-doc/validate';
+import { CODES, blockSchema } from '@portable-doc/validate';
 
 export function readCodes(markdown) {
   const rows = new Map();
@@ -76,11 +76,53 @@ function tail(words) {
   return [...(kept > 0 ? ['…'] : []), ...words.slice(kept)].join(' › ');
 }
 
+/** Edit distance between two strings (insert, delete or change one character). */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** The real block type nearest to `type`: the same name in other case, else the closest within 2 edits. */
+export function nearestType(type) {
+  if (typeof type !== 'string' || type.length > 100) return undefined;
+  const names = blockSchema.properties.type.enum;
+  const lower = type.toLowerCase();
+  let best = names.find((name) => name.toLowerCase() === lower);
+  if (best !== undefined) return best;
+  let bestDistance = 3;
+  for (const name of names) {
+    const d = distance(type, name);
+    if (d < bestDistance) [best, bestDistance] = [name, d];
+  }
+  return best;
+}
+
+/** The value at a JSON pointer, own keys only, or undefined. */
+function valueAt(path, doc) {
+  let node = doc;
+  for (const key of path.split('/').slice(1).map(unescape)) {
+    if (typeof node !== 'object' || node === null || !Object.hasOwn(node, key)) return undefined;
+    node = node[key];
+  }
+  return node;
+}
+
+function hint(code, path, doc) {
+  if (code !== 'unknown_block_type' || !path.endsWith('/type')) return '';
+  const near = nearestType(valueAt(path, doc));
+  return near === undefined ? '' : `Did you mean ${near}? `;
+}
+
 // An explain function over one code → words map (from readCodes).
 export function explainWith(refusedWhen) {
   return (errors, doc) => errors.map(({ code, path, message }) => {
     const at = where(path, doc);
     const why = plain(refusedWhen.get(code));
-    return { code, path, where: at, text: `${at}: ${message ? `${message}. ` : ''}Refused when ${why}.` };
+    return { code, path, where: at, text: `${at}: ${message ? `${message}. ` : ''}${hint(code, path, doc)}Refused when ${why}.` };
   });
 }
