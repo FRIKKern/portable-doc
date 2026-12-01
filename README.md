@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 175 changes · portable-doc-mcp --config claude|cursor|vscode prints the JSON to paste into that client ([#455](https://github.com/FRIKKern/portable-doc/pull/455))
+- **Today** · 177 changes · The React example page gets a Contents sidebar linking each heading, and the doc's title as its page title ([#456](https://github.com/FRIKKern/portable-doc/pull/456))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
