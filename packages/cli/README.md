@@ -40,6 +40,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown or text |
+| [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
@@ -539,6 +540,29 @@ and wants the block without `jq`. `--format` is `json` (the default, the
 block as it is in the doc), `markdown` or `text`. Exit 0 when the block is
 there, 1 when it is not (naming the nearest path or id within two edits), 2 for
 a usage error, an unreadable file, bad JSON or a file that is not a doc.
+
+## Set
+
+```console
+$ npx portable-doc set guide.json /blocks/0 level=3 --write
+guide.json: set /blocks/0
+$ npx portable-doc set guide.json install level=9
+guide.json: value_not_allowed at /blocks/4/level: 9 is above 6
+guide.json: not changed, the doc would not validate
+```
+
+One block's fields, by the block path `outline`, `lint` and `validate`
+print or by its id, found as `get` finds it: for a script or an agent that
+has the path and wants to fix that block without `jq`. A value that parses as
+JSON is that JSON (`level=3`, `ordered=true`, `items=[...]`); anything else
+is a string (`text=Hello there`). `key=` with nothing after it removes the
+field; `type` and `id` cannot be removed. The changed doc must validate, else
+its errors are listed, nothing is written and it exits 1. Without `-o` or
+`--write` it prints the doc; `--write` rewrites the file, laid out as
+`format` lays it out. Exit 1 also when the block is not there (naming the
+nearest path or id), 2 for a usage error, an unreadable file, bad JSON, a file
+that is not a doc, a doc whose repeated key or inexact number a rewrite would
+change, or a file that cannot be written.
 
 ## Types
 
