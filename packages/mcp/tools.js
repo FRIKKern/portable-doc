@@ -21,7 +21,7 @@ import { closest } from '../cli/shared.js';
 import { MAX_WORDS, MIN_WORDS, RULES, lintProblems } from './lint-options.js';
 import { outline } from '../cli/commands/outline.js';
 import { byAddress, links as listLinks } from '../cli/commands/links.js';
-import { stats } from '../cli/commands/stats.js';
+import { statsReply } from './stats-sections.js';
 
 export const MAX_OPS = 100;
 
@@ -263,10 +263,11 @@ export const TOOLS = [
       'Count how big a PortableDoc is, as portable-doc stats --json does, before editing or summarising it. ' +
       'Gives { blocks, types, words, headings, links, images, minutes }: blocks counts every block, nested ones too, types the blocks of each type sorted by name, ' +
       'words the words of its plain text, headings, links and images their counts, and minutes a reading time at 230 words a minute, rounded up. ' +
-      'A doc with no blocks gives zeros. A large doc is read a part at a time with section.',
+      'A doc with no blocks gives zeros. A large doc is read a part at a time with section. ' +
+      'With sections: true it also gives sections: [{ heading, id, path, words, minutes, blocks }], as portable-doc stats --sections counts them: each top-level section in order, heading null for the blocks before the first heading, id the heading\'s block id or null, path the JSON pointer section takes.',
     inputSchema: {
       type: 'object',
-      properties: { doc: DOC },
+      properties: { doc: DOC, sections: { type: 'boolean', default: false, description: 'true adds the words, minutes and blocks of each top-level section, with its path for section' } },
       required: ['doc'],
       additionalProperties: false,
     },
@@ -471,12 +472,7 @@ export function handlers(config) {
       if (args.by_address !== true) return result({ links: found }, false, 'links');
       return result({ addresses: byAddress([{ links: found }]).map((g) => ({ href: g.href, count: g.count, paths: g.places.map((p) => p.path) })) }, false, 'links');
     },
-    stats(args, size) {
-      checkDoc(args.doc, size);
-      const counts = stats(args.doc);
-      // types has no prototype in the CLI; the reply carries a plain object, as JSON would.
-      return result({ ...counts, types: { ...counts.types } }, false, 'stats');
-    },
+    stats: (args, size) => (checkDoc(args.doc, size), result(statsReply(args), false, 'stats')),
     concat(args, size) {
       if (!Array.isArray(args.docs)) throw bad('docs must be an array of docs');
       if (args.docs.length < MIN_DOCS || args.docs.length > MAX_DOCS) throw bad(`docs must hold ${MIN_DOCS} to ${MAX_DOCS} docs, got ${args.docs.length}`);
