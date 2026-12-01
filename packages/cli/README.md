@@ -925,6 +925,23 @@ problem where it is; it cannot go with `--json`. Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
 
+```console
+$ npx portable-doc check content/ --fix
+content/old.json: fixed 3 (upgrade 1, lint 2)
+content/notes.json: lint image-alt at /blocks/5: the image has no alt text; say what it shows in alt
+validate: 0 problems
+lint: 1 problem
+links: 0 problems
+```
+
+`--fix` first rewrites each doc in place the way `upgrade --write` (old
+field names to current) and `lint --fix` (heading jumps, empty paragraphs)
+do, and names each file it changed with how many fixes of each, then runs the
+checks on the fixed files, so what is left is what needs a person. A doc with a
+key repeated in one object, or a number JSON cannot keep exactly, is left as it
+is and named on stderr. With `--json` the fixed files are named on stderr;
+with `--github` what is left is still annotated.
+
 ## Upgrade
 
 ```console

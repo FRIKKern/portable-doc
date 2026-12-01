@@ -3,6 +3,7 @@
 // validate (schema errors), lint (authoring problems) and links --check (relative links to missing files).
 
 import { validate } from '@portable-doc/validate';
+import { fixFiles } from '../check-fix.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -12,7 +13,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint and links --check over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github] [--skip check[,check]]
+export const usage = `Usage: portable-doc check <file...> [--json | --github] [--skip check[,check]] [--fix]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check).
@@ -22,9 +23,12 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --github print each problem as a GitHub Actions annotation on its file (validate as
            ::error, lint and links as ::warning), then a ::notice with the counts
   --skip   leave these checks out, comma-separated: validate, lint, links
+  --fix    first rewrite each doc in place as upgrade --write and lint --fix do, naming each
+           file it changed (file: fixed 3 (upgrade 1, lint 2)), then check what is left; a doc
+           whose repeated key or inexact number a rewrite would change is left as it is, named
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--skip': 'skip=' };
+const flags = { '--json': 'json', '--github': 'github', '--skip': 'skip=', '--fix': 'fix' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links'];
 
@@ -62,7 +66,8 @@ export async function run(args, io) {
   const checks = CHECKS.filter((c) => !skip.has(c));
   const inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f]));
   const docs = [];
-  let failed = false;
+  // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list.
+  let failed = opts.fix ? await fixFiles(inputs, io, opts.json ? io.stderr : io.stdout) : false;
   for (const file of inputs) {
     const input = await load(file, io);
     if (input.failure) {
@@ -109,4 +114,21 @@ its file, titled \`check rule\` (validate as \`::error\`, lint and links as
 \`::warning\`), then a \`::notice\` with the counts, so a pull request shows each
 problem where it is; it cannot go with \`--json\`. Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
-bad JSON. It does not read stdin.`;
+bad JSON. It does not read stdin.
+
+\`\`\`console
+$ npx portable-doc check content/ --fix
+content/old.json: fixed 3 (upgrade 1, lint 2)
+content/notes.json: lint image-alt at /blocks/5: the image has no alt text; say what it shows in alt
+validate: 0 problems
+lint: 1 problem
+links: 0 problems
+\`\`\`
+
+\`--fix\` first rewrites each doc in place the way \`upgrade --write\` (old
+field names to current) and \`lint --fix\` (heading jumps, empty paragraphs)
+do, and names each file it changed with how many fixes of each, then runs the
+checks on the fixed files, so what is left is what needs a person. A doc with a
+key repeated in one object, or a number JSON cannot keep exactly, is left as it
+is and named on stderr. With \`--json\` the fixed files are named on stderr;
+with \`--github\` what is left is still annotated.`;
