@@ -5,21 +5,24 @@ import fs from 'node:fs';
 import { validate } from '@portable-doc/validate';
 import { anchors } from '../anchors.js';
 import { eachBlock } from '../block-walk.js';
+import { isFolder } from '../check.js';
 import { lossyAt } from '../json.js';
 import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
+import { tocMany } from '../toc-many.js';
 import { outline } from './outline.js';
 
 export const order = 7.1;
-export const synopsis = '<file>';
+export const synopsis = '<file...>';
 export const summary = "write or refresh a doc's toc block from its headings";
-export const usage = `Usage: portable-doc toc <file> [--depth N] [--numbered] [-o file | --write | --check]
+export const usage = `Usage: portable-doc toc <file...> [--depth N] [--numbered] [-o file | --write | --check]
 
 Sets the items of the doc's toc block (the first block of type toc, nested ones too) to its
 headings, each { text, level, anchor }, the anchor the heading's id or the one
 render --format html --heading-ids gives it. A doc with no toc block gets one after its first
 top-level heading, or at the top. The changed doc must validate, else nothing is written.
-Without -o, --write or --check it prints the doc.
+Without -o, --write or --check it prints the doc. --check and --write take many files and
+folders; a folder's .json docs without a toc block are left alone.
   --depth N             set the block's depth: levels shown from the top one present (1 to 6)
   --numbered            set the block's numbered field, so it shows 1, 1.1, 2
   -o, --output <file>   write the doc to this file, not stdout; never the input
@@ -83,10 +86,15 @@ export function writeToc(blocks, { depth, numbered } = {}) {
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  if (files.length !== 1) throw new UsageError('give one file ("-" for stdin)');
-  const [file] = files;
+  if (!files.length) throw new UsageError('give one file ("-" for stdin)');
   if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
   if ([opts.write, opts.output !== undefined, opts.check].filter(Boolean).length > 1) throw new UsageError('give one of -o, --write and --check');
+  if (files.length === 1 && (files[0] === '-' || !isFolder(files[0]))) return tocOne(files[0], opts, io, false);
+  return tocMany(files, opts, io, (file, inFolder) => tocOne(file, opts, io, inFolder));
+}
+
+/** toc on one file: its exit code, or null for a doc from a folder that has no toc block (left alone). */
+async function tocOne(file, opts, io, inFolder) {
   if (opts.write && file === '-') throw new UsageError('--write rewrites a file, so it needs a file, not stdin');
   if (file === '-' && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.write ? file : opts.output === undefined || opts.output === '-' ? null : opts.output;
@@ -94,11 +102,12 @@ export async function run(args, io) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
+  const blocks = Array.isArray(input.doc) ? input.doc : input.doc?.blocks;
+  if (inFolder && !(isRenderable(input.doc) && findToc(blocks))) return null;
   if (!isRenderable(input.doc)) return io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), 2;
   // A doc whose keys or numbers JSON.parse would not keep as written is refused, as merge refuses it.
   const lossy = lossyAt(raw.text);
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
-  const blocks = Array.isArray(input.doc) ? input.doc : input.doc.blocks;
   const { path, changed } = writeToc(blocks, { depth: opts.depth === undefined ? undefined : Number(opts.depth), numbered: Boolean(opts.numbered) });
   if (opts.check) {
     if (changed) return io.stderr(`${input.name}: toc out of date at ${shown(path)}; run portable-doc toc --write\n`), 1;
@@ -139,6 +148,8 @@ and \`--numbered\` set the block's \`depth\` and \`numbered\` fields. The change
 doc must validate, else its errors are listed, nothing is written and it exits
 1. Without \`-o\` or \`--write\` it prints the doc; \`--write\` rewrites the file,
 laid out as \`format\` lays it out. \`--check\` writes nothing and exits 1 when
-the block is missing or out of date, for CI. A doc whose repeated key or
+the block is missing or out of date, for CI. Both take many files and
+folders (\`toc --check docs/\`): each doc out of date is named, and a
+folder's docs with no \`toc\` block are left alone. A doc whose repeated key or
 inexact number a rewrite would change is refused (exit 2), as \`merge\`
 refuses it.`;
