@@ -7,6 +7,7 @@ import { readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
+import { relinkDoc } from '../import-links.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -14,7 +15,7 @@ export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids]
-       portable-doc import <folder> -o <folder> [--json] [--ids] [--check]
+       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
@@ -25,6 +26,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --ids                 give every block an id as ids does, listing each on stderr (with --json, an id_added notice)
   --check               with a folder: write nothing; name each note whose doc is missing or differs from what
                         import would write, with the first differing line (--json: each file's state)
+  --keep-links          with a folder: leave links to other notes as written, not renamed to their .json docs
 Each notice (text cut by the work budget or a line limit, the cut runs past the cap counted as one,
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
@@ -32,10 +34,12 @@ stderr as file:line: code at path: fix. They do not change the exit.
 A folder imports each .md and .markdown file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
+A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
+link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs,
 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks' };
 
 /** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
 export function convert(text, ids = false) {
@@ -46,7 +50,7 @@ export function convert(text, ids = false) {
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
-export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : `${name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
+export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : `${name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
 
 /** Write `doc` to `file`, making its folder when `mkdir`; a failure as { kind: 'write', message }. */
 function write(file, doc, mkdir) {
@@ -68,7 +72,13 @@ async function runFolder(folder, outFolder, opts, io) {
   const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown)$/, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
-  if (opts.check) return reportCheck(await checkFolder(notes, target, convert, opts.ids, io), opts.json, io);
+  // convert, then each link to another note renamed to its doc (unless --keep-links).
+  const relinked = (text, ids, note) => {
+    const out = convert(text, ids);
+    if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
+    return out;
+  };
+  if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
   const files = [];
   for (const note of notes) {
     const input = await read(note, io);
@@ -76,7 +86,7 @@ async function runFolder(folder, outFolder, opts, io) {
     let entry;
     if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
     else {
-      const { doc, notices } = convert(input.text, opts.ids);
+      const { doc, notices } = relinked(input.text, opts.ids, note);
       const error = write(target(note), doc, true);
       entry = error ? { ok: false, file: input.name, output, error } : { ok: true, file: input.name, output, notices };
     }
@@ -160,7 +170,13 @@ becomes \`docs/a/b.json\`), front matter included. \`-o\` is then required; its
 folder is made when missing and cannot be inside the input. Each file gets one
 line, \`file -> doc\`, and its notices on stderr start with its own name.
 \`--json\` prints \`{ ok, files: [...] }\`, one entry per note as above. A folder
-with no Markdown file is a usage error, exit 2.
+with no Markdown file is a usage error, exit 2. A relative link from one note to
+another note of the same import, \`./setup.md\` or \`../guide/intro.markdown#start\`,
+is renamed to the doc import writes for it, \`./setup.json\` or
+\`../guide/intro.json#start\` (the \`#fragment\` and any \`?query\` kept), so
+\`links --check\` on the docs still finds it; each rename is a \`link_to_doc\`
+notice, \`{ code, path, href, to }\`. URLs and links to files that are not among
+the notes stay as written, and \`--keep-links\` leaves every address as written.
 
 \`--ids\` gives every block of the new doc an id, nested ones too, as
 [\`ids\`](#ids) does (a heading a slug of its text, \`setup\`, \`setup-2\`; any
@@ -173,4 +189,4 @@ missing or is not what import would write now, \`notes/a.md: docs/a.json differs
 and the first differing line, and exits 1 when any does, 0 when all match, so
 CI can keep Markdown notes the source of the docs beside them. \`--json\` prints
 \`{ ok, files: [{ file, output, state }] }\`, \`state\` \`"same"\`, \`"missing"\` or
-\`"differs"\`; with \`--ids\` it compares the docs \`--ids\` would write.`;
+\`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.`;
