@@ -334,8 +334,9 @@ $ cat notes.json | npx portable-doc render --format text
   The doc's title and meta, when strings (meta also lists of strings, true,
   false or numbers), open the Markdown as front matter (`---` lines), so `import` gives them back; one that cannot be written so is
   left out and listed on stderr under its path (`/title`, `/meta/<key>`).
-- `--section install` renders only the top-level heading whose `id`, or slug
-  of its text (as `--heading-ids` makes it), is `install`, and the blocks
+- `--section install` (or `#install`) renders only the top-level heading
+  whose `id`, slug of its text or anchor (as `--heading-ids` writes it,
+  `setup-2` for a second Setup) is `install`, and the blocks
   after it up to the next heading of its level or higher, in any format and
   with `-o` or `--round-trip`. A name no heading has exits 2 and names the
   closest section and every section there is.
