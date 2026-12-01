@@ -111,6 +111,17 @@ content/notes.json: ok
 unknown_block_type 1 in 1 doc
 ```
 
+`--quiet` leaves out the `file: ok` lines, and valid docs in `--json`'s
+`files`, so a CI log over a big folder shows only the docs that fail.
+`--max-errors N` (1 to 1000) lists at most N errors per doc, then the
+`file: N more errors, not listed` line; in `--json` it cuts `errors` and sets
+`more`. Both go with `--github` and `--summary`, and exit codes do not change.
+
+```console
+$ npx portable-doc validate --quiet content/
+content/broken.json: unknown_block_type at /blocks/1/type: "nope" is not a PortableDoc block type
+```
+
 Exit codes, the same for `explain`:
 
 | Exit | When |
@@ -239,7 +250,7 @@ breaks, from the "Refused when" column of `CODES.md`. `--json` adds
 escaped once, by JSON itself. `--github` puts each explanation in a GitHub
 Actions annotation, titled with its code, as `validate --github` does.
 `--summary` ends the run with the doc counts and the errors per code, as
-`validate --summary` does.
+`validate --summary` does. `--quiet` and `--max-errors N` work as they do for `validate`.
 
 ## Codes
 
