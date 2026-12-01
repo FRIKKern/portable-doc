@@ -59,7 +59,7 @@ test('share links round-trip a doc, compressed or not, and bad JSON says its lin
   assert.equal(await decodeShare(plain), text);
   assert.equal(await decodeShare('#blocks'), null);
   await assert.rejects(decodeShare('#doc=zip.AAAA'), /unknown format "zip"/);
-  assert.deepEqual(parseJson('{\n  "blocks": [\n    { "type": "x", }\n  ]\n}').error, { line: 3, column: 20, message: 'unexpected "}"' });
+  assert.deepEqual(parseJson('{\n  "blocks": [\n    { "type": "x", }\n  ]\n}').error, { line: 3, column: 20, message: 'unexpected "}": JSON allows no comma after the last item' });
   assert.deepEqual(parseJson('[1, 2').error, { line: 1, column: 6, message: 'the text ends too early' });
   assert.deepEqual(parseJson('["\u{1F600}", nope]').error, { line: 1, column: 7, message: 'unexpected "n"' });
   assert.deepEqual(parseJson('').error, { line: null, column: null, message: 'the JSON is empty' });
@@ -517,7 +517,7 @@ test('Share link on broken JSON names the line and column and says the link open
   await page.until(() => copied.length === 1, () => 'the link copied');
   const url = copied[0];
   assert.equal(await decodeShare(new URL(url).hash), broken, 'the link holds the text as typed');
-  const said = `Link copied: ${url.length} characters. The JSON does not parse (line 3, column 20: unexpected "}"); the link opens it as typed.`;
+  const said = `Link copied: ${url.length} characters. The JSON does not parse (line 3, column 20: unexpected "}": JSON allows no comma after the last item); the link opens it as typed.`;
   await page.until(() => page.status() === said, () => `"${said}", not "${page.status()}"`);
   assert.equal(page.window.document.querySelector('[role="status"]').textContent, said, 'the role=status region says it');
 });
