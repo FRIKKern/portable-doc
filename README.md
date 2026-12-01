@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 78 changes · The playground has a Links pane: each link's address and words, and a click selects its block in the JSON ([#320](https://github.com/FRIKKern/portable-doc/pull/320))
+- **Today** · 80 changes · The playground's Check pane ends with the doc's size: words, headings, links and reading time, as portable-doc stats counts them ([#327](https://github.com/FRIKKern/portable-doc/pull/327))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
