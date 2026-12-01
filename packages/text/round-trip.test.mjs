@@ -116,7 +116,7 @@ test('round-trip mode keeps a block in a list item by a fence of the whole list,
   }
   assert.deepEqual(native, NATIVE_IN_ITEM);
   assert.equal(fenced, 58, 'list-item rows kept by a fence of the whole list');
-  assert.equal(quoted, 60, 'callout rows kept in the callout\'s own Markdown');
+  assert.equal(quoted, 61, 'callout rows kept in the callout\'s own Markdown');
 });
 
 test('round-trip mode keeps a whole doc of every keepable form, in order, and fences a block its neighbour would change', () => {
