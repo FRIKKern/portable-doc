@@ -1,4 +1,5 @@
 export { PortableDoc, renderPortableDocument } from './PortableDoc'
+export { renderPage, type RenderPageOptions } from './page'
 export type {
   Block,
   Inline,
