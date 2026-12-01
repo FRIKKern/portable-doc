@@ -40,7 +40,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 14 changes · Round-trip Markdown opens with the doc's title and meta as front matter ([#202](https://github.com/FRIKKern/portable-doc/pull/202))
+- **Today** · 16 changes · Playground's Markdown tab has a Round-trip box that shows round-trip Markdown and lists the blocks it cannot keep ([#204](https://github.com/FRIKKern/portable-doc/pull/204))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
