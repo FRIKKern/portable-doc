@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 227 changes · @portable-doc/react can open a doc with a contents list linking each heading, with contents: true ([#524](https://github.com/FRIKKern/portable-doc/pull/524))
+- **Today** · 230 changes · lint alt-filename leaves one-word alt text with a slash, such as N/A or AC/DC, alone ([#532](https://github.com/FRIKKern/portable-doc/pull/532))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
