@@ -1,7 +1,7 @@
 // An image's alt is its label's words only, as a shape test reads them: it never shows its Markdown
-// source. A label with no words (only a link, an image or raw HTML) gives no alt, so the image is a
-// link labelled by its safe address, as an image with no alt is, and kept as text it shows that
-// address. An alt with words is as before.
+// source. A label with no words (only a link, an image or raw HTML) gives no alt: alone, the image
+// is an image block with no alt; among words, a link labelled by its safe address, as an image with
+// no alt is, and kept as text it shows that address. An alt with words is as before.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_DEPTH, MAX_VALUE_DEPTH, validate } from '@portable-doc/validate';
@@ -42,8 +42,8 @@ const NO_WORDS = [`[](${U})`, `[<span></span>](${U})`, `![](${J})`, '<b></b>', '
 test('an image\'s alt never shows its Markdown source: a label with no words gives no alt, at the top level and kept as text, and the image shows its safe address', () => {
   for (const label of NO_WORDS) {
     const md = `![${label}](${I})`;
-    // Kept, it is a link labelled by its address, as `![](i)` is.
-    assert.deepEqual(read(md, md).blocks, [{ type: 'paragraph', content: [{ type: 'link', href: I, children: [t(I)] }] }], md);
+    // Alone, it is an image block with no alt, as `![](i)` is.
+    assert.deepEqual(read(md, md).blocks, [{ type: 'image', src: I }], md);
     for (const [place, at] of PLACES) {
       const name = `${md} ${place}`;
       const words = texts(read(at(`w ${md} z`), name).blocks).join('');

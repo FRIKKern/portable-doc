@@ -240,7 +240,11 @@ marks become `strong`, `em`, `strikethrough`, `code` and `link` nodes, in a
 heading's `content` as in a paragraph's, a
 bullet list with `[ ]` or `[x]` items is a checklist, an ordered list keeps
 its `start`, a fence keeps the first word of its info string as `lang`, `>`
-is a quote and `> [!tone]` a callout, `---` a divider. A callout's first
+is a quote and `> [!tone]` a callout, `---` a divider. A paragraph that is
+only `![alt](src)` is an `image` block, and so is an HTML block of one
+`<img>` in `<p>`, `<div>` or `<center>` tags and nothing else, with its
+`src`, `alt`, `width` and `height`; an image among words, a linked image or a
+row of badges stays inline. A callout's first
 paragraph is its `content`, and every block after it in the quote is read
 into its `slots.body`. Two fences do more:
 
@@ -277,7 +281,10 @@ Where it differs from Barkpark, on purpose:
   its text, and an image with no alt text leaves none. An image's alt is its
   label's words only and never shows its Markdown source: a label with no
   words gives no alt. An address the import refuses is shown nowhere, as a
-  link or as text. A portabledoc fence
+  link or as text. A paragraph that is only an image, or an HTML block of one
+  `<img>`, is an `image` block, where Barkpark reads a link and drops the HTML
+  picture; it needs an allowed address too, else it is read as above. A
+  portabledoc fence
   must also validate, hold only allowed URLs in every address field (`href`,
   `src`, `poster`, `url`, at any depth), reuse no `id` from an earlier fence,
   and fit where its blocks would sit, within `MAX_DEPTH` and `MAX_VALUE_DEPTH`
@@ -414,7 +421,8 @@ In readable mode, heading, paragraph, list, code, table,
 blockquote, divider and diagram come back from `fromMarkdown(toMarkdown(doc))`
 as an equivalent doc: the same blocks once ids are dropped, and inline content
 compared as text runs with their marks. Every other type comes back as whatever
-its Markdown reads as: an image as a link, a callout or pullquote as a quote, a
+its Markdown reads as: an image as an image block of its `src` and `alt` (a
+`width` or `height` is dropped), a callout or pullquote as a quote, a
 display equation as a `math` code block, an inline one as a paragraph holding
 its TeX as inline code between `$` signs.
 

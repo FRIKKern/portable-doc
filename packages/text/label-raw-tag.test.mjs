@@ -103,13 +103,13 @@ test('a link or mark inside raw text that is really skipped is skipped whole, ke
 
 test('where the words decide a shape, a label\'s raw tag skips only to the label\'s end: alt, cite and caption read the words after it, never an address', () => {
   // An image's alt is its words: the link's address is none.
-  assert.deepEqual(read(`![a [<style>](${U}) b](${I})`).blocks, [{ type: 'paragraph', content: [{ type: 'link', href: I, children: [t('a  b')] }] }]);
+  assert.deepEqual(read(`![a [<style>](${U}) b](${I})`).blocks, [{ type: 'image', src: I, alt: 'a  b' }]);
   // The words after the link place the dash; the cite shows the address, as an empty link's does.
   assert.deepEqual(read(`> q\n>\n> — [<style>](${U}) Name`).blocks, [{ type: 'blockquote', content: [t('q')], cite: `${U} Name` }]);
   // The words after such a link are read whatever its label: a cite after a label with words, an alt
   // whose link's label opened a style.
   assert.equal(read(`> q\n>\n> — [x<script>y](${U}) z`).blocks[0].cite, 'x z');
-  assert.deepEqual(read(`![[<style>](${U}) z </style> w](${I})`).blocks[0].content[0].children, [t(' z  w')]);
+  assert.equal(read(`![[<style>](${U}) z </style> w](${I})`).blocks[0].alt, ' z  w');
   // "— " and such a link alone is no cite, as with an empty link.
   const alone = read(`> q\n>\n> — [<style>](${U})`).blocks;
   assert.deepEqual([alone.length, alone[0].cite], [1, undefined]);

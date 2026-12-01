@@ -11,6 +11,7 @@ import { attr, flattenText, inline, langOf, merge, parser, text, tree, visibleTe
 import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
+import { imageBlock } from './image-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -440,7 +441,7 @@ function block(node, state) {
       const content = inline(node.children, state.level + 1, state.past);
       return blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }];
     }
-    case 'paragraph': return paragraph(inline(node.children, state.level + 1, state.past));
+    case 'paragraph': return imageBlock(node) ?? paragraph(inline(node.children, state.level + 1, state.past));
     case 'bullet_list': case 'ordered_list': {
       const notes = [];
       const out = list(node, state.depth, notes, state.base, state.level, state.ids);
@@ -452,6 +453,8 @@ function block(node, state) {
     case 'table': return [table(node, state.past, state.level)];
     case 'hr': return [{ type: 'divider' }];
     case 'html_block': {
+      const picture = imageBlock(node);
+      if (picture) return picture;
       // Its line wraps are soft: a "\n" in text would be a hard break.
       const visible = visibleText(node.tok.content).replace(/\s+/g, ' ').trim();
       return paragraph(visible ? [text(visible)] : []);
