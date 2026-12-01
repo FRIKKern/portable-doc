@@ -790,6 +790,8 @@ notes.json: /blocks/2: no id
 $ npx portable-doc ids notes.json -o notes-ids.json
 notes.json: /blocks/0: id setup
 notes.json: /blocks/2: id list-1
+$ npx portable-doc ids notes-ids.json --rename setup install -o notes-renamed.json
+notes-ids.json: /blocks/0: id install, 2 links moved
 ```
 
 Writes the doc with an id on every block that has none, nested blocks too (in
@@ -800,6 +802,13 @@ number (`list-1`, `paragraph-2`), with `-2`, `-3` or the next number
 when the id is taken. Each id is unique in the doc, and ids already set are
 kept as they are. stderr lists each id it added. `-o` never replaces the
 input file. A doc imported from Markdown has no ids; this gives it some.
+
+`--rename <old> <new>` gives the block with id `<old>` the id `<new>`
+and points each address in the doc equal to `#<old>` (link marks, link
+nodes, an action's `href`) at `#<new>`, so renaming a heading leaves no
+dead `#` link behind; stderr names the block and how many links moved. It
+refuses, writes nothing and exits 2 when no block has `<old>` (naming the
+nearest id), or `<new>` is empty or already used.
 
 `--check` names each block with no id and changes nothing, exiting 1, so a
 CI step fails on a doc whose blocks cannot be addressed. A folder stands for

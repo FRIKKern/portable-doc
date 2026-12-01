@@ -6,6 +6,7 @@ import { toPlainText } from '@portable-doc/text';
 import { slug } from '../anchors.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
+import { renameId } from '../rename-id.js';
 import { UsageError, isRenderable, load, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { eachBlock, isHeading } from './outline.js';
@@ -15,18 +16,23 @@ export const synopsis = '[file...] [-o out] [--check]';
 export const summary = 'give every block without an id a stable one, or list those blocks';
 export const usage = `Usage: portable-doc ids [file] [-o out]
        portable-doc ids [file...] --check
+       portable-doc ids [file] --rename <old> <new> [-o out]
 
 Writes the doc with an id on every block that has none, nested blocks too: a heading gets a slug
 of its text (setup, setup-2), any other block its type and a number (list-1, paragraph-2). Each new
 id is unique in the doc; ids already set are kept as they are. stderr lists each id it added.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --check               name each block with no id, and change nothing
+  --rename <old> <new>  give the block with id <old> the id <new> instead, and point each address
+                        in the doc equal to #<old> at #<new>; stderr names the block and how many
+                        links moved. Refused (exit 2, nothing written) when no block has <old>, or
+                        <new> is empty or already used
 A folder stands for every .json file under it, as validate reads it (with --check).
 Exit: 0 written (with --check: every block has an id), 1 with --check: some block has none,
 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or a doc
 whose repeated key or inexact number a rewrite would change (nothing is written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--check': 'check' };
+const flags = { '--output': 'output=', '-o': 'output=', '--check': 'check', '--rename': 'rename' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -88,10 +94,22 @@ async function check(files, io) {
   return code;
 }
 
+/** `args` with --rename and the two ids after it taken out: { args, rename }, rename [old, new] or undefined. */
+function takeRename(args) {
+  const at = args.indexOf('--rename');
+  const end = args.indexOf('--');
+  if (at === -1 || (end !== -1 && end < at)) return { args };
+  if (at + 2 >= (end === -1 ? args.length : end)) throw new UsageError('--rename needs the old id and the new one');
+  return { args: [...args.slice(0, at), ...args.slice(at + 3)], rename: [args[at + 1], args[at + 2]] };
+}
+
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  const taken = takeRename(args);
+  const { files, opts } = parseArgs(flags, taken.args);
+  if (opts.rename) throw new UsageError('--rename given twice');
   if (opts.check) {
     if (opts.output !== undefined) throw new UsageError('--check changes nothing, so it takes no -o');
+    if (taken.rename) throw new UsageError('--check changes nothing, so it takes no --rename');
     return check(files, io);
   }
   if (files.length > 1) throw new UsageError('ids takes one file; give --check for more');
@@ -105,7 +123,9 @@ export async function run(args, io) {
   // A doc whose keys or numbers JSON.parse would not keep as written is refused, as format refuses it.
   const lossy = lossyAt(raw.text);
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
-  const added = fillIds(input.doc);
+  const renamed = taken.rename ? renameId(input.doc, taken.rename[0], taken.rename[1]) : undefined;
+  if (renamed?.refused) return io.stderr(`${input.name}: ${shown(renamed.refused)}; nothing written\n`), 2;
+  const added = renamed ? [] : fillIds(input.doc);
   const text = `${JSON.stringify(input.doc, null, 2)}\n`;
   if (output === undefined) io.stdout(text);
   else {
@@ -115,7 +135,8 @@ export async function run(args, io) {
       return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
     }
   }
-  io.stderr(added.length ? added.map(({ path, id }) => `${input.name}: ${shown(path)}: id ${shown(id)}\n`).join('') : `${input.name}: every block has an id\n`);
+  if (renamed) io.stderr(`${input.name}: ${shown(renamed.path)}: id ${shown(taken.rename[1])}, ${renamed.links} ${renamed.links === 1 ? 'link' : 'links'} moved\n`);
+  else io.stderr(added.length ? added.map(({ path, id }) => `${input.name}: ${shown(path)}: id ${shown(id)}\n`).join('') : `${input.name}: every block has an id\n`);
   return 0;
 }
 
@@ -128,6 +149,8 @@ notes.json: /blocks/2: no id
 $ npx portable-doc ids notes.json -o notes-ids.json
 notes.json: /blocks/0: id setup
 notes.json: /blocks/2: id list-1
+$ npx portable-doc ids notes-ids.json --rename setup install -o notes-renamed.json
+notes-ids.json: /blocks/0: id install, 2 links moved
 \`\`\`
 
 Writes the doc with an id on every block that has none, nested blocks too (in
@@ -138,6 +161,13 @@ number (\`list-1\`, \`paragraph-2\`), with \`-2\`, \`-3\` or the next number
 when the id is taken. Each id is unique in the doc, and ids already set are
 kept as they are. stderr lists each id it added. \`-o\` never replaces the
 input file. A doc imported from Markdown has no ids; this gives it some.
+
+\`--rename <old> <new>\` gives the block with id \`<old>\` the id \`<new>\`
+and points each address in the doc equal to \`#<old>\` (link marks, link
+nodes, an action's \`href\`) at \`#<new>\`, so renaming a heading leaves no
+dead \`#\` link behind; stderr names the block and how many links moved. It
+refuses, writes nothing and exits 2 when no block has \`<old>\` (naming the
+nearest id), or \`<new>\` is empty or already used.
 
 \`--check\` names each block with no id and changes nothing, exiting 1, so a
 CI step fails on a doc whose blocks cannot be addressed. A folder stands for
