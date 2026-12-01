@@ -14,6 +14,7 @@ export const synopsis = '<words> [file...]';
 export const summary = 'list the blocks whose text holds the words, with file and block path';
 export const usage = `Usage: portable-doc find <words> [file...] [--type <type>] [--json]
        portable-doc find --type <type> [words] [file...] [--json]
+       portable-doc find --regex <pattern> [file...] [--type <type>] [--json]
 
 Each block, nested ones too, whose plain text holds the words: case does not count and
 runs of spaces and line breaks count as one space. Quote words that hold a space.
@@ -22,10 +23,13 @@ block inside it both hold the words, only the inner one is listed.
 A folder stands for every .json file under it.
   --type   list only blocks of this type, such as image or table; the words are then optional,
            and a first argument that names a file or folder is read as one
+  --regex  match a JavaScript regular expression (u and i flags) instead of the words; every
+           argument is then a file or folder. A pattern that does not compile, or that can
+           match empty text, is a usage error
   --json   print the blocks as a JSON list of { file, path, type, snippet }
 Exit: 0 found, 1 nothing found, 2 usage error (an unknown type names the closest), unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--type': 'type=' };
+const flags = { '--json': 'json', '--type': 'type=', '--regex': 'regex=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const AROUND = 30; // characters of context on each side of the words
@@ -41,14 +45,27 @@ function snippet(text, at, end) {
   return `${from > 0 ? '…' : ''}${text.slice(from, to)}${to < text.length ? '…' : ''}`;
 }
 
+/** `source` as a regular expression (u and i flags); a usage error when it does not compile or matches empty text. */
+export function compileRegex(source) {
+  let pattern;
+  try {
+    pattern = new RegExp(source, 'iu');
+  } catch (error) {
+    throw new UsageError(`--regex: ${shown(error.message)}`);
+  }
+  if (pattern.test('')) throw new UsageError(`--regex "${shown(source)}" matches empty text, so every block would match`);
+  return pattern;
+}
+
 /**
  * Each block under `blocks` whose plain text holds `words`, in document order: { path, type, snippet }.
  * A block whose nested block also holds them is left out: only the innermost is listed.
+ * With `regex`, a block counts when its plain text matches that pattern instead of the words.
  * With `type`, only blocks of that type count; with no words too, every block of that type is listed.
  */
-export function find(blocks, words, { type } = {}) {
-  const wanted = words === undefined ? '' : collapse(words);
-  const pattern = new RegExp(wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+export function find(blocks, words, { type, regex } = {}) {
+  const wanted = regex !== undefined ? regex : words === undefined ? '' : collapse(words);
+  const pattern = regex !== undefined ? compileRegex(regex) : new RegExp(wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
   const out = [];
   eachBlock(blocks, (b, path) => {
     if (type !== undefined && b?.type !== type) return;
@@ -70,9 +87,10 @@ const line = (r) => `${r.file}  ${shown(r.path)}  ${shown(r.type)}  ${shown(r.sn
 
 export async function run(args, io) {
   const { files: all, opts } = parseArgs(flags, args);
-  const words = all.length && (opts.type === undefined || !isPath(all[0])) ? all[0] : undefined;
+  const words = opts.regex === undefined && all.length && (opts.type === undefined || !isPath(all[0])) ? all[0] : undefined;
   const files = words === undefined ? all : all.slice(1);
-  if (opts.type === undefined && (words === undefined || collapse(words) === '')) throw new UsageError('give the words to find');
+  if (opts.regex !== undefined) compileRegex(opts.regex);
+  else if (opts.type === undefined && (words === undefined || collapse(words) === '')) throw new UsageError('give the words to find');
   if (opts.type !== undefined) {
     const { blocks, aliases } = listTypes();
     const known = [];
@@ -96,7 +114,7 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    for (const r of find(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [], words, { type: opts.type })) rows.push({ file: input.name, ...r });
+    for (const r of find(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [], words, { type: opts.type, regex: opts.regex })) rows.push({ file: input.name, ...r });
   }
   io.stdout(opts.json ? jsonText(rows) : rows.map(line).join(''));
   return failed ? 2 : rows.length ? 0 : 1;
@@ -118,6 +136,9 @@ and a block inside it both hold the words, only the inner one is listed. Give a
 folder and every \`.json\` file under it is read. \`--type image\` lists only
 blocks of that type, and the words become optional: \`find --type image docs\`
 lists every image in the folder, nested ones too. An unknown type exits 2 and
-names the closest one. \`--json\` prints a list of
-\`{ file, path, type, snippet }\`. Exit 0 when a block holds the words, 1 when
-none does, 2 for an unreadable file or bad JSON.`;
+names the closest one. \`find --regex 'TODO|FIXME' docs\` matches a JavaScript
+regular expression (\`u\` and \`i\` flags) instead of the words, such as
+\`\\d{3}-\\d{4}\` for a phone number; every argument is then a file or folder.
+A pattern that does not compile, or that can match empty text, exits 2.
+\`--json\` prints a list of \`{ file, path, type, snippet }\`. Exit 0 when a
+block holds the words, 1 when none does, 2 for an unreadable file or bad JSON.`;
