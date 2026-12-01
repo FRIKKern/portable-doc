@@ -54,7 +54,22 @@ function levelOf(b) {
   return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
 }
 
-/** Every heading in `doc` (a blocks array or { blocks }), in document order: [{ level, text, path, id }]. */
+// Each heading's section number, counted from the top level present: 1, 1.1, 1.2, 1.2.1, 2; a skipped
+// level counts 0. The same count as outline --numbered (commands/outline.js numbers(), which reads files
+// through its imports); scripts/playground-outline-numbers.test.mjs holds the two equal.
+function numbers(headings) {
+  const top = headings.reduce((min, h) => Math.min(min, h.level), Infinity);
+  const counts = [];
+  return headings.map((h) => {
+    const at = h.level - top;
+    while (counts.length < at) counts.push(0);
+    counts.length = at + 1;
+    counts[at] = (counts[at] ?? 0) + 1;
+    return counts.join('.');
+  });
+}
+
+/** Every heading in `doc` (a blocks array or { blocks }), in document order: [{ level, text, path, id, number }]. */
 export function headingsOf(doc) {
   const out = [];
   const block = (b, path, depth) => {
@@ -72,5 +87,6 @@ export function headingsOf(doc) {
   // A bare blocks array has its blocks at /0, a doc object at /blocks/0.
   const root = Array.isArray(doc) ? '' : '/blocks';
   blocksOf(doc).forEach((b, i) => block(b, `${root}/${i}`, 0));
+  numbers(out).forEach((n, i) => (out[i].number = n));
   return out;
 }
