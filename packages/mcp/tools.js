@@ -8,6 +8,7 @@ import { applyOps } from './ops/apply.js';
 import { TABLE_OPS } from './ops/intents.js';
 import { render } from './render.js';
 import { section } from './section.js';
+import { MAX_DOCS, MIN_DOCS, concat } from './concat.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
@@ -176,6 +177,20 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'concat',
+    annotations: LOCAL,
+    description:
+      `Join ${MIN_DOCS} to ${MAX_DOCS} PortableDocs into one: the blocks in order, the first doc's title and meta kept. ` +
+      'Every block id that would repeat, nested blocks too, is renamed to the first free id-2, id-3, ..., so the joined doc passes validate where copying the blocks in with append-block would fail on a duplicate id. ' +
+      'Gives { doc, renamed: [{ from, to, path }] }, path the renamed block\'s JSON pointer in doc. A doc that is not a doc is InvalidParams naming its index.',
+    inputSchema: {
+      type: 'object',
+      properties: { docs: { type: 'array', minItems: MIN_DOCS, maxItems: MAX_DOCS, items: DOC, description: `${MIN_DOCS} to ${MAX_DOCS} docs, joined in this order` } },
+      required: ['docs'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -328,6 +343,12 @@ export function handlers(config) {
       if (got.ok) return result(got.value, false, 'section');
       const named = JSON.stringify(clip(args.id));
       throw bad(got.type === undefined ? `no top-level block ${named}; section takes a top-level heading's id or /blocks/<n>` : `${named} is a block of type ${JSON.stringify(clip(got.type))}, not a heading; section takes a top-level heading`);
+    },
+    concat(args, size) {
+      const { docs } = args;
+      if (!Array.isArray(docs) || docs.length < MIN_DOCS || docs.length > MAX_DOCS) throw bad(`docs must be an array of ${MIN_DOCS} to ${MAX_DOCS} docs, got ${Array.isArray(docs) ? `${docs.length} doc${docs.length === 1 ? '' : 's'}` : show(docs)}`);
+      docs.forEach((doc, i) => checkDoc(doc, size, `docs[${i}]`));
+      return result(concat(docs), false, 'concat');
     },
   };
 }
