@@ -10,16 +10,17 @@ import { anchorKeys, byAnchor } from '../anchor-key.js';
 export const order = 7.7;
 export const synopsis = '<file> <path-or-id>';
 export const summary = 'print one block, by its block path or id, as JSON, Markdown, text or HTML';
-export const usage = `Usage: portable-doc get <file> <path-or-id> [--format json|markdown|text|html]
+export const usage = `Usage: portable-doc get <file> <path-or-id> [--format json|markdown|text|html | --path]
 
 Prints the block at a block path, such as /blocks/3/blocks/1 as outline, links and diff print
 them, or else the block whose id is the argument, or else the heading whose page anchor it is
 (#install, as render --heading-ids links it). Nested blocks count. "-" reads stdin.
   --format <f>   json (the default), markdown, text or html (as render --format html writes it)
+  --path         print only the block's path, such as /blocks/3/body/0, for a script to pass on
 Exit: 0 printed, 1 no such block (names the nearest path, id or anchor), 2 usage error, unreadable file,
 bad JSON, not a doc, or html asked for before @portable-doc/react is built.`;
 
-const flags = { '--format': 'format=' };
+const flags = { '--format': 'format=', '--path': 'path' };
 const FORMATS = ['json', 'markdown', 'text', 'html'];
 
 /** The block in `blocks` at block path `key`, else the first whose id is `key`: { block } or { near }, the closest path or id. */
@@ -39,6 +40,7 @@ export async function run(args, io) {
   if (files.length !== 2) throw new UsageError('give a file ("-" for stdin) and a block path or id');
   const [file, key] = files;
   if (key === '') throw new UsageError('give a block path or id');
+  if (opts.path && opts.format !== undefined) throw new UsageError('--path prints a path, so it takes no --format');
   const format = opts.format ?? 'json';
   if (!FORMATS.includes(format)) throw new UsageError(`--format must be json, markdown, text or html, not "${shown(format)}"`);
   if (file === '-' && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -53,7 +55,8 @@ export async function run(args, io) {
     const what = key.startsWith('/') ? 'no block at' : key.startsWith('#') ? 'no heading with anchor' : 'no block with id';
     return io.stderr(`${input.name}: ${what} ${shown(key)}${found.near === undefined ? '' : `\nDid you mean ${shown(found.near)}?`}\n`), 1;
   }
-  if (format === 'html') {
+  if (opts.path) io.stdout(`${found.path}\n`);
+  else if (format === 'html') {
     const r = await renderHtml([found.block]);
     if (r.missing) return io.stderr(`portable-doc get: ${r.missing}\n`), 2;
     io.stdout(r.html);
@@ -82,4 +85,6 @@ block as it is in the doc), \`markdown\`, \`text\` or \`html\`: the block as
 blocks on, to paste into a page or a bug report; it needs
 \`npm run react:build\` once, else exits 2 saying so. Exit 0 when the block is
 there, 1 when it is not (naming the nearest path, id or anchor within two edits), 2 for
-a usage error, an unreadable file, bad JSON or a file that is not a doc.`;
+a usage error, an unreadable file, bad JSON or a file that is not a doc.
+\`--path\` prints only the block's path and a newline (\`get guide.json '#install' --path\`), so a script
+chains it into \`set\` or \`tree\` without parsing JSON; with \`--format\` it is a usage error.`;
