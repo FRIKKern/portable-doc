@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 286 changes · MCP find matches ligatures and fullwidth letters, so file finds ﬁle and ABC finds ＡＢＣ ([#619](https://github.com/FRIKKern/portable-doc/pull/619))
+- **Today** · 287 changes · Usage and README name every command that reads stdin ([#620](https://github.com/FRIKKern/portable-doc/pull/620))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
