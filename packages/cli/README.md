@@ -1067,7 +1067,9 @@ or `./img/hero.png` (it ends in an image extension, or has no space and a
 slash or an underscore before digits). One line
 each: `file: rule at /path: fix`. A doc's first heading may be any level.
 `--ignore bare-url,duplicate-anchor` leaves those rules out; an unknown rule
-name is a usage error that lists the rules. `--json` prints a list of
+name is a usage error that lists the rules. `--only image-alt,alt-filename`
+runs just those rules, so a team can turn on one rule at a time; it takes
+the same names, and cannot go with `--ignore`. `--json` prints a list of
 `{ rule, path, message }`; give a folder, or more than one file, and
 `--json` prints a list of `{ file, problems }`. Exit 1 when any doc has a
 problem, 0 when none; an unreadable file or bad JSON exits 2.
@@ -1080,7 +1082,7 @@ an empty paragraph is removed, nested ones too. Each fix is named on stderr,
 printed (the problems left then go to stderr), written with `-o file`, or
 with `--write` each file that had a fix is rewritten. Then the fixed doc is
 linted, so the exit says what is left: alt text, link words and splitting a
-long paragraph need a person. `--ignore` leaves a rule unfixed too. A doc whose repeated key or
+long paragraph need a person. `--ignore` leaves a rule unfixed too, and `--only` fixes just the rules it names. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.
 
 ## Check
