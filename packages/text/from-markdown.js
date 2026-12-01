@@ -12,6 +12,7 @@ import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
+import { details } from './details-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -496,7 +497,10 @@ function convert(nodes, state, out = [], net = undefined) {
     const at = (state.at = `${state.blocks}/${out.length}`);
     const past = (state.past = { past: false });
     const slot = state.splits.length;
-    const blocks = block(node, state);
+    // A <details> takes the nodes up to its </details> as its body (details-import.js).
+    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) : null;
+    const blocks = folded ? folded.blocks : block(node, state);
+    if (folded) i = folded.end;
     state.past = outer;
     if (past.past) state.splits.splice(slot, 0, keptAsText(at, node.tok, state.base));
     if (langOf(node) === 'mermaid' && caption(nodes[i + 1])) blocks[0].caption = caption(nodes[++i]);

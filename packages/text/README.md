@@ -253,7 +253,12 @@ only `![alt](src)`, or an HTML block of one `<img>` (in `<p>`, `<div>` or
 `width` and `height`; an image among words, a linked image or a row of badges
 stays inline. A callout's first
 paragraph is its `content`, and every block after it in the quote is read
-into its `slots.body`. Two fences do more:
+into its `slots.body`. A `<details>` HTML block with its `<summary>`, up to
+the `</details>` block that closes it (paired by depth), is an `expandable`:
+the summary's words its `summary`, `<details open>` gives `open: true`, and
+the Markdown between read as its `blocks`; one on one line keeps its inner
+words as one paragraph, and one never closed reads as other HTML. Two
+fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
 - ` ```portabledoc ` holds a JSON array of up to 50 blocks, spliced in when
@@ -286,6 +291,8 @@ Where it differs from Barkpark, on purpose:
 
 - A picture on a line of its own (`![alt](src)` alone, or one `<img>` in an
   HTML block) is an `image` block, not a link to it.
+- `<details><summary>…</summary> … </details>` is an `expandable` block
+  holding its body as blocks.
 - Only URLs the renderer allows become links; any other link or image keeps
   its text, and an image with no alt text leaves none. An image's alt is its
   label's words only and never shows its Markdown source: a label with no
