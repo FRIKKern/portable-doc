@@ -17,6 +17,7 @@ export const summary = 'give every block without an id a stable one, or list tho
 export const usage = `Usage: portable-doc ids [file] [-o out]
        portable-doc ids [file...] --check
        portable-doc ids [file] --rename <old> <new> [-o out]
+       portable-doc ids [file] --dedupe [-o out]
 
 Writes the doc with an id on every block that has none, nested blocks too: a heading gets a slug
 of its text (setup, setup-2), any other block its type and a number (list-1, paragraph-2). Each new
@@ -27,12 +28,16 @@ id is unique in the doc; ids already set are kept as they are. stderr lists each
                         in the doc equal to #<old> at #<new>; stderr names the block and how many
                         links moved. Refused (exit 2, nothing written) when no block has <old>, or
                         <new> is empty or already used
+  --dedupe              give each block whose id an earlier block has the first free -2, -3 suffix;
+                        stderr names each rename. #links keep meaning the first block, as a browser
+                        reads them. With --check: name each repeated id, change nothing, exit 1
 A folder stands for every .json file under it, as validate reads it (with --check).
-Exit: 0 written (with --check: every block has an id), 1 with --check: some block has none,
+Exit: 0 written (with --check: every block has an id, or with --dedupe no id repeats), 1 with
+--check: some block has none (with --dedupe: some id repeats),
 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or a doc
 whose repeated key or inexact number a rewrite would change (nothing is written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--check': 'check', '--rename': 'rename' };
+const flags = { '--output': 'output=', '-o': 'output=', '--check': 'check', '--rename': 'rename', '--dedupe': 'dedupe' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -75,8 +80,33 @@ export function fillIds(doc) {
   return added;
 }
 
-/** --check: name each block with no id in each file; 1 when there is one. */
-async function check(files, io) {
+/**
+ * Give each block whose id an earlier block has the first -2, -3 suffix no block in the doc has, in place:
+ * [{ path, from, to }]. Unlike merge's renameClashes it knows every id first, so a later a-2 is never renamed.
+ */
+export function dedupeIds(doc) {
+  const all = blocks(doc).filter(({ block }) => typeof block.id === 'string' && block.id !== '');
+  const taken = new Set(all.map(({ block }) => block.id));
+  const seen = new Set();
+  const renames = [];
+  for (const { block, path } of all) {
+    if (!seen.has(block.id)) {
+      seen.add(block.id);
+      continue;
+    }
+    let n = 2;
+    while (taken.has(`${block.id}-${n}`)) n++;
+    const to = `${block.id}-${n}`;
+    renames.push({ path, from: block.id, to });
+    taken.add(to);
+    seen.add(to);
+    block.id = to;
+  }
+  return renames;
+}
+
+/** --check: name each block with no id in each file (with `dedupe`, each repeated id); 1 when there is one. */
+async function check(files, io, dedupe) {
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -86,9 +116,11 @@ async function check(files, io) {
     if (input.failure) io.stderr(`${input.name}: ${input.failure.message}\n`), (code = 2);
     else if (!isRenderable(input.doc)) io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), (code = 2);
     else {
-      const missing = blocks(input.doc).filter(({ block }) => !hasId(block));
-      io.stdout(missing.map(({ path }) => `${input.name}: ${shown(path)}: no id\n`).join(''));
-      if (missing.length) code ||= 1;
+      const found = dedupe
+        ? dedupeIds(input.doc).map(({ path, from }) => `${input.name}: ${shown(path)}: id ${shown(from)} repeats\n`)
+        : blocks(input.doc).filter(({ block }) => !hasId(block)).map(({ path }) => `${input.name}: ${shown(path)}: no id\n`);
+      io.stdout(found.join(''));
+      if (found.length) code ||= 1;
     }
   }
   return code;
@@ -110,8 +142,9 @@ export async function run(args, io) {
   if (opts.check) {
     if (opts.output !== undefined) throw new UsageError('--check changes nothing, so it takes no -o');
     if (taken.rename) throw new UsageError('--check changes nothing, so it takes no --rename');
-    return check(files, io);
+    return check(files, io, opts.dedupe);
   }
+  if (opts.dedupe && taken.rename) throw new UsageError('give --dedupe or --rename, not both');
   if (files.length > 1) throw new UsageError('ids takes one file; give --check for more');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
@@ -125,7 +158,8 @@ export async function run(args, io) {
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const renamed = taken.rename ? renameId(input.doc, taken.rename[0], taken.rename[1]) : undefined;
   if (renamed?.refused) return io.stderr(`${input.name}: ${shown(renamed.refused)}; nothing written\n`), 2;
-  const added = renamed ? [] : fillIds(input.doc);
+  const deduped = opts.dedupe ? dedupeIds(input.doc) : undefined;
+  const added = renamed || deduped ? [] : fillIds(input.doc);
   const text = `${JSON.stringify(input.doc, null, 2)}\n`;
   if (output === undefined) io.stdout(text);
   else {
@@ -135,7 +169,10 @@ export async function run(args, io) {
       return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
     }
   }
-  if (renamed) io.stderr(`${input.name}: ${shown(renamed.path)}: id ${shown(taken.rename[1])}, ${renamed.links} ${renamed.links === 1 ? 'link' : 'links'} moved\n`);
+  if (deduped) {
+    const link = (id) => shown(`#${id}`);
+    io.stderr(deduped.length ? deduped.map(({ path, from, to }) => `${input.name}: ${shown(path)}: id ${shown(from)} -> ${shown(to)}, ${link(from)} links still mean the first block\n`).join('') : `${input.name}: no id repeats\n`);
+  } else if (renamed) io.stderr(`${input.name}: ${shown(renamed.path)}: id ${shown(taken.rename[1])}, ${renamed.links} ${renamed.links === 1 ? 'link' : 'links'} moved\n`);
   else io.stderr(added.length ? added.map(({ path, id }) => `${input.name}: ${shown(path)}: id ${shown(id)}\n`).join('') : `${input.name}: every block has an id\n`);
   return 0;
 }
@@ -151,6 +188,8 @@ notes.json: /blocks/0: id setup
 notes.json: /blocks/2: id list-1
 $ npx portable-doc ids notes-ids.json --rename setup install -o notes-renamed.json
 notes-ids.json: /blocks/0: id install, 2 links moved
+$ npx portable-doc ids pasted.json --dedupe -o pasted-fixed.json
+pasted.json: /blocks/4: id setup -> setup-2, #setup links still mean the first block
 \`\`\`
 
 Writes the doc with an id on every block that has none, nested blocks too (in
@@ -168,6 +207,14 @@ nodes, an action's \`href\`) at \`#<new>\`, so renaming a heading leaves no
 dead \`#\` link behind; stderr names the block and how many links moved. It
 refuses, writes nothing and exits 2 when no block has \`<old>\` (naming the
 nearest id), or \`<new>\` is empty or already used.
+
+\`--dedupe\` fixes the \`duplicate_block_id\` errors \`validate\` gives, as
+in docs pasted together or copied block by block: each block whose id an
+earlier block already has gets the first \`-2\`, \`-3\` suffix no block in the
+doc has, so an id already set is never renamed. A \`#\` link keeps pointing at the first block, as a
+browser reads it today, so no link changes meaning; stderr names each rename
+and says so. With \`--check\` it names each repeated id, writes nothing and
+exits 1 when one repeats.
 
 \`--check\` names each block with no id and changes nothing, exiting 1, so a
 CI step fails on a doc whose blocks cannot be addressed. A folder stands for

@@ -1081,6 +1081,8 @@ notes.json: /blocks/0: id setup
 notes.json: /blocks/2: id list-1
 $ npx portable-doc ids notes-ids.json --rename setup install -o notes-renamed.json
 notes-ids.json: /blocks/0: id install, 2 links moved
+$ npx portable-doc ids pasted.json --dedupe -o pasted-fixed.json
+pasted.json: /blocks/4: id setup -> setup-2, #setup links still mean the first block
 ```
 
 Writes the doc with an id on every block that has none, nested blocks too (in
@@ -1098,6 +1100,14 @@ nodes, an action's `href`) at `#<new>`, so renaming a heading leaves no
 dead `#` link behind; stderr names the block and how many links moved. It
 refuses, writes nothing and exits 2 when no block has `<old>` (naming the
 nearest id), or `<new>` is empty or already used.
+
+`--dedupe` fixes the `duplicate_block_id` errors `validate` gives, as
+in docs pasted together or copied block by block: each block whose id an
+earlier block already has gets the first `-2`, `-3` suffix no block in the
+doc has, so an id already set is never renamed. A `#` link keeps pointing at the first block, as a
+browser reads it today, so no link changes meaning; stderr names each rename
+and says so. With `--check` it names each repeated id, writes nothing and
+exits 1 when one repeats.
 
 `--check` names each block with no id and changes nothing, exiting 1, so a
 CI step fails on a doc whose blocks cannot be addressed. A folder stands for
