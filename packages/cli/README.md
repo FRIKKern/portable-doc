@@ -686,6 +686,20 @@ catch a stale link. `--write` rewrites each file that has one, laid out as
 under it. Exit 2 for an unreadable file, bad JSON, or a file that cannot be
 written.
 
+When a whole site or folder moves, `--prefix` moves every address under
+the old prefix to the new one, keeping the rest of it (path, query,
+`#fragment`):
+
+```console
+$ npx portable-doc relink --prefix https://old.example/docs/ https://docs.example/ content/
+content/guide.json: /blocks/2: https://old.example/docs/a#x -> https://docs.example/a#x
+content/guide.json: /blocks/4: https://old.example/docs/img/b.png -> https://docs.example/img/b.png
+```
+
+Each prefix ends with `/` or is a whole scheme and host, such as
+`https://docs.example`, so `https://old.example/docs/` never matches
+`https://old.example/docs-old/`; any other prefix is a usage error (exit 2).
+
 ## Replace
 
 ```console
