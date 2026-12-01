@@ -7,6 +7,7 @@
 import { NAMED, QUOTED } from './blocks-prose.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
+import { frontLiteral } from './front-matter.js';
 import { fromMarkdown } from './heading-attrs.js';
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { isMap } from './util.js';
@@ -203,8 +204,9 @@ const pointer = (k) => k.replaceAll('~', '~0').replaceAll('/', '~1');
 
 /**
  * A doc's title and meta as front matter, { text, lost }: `text` is '' when there is nothing to
- * write; a meta list of strings is written as [a, b]. A title or meta value that is not a string
- * (or such a list), holds a line break, or whose key import
+ * write; a meta list of strings is written as [a, b], and a meta true, false or plain decimal
+ * as is (draft: true, weight: 10). A title that is not a string, a meta value not one of those,
+ * one that holds a line break, or one whose key import
  * cannot read back (a meta `title`, a key that is not a name) is left out and listed in `lost`
  * as { path, id: null, type: null, reason: 'front_matter' }.
  */
@@ -214,7 +216,7 @@ export function frontMatterOf(doc) {
   if (!isMap(doc)) return { text: '', lost };
   const add = (key, value, path) => {
     if (typeof value === 'string' && !/[\r\n]/.test(value) && KEY.test(key)) lines.push(`${key}: ${frontValue(value)}`);
-    else if (path.startsWith('/meta/') && listOk(value) && KEY.test(key)) lines.push(`${key}: ${listValue(value)}`);
+    else if (path.startsWith('/meta/') && KEY.test(key) && (listOk(value) || frontLiteral(value))) lines.push(`${key}: ${listOk(value) ? listValue(value) : value}`);
     else lost.push({ path, id: null, type: null, reason: 'front_matter' });
   };
   if (Object.hasOwn(doc, 'title')) add('title', doc.title, '/title');

@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Front matter: a first line ---, key: value lines, then a line ---. `lines` counts all of them, so
-// notices can point at the note's own lines. `keys` is set only when each value is a plain string
-// or a list of them (key: [a, b], or key: then - a lines); a number, true, null, another list, a
-// quoted string with escapes, a list as the title, or a repeated key leaves it unset.
+// notices can point at the note's own lines. `keys` is set only when each value is a plain string,
+// a list of them (key: [a, b], or key: then - a lines), or true, false or a plain decimal (draft:
+// true, weight: 10) that reads back as the same text; null, yes, 1e3, 010, another list, a quoted
+// string with escapes, a title not a string, or a repeated key leaves it unset.
 // readMarkdown leaves front matter with `keys` out of the blocks; round-trip toMarkdown writes it.
 
 const PLAIN = /^(?:"([^"\\]*)"|'((?:[^']|'')*)'|([^\s"'[\]{}>|*&!%@`#,?:-](?:[^#]|(?<=\S)#)*?|[-?:][^\s#](?:[^#]|(?<=\S)#)*?))\s*(?:\s#.*)?$/;
 const NOT_STRING = /^(?:~|null|true|false|yes|no|on|off|[-+]?(?:\d[\d_]*(?:\.\d*)?(?:e[-+]?\d+)?|\.\d+|\.inf|\.nan)|0x[\da-f]+|0o[0-7]+)$/i;
+const LITERAL = /^(true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?)(?:[ \t]+#.*)?$/;
+
+/** A meta value front matter writes as is and reads back the same: true, false or a plain decimal. */
+export const frontLiteral = (v) => typeof v === 'boolean' || (typeof v === 'number' && LITERAL.test(String(v)) && !Object.is(v, -0));
 
 /** `text` as a plain string, or undefined. */
 function scalar(text) {
@@ -40,9 +45,11 @@ export function frontMatter(text) {
     const m = /^([A-Za-z_][\w-]*):(?:[ \t]+(.*))?$/.exec(line);
     if (!m || keys.some(([k]) => k === m[1])) return found;
     const raw = m[2]?.trim();
-    let value = !raw ? undefined : raw.startsWith('[') ? flow(raw) : scalar(raw);
+    const lit = raw && LITERAL.exec(raw);
+    let value = !raw ? undefined : lit ? JSON.parse(lit[1]) : raw.startsWith('[') ? flow(raw) : scalar(raw);
     if (!raw) for (value = []; /^[ \t]*-[ \t]/.test(body[i + 1] ?? ''); i++) value.push(scalar(body[i + 1].replace(/^[ \t]*-[ \t]+/, '')));
-    if (value === undefined || (Array.isArray(value) && (m[1] === 'title' || (!raw && !value.length) || value.includes(undefined)))) return found;
+    if (lit && String(value) !== lit[1]) return found; // 1.0 or a number past exact: it would not read back as written
+    if (value === undefined || (m[1] === 'title' && typeof value !== 'string') || (Array.isArray(value) && ((!raw && !value.length) || value.includes(undefined)))) return found;
     keys.push([m[1], value]);
   }
   return { ...found, keys: Object.fromEntries(keys) };
