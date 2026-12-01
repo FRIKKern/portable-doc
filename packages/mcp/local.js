@@ -1,5 +1,6 @@
 import { validate } from '@portable-doc/validate';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
+import { standalonePage, stylesheet } from '../cli/shared.js';
 
 export const FORMATS = ['html', 'markdown', 'text'];
 export const MODES = ['readable', 'round-trip'];
@@ -25,7 +26,17 @@ async function loadReact() {
 
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 
-export async function renderLocal(doc, format, mode = 'readable') {
+const titleOf = (doc) => (!Array.isArray(doc) && typeof doc.title === 'string' && doc.title.trim()) || 'PortableDoc';
+
+// One whole page around a render's html, as portable-doc render --standalone writes it:
+// the html inside the paper surface, the built stylesheet inline, the doc's title.
+export function pageOf(doc, html) {
+  const css = stylesheet();
+  if (css === null) return { ok: false, value: { error: 'a standalone page needs the built @portable-doc/react stylesheet; run npm run react:build' } };
+  return { ok: true, value: { html: standalonePage({ title: titleOf(doc), css, body: `<div class="bp-paper-surface">${html}</div>\n` }) } };
+}
+
+export async function renderLocal(doc, format, mode = 'readable', standalone = false) {
   const checked = validate(doc);
   if (!checked.ok) {
     const n = checked.errors.length + (checked.more ?? 0);
@@ -44,5 +55,6 @@ export async function renderLocal(doc, format, mode = 'readable') {
   } catch (e) {
     return { ok: false, value: { error: `local html needs the built @portable-doc/react (run npm run react:build), or set BARKPARK_URL: ${e.code ?? e.message}` } };
   }
-  return { ok: true, value: { html: renderer.render(blocksOf(doc), { blocks: renderer.blocks }) } };
+  const html = renderer.render(blocksOf(doc), { blocks: renderer.blocks });
+  return standalone ? pageOf(doc, html) : { ok: true, value: { html } };
 }
