@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
 import { isFolder } from '../check.js';
-import { UsageError, isRenderable, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
+import { lossyAt } from '../json.js';
+import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf } from './outline.js';
@@ -22,7 +23,8 @@ the doc's other keys, and its title is the doc's title and the heading's text. O
   --level <n>             the heading level to cut at, 1 to 6 (default 2)
   --force                 replace files that are already there
 Exit: 0 written, 2 usage error, unreadable file, bad JSON, not a doc, a doc with no blocks,
-a file already there (without --force; nothing is written) or a file that cannot be written.`;
+a file already there (without --force; nothing is written), a file that cannot be written, or a
+doc whose repeated key or inexact number a rewrite would change (nothing is written).`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force' };
 
@@ -48,9 +50,13 @@ export async function run(args, io) {
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const folder = opts.output;
   if (fs.existsSync(folder) && !isFolder(folder)) throw new UsageError('-o must name a folder');
-  const input = await load(files[0] ?? '-', io);
+  const raw = await read(files[0] ?? '-', io);
+  const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   if (!isRenderable(input.doc)) return io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), 2;
+  // A doc whose keys or numbers JSON.parse would not keep as written is refused, as format refuses it.
+  const lossy = lossyAt(raw.text);
+  if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const { title, blocks, ...rest } = Array.isArray(input.doc) ? { blocks: input.doc } : input.doc;
   if (!blocks.length) return io.stderr(`${input.name}: no blocks to split\n`), 2;
   const cut = parts(blocks, level);

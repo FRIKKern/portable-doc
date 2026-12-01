@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import { toPlainText } from '@portable-doc/text';
 import { isFolder, jsonFiles } from '../check.js';
-import { UsageError, isRenderable, load, parseArgs, sameFile, writeWords } from '../shared.js';
+import { lossyAt } from '../json.js';
+import { UsageError, isRenderable, load, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { eachBlock, isHeading } from './outline.js';
 
@@ -21,7 +22,8 @@ id is unique in the doc; ids already set are kept as they are. stderr lists each
   --check               name each block with no id, and change nothing
 A folder stands for every .json file under it, as validate reads it (with --check).
 Exit: 0 written (with --check: every block has an id), 1 with --check: some block has none,
-2 usage error, unreadable file, bad JSON, not a doc, or an output that cannot be written.`;
+2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or a doc
+whose repeated key or inexact number a rewrite would change (nothing is written).`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--check': 'check' };
 
@@ -100,9 +102,13 @@ export async function run(args, io) {
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
-  const input = await load(files[0] ?? '-', io);
+  const raw = await read(files[0] ?? '-', io);
+  const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   if (!isRenderable(input.doc)) return io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), 2;
+  // A doc whose keys or numbers JSON.parse would not keep as written is refused, as format refuses it.
+  const lossy = lossyAt(raw.text);
+  if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const added = fillIds(input.doc);
   const text = `${JSON.stringify(input.doc, null, 2)}\n`;
   if (output === undefined) io.stdout(text);

@@ -72,3 +72,17 @@ test('split needs -o and a level from 1 to 6', async () => {
   assert.equal((await call(['split'], JSON.stringify(doc))).status, 2);
   assert.equal((await call(['split', '-o', 'x', '--level', '7'], JSON.stringify(doc))).status, 2);
 });
+
+test('split exits 2 naming line and column, and writes nothing, for a number or repeated key JSON.parse would not keep', () =>
+  inTmp(async (dir) => {
+    const out = path.join(dir, 'parts');
+    const big = '{"blocks": [\n  {"type": "paragraph", "text": "Tide.", "count": 12345678901234567890}\n]}\n';
+    const r = await call(['split', '-o', out], big);
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /^<stdin>: left as it is, as a rewrite would change a value at line 2, column 51: the number 12345678901234567890 cannot be kept exactly/);
+    const twice = await call(['split', '-o', out], '{"blocks": [{"type": "paragraph", "text": "a", "text": "b"}]}');
+    assert.equal(twice.status, 2);
+    assert.match(twice.stderr, /line 1, column 48: the key "text" appears twice in one object/);
+    assert.equal(fs.existsSync(out), false);
+  }));

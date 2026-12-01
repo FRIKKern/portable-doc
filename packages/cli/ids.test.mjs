@@ -66,3 +66,23 @@ test('ids gives nested blocks ids too, past ids used later in the doc, and -o ne
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('ids exits 2 naming line and column, and writes nothing, for a number or repeated key JSON.parse would not keep', async () => {
+  const big = '{"blocks": [\n  {"type": "paragraph", "text": "Tide.", "count": 12345678901234567890}\n]}\n';
+  const r = await call(['ids'], big);
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /^<stdin>: left as it is, as a rewrite would change a value at line 2, column 51: the number 12345678901234567890 cannot be kept exactly/);
+  const twice = await call(['ids'], '{"blocks": [{"type": "paragraph", "text": "a", "text": "b"}]}');
+  assert.equal(twice.status, 2);
+  assert.equal(twice.stdout, '');
+  assert.match(twice.stderr, /line 1, column 48: the key "text" appears twice in one object/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ids-'));
+  try {
+    const out = path.join(dir, 'out.json');
+    assert.equal((await call(['ids', '-o', out], big)).status, 2);
+    assert.equal(fs.existsSync(out), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
