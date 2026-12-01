@@ -25,7 +25,7 @@ const throwing = {
 
 test('opening restores a saved draft unless a link is given', async () => {
   const storage = stubStorage({ [DRAFT_KEY]: DRAFT });
-  assert.deepEqual(await opening(EXAMPLES, '', storage), { text: DRAFT, exampleId: '', status: 'Restored your draft.' });
+  assert.deepEqual(await opening(EXAMPLES, '', storage), { text: DRAFT, exampleId: '', status: 'Restored your draft.', draft: true });
 
   const hash = await encodeShare('{"blocks":[]}');
   const linked = await opening(EXAMPLES, hash, storage);

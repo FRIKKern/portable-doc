@@ -186,6 +186,8 @@ const SIZE_COMPARES = {
   'parse.js: i < text.length': [2, "the JSON reader's cursor against the end of the text"],
   'parse.js: j < text.length': [2, 'the error locator walks the JSON text to a place; an index, not a size'],
   'main.jsx: url.length > LONG_LINK': [1, 'a note that a share link is long; a URL is ASCII and nothing is refused'],
+  'changes.js: chars.length > max': [1, 'the Changes tab cuts a long value, path, type or id for display; nothing is refused'],
+  'changes.js: chars.length <= MAX_VALUE': [1, 'the Changes tab keeps a short unchanged run whole; display only'],
 };
 
 test('every playground size rule counts UTF-8 bytes through overCap, and any other size compare is listed with a reason', () => {
@@ -285,7 +287,7 @@ test('the "last good render" note sits outside the tablist, which holds only tab
   assert.deepEqual(tablist.replace(/<button[^>]*role="tab"[^>]*>[^<]*<\/button>/g, ''), '', 'nothing in the tablist but tabs');
   assert.ok(html.includes('last good render'), 'the note is still shown');
   const panels = html.match(/<div[^>]*role="tabpanel"[^>]*>/g) ?? [];
-  assert.equal(panels.length, 4, 'Render, HTML, Markdown and Text panels');
+  assert.equal(panels.length, 5, 'Render, HTML, Markdown, Text and Changes panels');
   for (const panel of panels) assert.match(panel, /tabindex="0"/, `every output panel takes keyboard focus: ${panel}`);
   assert.ok(!render({ html: '', markdown: '', text: '', stale: false }).includes('last good render'));
 });
@@ -551,7 +553,7 @@ test("the editor's doc is created in ways-in.js and only its door is handed out:
   assert.deepEqual(Object.keys(waysIn).sort(), ['WAYS_IN', 'enter', 'opening', 'useEditorDoc']);
   let doc;
   renderToString(createElement(() => ((doc = waysIn.useEditorDoc({ text: '{}' })), null)));
-  assert.deepEqual(Object.keys(doc).sort(), ['say', 'settled', 'status', 'take', 'text', 'undo']);
+  assert.deepEqual(Object.keys(doc).sort(), ['base', 'say', 'settled', 'status', 'take', 'text', 'undo']);
 });
 
 test('Tab on whole selected lines indents only them, not the line the selection ends at the start of; Shift+Tab undoes it', () => {
