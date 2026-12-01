@@ -3,6 +3,7 @@
 
 import { isFolder, jsonFiles } from '../check.js';
 import { byName, minutes, stats } from '../doc-stats.js';
+import { sectionStats } from '../section-stats.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -12,15 +13,16 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--json]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--json]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
 A folder stands for every .json file under it; more than one doc adds a total line.
-  --json   print the same as JSON: one doc's object, or { docs, total }
+  --sections   after each doc's line, one line per top-level section: words, minutes, blocks
+  --json       print the same as JSON: one doc's object, or { docs, total }
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--sections': 'sections' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -41,6 +43,11 @@ const byType = (types) => {
 const line = (name, s) =>
   `${name}: ${s.docs === undefined ? '' : `${counted(s.docs, 'doc')}, `}${counted(s.blocks, 'block')}${byType(s.types)}, ${counted(s.words, 'word')}, ${counted(s.headings, 'heading')}, ${counted(s.links, 'link')}, ${counted(s.images, 'image')}, ${s.minutes} min read\n`;
 
+const docBlocks = (doc) => (Array.isArray(doc) ? doc : Array.isArray(doc?.blocks) ? doc.blocks : []);
+const sectionLine = (s) =>
+  `  ${s.heading === null ? '(intro)' : s.heading === '' ? '(no text)' : shown(s.heading)}: ${counted(s.words, 'word')}, ${s.minutes} min read, ${counted(s.blocks, 'block')}\n`;
+const lines = (d) => line(d.file, d) + (d.sections ? d.sections.map(sectionLine).join('') : '');
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
@@ -55,16 +62,20 @@ export async function run(args, io) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       docs.push({ file: input.name, error: input.failure });
-    } else docs.push({ file: input.name, ...stats(input.doc) });
+    } else {
+      const doc = { file: input.name, ...stats(input.doc) };
+      if (opts.sections) doc.sections = sectionStats(docBlocks(input.doc));
+      docs.push(doc);
+    }
   }
   const read = docs.filter((d) => !d.error);
   if (one) {
     if (failed) return 2;
-    io.stdout(opts.json ? jsonText(docs[0]) : line(docs[0].file, docs[0]));
+    io.stdout(opts.json ? jsonText(docs[0]) : lines(docs[0]));
     return 0;
   }
   if (opts.json) io.stdout(jsonText({ docs, total: total(read) }));
-  else io.stdout(read.map((d) => line(d.file, d)).join('') + line('total', total(read)));
+  else io.stdout(read.map(lines).join('') + line('total', total(read)));
   return failed ? 2 : 0;
 }
 
@@ -81,4 +92,10 @@ prints it, its headings, links and image blocks, and a reading time at 230
 words a minute, rounded up. Give a folder, or more than one file, and each
 doc gets its line, then a \`total\` line. \`--json\` prints one doc as
 \`{ file, blocks, types, words, headings, links, images, minutes }\`, and more
-than one as \`{ docs, total }\`. An unreadable file or bad JSON exits 2.`;
+than one as \`{ docs, total }\`. \`--sections\` adds, under each doc's line, one
+line per part cut at each top-level heading of the shallowest level present
+(blocks before the first heading are the intro): the heading's text, its
+words, reading minutes and blocks; in JSON each doc gains
+\`sections: [{ heading, path, words, minutes, blocks }]\`, \`heading\` null
+for the intro and \`path\` the part's first block, as \`/blocks/N\`. An
+unreadable file or bad JSON exits 2.`;

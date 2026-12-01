@@ -509,7 +509,13 @@ prints it, its headings, links and image blocks, and a reading time at 230
 words a minute, rounded up. Give a folder, or more than one file, and each
 doc gets its line, then a `total` line. `--json` prints one doc as
 `{ file, blocks, types, words, headings, links, images, minutes }`, and more
-than one as `{ docs, total }`. An unreadable file or bad JSON exits 2.
+than one as `{ docs, total }`. `--sections` adds, under each doc's line, one
+line per part cut at each top-level heading of the shallowest level present
+(blocks before the first heading are the intro): the heading's text, its
+words, reading minutes and blocks; in JSON each doc gains
+`sections: [{ heading, path, words, minutes, blocks }]`, `heading` null
+for the intro and `path` the part's first block, as `/blocks/N`. An
+unreadable file or bad JSON exits 2.
 
 ## Find
 
