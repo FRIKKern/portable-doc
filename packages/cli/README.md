@@ -309,8 +309,8 @@ $ cat notes.json | npx portable-doc render --format text
   with `kept N of M blocks`, or `kept every block, M of M blocks`. Blocks
   lost inside a kept callout's body add `, K blocks inside them not kept`. No
   flag hides it.
-  The doc's title and meta, when strings, open the Markdown as front matter
-  (`---` lines), so `import` gives them back; one that cannot be written so is
+  The doc's title and meta, when strings (meta also lists of strings, true,
+  false or numbers), open the Markdown as front matter (`---` lines), so `import` gives them back; one that cannot be written so is
   left out and listed on stderr under its path (`/title`, `/meta/<key>`).
 - `--section install` renders only the top-level heading whose `id`, or slug
   of its text (as `--heading-ids` makes it), is `install`, and the blocks
@@ -506,7 +506,8 @@ Reads GFM Markdown and writes a doc, `{ "blocks": [...] }`, as pretty JSON
 that `validate` accepts. A note's front matter (`---` lines at the top) is
 left out of the blocks: its `title:` becomes the doc's `title`, `{ "title":
 "...", "blocks": [...] }`, and its other keys go under `meta`, when each is
-`key: plain text`; else it imports as before, with a `front_matter_kept`
+`key: plain text` (or a list of it, `true`, `false` or a plain number such
+as `weight: 10`); else it imports as before, with a `front_matter_kept`
 notice. Notice lines still count from the note's first line. The rules, and what each Markdown form becomes, are
 `fromMarkdown`'s in [`@portable-doc/text`](../text/README.md#from-markdown).
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot

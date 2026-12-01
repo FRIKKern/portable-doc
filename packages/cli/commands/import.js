@@ -133,7 +133,8 @@ Reads GFM Markdown and writes a doc, \`{ "blocks": [...] }\`, as pretty JSON
 that \`validate\` accepts. A note's front matter (\`---\` lines at the top) is
 left out of the blocks: its \`title:\` becomes the doc's \`title\`, \`{ "title":
 "...", "blocks": [...] }\`, and its other keys go under \`meta\`, when each is
-\`key: plain text\`; else it imports as before, with a \`front_matter_kept\`
+\`key: plain text\` (or a list of it, \`true\`, \`false\` or a plain number such
+as \`weight: 10\`); else it imports as before, with a \`front_matter_kept\`
 notice. Notice lines still count from the note's first line. The rules, and what each Markdown form becomes, are
 \`fromMarkdown\`'s in [\`@portable-doc/text\`](../text/README.md#from-markdown).
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot
