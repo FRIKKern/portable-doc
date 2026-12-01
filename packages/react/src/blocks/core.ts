@@ -93,7 +93,8 @@ const heading: Emit = (b, ctx) => {
   // capstone headings persist the `content[]` shape — reading `text` alone left
   // them rendering an empty `<h2></h2>`.
   const inline = paragraphInline(b)
-  return `<h${numberText(level)}${headingIdAttr(b, inline, ctx)}>${renderInlines(inline)}</h${numberText(level)}>`
+  const tag = Math.min(6, level + (ctx.headingOffset ?? 0))
+  return `<h${numberText(tag)}${headingIdAttr(b, inline, ctx)}>${renderInlines(inline)}</h${numberText(tag)}>`
 }
 
 // The h1/h2/h3 authoring-drift aliases (charter D57), the JS twin of compose.ex's

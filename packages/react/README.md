@@ -48,6 +48,10 @@ except `value` (its first argument) and `className`:
 - `lazyImages`: writes `loading="lazy" decoding="async"` on every `<img>` (image,
   figure, card media, field image), so a long doc does not fetch all its
   pictures on open. Off by default.
+- `headingOffset`: writes each heading that many levels deeper (`1`: h1 becomes
+  h2), capped at h6, so a doc can sit under a page's own h1. The toc and heading
+  ids stay the same. A whole number from 0 to 5; anything else is ignored. Off
+  (0) by default.
 
 A form question without an `id` gets the control name `q-<form>-<index>`,
 counted from 0 in each render. Two `PortableDoc`s on one page, each with an

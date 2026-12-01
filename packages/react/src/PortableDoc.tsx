@@ -78,6 +78,10 @@ export interface PortableDocProps {
   /** Write `loading="lazy" decoding="async"` on every image, so a long doc
    * does not fetch all its pictures on open. Off by default. */
   lazyImages?: boolean
+  /** Write each heading this many levels deeper (1: h1 becomes h2), capped at
+   * h6, so a doc can sit under a page's own h1. A whole number 0 to 5; any
+   * other value is ignored. The toc and heading ids do not change. Off (0) by default. */
+  headingOffset?: number
 }
 
 /**
@@ -110,6 +114,8 @@ export function renderPortableDocument(
   ctx.formSeq = { n: 0 }
   if (options.headingIds) ctx.headingIds = new Set()
   if (options.lazyImages) ctx.lazyImages = true
+  const off = options.headingOffset
+  if (Number.isInteger(off) && (off as number) > 0 && (off as number) <= 5) ctx.headingOffset = off
   const notice = ctx.t('Nested too deep to show')
   const list = Array.isArray(value)
     ? value
