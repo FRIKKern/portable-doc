@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 232 changes · MCP section lists the headings inside the section it returns, so an agent can pick a subsection next ([#533](https://github.com/FRIKKern/portable-doc/pull/533))
+- **Today** · 234 changes · portable-doc new --from copies an existing doc's headings into a fresh doc, each section emptied ([#535](https://github.com/FRIKKern/portable-doc/pull/535))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
