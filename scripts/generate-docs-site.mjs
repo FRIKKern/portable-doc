@@ -11,6 +11,7 @@ import { writePlayground } from './playground/page.mjs';
 import { codeAnchor } from './playground/code-link.js';
 import { writeLlms } from './lib/docs-llms.mjs';
 import { writeOldNames } from './lib/docs-old-names.mjs';
+import { writeStarters } from './lib/docs-starters.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const defaultOutput = path.join(root, 'dist', 'docs-site');
@@ -135,7 +136,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 </style>
 </head>
 <body>
-  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav></header>
+  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav></header>
   <main>${body}</main>
 </body>
 </html>\n`;
@@ -479,6 +480,7 @@ export function generateDocsSite(output = defaultOutput) {
       hosts: hosts.map(({ id, title, state, source: hostSource }) => ({ id, title, state, source: hostSource })),
       llms: writeLlms(staging, blockPages.pages),
       oldNames: writeOldNames(staging, page, stamp),
+      starters: writeStarters(staging, page, stamp),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
     blockCount = blockPages.pages.length;
