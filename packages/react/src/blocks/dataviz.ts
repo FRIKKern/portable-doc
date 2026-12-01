@@ -7,7 +7,7 @@
 // never author-controlled inline colour. Empty/absent data → the honest
 // `bp-dataviz bp-dataviz--empty` box (the browser twin of pdrender's placeholder).
 
-import { type Block, escapeHtml, escapeAttr, isMap, safeUrl } from '../inline'
+import { type Block, escapeHtml, escapeAttr, isMap, linkTarget, safeUrl } from '../inline'
 import { numberText, styleAttr, styleOf } from '../../../text/number-text.js'
 import { maxOf, minOf } from '../min-max'
 import type { RenderCtx } from './chrome'
@@ -253,7 +253,7 @@ function kildeHtml(refs: SourceRef[], ctx: RenderCtx): string {
             // byte-identical). If that parse-gate is ever loosened, the canonical
             // scheme-allowlister still neutralizes javascript:/data:/protocol-
             // relative values to `#` at the sink.
-            `<a href="${safeUrl(r.href)}">${escapeHtml(r.label)}</a>`
+            `<a href="${safeUrl(r.href)}"${linkTarget(safeUrl(r.href))}>${escapeHtml(r.label)}</a>`
       return `<span class="bp-kilde__ref">${inner}</span>`
     })
     .join('')

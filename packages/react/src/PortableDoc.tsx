@@ -25,6 +25,7 @@ import {
   type Block,
   type InlineObjectRenderer,
   type WikilinkRenderer,
+  withExternalLinks,
   withInlineObjects,
   withTooDeepNotice,
   withWikilinkRenderer,
@@ -82,6 +83,9 @@ export interface PortableDocProps {
    * h6, so a doc can sit under a page's own h1. A whole number 0 to 5; any
    * other value is ignored. The toc and heading ids do not change. Off (0) by default. */
   headingOffset?: number
+  /** `'new-tab'`: write `target="_blank" rel="noopener noreferrer"` on every
+   * http(s) link, leaving `#anchors`, relative and mailto links alone. Off by default. */
+  externalLinks?: 'new-tab'
 }
 
 /**
@@ -123,9 +127,11 @@ export function renderPortableDocument(
       ? value.blocks
       : []
   const blocks = list.map((b) => capDepth(b, notice))
-  return withWikilinkRenderer(options.wikilink, () =>
-    withInlineObjects(options.inlineObjects, () =>
-      withTooDeepNotice(notice, () => renderBlocks(blocks, ctx)),
+  return withExternalLinks(options.externalLinks, () =>
+    withWikilinkRenderer(options.wikilink, () =>
+      withInlineObjects(options.inlineObjects, () =>
+        withTooDeepNotice(notice, () => renderBlocks(blocks, ctx)),
+      ),
     ),
   )
 }

@@ -52,6 +52,10 @@ except `value` (its first argument) and `className`:
   h2), capped at h6, so a doc can sit under a page's own h1. The toc and heading
   ids stay the same. A whole number from 0 to 5; anything else is ignored. Off
   (0) by default.
+- `externalLinks`: `'new-tab'` writes `target="_blank" rel="noopener noreferrer"`
+  on every `http(s)` link (inline links, link marks, action buttons, source
+  refs), so an off-site link opens in a new tab. `#anchors`, relative and
+  `mailto:` links stay as they are. Off by default.
 
 A form question without an `id` gets the control name `q-<form>-<index>`,
 counted from 0 in each render. Two `PortableDoc`s on one page, each with an
