@@ -6,14 +6,15 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { eachBlock } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
-import { UsageError, jsonText, load, parseArgs, readUtf8, writeWords } from '../shared.js';
+import { UsageError, closest, jsonText, load, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { compileRegex } from './find.js';
+import { listTypes } from './types.js';
 
 export const order = 8.65;
-export const synopsis = '<old> <new> [file...] [--write] [--ignore-case]';
+export const synopsis = '<old> <new> [file...] [--write] [--ignore-case] [--type <type>]';
 export const summary = 'rewrite a word or phrase in the text of docs, leaving ids and addresses alone';
-export const usage = `Usage: portable-doc replace <old> <new> [file...] [--write] [--ignore-case] [--word | --regex]
+export const usage = `Usage: portable-doc replace <old> <new> [file...] [--write] [--ignore-case] [--word | --regex] [--type <type>]
 
 Finds <old> in the words of docs: each inline text leaf's value and the text, title, caption,
 alt and label of blocks, nested ones too. Ids, types and addresses are never changed (relink
@@ -27,11 +28,13 @@ A folder stands for every .json file under it.
   --regex         read <old> as a JavaScript regular expression (u flag) and <new> as its
                   replacement: $1, $2 and $<name> put in its groups. A pattern that does not
                   compile, or that can match empty text, is a usage error; write \\b for --word
+  --type T        change words only in blocks of type T (an alias such as h2 means its type),
+                  nested ones too; an unknown type is a usage error naming the closest
 Exit: 0 nothing found (with --write: rewritten), 1 without --write: some text to replace,
 2 usage error, unreadable file, bad JSON, a doc whose repeated key or inexact number a rewrite
 would change, or a file that cannot be written.`;
 
-const flags = { '--write': 'write', '--ignore-case': 'ignoreCase', '--word': 'word', '--regex': 'regex' };
+const flags = { '--write': 'write', '--ignore-case': 'ignoreCase', '--word': 'word', '--regex': 'regex', '--type': 'type=' };
 // A word character in any script, for --word: Café and naïve are words.
 const WORD = '[\\p{L}\\p{N}_]';
 
@@ -49,14 +52,19 @@ const leafText = (n) => (typeof n.value === 'string' ? n.value : typeof n.text =
  * Each place under `blocks` whose words hold `pattern` (a global RegExp): { path, text, set },
  * path the block's, set the writer that puts new words back. `split` counts the matches that
  * only appear when neighbouring text leaves are read together, which are not changed.
+ * With `type`, a block whose type (an alias read as its type) differs is skipped; its nested blocks are still visited.
  */
-export function places(blocks, pattern) {
+export function places(blocks, pattern, type) {
+  const aliases = new Map(listTypes().aliases.map((a) => [a.type, a.aliasOf]));
+  const typeOf = (t) => aliases.get(t) ?? t;
+  const wanted = type === undefined ? undefined : typeOf(type);
   const paths = new Set();
   eachBlock(blocks, (_, path) => paths.add(path));
   const out = [];
   let split = 0;
   const count = (s) => (s.match(pattern) ?? []).length;
   eachBlock(blocks, (block, path) => {
+    if (wanted !== undefined && typeOf(block?.type) !== wanted) return;
     // A nested block is skipped here: eachBlock visits it with its own path.
     const walk = (v, at, depth) => {
       if (depth >= MAX_VALUE_DEPTH) return;
@@ -128,6 +136,14 @@ export async function run(args, io) {
   if (opts.regex && opts.word) throw new UsageError('--word cannot go with --regex: write \\b in the pattern');
   // compileRegex refuses a pattern that does not compile or that matches empty text, as find --regex does.
   if (opts.regex) compileRegex(from);
+  if (opts.type !== undefined) {
+    const { blocks, aliases } = listTypes();
+    const known = [...blocks, ...aliases].map((t) => t.type);
+    if (!known.includes(opts.type)) {
+      const near = closest(opts.type, known);
+      throw new UsageError(`unknown block type "${shown(opts.type)}"\n${near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${near}?`}`);
+    }
+  }
   const literal = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const source = opts.regex ? from : opts.word ? `(?<!${WORD})${literal}(?!${WORD})` : literal;
   const pattern = new RegExp(source, opts.ignoreCase ? 'giu' : 'gu');
@@ -142,7 +158,7 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    const seen = places(Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [], pattern);
+    const seen = places(Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [], pattern, opts.type);
     split += seen.split;
     if (!seen.out.length) continue;
     const count = seen.out.reduce((n, p) => n + (p.text.match(pattern) ?? []).length, 0);
@@ -199,7 +215,11 @@ script next to them, so \`cat\` leaves \`catalog\` and \`concat\` alone.
 ones as its replacement, with \`$1\`, \`$2\` and \`$<name>\` for its groups:
 \`replace --regex 'v(\\d+)\\.x' 'v$1.0' docs/\` turns \`v2.x\` into \`v2.0\`. A
 pattern that does not compile or can match empty text is a usage error, and
-\`--word\` cannot go with it (write \`\\b\`). A match is
+\`--word\` cannot go with it (write \`\\b\`). \`--type heading\` changes the
+words only in blocks of that type, nested ones too, so a paragraph that
+quotes the old name is left alone; \`--type image\` changes only alt and
+caption text, an alias such as \`h2\` means its type, and an unknown type
+names the closest one. A match is
 found within one text leaf: a phrase split across bold and plain text is not
 changed, only counted on a last line. A folder stands for every \`.json\` file
 under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or
