@@ -119,6 +119,28 @@ its target instead.
   nothing otherwise. Blocks nested deeper than 100 levels show "Nested too
   deep to show".
 
+## Excerpt
+
+`toExcerpt(doc, { words: 40 })` gives the first 40 words of a doc's readable
+text as one line, ending in `…` when it cut: for a link preview, a search
+result or a page's meta description. `words` is a whole number from 1 to 500,
+else a TypeError. It reads the blocks in order, so a heading's words come
+before the paragraph under it, and stops once it has enough.
+
+```js
+import { toExcerpt } from '@portable-doc/text';
+
+toExcerpt(doc, { words: 5 }); // 'Release notes Read the docs'
+```
+
+- Code, code tabs, terminals, diffs, tables, sheets, the toc, images and
+  dividers are left out, at any depth.
+- A link keeps its words, not its address. A list keeps its items' words,
+  not their markers or boxes.
+- Words split only at whitespace, so an emoji or accent sequence stays whole.
+  A lone mark with no letter, digit or picture (`-`, `§`, `—`) is no word.
+- A doc with no words gives `''`. `embeds` works as it does for `toPlainText`.
+
 ## From Markdown
 
 ```js

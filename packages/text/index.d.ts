@@ -82,6 +82,16 @@ export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;
  */
 export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
 
+/**
+ * The first `words` words of the document's readable text as one line, ending in "…" when it
+ * cut: for a link preview, a search result or a page's meta description. Code, tables, the toc,
+ * images and dividers are left out; a link keeps its words, not its address; a list keeps its
+ * items' words, not their markers. Words split only at whitespace, so an emoji or accent sequence
+ * stays whole. '' when the document has no words. Throws a TypeError only when `words` is not a
+ * whole number from 1 to 500; otherwise never throws.
+ */
+export function toExcerpt(doc: Doc | unknown, options: { words: number; embeds?: TextOptions['embeds'] }): string;
+
 /** A value the fold of old names lost: `path` the JSON pointer to its key, `name` that key, `field` the current name kept. */
 export interface OldNameDrop {
   path: string;

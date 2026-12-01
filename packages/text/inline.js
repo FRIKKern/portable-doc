@@ -125,13 +125,15 @@ const OPEN = { strong: '**', em: '*', strike: '~~' };
 
 /** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL;
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it. */
-function emit(leaves, md, ref) {
+function emit(leaves, md, ref, bare) {
   let out = '';
   let pending = '';
   const stack = [];
   const close = (m) => {
     if (m.url === undefined) return void (out += OPEN[m.key]);
     if (md) return void (out += ref ? `][${ref(m.url)}]` : `](${mdUrl(m.url)})`);
+    // `bare` (an excerpt) keeps a link's words and leaves its address out.
+    if (bare) return;
     const label = out.slice(m.start).trim();
     if (!m.url.startsWith('#') && label !== m.url && label !== m.url.replace(/^(mailto|tel):/i, '')) out += ref ? ` [${ref(m.url)}]` : ` (${m.url})`;
   };
@@ -180,11 +182,12 @@ function emit(leaves, md, ref) {
  * cells, "Label: value") every break becomes a space and only `lineStart`
  * asks for the line-start escape; with `breaks` too, a break stays one "\n",
  * for a table cell to write as <br>. `ref` gives a URL its number: a reference link in Markdown, a note in plain text.
+ * With `bare`, plain text writes a link as its text alone.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;
