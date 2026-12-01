@@ -1,5 +1,5 @@
 import { validCardInline } from './inline.js';
-import { lowerAddItem, lowerCheckItem } from './list-items.js';
+import { lowerAddItem, lowerCheckItem, lowerMoveItem, lowerRemoveItem } from './list-items.js';
 import { RAISED, normalizationSafe } from './persist.js';
 import { lowerSetLink } from './set-link.js';
 import { lowerSetText } from './set-text.js';
@@ -8,6 +8,7 @@ import { exactKeys, isMap, isString, refusal } from './terms.js';
 import { blocksWithId, treeAuthoredIds } from './tree.js';
 
 export const TABLE_OPS = ['patch-table-cells', 'patch-table-structure'];
+const LIST_ITEM_OPS = { 'add-item': lowerAddItem, 'check-item': lowerCheckItem, 'remove-item': lowerRemoveItem, 'move-item': lowerMoveItem };
 const ok = (value) => ({ ok: true, value });
 const fail = (code, target, op) => ({ ok: false, error: refusal(code, target, op) });
 const invalid = (op) => ({ ok: false, error: { code: 'invalid_op', op } });
@@ -22,7 +23,7 @@ export function lowerEditorOp(blocks, op) {
   if (op.op === 'patch-card-body') return lowerCardBody(blocks, op);
   if (TABLE_OPS.includes(op.op)) return lowerTable(blocks, op);
   if (op.op === 'set-link') return lowerSetLink(blocks, op);
-  if (op.op === 'add-item' || op.op === 'check-item') return (op.op === 'add-item' ? lowerAddItem : lowerCheckItem)(blocks, op);
+  if (Object.hasOwn(LIST_ITEM_OPS, op.op)) return LIST_ITEM_OPS[op.op](blocks, op);
   return ok(op);
 }
 

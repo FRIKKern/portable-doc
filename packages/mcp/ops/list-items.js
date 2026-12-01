@@ -1,7 +1,8 @@
 // add-item { id, text, after? } and check-item { id, item, checked }: one item of a list block,
 // as a patch-block of its items, so every other item and field is kept. add-item appends a plain-text
 // item (after item `after` when given, counting from 0); check-item ticks or clears item `item` of a
-// task list (task: true), giving that item a checked field and keeping its words.
+// task list (task: true), giving that item a checked field and keeping its words. remove-item { id, item }
+// drops item `item`; move-item { id, item, to } moves it so it ends at index `to`, the others kept in order.
 import { exactKeys, get, isMap, isString, refusal } from './terms.js';
 import { blocksWithId } from './tree.js';
 
@@ -44,4 +45,23 @@ export function lowerCheckItem(blocks, op) {
   const old = items[item];
   const ticked = isMap(old) ? { ...old, checked } : Array.isArray(old) ? { content: old, checked } : { text: String(old), checked };
   return patched(id, items.map((v, i) => (i === item ? ticked : v)));
+}
+
+export function lowerRemoveItem(blocks, op) {
+  const { id, item } = op;
+  if (!exactKeys(op, ['op', 'id', 'item']) || !isString(id) || id === '') return invalid(op);
+  const { items, refused } = listItems(blocks, op);
+  if (refused) return refused;
+  if (!isIndex(item, items.length)) return invalid(op);
+  return patched(id, items.filter((_, i) => i !== item));
+}
+
+export function lowerMoveItem(blocks, op) {
+  const { id, item, to } = op;
+  if (!exactKeys(op, ['op', 'id', 'item', 'to']) || !isString(id) || id === '') return invalid(op);
+  const { items, refused } = listItems(blocks, op);
+  if (refused) return refused;
+  if (!isIndex(item, items.length) || !isIndex(to, items.length)) return invalid(op);
+  const rest = items.filter((_, i) => i !== item);
+  return patched(id, [...rest.slice(0, to), items[item], ...rest.slice(to)]);
 }
