@@ -119,7 +119,7 @@ describe('over stdio with the SDK client', () => {
     assert.equal(client.getServerVersion().version, version);
   });
 
-  test('lists seven tools, each with an input schema', async () => {
+  test('lists eight tools, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
     assert.deepEqual(tools.map((t) => t.name), ['validate', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade']);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
@@ -292,7 +292,7 @@ describe('over stdio with the SDK client', () => {
   });
 
   test('the server still answers after every bad call', async () => {
-    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, 7);
+    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, 8);
   });
 });
 
@@ -535,7 +535,7 @@ describe('raw stdio: lines that are not MCP still get an answer', () => {
 describe('the bin run in a terminal', () => {
   const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { input: '', encoding: 'utf8', timeout: HANG_MS });
 
-  test('--help prints usage, the seven tools and the env vars, and exits 0', () => {
+  test('--help prints usage, the eight tools and the env vars, and exits 0', () => {
     const { status, stdout } = run('--help');
     assert.equal(status, 0);
     assert.match(stdout, /^Usage: portable-doc-mcp/m);
