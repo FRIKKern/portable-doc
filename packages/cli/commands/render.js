@@ -8,7 +8,8 @@ import { validate } from '@portable-doc/validate';
 import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
-import { isHeading, levelOf } from './outline.js';
+import { isHeading, levelOf, outline } from './outline.js';
+import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 
 export const order = 3;
@@ -26,8 +27,8 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
   --front-matter        with --format markdown: open with the title and meta as a --- block
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
-  --section <name>      only the top-level heading whose id or slug is name, and the blocks after it
-                        up to the next heading of its level or higher
+  --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
+                        --heading-ids writes it), and the blocks after it up to the next as high
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -90,16 +91,18 @@ export async function run(args, io) {
   return done();
 }
 
-// The doc cut to one section: the first top-level heading whose id or slug is `name`, and the
-// top-level blocks after it up to the next heading of the same or a higher level; title and meta kept.
-// { missing } names the closest section when no heading matches.
-function section(doc, name) {
+// The doc cut to the first top-level heading whose id, slug or --heading-ids anchor (whole doc, -2 on a repeat) is
+// `name`, # dropped, and the blocks after it up to the next as high; title and meta kept. { missing } names the closest.
+function section(doc, wanted) {
+  const name = wanted.replace(/^#/, '');
   const blocks = Array.isArray(doc) ? doc : doc !== null && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : [];
   const heading = (b) => b !== null && typeof b === 'object' && !Array.isArray(b) && typeof b.type === 'string' && isHeading(b);
-  const names = (b) => [typeof b.id === 'string' && b.id !== '' ? b.id : null, slug(toPlainText([b]).trim()) || null].filter(Boolean);
-  const start = blocks.findIndex((b) => heading(b) && names(b).includes(name));
+  const heads = outline(blocks);
+  const anchorAt = new Map(anchors(heads).map((a, i) => [heads[i].path, a]));
+  const names = (b, i) => [typeof b.id === 'string' && b.id !== '' ? b.id : null, slug(toPlainText([b]).trim()) || null, anchorAt.get(`/blocks/${i}`) ?? null].filter(Boolean);
+  const start = blocks.findIndex((b, i) => heading(b) && names(b, i).includes(name));
   if (start === -1) {
-    const all = [...new Set(blocks.filter(heading).flatMap(names))];
+    const all = [...new Set(blocks.flatMap((b, i) => (heading(b) ? names(b, i) : [])))];
     const near = closest(name, all);
     const list = all.length ? `; sections: ${all.map((n) => `"${shown(n)}"`).join(', ')}` : '; the doc has no top-level headings';
     return { missing: `no section "${shown(name)}"${near === undefined ? '' : `, did you mean "${shown(near)}"?`}${list}` };
@@ -193,8 +196,9 @@ $ cat notes.json | npx portable-doc render --format text
   The doc's title and meta, when strings (meta also lists of strings, true,
   false or numbers), open the Markdown as front matter (\`---\` lines), so \`import\` gives them back; one that cannot be written so is
   left out and listed on stderr under its path (\`/title\`, \`/meta/<key>\`).
-- \`--section install\` renders only the top-level heading whose \`id\`, or slug
-  of its text (as \`--heading-ids\` makes it), is \`install\`, and the blocks
+- \`--section install\` (or \`#install\`) renders only the top-level heading
+  whose \`id\`, slug of its text or anchor (as \`--heading-ids\` writes it,
+  \`setup-2\` for a second Setup) is \`install\`, and the blocks
   after it up to the next heading of its level or higher, in any format and
   with \`-o\` or \`--round-trip\`. A name no heading has exits 2 and names the
   closest section and every section there is.
