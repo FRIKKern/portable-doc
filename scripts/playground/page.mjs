@@ -4,11 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundlePlayground } from './build.mjs';
 import { playgroundExamples } from './examples.mjs';
+import { PRINT_CSS } from './print.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
-const style = `<style>
+export const style = `<style>
   :root { --pg-line: #bcd0cb; --pg-field: #fff; --pg-ink: #18302a; --pg-muted: #536b65; --pg-ok: #0f6b4f; --pg-ok-bg: #e3f5ee; --pg-bad: #a3261b; --pg-bad-bg: #fdecea; --pg-chip: #eef4f2; }
   @media (prefers-color-scheme: dark) { :root { --pg-line: #38534c; --pg-field: #17211f; --pg-ink: #e7f2ef; --pg-muted: #a8bdb7; --pg-ok: #7fe0bd; --pg-ok-bg: #11302a; --pg-bad: #ffb4a8; --pg-bad-bg: #3a1714; --pg-chip: #1f2c29; } }
   html > body > header, html > body > main { width: min(1440px, calc(100% - 32px)); }
@@ -46,8 +47,7 @@ const style = `<style>
   .pg-bar button:disabled { opacity: .5; cursor: default; }
   .pg-render { border: 1px solid var(--pg-line); border-radius: 12px; overflow: auto; max-height: 82vh; }
   .pg-render > .bp-paper-surface { padding: 20px 24px; min-height: 200px; }
-  @media (max-width: 880px) { .pg-editor { height: 46vh; } .pg-render { max-height: none; } .pg-render > .bp-paper-surface { padding: 16px; } }
-</style>`;
+  @media (max-width: 880px) { .pg-editor { height: 46vh; } .pg-render { max-height: none; } .pg-render > .bp-paper-surface { padding: 16px; } }${PRINT_CSS}</style>`;
 
 const json = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
 
