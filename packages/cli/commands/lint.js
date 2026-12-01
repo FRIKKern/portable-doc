@@ -14,7 +14,7 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule]] [--max-words n] [--fix [-o file | --write]]
+export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--fix [-o file | --write]]
 
 Each authoring problem the schema accepts, nested blocks too: a heading level that
 skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
@@ -25,6 +25,7 @@ A folder stands for every .json file under it.
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename
+  --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --fix      first fix heading jumps (the heading and those under it move up) and remove empty
              paragraphs, naming each fix on stderr; print the fixed doc (problems go to stderr)
@@ -35,7 +36,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file or bad JS
 also a file that is not a doc, a doc whose repeated key or inexact number a rewrite would
 change (left as it is), or an output that cannot be written.`;
 
-const flags = { '--json': 'json', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=' };
+const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=' };
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words. */
@@ -56,11 +57,21 @@ export function ignored(value) {
   return new Set(names);
 }
 
+/** --only's value as the rules to leave out: every rule it does not name; an unknown name is a usage error that lists the rules. */
+export function only(value) {
+  const names = value.split(',').map((n) => n.trim());
+  for (const n of names) if (!RULES.includes(n)) throw new UsageError(`unknown rule ${shown(n)} in --only; the rules: ${RULES.join(', ')}`);
+  const skip = new Set();
+  for (const r of RULES) if (!names.includes(r)) skip.add(r);
+  return skip;
+}
+
 const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  const ignore = ignored(opts.ignore);
+  if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
+  const ignore = opts.only !== undefined ? only(opts.only) : ignored(opts.ignore);
   const max = maxWords(opts.maxWords);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -114,7 +125,9 @@ or \`./img/hero.png\` (it ends in an image extension, or has no space and a
 slash or an underscore before digits). One line
 each: \`file: rule at /path: fix\`. A doc's first heading may be any level.
 \`--ignore bare-url,duplicate-anchor\` leaves those rules out; an unknown rule
-name is a usage error that lists the rules. \`--json\` prints a list of
+name is a usage error that lists the rules. \`--only image-alt,alt-filename\`
+runs just those rules, so a team can turn on one rule at a time; it takes
+the same names, and cannot go with \`--ignore\`. \`--json\` prints a list of
 \`{ rule, path, message }\`; give a folder, or more than one file, and
 \`--json\` prints a list of \`{ file, problems }\`. Exit 1 when any doc has a
 problem, 0 when none; an unreadable file or bad JSON exits 2.
@@ -127,5 +140,5 @@ an empty paragraph is removed, nested ones too. Each fix is named on stderr,
 printed (the problems left then go to stderr), written with \`-o file\`, or
 with \`--write\` each file that had a fix is rewritten. Then the fixed doc is
 linted, so the exit says what is left: alt text, link words and splitting a
-long paragraph need a person. \`--ignore\` leaves a rule unfixed too. A doc whose repeated key or
+long paragraph need a person. \`--ignore\` leaves a rule unfixed too, and \`--only\` fixes just the rules it names. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.`;
