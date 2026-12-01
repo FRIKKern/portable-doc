@@ -8,7 +8,7 @@ import { loadCommands } from './registry.js';
 test('flagValues reads the values a flag takes from each usage: diff --color, render --format, new --template', async () => {
   const flags = flagValues(await loadCommands());
   assert.deepEqual(flags.diff['--color'], ['auto', 'always', 'never']);
-  for (const f of ['html', 'markdown', 'text']) assert.ok(flags.render['--format'].includes(f), f);
+  for (const f of ['html', 'markdown', 'text', 'email']) assert.ok(flags.render['--format'].includes(f), f);
   for (const t of ['guide', 'changelog', 'meeting', 'list']) assert.ok(flags.new['--template'].includes(t), t);
   // "[--json | --markdown]" is a choice of flags, not a flag's values.
   assert.equal(flags.diff['--json'], undefined);
@@ -38,10 +38,10 @@ test('zsh and fish hold the same values for diff --color and render --format', a
   const commands = await loadCommands();
   const zsh = completionScript('zsh', commands);
   assert.match(zsh, /\n {4}"diff --color"\) compadd -- auto always never; return ;;\n/);
-  assert.match(zsh, /\n {4}"render --format"\) compadd -- html markdown text; return ;;\n/);
+  assert.match(zsh, /\n {4}"render --format"\) compadd -- html markdown text email; return ;;\n/);
   assert.match(zsh, /\n {4}completion\) vals=\(bash zsh fish powershell\) ;;\n/);
   const fish = completionScript('fish', commands);
   assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from diff' -l color -x -a 'auto always never'\n/);
-  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from render' -l format -x -a 'html markdown text'\n/);
+  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from render' -l format -x -a 'html markdown text email'\n/);
   assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from new' -l template -x -a 'guide changelog meeting list'\n/);
 });

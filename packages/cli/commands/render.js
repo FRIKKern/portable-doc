@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown or text.
+// `portable-doc render`: print a doc as html, markdown, text or email.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { toMarkdown, toPlainText } from '@portable-doc/text';
+import { toEmailHtml, toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -15,10 +15,10 @@ import { pageLang } from '../page-lang.js';
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown or text';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text] [--standalone] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text or email';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email] [--standalone] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
 
-  --format <f>          html, markdown (the default) or text
+  --format <f>          html, markdown (the default), text or email (html styled inline for mail)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
@@ -37,13 +37,13 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 cannot be written, 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
 const flags = { '--format': 'format=', '--standalone': 'standalone', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text'];
+const FORMATS = ['html', 'markdown', 'text', 'email'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown or text, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text or email, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
@@ -79,7 +79,8 @@ export async function run(args, io) {
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       out = standalonePage({ title: titleOf(doc, files[0]), css, body: out, ...pageLang(doc) });
     }
-  } else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
+  } else if (format === 'email') out = toEmailHtml(doc);
+  else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
   else out = format === 'markdown' ? toMarkdown(doc, options) : toPlainText(doc, width === undefined ? options : { ...options, width });
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
   const done = () => (lost === null ? 0 : (io.stderr(`${lost.map((l) => `${lostLine(input.name, l)}\n`).join('')}${keptLine(input.name, doc, lost)}\n`), lost.length ? 3 : 0));
@@ -160,6 +161,11 @@ $ cat notes.json | npx portable-doc render --format text
   with \`@portable-doc/react/paper-surface.css\`. It loads the built package, so
   run \`npm run react:build\` once first; without it, or without \`react\`
   installed, the command exits 2 and says what to run.
+- \`--format email\` prints the doc as the body of an email: one 600px column,
+  every element styled inline (no stylesheet or class for a mail app to drop),
+  the style strings of \`goldens/email.html\`. A link keeps only an http, https
+  or mailto address, an image only http or https. \`-o\` and \`--section\` work
+  as for html.
 - \`--format html --standalone\` writes one whole page instead: a doctype, a
   \`<title>\` from the doc's \`title\` or else its file name, and
   \`paper-surface.css\` inline, light or dark as the reader's system asks. The

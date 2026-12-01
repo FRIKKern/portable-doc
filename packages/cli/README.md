@@ -35,7 +35,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown or text |
+| [`render [file]`](#render) | print a doc as html, markdown, text or email |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
@@ -309,6 +309,11 @@ $ cat notes.json | npx portable-doc render --format text
   with `@portable-doc/react/paper-surface.css`. It loads the built package, so
   run `npm run react:build` once first; without it, or without `react`
   installed, the command exits 2 and says what to run.
+- `--format email` prints the doc as the body of an email: one 600px column,
+  every element styled inline (no stylesheet or class for a mail app to drop),
+  the style strings of `goldens/email.html`. A link keeps only an http, https
+  or mailto address, an image only http or https. `-o` and `--section` work
+  as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
