@@ -12,7 +12,7 @@ import { clip, missed, section } from './section.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './local.js';
 import { MAX_HEADING_OFFSET, docOf, textOptions } from './render-options.js';
-import { asDoc, diffDocs } from '../cli/diff-core.js';
+import { diffReply } from './diff-ids.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
 import { fillIds } from '../cli/commands/ids.js';
 import { getBlock } from '../cli/commands/get.js';
@@ -145,10 +145,10 @@ export const TOOLS = [
     description:
       'Compare two PortableDocs block by block, as portable-doc diff --json does: match the blocks, then name what was added, removed, moved and changed. ' +
       'Gives { same, summary: { added, removed, moved, changed, doc }, changes: [{ kind, type, id, from, to, fields }] }: kind is doc, added, removed, moved or changed; from and to are block indexes in a and b; ' +
-      'fields are [{ path, from?, to? } | { path, words: [{ op, text }] }]. Same docs give { same: true, changes: [] }. Show a person what an edit did before saving it.',
+      'fields are [{ path, from?, to? } | { path, words: [{ op, text }] }]. Same docs give { same: true, changes: [] }. Show a person what an edit did before saving it. With ignore_ids: true, blocks match and compare with every block id left out, nested ones too, as portable-doc diff --ignore-ids does, so a doc whose ids were filled again gives same: true; each change still names its block id, from a for a removed block and from b for the rest.',
     inputSchema: {
       type: 'object',
-      properties: { a: { ...DOC, description: 'The doc before: an object with a blocks array, or a blocks array' }, b: { ...DOC, description: 'The doc after, the same shape' } },
+      properties: { a: { ...DOC, description: 'The doc before: an object with a blocks array, or a blocks array' }, b: { ...DOC, description: 'The doc after, the same shape' }, ignore_ids: { type: 'boolean', default: false, description: 'true matches and compares blocks without their ids, nested ones too' } },
       required: ['a', 'b'],
       additionalProperties: false,
     },
@@ -376,7 +376,7 @@ export function handlers(config) {
       // The edit stands as Barkpark Patch makes it; check says whether the doc it gives still validates.
       const reply = { ok: true, doc: applied.value, check: validate(applied.value) };
       if (args.diff !== true) return result(reply, false, 'apply_ops');
-      const { summary, changes } = diffDocs(asDoc(args.doc), asDoc(applied.value));
+      const { summary, changes } = diffReply(args.doc, applied.value);
       return result({ ...reply, changes, summary }, false, 'apply_ops');
     },
     ids(args, size) {
@@ -412,8 +412,8 @@ export function handlers(config) {
     diff(args, size) {
       checkDoc(args.a, size, 'a');
       checkDoc(args.b, size, 'b');
-      const { equal, summary, changes } = diffDocs(asDoc(args.a), asDoc(args.b));
-      return result({ same: equal, summary, changes }, false, 'diff');
+      if (Object.hasOwn(args, 'ignore_ids') && typeof args.ignore_ids !== 'boolean') throw bad('ignore_ids must be true or false');
+      return result(diffReply(args.a, args.b, args.ignore_ids === true), false, 'diff');
     },
     blocks(args) {
       if (Object.hasOwn(args, 'type') && typeof args.type !== 'string') throw bad('type must be a string');
