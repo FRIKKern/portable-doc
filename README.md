@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 128 changes · Readable toMarkdown opens with the doc's title and meta as front matter with frontMatter: true ([#397](https://github.com/FRIKKern/portable-doc/pull/397))
+- **Today** · 130 changes · Images alt and none also drop the address of a field-image block ([#400](https://github.com/FRIKKern/portable-doc/pull/400))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
