@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc validate`: check docs against the PortableDoc schema.
 
-import { spawnSync } from 'node:child_process';
+import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { check } from '../check.js';
-import { parseArgs, parseDoc, readWords, utf8Text } from '../shared.js';
-import { shown } from '../words.js';
+import { UsageError, parseArgs } from '../shared.js';
 
 export const order = 1;
 export const synopsis = '[file...] [--staged]';
 export const summary = 'check docs against the PortableDoc schema';
 export const usage = `Usage: portable-doc validate [file...] [--json | --github] [--summary]
        portable-doc validate --staged [-- pathspec...] [--json | --github] [--summary]
+       portable-doc validate --since <ref> [-- pathspec...] [--json | --github] [--summary]
 
 A folder is checked whole: every .json file under it, dot folders and node_modules skipped.
 Prints one line per error: "file: code at /path: message".
@@ -19,34 +19,25 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
   --github   print each error as a GitHub Actions annotation: ::error file=<file>,title=<code>::<path>: <message>
   --staged   check the staged version of each added, copied, modified or renamed .json file,
              read from the git index; the files given are git pathspecs. Nothing staged: no output, exit 0.
+  --since <ref>  check the working-tree version of each .json file added, copied, modified or renamed
+             since the merge base of <ref> and HEAD, uncommitted edits included; the files given are
+             git pathspecs. Nothing changed: no output, exit 0. Cannot go with --staged.
   --summary  end with "N docs: M valid, K invalid, J unreadable" and one line per error code, most frequent first
-Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, or --staged outside a git checkout.`;
+Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary' };
-
-const git = (args) => spawnSync('git', args, { maxBuffer: 1 << 30 });
-
-/** The staged .json files under `pathspecs`, each read from the index: { name, doc } or { name, failure }; null outside a git checkout. */
-function stagedDocs(pathspecs) {
-  if (git(['rev-parse', '--is-inside-work-tree']).stdout?.toString().trim() !== 'true') return null;
-  const listed = git(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z', '--', ...pathspecs]);
-  if (listed.status !== 0) return null;
-  const paths = listed.stdout.toString('utf8').split('\0').filter((p) => p.endsWith('.json'));
-  return paths.map((p) => {
-    const name = shown(p);
-    // Paths from diff are relative to the top of the checkout, as ":path" is.
-    const blob = git(['show', `:${p}`]);
-    if (blob.status !== 0) return { name, failure: { kind: 'read', message: 'cannot be read from the git index' } };
-    try {
-      return parseDoc(name, utf8Text(blob.stdout).replace(/^\uFEFF/, ''));
-    } catch (error) {
-      return { name, failure: { kind: 'read', message: readWords(error) } };
-    }
-  });
-}
+const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary', '--since': 'since=' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.since !== undefined) {
+    if (opts.staged) throw new UsageError('--since and --staged cannot be used together');
+    const changed = changedDocs(opts.since, files);
+    if (changed.error) {
+      io.stderr(`portable-doc validate: ${changed.error}\n`);
+      return 2;
+    }
+    return check('validate', [], opts, io, changed.docs);
+  }
   if (!opts.staged) return check('validate', files, opts, io);
   const loaded = stagedDocs(files);
   if (!loaded) {
@@ -128,5 +119,17 @@ checkout it exits 2. As a pre-commit hook:
 
 \`\`\`console
 $ npx portable-doc validate --staged -- 'docs/*.json'
+docs/notes.json: ok
+\`\`\`
+
+\`--since <ref>\` does the same for a pull request: each added, copied,
+modified or renamed \`.json\` file between the merge base of \`<ref>\` and
+\`HEAD\`, uncommitted edits included, read from the working tree. Files given
+after \`--\` are git pathspecs. Nothing changed prints nothing and exits 0; an
+unknown ref, or a folder outside a git checkout, exits 2. It cannot be given
+with \`--staged\`. In a CI step:
+
+\`\`\`console
+$ npx portable-doc validate --github --since origin/main -- 'docs/*.json'
 docs/notes.json: ok
 \`\`\``;
