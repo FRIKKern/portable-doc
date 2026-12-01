@@ -8,6 +8,14 @@ CI. Plain JavaScript; it uses
 
 Not yet on npm. Inside this repo, after `npm ci`, run it as `npx portable-doc`.
 
+Quick start: write a starter doc, then watch it render as you edit it.
+
+```console
+$ npx portable-doc new hello.json
+hello.json
+$ npx portable-doc preview hello.json
+```
+
 A file can be a blocks array or `{ "blocks": [...] }`. For `validate`,
 `explain`, `render` and `import`, a file of `-`, or no file at all, reads
 stdin; `diff` takes `-` for one side, and `preview` needs a real file.
@@ -20,6 +28,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 
 | Command | What it does |
 |---|---|
+| [`new [file] [--title T]`](#new) | write a starter doc that validates, to a file or stdout |
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`format [file...] [--write] [--check] [--canonical]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
@@ -39,6 +48,22 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`upgrade [file...] [--write] [--check]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
+
+## New
+
+```console
+$ npx portable-doc new hello.json --title "Hello"
+hello.json
+$ npx portable-doc validate hello.json
+hello.json: ok
+```
+
+Writes a small starter doc to try the other commands on: `{ title, blocks }`
+with a heading, a paragraph, a list and a callout, which passes `validate`.
+`--title` sets the title and the first heading (default `My first doc`).
+With no file, or `-`, the doc goes to stdout. A file already there is left
+as it was and the run exits 2, naming it, unless `--force`. Exit 2 also for a
+usage error or a file that cannot be written.
 
 ## Validate
 
