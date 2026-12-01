@@ -380,7 +380,7 @@ test('when the read fails, the import keeps the whole text as one code block and
 });
 
 test('inline <script> and <style> keep no text, in a paragraph or a heading', () => {
-  assert.deepEqual(fromMarkdown('<b>hi</b> <script>bad()</script>there <style>p{}</style>end'), [{ type: 'paragraph', content: [t('hi there end')] }]);
+  assert.deepEqual(fromMarkdown('<b>hi</b> <script>bad()</script>there <style>p{}</style>end'), [{ type: 'paragraph', content: [{ type: 'strong', children: [t('hi')] }, t(' there end')] }]);
   // The space before the script stays, as in a paragraph; written back, the heading is "# Title".
   assert.deepEqual(fromMarkdown('# Title <script>bad()</script>'), [{ type: 'heading', level: 1, content: [t('Title ')] }]);
   assert.deepEqual(fromMarkdown('a <script/> b'), [{ type: 'paragraph', content: [t('a  b')] }]);

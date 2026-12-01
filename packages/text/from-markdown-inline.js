@@ -6,6 +6,7 @@
 
 import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { HTML_MARKS, hrefOf, markTag, pairs } from './inline-html.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
@@ -424,9 +425,29 @@ function inlineNode(node, level, past) {
       return link(attr(node, 'src'), label ? [text(label)] : []);
     }
     // An inline tag is dropped, but a <br> is a hard break; the text around it is a token of its own.
+    // A tag with a Markdown form that is closed in its run is read by inline (htmlMark).
     case 'html_inline': return isBr(node) ? [text('\n')] : [];
     default: return node.children.length ? inner() : [text(str(node.tok.content))];
   }
+}
+
+// An inline tag with a Markdown form (inline-html.js) over the nodes up to its close, as inlineNode
+// writes that form: an <a> through safeUrl (its href's entities decoded), so one with no safe href
+// keeps its words alone. Past MAX_VALUE_DEPTH a mark keeps its words, as the tag alone gave them.
+function htmlMark(tag, nodes, level, past) {
+  const type = HTML_MARKS[tag.name];
+  if (type === 'code') {
+    const value = flattenText(nodes);
+    return value ? [{ type: 'code', value }] : [];
+  }
+  if (level + 3 > MAX_VALUE_DEPTH) {
+    if (past) past.past = true;
+    return inline(nodes, level, past);
+  }
+  const children = inline(nodes, level + 2, past);
+  if (type !== 'link') return children.length ? [{ type, children }] : [];
+  const href = hrefOf(tag.attrs);
+  return href === null ? children : link(href.replace(ENTITY, (ref) => parser.utils.unescapeAll(ref)), children);
 }
 
 /**
@@ -440,20 +461,32 @@ export function inline(nodes, level, past = undefined) {
   let gap = false; // a block tag (isGap) since the last node
   // The text a node starts or ends with; a node with no text of its own counts as a word.
   const edge = (node, end) => (typeof node.value === 'string' ? node.value : 'x').at(end ? -1 : 0) ?? '';
-  for (const n of asList(nodes)) {
+  const put = (nodes) => {
+    for (const node of nodes) {
+      if (node.type === 'text' && node.value === '') continue;
+      if (gap && out.length && apart(edge(out.at(-1), true), edge(node, false))) out.push(text(' '));
+      gap = false;
+      out.push(node);
+    }
+  };
+  const list = asList(nodes);
+  const tags = list.map((n) => (n.type === 'html_inline' ? markTag(str(n.tok.content)) : null));
+  const closes = pairs(tags); // an inline tag with a Markdown form, and where it closes in this run
+  for (let i = 0; i < list.length; i++) {
+    const n = list[i];
     if (n.type === 'html_inline') {
+      if (!skipping && closes.has(i)) {
+        put(htmlMark(tags[i], list.slice(i + 1, closes.get(i)), level, past));
+        i = closes.get(i);
+        continue;
+      }
       if (!skipping && isBr(n)) out.push(text('\n'));
       else if (!skipping && isGap(n)) gap = true;
       skipping = rawTag(n, skipping);
       continue;
     }
     if (skipping) continue;
-    for (const node of n.type === 'inline' ? inline(n.children, level, past) : inlineNode(n, level, past)) {
-      if (node.type === 'text' && node.value === '') continue;
-      if (gap && out.length && apart(edge(out.at(-1), true), edge(node, false))) out.push(text(' '));
-      gap = false;
-      out.push(node);
-    }
+    put(n.type === 'inline' ? inline(n.children, level, past) : inlineNode(n, level, past));
   }
   return merge(out);
 }
