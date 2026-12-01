@@ -22,8 +22,8 @@ export const FENCE_TYPES = Object.freeze([...FENCE_TYPE_SET].sort());
 // level, stays small. `width` is plain text's line length in terminal cells for prose
 // (0: no wrapping); `narrow(n)` is the context for blocks indented n cells.
 function makeCtx(md, options, depth, state, width = 0) {
-  // Reference links: each address its number, the first time it is linked (state.refs).
-  const ref = md && state.refs ? (url) => state.refs.get(url) ?? state.refs.set(url, state.refs.size + 1).get(url) : null;
+  // Markdown's reference links and plain text's notes: each address its number, the first time it is linked (state.refs).
+  const ref = state.refs ? (url) => state.refs.get(url) ?? state.refs.set(url, state.refs.size + 1).get(url) : null;
   const ctx = {
     md,
     options,
@@ -48,7 +48,8 @@ function makeCtx(md, options, depth, state, width = 0) {
       if (md) return `[${label || escInline(url)}]${ref ? `[${ref(url)}]` : `(${mdUrl(url)})`}`;
       if (label === '' || label === url) return url;
       // As inline links: a mailto or tel address equal to the label is not repeated.
-      return url.startsWith('#') || label === url.replace(/^(mailto|tel):/i, '') ? label : `${label} (${url})`;
+      if (url.startsWith('#') || label === url.replace(/^(mailto|tel):/i, '')) return label;
+      return ref ? `${label} [${ref(url)}]` : `${label} (${url})`;
     },
   };
   return ctx;
@@ -121,11 +122,13 @@ function headingOffsetOf(options) {
   return n;
 }
 
-/** Markdown's `links` option: absent or 'inline' (false), or 'reference' (true). */
-function referenceLinksOf(options) {
+/** The `links` option: true for Markdown's 'reference' or plain text's 'notes'. Absent, 'inline'
+ * or the other writer's value is false; anything else is a TypeError. */
+function numberedLinksOf(options, md) {
   const v = isMap(options) ? options.links : undefined;
-  if (v === undefined || v === 'inline') return false;
-  if (v !== 'reference') throw new TypeError("toMarkdown: links must be 'inline' or 'reference'");
+  const [own, other] = md ? ['reference', 'notes'] : ['notes', 'reference'];
+  if (v === undefined || v === 'inline' || v === other) return false;
+  if (v !== own) throw new TypeError(`${md ? 'toMarkdown' : 'toPlainText'}: links must be 'inline', 'reference' or 'notes'`);
   return true;
 }
 
@@ -134,8 +137,9 @@ function render(doc, md, options, width = 0, references = false) {
   const state = { open: [], expanded: 0, refs: references ? new Map() : null };
   const out = renderBlocks(blocks, makeCtx(md, isMap(options) ? options : {}, 0, state, width));
   if (out === '') return '';
-  // Reference links: each address's definition, in number order, under the text.
-  const defs = state.refs?.size ? `\n\n${[...state.refs].map(([url, n]) => `[${n}]: ${mdUrl(url)}`).join('\n')}` : '';
+  // Reference links (Markdown) or notes (plain text): each address, in number order, under the text.
+  const def = md ? ([url, n]) => `[${n}]: ${mdUrl(url)}` : ([url, n]) => `[${n}] ${url}`;
+  const defs = state.refs?.size ? `\n\n${[...state.refs].map(def).join('\n')}` : '';
   return `${out}${defs}\n`;
 }
 
@@ -150,12 +154,12 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
  * With `{ headingOffset: n }` (0 to 5, else a TypeError) each heading is n levels deeper, capped at
  * ######, so the doc nests under a page's own title; round-trip mode refuses an offset.
  * With `{ links: 'reference' }` each link is written [text][n], and `[n]: address` under the text,
- * one number per address; images stay inline; round-trip mode refuses it. Any other value but
- * 'inline' (the default) is a TypeError.
+ * one number per address; images stay inline; round-trip mode refuses it. 'inline' (the default)
+ * and plain text's 'notes' write inline links; any other value is a TypeError.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
-  const references = referenceLinksOf(options);
+  const references = numberedLinksOf(options, true);
   if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options, 0, references);
   // Deeper headings would not read back as the same levels.
   if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');
@@ -168,5 +172,11 @@ export const toMarkdown = (doc, options) => {
 };
 
 /** The document as readable plain text: no markup, links as "text (url)". With `{ width }`,
- * paragraphs, list items, quotes and callouts wrap at that many terminal cells. */
-export const toPlainText = (doc, options) => render(doc, false, options, widthOf(options));
+ * paragraphs, list items, quotes and callouts wrap at that many terminal cells. With
+ * `{ links: 'notes' }` a link reads "text [n]" and "[n] url" closes the text, one number per
+ * address, as plain-text email does. 'inline' and Markdown's 'reference' keep "text (url)";
+ * any other value is a TypeError. */
+export const toPlainText = (doc, options) => {
+  const width = widthOf(options);
+  return render(doc, false, options, width, numberedLinksOf(options, false));
+};
