@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fromMarkdown, readMarkdown } from './index.js';
@@ -35,4 +36,14 @@ test('markers in a heading, a list and a link are numbered too, and readMarkdown
 
 test('with no definitions the text keeps its markers', () => {
   assert.deepEqual(fromMarkdown('Just text[^a].'), [{ type: 'paragraph', content: [{ type: 'text', value: 'Just text[^a].' }] }]);
+});
+
+test("the README's From Markdown footnote paragraph says a defined marker becomes [n] and others stay as typed", () => {
+  const readme = fs.readFileSync(new URL('README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  const para = readme.slice(readme.indexOf('Footnote definitions, a line'), readme.indexOf('`readMarkdown(markdown, limits?)`'));
+  assert.match(para, /a paragraph `Text\[1\]\.`/);
+  assert.match(para, /marker whose name has a definition becomes `\[n\]`/);
+  assert.match(para, /a marker with no definition, or in inline code or a code block, stays as typed/);
+  assert.doesNotMatch(para, /markers stay in the text as typed/);
+  assert.deepEqual(fromMarkdown('Text[^a].\n\n[^a]: The source.')[0], { type: 'paragraph', content: [{ type: 'text', value: 'Text[1].' }] });
 });
