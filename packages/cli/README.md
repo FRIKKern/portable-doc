@@ -820,6 +820,10 @@ Or name it in one doc with a `"$schema": "./portable-doc.schema.json"` key.
 CMS field or a form builder that edits just that block; an alias such as `h2`
 gives the type it stands for, and an unknown type exits 2 naming the closest.
 
+`--ts -o portable-doc.d.ts` writes TypeScript instead: `PortableDoc`, `Inline`
+and `Block`, one interface per block type keyed by type, so a misspelt field or
+an unknown type is a type error; with `--type` it prints that interface alone.
+
 ## Links
 
 ```console
