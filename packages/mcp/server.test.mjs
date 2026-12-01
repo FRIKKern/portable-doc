@@ -119,9 +119,9 @@ describe('over stdio with the SDK client', () => {
     assert.equal(client.getServerVersion().version, version);
   });
 
-  test('lists fourteen tools, each with an input schema', async () => {
+  test('lists fifteen tools, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
-    assert.deepEqual(tools.map((t) => t.name), ['validate', 'lint', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find', 'section', 'links', 'stats', 'concat']);
+    assert.deepEqual(tools.map((t) => t.name), ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find', 'section', 'links', 'stats', 'concat']);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
   });
 
@@ -207,12 +207,12 @@ describe('over stdio with the SDK client', () => {
     await protocolError(call(client, 'apply_ops', { doc: {}, ops: [] }), /, got no blocks$/);
     await protocolError(call(client, 'apply_ops', { doc: { blocks: null }, ops: [] }), /, got blocks null$/);
     for (const doc of ['x', 5, null, true]) {
-      for (const name of ['apply_ops', 'render']) await protocolError(call(client, name, { ...ARGS[name], doc }), /doc must be an object with a blocks array/);
+      for (const name of ['apply_ops', 'ids', 'render']) await protocolError(call(client, name, { ...ARGS[name], doc }), /doc must be an object with a blocks array/);
       const checked = (await call(client, 'validate', { doc })).structuredContent;
       assert.deepEqual(checked.errors.map(({ code, path }) => ({ code, path })), [{ code: 'not_a_doc', path: '' }]);
     }
     for (const doc of [{}, { title: 'T' }, { blocks: 'x' }, { blocks: null }]) {
-      for (const name of ['apply_ops', 'render']) await protocolError(call(client, name, { ...ARGS[name], doc }), /doc must be an object with a blocks array/);
+      for (const name of ['apply_ops', 'ids', 'render']) await protocolError(call(client, name, { ...ARGS[name], doc }), /doc must be an object with a blocks array/);
       assert.equal((await call(client, 'validate', { doc })).isError, undefined);
     }
     await protocolError(call(client, 'apply_ops', { doc: SAMPLE, ops: 'x' }), /ops must be an array/);
@@ -250,7 +250,7 @@ describe('over stdio with the SDK client', () => {
 
   test(`a doc past ${MAX_NODES} JSON values is InvalidParams, quickly`, async () => {
     const blocks = Array.from({ length: 70_000 }, (_, i) => ({ id: `p${i}`, type: 'divider' }));
-    for (const name of ['validate', 'apply_ops', 'render']) {
+    for (const name of ['validate', 'apply_ops', 'ids', 'render']) {
       await client.underBudget(5000, name, () => protocolError(call(client, name, { ...ARGS[name], doc: { blocks } }), new RegExp(`more than ${MAX_NODES} JSON values`)));
     }
   });
@@ -294,7 +294,7 @@ describe('over stdio with the SDK client', () => {
   });
 
   test('the server still answers after every bad call', async () => {
-    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, 14);
+    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, 15);
   });
 });
 
@@ -541,7 +541,7 @@ describe('the bin run in a terminal', () => {
     const { status, stdout } = run('--help');
     assert.equal(status, 0);
     assert.match(stdout, /^Usage: portable-doc-mcp/m);
-    for (const word of ['validate', 'lint', 'explain', 'apply_ops', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find', 'section', 'links', 'stats', 'concat', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
+    for (const word of ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'import_markdown', 'upgrade', 'find', 'section', 'links', 'stats', 'concat', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
   });
 
   test('--version prints the package version and exits 0', () => {
