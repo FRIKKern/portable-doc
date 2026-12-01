@@ -224,18 +224,34 @@ function pushWords(text, words, limit) {
   end();
 }
 
-/** The first `words` words (1 to 500, else a TypeError) of a doc's readable text as one line, ending
- * in "…" when it cut. It skips code, tables, the toc, images and dividers, keeps a link's words but not
- * its address and a list's items but not their markers, and walks the blocks in order, stopping once it
- * has enough. A doc with no words gives ''. `embeds` works as it does for toPlainText. */
+/** The first `words` words (1 to 500) of a doc's readable text as one line, ending in "…" when it cut.
+ * With `chars` (20 to 1000) it cuts at a whole word so the line, "…" included, is at most that many
+ * graphemes, so an emoji is never split; a first word too long for that is cut at a grapheme. Given
+ * both, the shorter cut wins; neither, or one out of range, is a TypeError. It skips code, tables, the
+ * toc, images and dividers, keeps a link's words but not its address and a list's items but not their
+ * markers, and walks the blocks in order, stopping once it has enough. A doc with no words gives ''.
+ * `embeds` works as it does for toPlainText. */
 export function toExcerpt(doc, options) {
-  const limit = isMap(options) ? options.words : undefined;
-  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new TypeError('toExcerpt: words must be a whole number from 1 to 500');
+  const { words: most, chars } = isMap(options) ? options : {};
+  const bad = (v, lo, hi) => v !== undefined && !(Number.isInteger(v) && v >= lo && v <= hi);
+  if (bad(most, 1, 500)) throw new TypeError('toExcerpt: words must be a whole number from 1 to 500');
+  if (bad(chars, 20, 1000)) throw new TypeError('toExcerpt: chars must be a whole number from 20 to 1000');
+  if (most === undefined && chars === undefined) throw new TypeError('toExcerpt: give words, chars or both');
+  // Each word is at least one grapheme, so `chars` words always reach past a `chars` cut.
+  const limit = Math.min(most ?? chars, chars ?? most);
   const ctx = makeCtx(false, options, 0, { open: [], expanded: 0, refs: null, excerpt: true });
   const words = [];
   for (const b of blocksOf(doc)) {
     if (words.length > limit) break;
     pushWords(renderBlock(b, ctx), words, limit);
   }
-  return words.slice(0, limit).join(' ') + (words.length > limit ? '…' : '');
+  let n = Math.min(words.length, limit);
+  if (chars !== undefined) {
+    // ends[k]: graphemes in the first k words joined by spaces.
+    const ends = [0];
+    for (const w of words.slice(0, n)) ends.push(ends.at(-1) + (ends.length > 1 ? 1 : 0) + [...graphemes.segment(w)].length);
+    while (n > 0 && ends[n] + (words.length > n ? 1 : 0) > chars) n--;
+    if (n === 0 && words.length) return [...graphemes.segment(words[0])].slice(0, chars - 1).map((g) => g.segment).join('') + '…';
+  }
+  return words.slice(0, n).join(' ') + (words.length > n ? '…' : '');
 }
