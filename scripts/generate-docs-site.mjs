@@ -261,7 +261,13 @@ function textPart(heading, write, input) {
   return `<h2>${heading}</h2>${shown}`;
 }
 
-function blockPage(type, definition, spellings, golden, reports, stamp) {
+// Previous and Next links to the neighbouring types in the index's order; the first and last pages have one.
+function neighbourLinks(previous, next) {
+  const link = (rel, label, type) => (type ? `<a rel="${rel}" href="${escapeHtml(type)}.html">${label}: <code>${escapeHtml(type)}</code></a>` : '');
+  return `<nav class="neighbours" aria-label="Block types">${[link('prev', 'Previous', previous), link('next', 'Next', next)].filter(Boolean).join(' · ')}</nav>`;
+}
+
+function blockPage(type, definition, spellings, golden, reports, stamp, { previous = null, next = null } = {}) {
   const required = new Set(definition.required ?? []);
   const fields = Object.entries(definition.properties ?? {}).filter(([name]) => name !== 'type').sort(([a], [b]) => a.localeCompare(b));
   if (fields.length === 0) throw new Error(`${type}: the schema names no fields`);
@@ -276,7 +282,8 @@ function blockPage(type, definition, spellings, golden, reports, stamp) {
     return `<tr><td>${escapeHtml(report.renderer)}${report.reference ? ' (reference)' : ''}</td><td>${escapeHtml(report.compare)}</td><td>${escapeHtml(status)}</td></tr>`;
   }).join('');
   const tryIt = golden ? `<p><a class="try-it" href="../${escapeHtml(tryItTarget(type))}">Try it in the playground</a></p>` : '';
-  const body = `<h1>${escapeHtml(type)}</h1>${tryIt}<p class="stamp">Tier <code>${escapeHtml(definition['x-tier'] ?? 'none')}</code> · pack stamp <code>${stamp}</code></p>${goldenPart}<h2>Fields</h2><table class="fields"><thead><tr><th>Field</th><th>Takes</th><th>Required</th></tr></thead><tbody>${fieldRows}</tbody></table>${spellingList}<h2>Renderers</h2><p>Each renderer's result on this golden, from <code>conformance/</code>.</p><table class="fields"><thead><tr><th>Renderer</th><th>Compared by</th><th>Result</th></tr></thead><tbody>${resultRows}</tbody></table>`;
+  const neighbours = neighbourLinks(previous, next);
+  const body = `<h1>${escapeHtml(type)}</h1>${neighbours}${tryIt}<p class="stamp">Tier <code>${escapeHtml(definition['x-tier'] ?? 'none')}</code> · pack stamp <code>${stamp}</code></p>${goldenPart}<h2>Fields</h2><table class="fields"><thead><tr><th>Field</th><th>Takes</th><th>Required</th></tr></thead><tbody>${fieldRows}</tbody></table>${spellingList}<h2>Renderers</h2><p>Each renderer's result on this golden, from <code>conformance/</code>.</p><table class="fields"><thead><tr><th>Renderer</th><th>Compared by</th><th>Result</th></tr></thead><tbody>${resultRows}</tbody></table>${neighbours}`;
   return page(type, stamp, body, { base: '../', htmlAttrs: ' data-theme="light"', head: '<link rel="stylesheet" href="../css/paper-surface.css"><link rel="stylesheet" href="../css/code-tokens.css">' });
 }
 
@@ -346,6 +353,10 @@ function writeBlockPages(staging, stamp) {
   const types = Object.keys(blocks).sort();
   if (types.length === 0) throw new Error('spec/blocks.schema.json: no block types');
   const reports = reportsInOrder();
+  // The index lists the types by tier, then name; the pages' Previous and Next walk that same order.
+  const tierOf = (type) => blocks[type]['x-tier'] ?? 'none';
+  const tiers = [...new Set(types.map(tierOf))].sort();
+  const indexOrder = tiers.flatMap((tier) => types.filter((type) => tierOf(type) === tier));
   fs.mkdirSync(path.join(staging, 'blocks'));
   fs.mkdirSync(path.join(staging, 'css'));
   const css = ['paper-surface.css', 'code-tokens.css'].map((name) => {
@@ -357,10 +368,9 @@ function writeBlockPages(staging, stamp) {
     const goldenFile = path.join(root, 'goldens', 'blocks', `${type}.golden.json`);
     const golden = fs.existsSync(goldenFile) ? JSON.parse(fs.readFileSync(goldenFile, 'utf8')) : null;
     const spellings = spellingsOf(aliases, type);
-    fs.writeFileSync(path.join(staging, 'blocks', `${type}.html`), blockPage(type, blocks[type], spellings, golden, reports, stamp));
+    fs.writeFileSync(path.join(staging, 'blocks', `${type}.html`), blockPage(type, blocks[type], spellings, golden, reports, stamp, { previous: indexOrder[indexOrder.indexOf(type) - 1] ?? null, next: indexOrder[indexOrder.indexOf(type) + 1] ?? null }));
     return { type, tier: blocks[type]['x-tier'] ?? null, golden: golden ? sha256(goldenFile) : null, playground: golden ? tryItTarget(type) : null, unresolvedLocalReferences: golden ? localReferences(golden.expectedHtml) : [] };
   });
-  const tiers = [...new Set(pages.map((entry) => entry.tier ?? 'none'))].sort();
   const cards = tiers.map((tier) => {
     const inTier = pages.filter((entry) => (entry.tier ?? 'none') === tier);
     return `<h3>${escapeHtml(tier)} (${inTier.length})</h3><ul class="names">${inTier.map((entry) => `<li data-names="${escapeHtml([entry.type, ...spellingsOf(aliases, entry.type).map(([name]) => name)].join(' '))}"><a href="blocks/${entry.type}.html">${escapeHtml(entry.type)}</a></li>`).join('')}</ul>`;
