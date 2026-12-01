@@ -18,7 +18,8 @@ function levelOf(b) {
 /**
  * The top-level heading whose id is `key`, else whose anchor (its slug, -2, -3 for a repeat, counted over
  * the top-level headings; `textOf` gives a heading's text) is `key`, and each block after it up to the next
- * heading of the same or a higher level; [] when no top-level heading has it.
+ * heading of the same or a higher level, with the index it starts at; { from: 0, blocks: [] } when no
+ * top-level heading has it.
  */
 export function sectionOf(blocks, key, textOf) {
   let from = blocks.findIndex((b) => isHeading(b) && b.id === key);
@@ -26,8 +27,8 @@ export function sectionOf(blocks, key, textOf) {
     const seen = new Set();
     from = blocks.findIndex((b) => isHeading(b) && anchor(seen, b.id, textOf(b)) === key);
   }
-  if (from === -1) return [];
+  if (from === -1) return { from: 0, blocks: [] };
   const level = levelOf(blocks[from]);
   const to = blocks.findIndex((b, i) => i > from && isHeading(b) && levelOf(b) <= level);
-  return blocks.slice(from, to === -1 ? blocks.length : to);
+  return { from, blocks: blocks.slice(from, to === -1 ? blocks.length : to) };
 }

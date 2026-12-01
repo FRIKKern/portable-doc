@@ -44,3 +44,14 @@ test('round-trip refuses a section, and a section that is not a string is a Type
     assert.throws(() => toPlainText(doc, { section: bad }), TypeError, String(bad));
   }
 });
+
+test('with headingIds a section keeps the anchor the whole doc gives its heading, a repeat its -2', () => {
+  const twice = [
+    { type: 'h2', text: 'Setup' },
+    { type: 'paragraph', text: 'One.' },
+    { type: 'h2', text: 'Setup' },
+    { type: 'paragraph', text: 'Two.' },
+  ];
+  assert.equal(toMarkdown(twice, { section: 'setup-2', headingIds: true }), '## Setup {#setup-2}\n\nTwo.\n');
+  assert.equal(toMarkdown(twice, { section: 'setup', headingIds: true }), '## Setup {#setup}\n\nOne.\n');
+});

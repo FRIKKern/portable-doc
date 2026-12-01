@@ -100,7 +100,8 @@ its target instead.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it) and the blocks under it, up
   to the next heading of the same or a higher level, as the React renderer's
-  `section` option cuts it, in both writers; no such heading writes `''`. A
+  `section` option cuts it, in both writers; no such heading writes `''`. With
+  `headingIds` its headings keep the anchors the whole doc gives them. A
   string, else a TypeError, and round-trip mode refuses it.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
