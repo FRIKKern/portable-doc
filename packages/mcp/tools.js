@@ -118,7 +118,7 @@ export const TOOLS = [
     name: 'import_markdown',
     annotations: LOCAL,
     description:
-      "Turn GFM Markdown into a PortableDoc, as portable-doc import does, with @portable-doc/text readMarkdown. Gives { doc: { blocks }, notices }: a doc that validate accepts, and one notice { code, path, line, lines?, fix? } for each thing the import kept or changed, such as a portabledoc fence kept as code. Draft in Markdown, then validate, apply_ops and render the doc.",
+      "Turn GFM Markdown into a PortableDoc, as portable-doc import does, with @portable-doc/text readMarkdown. Gives { doc: { title?, meta?, blocks }, notices }: a doc that validate accepts, its title and meta from plain front matter, and one notice { code, path, line, lines?, fix? } for each thing the import kept or changed, such as a portabledoc fence kept as code. Draft in Markdown, then validate, apply_ops and render the doc.",
     inputSchema: {
       type: 'object',
       properties: { markdown: { type: 'string', description: 'The Markdown text' } },
@@ -240,8 +240,12 @@ export function handlers(config) {
     },
     import_markdown(args) {
       if (typeof args.markdown !== 'string') throw bad('markdown must be a string');
-      const { blocks, notices } = readMarkdown(args.markdown);
-      return result({ doc: { blocks }, notices }, false, 'import_markdown');
+      const { blocks, notices, front } = readMarkdown(args.markdown);
+      // Front matter as portable-doc import takes it: title and meta on the doc, else a notice.
+      if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
+      const { title, ...meta } = front?.keys ?? {};
+      const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
+      return result({ doc, notices }, false, 'import_markdown');
     },
   };
 }
