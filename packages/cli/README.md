@@ -312,6 +312,7 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 ```console
 $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
+$ npx portable-doc import notes/ -o docs/
 ```
 
 Reads GFM Markdown and writes a doc, `{ "blocks": [...] }`, as pretty JSON
@@ -336,6 +337,15 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 (with `output` too when the `-o` file cannot be written; `file` is always the input).
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
+
+Given a folder, import converts each `.md` and `.markdown` file under it,
+sorted, skipping dot folders and `node_modules` as `validate` does, into a
+`.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`
+becomes `docs/a/b.json`), front matter included. `-o` is then required; its
+folder is made when missing and cannot be inside the input. Each file gets one
+line, `file -> doc`, and its notices on stderr start with its own name.
+`--json` prints `{ ok, files: [...] }`, one entry per note as above. A folder
+with no Markdown file is a usage error, exit 2.
 
 ## Outline
 

@@ -2,7 +2,9 @@
 // `portable-doc import`: turn a Markdown file into a doc.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { readMarkdown } from '@portable-doc/text';
+import { filesUnder, isFolder } from '../check.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -10,6 +12,7 @@ export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json]
+       portable-doc import <folder> -o <folder> [--json]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
@@ -21,7 +24,10 @@ Each notice (text cut by the work budget or a line limit, the cut runs past the 
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
 stderr as file:line: code at path: fix. They do not change the exit.
-Exit: 0 imported, 2 usage error, unreadable file or a file that cannot be written.`;
+A folder imports each .md and .markdown file under it (sorted; dot folders and node_modules skipped)
+to a .json doc at the same relative path under the -o folder, which is created if missing and may
+not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
+Exit: 0 imported, 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
 // Front matter: a first line ---, key: value lines, then a line ---. `lines` counts all of them, so
 // notices can point at the note's own lines. `keys` is set only when each value is a plain string;
@@ -50,11 +56,68 @@ function frontMatter(text) {
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json' };
 
+/** A note's text as { doc, notices }: front matter to title and meta, the rest through readMarkdown. */
+function convert(text) {
+  const front = frontMatter(text);
+  const parsed = readMarkdown(front.keys ? front.body : text);
+  const notices = front.keys ? parsed.notices.map((n) => ({ ...n, line: n.line + front.lines })) : parsed.notices;
+  if (front.lines && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
+  const { title, ...meta } = front.keys ?? {};
+  return { doc: { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks: parsed.blocks }, notices };
+}
+
+const noticeLine = (name, n) => `${name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
+
+/** Write `doc` to `file`, making its folder when `mkdir`; a failure as { kind: 'write', message }. */
+function write(file, doc, mkdir) {
+  try {
+    if (mkdir) fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, jsonText(doc));
+  } catch (error) {
+    return { kind: 'write', message: `cannot write: ${writeWords(error)}` };
+  }
+}
+
+/** Every Markdown note under `folder` to a doc at the same relative path under `outFolder`. */
+async function runFolder(folder, outFolder, opts, io) {
+  if (outFolder === undefined) throw new UsageError('importing a folder needs -o naming a folder');
+  const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
+  if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
+  if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
+  const notes = filesUnder(folder, ['.md', '.markdown'], 'Markdown (.md or .markdown)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown)$/, '.json'));
+  const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
+  if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
+  const files = [];
+  for (const note of notes) {
+    const input = await read(note, io);
+    const output = shown(target(note));
+    let entry;
+    if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
+    else {
+      const { doc, notices } = convert(input.text);
+      const error = write(target(note), doc, true);
+      entry = error ? { ok: false, file: input.name, output, error } : { ok: true, file: input.name, output, notices };
+    }
+    files.push(entry);
+    if (opts.json) continue;
+    if (!entry.ok) io.stderr(`${entry.output ?? entry.file}: ${entry.error.message}\n`);
+    else {
+      io.stdout(`${entry.file} -> ${output}\n`);
+      if (entry.notices.length) io.stderr(entry.notices.map((n) => noticeLine(entry.file, n)).join(''));
+    }
+  }
+  const ok = files.every((f) => f.ok);
+  if (opts.json) io.stdout(jsonText({ ok, files }));
+  return ok ? 0 : 2;
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  if (files.length > 1) throw new UsageError('import takes one file');
+  if (files.length > 1) throw new UsageError('import takes one file or folder');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe Markdown to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
+  if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
   const input = await read(files[0] ?? '-', io);
   const fail = (said, error, extra = {}) => {
@@ -63,24 +126,14 @@ export async function run(args, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const front = frontMatter(input.text);
-  const parsed = readMarkdown(front.keys ? front.body : input.text);
-  const blocks = parsed.blocks;
-  const notices = front.keys ? parsed.notices.map((n) => ({ ...n, line: n.line + front.lines })) : parsed.notices;
-  if (front.lines && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
-  const { title, ...meta } = front.keys ?? {};
-  const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
-  const noticeLine = (n) => `${input.name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
+  const { doc, notices } = convert(input.text);
   if (output !== undefined) {
-    try {
-      fs.writeFileSync(output, jsonText(doc));
-    } catch (error) {
-      return fail(shown(output), { kind: 'write', message: `cannot write: ${writeWords(error)}` }, { output: shown(output) });
-    }
+    const error = write(output, doc, false);
+    if (error) return fail(shown(output), error, { output: shown(output) });
   }
   if (opts.json) io.stdout(jsonText({ ok: true, file: input.name, ...(output === undefined ? { doc } : { output: shown(output) }), notices }));
   else {
-    if (notices.length) io.stderr(notices.map(noticeLine).join(''));
+    if (notices.length) io.stderr(notices.map((n) => noticeLine(input.name, n)).join(''));
     if (output === undefined) io.stdout(jsonText(doc));
   }
   return 0;
@@ -91,6 +144,7 @@ export const readme = `## Import
 \`\`\`console
 $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
+$ npx portable-doc import notes/ -o docs/
 \`\`\`
 
 Reads GFM Markdown and writes a doc, \`{ "blocks": [...] }\`, as pretty JSON
@@ -114,4 +168,13 @@ one code block when the import fell back (\`import_fell_back\`).
 with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or written
 (with \`output\` too when the \`-o\` file cannot be written; \`file\` is always the input).
 \`error\` is \`{ kind, message }\`: \`kind\` is \`"read"\` for an input that cannot be
-read or \`"write"\` for an output that cannot be written.`;
+read or \`"write"\` for an output that cannot be written.
+
+Given a folder, import converts each \`.md\` and \`.markdown\` file under it,
+sorted, skipping dot folders and \`node_modules\` as \`validate\` does, into a
+\`.json\` doc at the same relative path under the \`-o\` folder (\`notes/a/b.md\`
+becomes \`docs/a/b.json\`), front matter included. \`-o\` is then required; its
+folder is made when missing and cannot be inside the input. Each file gets one
+line, \`file -> doc\`, and its notices on stderr start with its own name.
+\`--json\` prints \`{ ok, files: [...] }\`, one entry per note as above. A folder
+with no Markdown file is a usage error, exit 2.`;
