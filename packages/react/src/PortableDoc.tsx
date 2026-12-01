@@ -34,6 +34,7 @@ import { renderBlocks } from './blocks/registry'
 import { capDepth } from './blocks/depth'
 import { type ChromeStrings, type RenderCtx, makeCtx } from './blocks/chrome'
 import { rootAttrs } from './root-attrs'
+import { sectionOf } from './section'
 
 export type { Block, Inline, InlineObjectRenderer, WikilinkRenderer } from './inline'
 export type { BlockAttributes, CoreBlockRenderer } from './blocks/chrome'
@@ -93,6 +94,9 @@ export interface PortableDocProps {
   /** `'new-tab'`: write `target="_blank" rel="noopener noreferrer"` on every
    * http(s) link, leaving `#anchors`, relative and mailto links alone. Off by default. */
   externalLinks?: 'new-tab'
+  /** Render only the top-level heading with this `id` and the blocks under it,
+   * up to the next heading of the same or a higher level. No such heading renders nothing. */
+  section?: string
 }
 
 /**
@@ -131,11 +135,12 @@ export function renderPortableDocument(
   const off = options.headingOffset
   if (Number.isInteger(off) && (off as number) > 0 && (off as number) <= 5) ctx.headingOffset = off
   const notice = ctx.t('Nested too deep to show')
-  const list = Array.isArray(value)
+  const all = Array.isArray(value)
     ? value
     : value && typeof value === 'object' && Array.isArray(value.blocks)
       ? value.blocks
       : []
+  const list = typeof options.section === 'string' ? sectionOf(all, options.section) : all
   const blocks = list.map((b) => capDepth(b, notice))
   return withExternalLinks(options.externalLinks, () =>
     withWikilinkRenderer(options.wikilink, () =>
