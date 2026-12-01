@@ -54,6 +54,9 @@ its target instead.
   empty code block is an empty fence), quotes and callouts are `>` blocks,
   math is its TeX in a ` ```math ` fence or a `` $`…`$ `` span, images are
   Markdown images with their alt text, dividers `---`.
+- **Number columns.** A table column of type `num` or `delta` (from `cols`
+  or `columns`) is right-aligned, as the renderer shows it: `---:` under its
+  head in Markdown, its cells padded on the left in plain text.
 - **Plain text** has no markup. Links read "text (url)", once; a link whose
   text is its URL, or that points inside the page (`#…`), shows the text only,
   and so does a `mailto:` or `tel:` link whose text is its address.

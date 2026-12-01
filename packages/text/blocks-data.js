@@ -363,7 +363,9 @@ function table(b, ctx) {
   const covered = coveredCells(spans, cells.map((r) => r.length));
   const body = cells.map((r, i) => r.map((c, j) => (covered.has(`${i},${j}`) ? '' : typed(c, types[j] ?? ''))));
   if (!head.length && !body.length) return '';
-  return tableOut(head.length ? head.map((c) => cell(c)) : null, body, ctx.md);
+  // num and delta columns are right-aligned, as the renderer's --num modifier does.
+  const right = types.flatMap((t, j) => (t === 'num' || t === 'delta' ? [j] : []));
+  return tableOut(head.length ? head.map((c) => cell(c)) : null, body, ctx.md, right);
 }
 
 function sheet(b, ctx) {
