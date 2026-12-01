@@ -19,7 +19,7 @@ const chains = {
 const count = (s, part) => s.split(part).length - 1;
 
 test('each text writer and React write a doc MAX_DEPTH deep whole, and one level more as that, then the too-deep notice once', () => {
-  assert.deepEqual(OURS.map((w) => w.name), ['readable Markdown', 'plain text', 'round-trip Markdown', 'HTML', 'HTML with field and embed blocks']);
+  assert.deepEqual(OURS.map((w) => w.name), ['readable Markdown', 'plain text', 'round-trip Markdown', 'HTML', 'HTML with field and embed blocks', 'HTML page']);
   for (const [shape, chain] of Object.entries(chains)) {
     const at = [chain(MAX_DEPTH)];
     const past = [chain(MAX_DEPTH + 1)];
