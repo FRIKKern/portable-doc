@@ -1,0 +1,13 @@
+{
+  "name": "portable-doc-node-server-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@portable-doc/react": "0.0.0",
+    "@portable-doc/text": "0.0.0",
+    "@portable-doc/validate": "0.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs"
+  }
+}

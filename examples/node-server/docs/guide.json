@@ -1,0 +1,17 @@
+{
+  "title": "Getting started",
+  "meta": { "description": "Install the tool and write a first doc." },
+  "blocks": [
+    { "type": "heading", "level": 1, "text": "Getting started" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Add the package to your project." }] },
+    { "type": "heading", "level": 2, "text": "Write a first doc" },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "value": "Then read " },
+        { "type": "text", "value": "the changelog", "marks": [{ "type": "link", "href": "/changelog" }] },
+        { "type": "text", "value": "." }
+      ]
+    }
+  ]
+}
