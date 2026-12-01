@@ -3,10 +3,10 @@
 
 import { csvField } from './csv.js';
 
-/** One cell: a text starting with =, +, - or @ gets a leading ' so a spreadsheet shows it, not runs it. */
+/** One cell: a text starting with =, +, -, @, a tab or a carriage return gets a leading ' so a spreadsheet shows it, not runs it. */
 export const cell = (value) => {
   const text = String(value);
-  return csvField(/^[=+\-@]/.test(text) ? `'${text}` : text);
+  return csvField(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
 };
 
 const row = (values) => `${values.map(cell).join(',')}\r\n`;
