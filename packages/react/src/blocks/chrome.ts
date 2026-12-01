@@ -54,6 +54,9 @@ export interface RenderCtx {
   headingIds?: Set<string> | undefined
   /** True with the `lazyImages` option: every `<img>` loads lazily. */
   lazyImages?: boolean | undefined
+  /** With the `headingOffset` option, how many levels deeper each heading tag
+   * is written (capped at h6); absent, headings keep their level. */
+  headingOffset?: number | undefined
 }
 
 /** The attributes every `<img>` writer appends: `loading="lazy"` and
