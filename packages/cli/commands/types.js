@@ -4,19 +4,21 @@
 
 import { blockSchema } from '@portable-doc/validate';
 import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
+import { example } from '../type-example.js';
 import { shown } from '../words.js';
 
 export const order = 8;
 export const synopsis = '[type]';
 export const summary = 'list the block types, or show one type\'s fields';
-export const usage = `Usage: portable-doc types [type] [--json]
+export const usage = `Usage: portable-doc types [type] [--json] [--example]
 
 With no type, every block type with its tier, then the aliases and what they stand for.
 With a type (or an alias such as h2), its fields: name, JSON type, required or optional, allowed values.
-  --json   print the same as JSON
-Exit: 0 listed, 2 usage error or unknown type (with the closest name).`;
+  --json     print the same as JSON
+  --example  print the smallest block of that type that passes validate, as JSON
+Exit: 0 listed, 1 no example can be built, 2 usage error or unknown type (with the closest name).`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--example': 'example' };
 
 const BLOCKS = blockSchema.definitions?.blocks ?? {};
 const ALIASES = blockSchema.definitions?.aliases ?? {};
@@ -104,6 +106,7 @@ export async function run(args, io) {
   const { files: names, opts } = parseArgs(flags, args);
   if (names.length > 1) throw new UsageError('types takes one type');
   if (!names.length) {
+    if (opts.example) throw new UsageError('--example takes a type');
     const list = listTypes();
     return io.stdout(opts.json ? jsonText(list) : listText(list)), 0;
   }
@@ -112,6 +115,11 @@ export async function run(args, io) {
     const near = closest(names[0], [...Object.keys(BLOCKS), ...Object.keys(ALIASES)]);
     io.stderr(`portable-doc types: unknown block type "${shown(names[0])}"\n${near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${near}?`}\n`);
     return 2;
+  }
+  if (opts.example) {
+    const ex = example(names[0]);
+    if (ex.error) return io.stderr(`portable-doc types: ${ex.error}\n`), 1;
+    return io.stdout(jsonText(ex.block)), 0;
   }
   io.stdout(opts.json ? jsonText(detail) : detailText(detail));
   return 0;
@@ -135,4 +143,9 @@ each stands for. With a type, or an alias such as \`h2\` (an alias of heading
 with level 2), its fields: name, JSON type, required or optional, and the
 allowed values where the schema names them. The facts come from the synced
 schema, as the MCP \`blocks\` tool shows them to agents. \`--json\` prints the
-same for scripts. An unknown type exits 2 and names the closest one.`;
+same for scripts. An unknown type exits 2 and names the closest one.
+
+\`--example\` prints the smallest block of the type as JSON, its required fields
+filled with plain values, to paste into a doc: \`types h2 --example\` prints
+\`{ "type": "heading", "level": 2 }\`. Every example passes validate; a type with
+no such block says so and exits 1.`;
