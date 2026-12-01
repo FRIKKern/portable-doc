@@ -1,0 +1,17 @@
+{
+  "title": "Reference",
+  "meta": { "date": "2026-12-01" },
+  "blocks": [
+    { "type": "heading", "level": 2, "text": "Options" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "Each option has a default." }] },
+    { "type": "heading", "level": 2, "text": "See also" },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "value": "Back to " },
+        { "type": "text", "value": "writing a first doc", "marks": [{ "type": "link", "href": "../a/#first-doc" }] },
+        { "type": "text", "value": "." }
+      ]
+    }
+  ]
+}
