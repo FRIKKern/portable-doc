@@ -6,7 +6,7 @@ import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
 import { anchorsOf } from '../doc-anchors.js';
 import { links } from '../link-list.js';
-import { UsageError, jsonText, load, parseArgs, parseDoc } from '../shared.js';
+import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 8.5;
@@ -21,7 +21,8 @@ A folder stands for every .json file under it; each doc's links are listed under
   --json   print the links as a JSON list of { href, text, path }; more than one doc as a list of { file, links }
   --check  look up each relative address (./guide.json, ../img/a.png, other.html#part) from the doc's folder,
            and each #name against the doc's heading anchors and block ids (a .json file's #name against
-           that file's), and print '<file>: missing <address> at <block path>' for each that is not there;
+           that file's), and print '<file>: missing <address> at <block path>' for each that is not there,
+           ending in '; did you mean <address>?' when an anchor, id or file is within 2 edits;
            URLs, /paths, mailto:, tel: and data: are skipped and counted on one summary line.
            Relative addresses are not for stdin.
   --by-address  each distinct address once, most used first: its count, the address and the files using it;
@@ -78,9 +79,22 @@ function found(file, href, cache) {
   return names === null || names.has(name);
 }
 
+// The address a missing link most likely meant: the nearest #name in the doc or the named .json file,
+// or the nearest file in the target's folder; undefined when nothing is within 2 edits.
+const hashed = (part, n) => (n === undefined ? undefined : `${part}#${n}`);
+function suggested(file, href, names, cache) {
+  if (href.startsWith('#')) return hashed('', closest(fragment(href), names));
+  const at = path.resolve(path.dirname(file), target(href));
+  const part = href.replace(/[?#][\s\S]*$/, '');
+  if (fs.existsSync(at)) return hashed(part, closest(fragment(href), fileAnchors(at, cache) ?? []));
+  const near = closest(path.basename(at), isFolder(path.dirname(at)) ? fs.readdirSync(path.dirname(at)) : []);
+  return near === undefined ? undefined : part.slice(0, part.lastIndexOf('/') + 1) + near + href.slice(part.length);
+}
+
 /**
  * One doc's relative addresses looked up from the folder of `file`, and its #name links against its own anchors
- * and block ids: { missing: [{ href, path }], checked, skipped }, missing in document order.
+ * and block ids: { missing: [{ href, path, near }], checked, skipped }, missing in document order;
+ * near is the closest real address (#anchor or file) within 2 edits, else undefined.
  * A doc read from stdin ('-') with a relative address is a usage error: it has no folder.
  */
 export function missingLinks(file, doc, cache = new Map()) {
@@ -90,7 +104,7 @@ export function missingLinks(file, doc, cache = new Map()) {
   if (near.length && file === '-') throw new UsageError('--check cannot look up relative links in a doc read from stdin: give its file');
   const names = own.length ? anchorsOf(doc) : new Set();
   const ok = (l) => (l.href.startsWith('#') ? fragment(l.href) === '' || names.has(fragment(l.href)) : found(file, l.href, cache));
-  const missing = all.filter((l) => (l.href.startsWith('#') || isRelative(l.href)) && !ok(l)).map((l) => ({ href: l.href, path: l.path }));
+  const missing = all.filter((l) => (l.href.startsWith('#') || isRelative(l.href)) && !ok(l)).map((l) => ({ href: l.href, path: l.path, near: suggested(file, l.href, names, cache) }));
   return { missing, checked: own.length + near.length, skipped: all.length - own.length - near.length };
 }
 
@@ -109,7 +123,7 @@ async function check(inputs, io) {
     checked += result.checked;
     skipped += result.skipped;
     missing += result.missing.length;
-    for (const l of result.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}\n`);
+    for (const l of result.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}${l.near === undefined ? '' : `; did you mean ${shown(l.near)}?`}\n`);
   }
   const s = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   io.stdout(`${s(checked, 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, /paths, mailto:, tel:, data:)\n`);
@@ -211,7 +225,7 @@ places: [{ file, path }] }\`; \`--by-address\` with \`--check\` is a usage error
 \`\`\`console
 $ npx portable-doc links --check docs
 docs/guide.json: missing ./img/map.png at /blocks/4
-docs/guide.json: missing #setup at /blocks/6
+docs/guide.json: missing #instal at /blocks/6; did you mean #install?
 4 relative or #name links checked, 2 missing; 2 other links skipped (URLs, /paths, mailto:, tel:, data:)
 \`\`\`
 
@@ -221,6 +235,8 @@ links silently. A \`#name\` link must be a heading anchor of the same doc (as
 \`render --heading-ids\` writes it) or a block id in it, and \`./guide.json#install\`
 must name one in \`guide.json\`, so a renamed heading does not break its links
 either. Each one that is not there prints \`<file>: missing <address> at <block
-path>\` and the run exits 1. URLs, \`/\` paths, \`mailto:\`, \`tel:\` and \`data:\`
-are skipped and counted on the summary line. A doc on stdin has no folder, so
-relative links there are a usage error.`;
+path>\` and the run exits 1; when a heading anchor, block id or file in the
+target's folder is within two edits of it, the line ends in \`; did you mean
+<address>?\`, as most dead links are a typo or a renamed heading. URLs, \`/\`
+paths, \`mailto:\`, \`tel:\` and \`data:\` are skipped and counted on the summary
+line. A doc on stdin has no folder, so relative links there are a usage error.`;
