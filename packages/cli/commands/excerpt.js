@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc excerpt`: a doc's first words on one line, for meta descriptions, feeds and search snippets.
 
-import { toExcerpt } from '@portable-doc/text';
+import { toExcerpt, toPlainText } from '@portable-doc/text';
+import { anchors } from '../anchors.js';
+import { isHeading } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
-import { UsageError, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, closest, isRenderable, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 7.66;
@@ -17,9 +19,10 @@ A folder stands for every .json file under it; more than one doc prints one "fil
   --words N         at most N words, 1 to 500 (40 when neither --words nor --chars is given)
   --chars N         at most N characters, … included, 20 to 1000, cut after a whole word and
                     never inside an emoji; given both, the shorter cut wins
-  --section <name>  only the blocks under the top-level heading with that id or anchor
+  --section <name>  only the blocks under the top-level heading with that id or anchor (#anchor too)
   --json            print a JSON list of { file, excerpt }
-Exit: 0 printed (a doc with no words prints an empty excerpt), 2 usage error, unreadable file or bad JSON.`;
+Exit: 0 printed (a doc with no words prints an empty excerpt), 2 usage error, unreadable file,
+bad JSON, not a doc, or a --section the doc has not.`;
 
 const flags = { '--words': 'words=', '--chars': 'chars=', '--section': 'section=', '--json': 'json' };
 
@@ -39,6 +42,18 @@ function options(opts) {
   return out;
 }
 
+/** The section key as the doc names it (a leading # dropped), or { missing } naming the closest and every section. */
+function sectionKey(doc, name) {
+  const heads = (Array.isArray(doc) ? doc : doc.blocks).filter((b) => b !== null && typeof b === 'object' && !Array.isArray(b) && typeof b.type === 'string' && isHeading(b));
+  const ids = heads.map((b) => (typeof b.id === 'string' && b.id !== '' ? b.id : null)).filter(Boolean);
+  const all = [...new Set([...ids, ...anchors(heads.map((b) => ({ id: b.id, text: toPlainText([b]).trim() })))])];
+  const key = all.includes(name) ? name : name.replace(/^#/, '');
+  if (all.includes(key)) return { key };
+  const near = closest(key, all);
+  const list = all.length ? `; sections: ${all.map((n) => `"${shown(n)}"`).join(', ')}` : '; the doc has no top-level headings';
+  return { missing: `no section "${shown(name)}"${near === undefined ? '' : `, did you mean "${shown(near)}"?`}${list}` };
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const want = options(opts);
@@ -55,7 +70,13 @@ export async function run(args, io) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       continue;
     }
-    rows.push({ file: input.name, excerpt: toExcerpt(input.doc, want) });
+    const cut = isRenderable(input.doc) ? (want.section === undefined ? {} : sectionKey(input.doc, want.section)) : { missing: 'not a doc: a blocks array or { "blocks": [...] }' };
+    if (cut.missing) {
+      failed = true;
+      io.stderr(`${input.name}: ${cut.missing}\n`);
+      continue;
+    }
+    rows.push({ file: input.name, excerpt: toExcerpt(input.doc, cut.key === undefined ? want : { ...want, section: cut.key }) });
   }
   if (opts.json) io.stdout(jsonText(rows));
   else if (one) io.stdout(rows.map((r) => `${shown(r.excerpt)}\n`).join(''));
@@ -78,8 +99,10 @@ are left out, a link keeps its words and a list its items' words.
 \`--words N\` (1 to 500) and \`--chars N\` (20 to 1000) set the length; the
 characters count \`…\` and are graphemes, so the cut falls after a whole word
 and never inside an emoji. Given both, the shorter cut wins; \`--chars\` alone
-drops the 40-word default. \`--section install\` excerpts only the blocks
-under the top-level heading with that id or anchor. Give a folder, or more
+drops the 40-word default. \`--section install\` (or \`#install\`) excerpts
+only the blocks under the top-level heading with that id or anchor; a name
+the doc has not exits 2, naming the closest section and every one. Give a folder, or more
 than one file, and each doc gets a \`file: excerpt\` line; \`--json\` prints a
 list of \`{ file, excerpt }\`. A doc with no words prints an empty excerpt and
-exits 0; a length out of range exits 2, as does an unreadable file or bad JSON.`;
+exits 0; a length out of range exits 2, as does an unreadable file, bad JSON
+or a file that is not a doc.`;
