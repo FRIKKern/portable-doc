@@ -97,6 +97,11 @@ its target instead.
   keeps its caption), in both writers; a field-image block writes its label
   alone under `'alt'` and nothing under `'none'`. `'inline'` is the default; any other
   value is a TypeError, and round-trip mode refuses all but `'inline'`.
+  `{ section: 'install' }` writes only the top-level heading with id `install`
+  (else with that anchor, as `headingIds` writes it) and the blocks under it, up
+  to the next heading of the same or a higher level, as the React renderer's
+  `section` option cuts it, in both writers; no such heading writes `''`. A
+  string, else a TypeError, and round-trip mode refuses it.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,

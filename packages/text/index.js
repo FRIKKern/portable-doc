@@ -9,6 +9,7 @@ import { dataHandlers } from './blocks-data.js';
 import { appHandlers } from './blocks-apps.js';
 import { frontMatterOf, roundTrip } from './round-trip.js';
 import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
+import { sectionOf } from './section.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -172,7 +173,9 @@ function imagesOf(options, name) {
 }
 
 function render(doc, md, options, width = 0, references = false) {
-  const blocks = blocksOf(doc);
+  const key = isMap(options) ? options.section : undefined;
+  if (key !== undefined && typeof key !== 'string') throw new TypeError(`${md ? 'toMarkdown' : 'toPlainText'}: section must be a string`);
+  const blocks = key === undefined ? blocksOf(doc) : sectionOf(blocksOf(doc), key, (b) => toPlainText([b]).trim());
   // Each heading anchor written so far (toMarkdown's headingIds), so a repeat takes -2, -3.
   const anchors = md && headingIdsOf(options) ? new Set() : null;
   const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors };
@@ -208,6 +211,8 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
  * With `{ frontMatter: true }` readable Markdown opens with the same --- block round-trip mode
  * writes (title, then each string meta key), for a static site's page; a value round-trip would
  * list in `lost` is left out. Round-trip mode always writes it and ignores the option.
+ * With `{ section: 'install' }` only the top-level heading with that id (else that anchor) and the
+ * blocks under it, up to the next heading of its level or higher, are written; '' when none has it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -230,6 +235,8 @@ export const toMarkdown = (doc, options) => {
   if (ids) throw new TypeError('toMarkdown: round-trip mode cannot take headingIds');
   // An image written as its alt, or not at all, would not read back as the image.
   if (images !== 'inline') throw new TypeError(`toMarkdown: round-trip mode cannot take images: '${images}'`);
+  // Part of the doc would not read back as the doc.
+  if (options.section !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take a section');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
@@ -241,7 +248,7 @@ export const toMarkdown = (doc, options) => {
  * `{ links: 'notes' }` each link is written "text [n]", and "[n] address" under the text, one
  * number per address, as plain-text email does; 'inline' is the default, Markdown's 'reference'
  * is ignored, and any other value is a TypeError. `{ images: 'alt' }` writes each image as its alt
- * alone, 'none' leaves it out, as toMarkdown's do. */
+ * alone, 'none' leaves it out, as toMarkdown's do. `{ section }` writes one heading's section, as toMarkdown's does. */
 export const toPlainText = (doc, options) => (imagesOf(options, 'toPlainText'), render(doc, false, options, widthOf(options, 'toPlainText'), linkNotesOf(options)));
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
