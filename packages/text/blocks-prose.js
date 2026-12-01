@@ -2,6 +2,8 @@
 // Prose blocks: headings, paragraphs, lists, quotes, callouts, code, media,
 // buttons. Each handler takes (block, ctx) and returns a string ('' = nothing).
 
+import { anchor } from './heading-anchors.js';
+import { inlineText } from './inline.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
 import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
 
@@ -26,13 +28,16 @@ export function body(b) {
 
 function heading(b, ctx) {
   const t = ctx.inline(body(b), { oneLine: true });
+  // toMarkdown's headingIds: every heading takes an anchor, an empty one too, as the React renderer counts them.
+  const seen = ctx.md ? ctx.state.anchors : null;
+  const id = seen ? ` {#${anchor(seen, b.id, inlineText(body(b)))}}` : '';
   if (t === '' || !ctx.md) return t;
   // A safe integer or an all-digit string from 1 to 6, else 2: '0x3', true, [3], ' 3 ' are 2.
   const n = typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level;
   const level = Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
   // toMarkdown's headingOffset (checked there: 0 to 5) nests the doc deeper, capped at 6.
   const offset = ctx.options.headingOffset ?? 0;
-  return `${'#'.repeat(Math.min(level + offset, 6))} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}`;
+  return `${'#'.repeat(Math.min(level + offset, 6))} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}${id}`;
 }
 
 const headingAt = (level) => (b, ctx) => heading({ ...b, level }, ctx);

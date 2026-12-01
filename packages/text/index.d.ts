@@ -17,6 +17,12 @@ export interface TextOptions {
    */
   headingOffset?: number;
   /**
+   * toMarkdown only: end each heading line with {#anchor}, the id the React renderer's
+   * headingIds gives it (its own id, else a slug of its text; -2, -3 for repeats), for Hugo,
+   * Pandoc and kramdown. A boolean (else a TypeError); round-trip mode refuses true.
+   */
+  headingIds?: boolean;
+  /**
    * toMarkdown: 'reference' writes each link as [text][n] and `[n]: address` under the
    * text, one number per address in the order first linked; images stay inline. 'inline' (the
    * default) writes [text](address); 'notes' is ignored. Round-trip mode refuses 'reference'.

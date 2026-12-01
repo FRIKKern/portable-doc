@@ -149,9 +149,18 @@ function linkNotesOf(options) {
   return true;
 }
 
+/** Markdown's `headingIds` option: absent or a boolean, else a TypeError. */
+function headingIdsOf(options) {
+  const v = isMap(options) ? options.headingIds : undefined;
+  if (v !== undefined && typeof v !== 'boolean') throw new TypeError('toMarkdown: headingIds must be true or false');
+  return v === true;
+}
+
 function render(doc, md, options, width = 0, references = false) {
   const blocks = blocksOf(doc);
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null };
+  // Each heading anchor written so far (toMarkdown's headingIds), so a repeat takes -2, -3.
+  const anchors = md && headingIdsOf(options) ? new Set() : null;
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors };
   const out = renderBlocks(blocks, makeCtx(md, isMap(options) ? options : {}, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -177,11 +186,14 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
  * many cells, as toPlainText's do, so a file kept in git changes by lines; a break never falls in a
  * link's text or a code span, nor before a word that would open a block. Headings, tables and
  * code are never wrapped; round-trip mode refuses a width.
+ * With `{ headingIds: true }` each heading line ends in {#anchor}, the id the React renderer's
+ * headingIds gives it, for Hugo, Pandoc and kramdown; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
   const references = referenceLinksOf(options);
   const width = widthOf(options, 'toMarkdown');
+  const ids = headingIdsOf(options);
   if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options, width, references);
   // Deeper headings would not read back as the same levels.
   if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');
@@ -189,6 +201,8 @@ export const toMarkdown = (doc, options) => {
   if (references) throw new TypeError("toMarkdown: round-trip mode cannot take links: 'reference'");
   // Round-trip Markdown keeps each paragraph's own lines.
   if (width) throw new TypeError('toMarkdown: round-trip mode cannot take a width');
+  // Import would read {#anchor} as part of the heading's text.
+  if (ids) throw new TypeError('toMarkdown: round-trip mode cannot take headingIds');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
