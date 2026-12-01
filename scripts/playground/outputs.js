@@ -13,6 +13,9 @@ import { MAX_DOC_BYTES, overCap } from './share.js';
  */
 export const outputsOf = (doc) => ({ markdown: toMarkdown(doc, { frontMatter: true }), text: toPlainText(doc), roundTrip: toMarkdown(doc, { mode: 'round-trip' }) });
 
+/** The readable Markdown of outputsOf with each heading ending in {#anchor}, as toMarkdown's headingIds writes it, for site generators. */
+export const markdownWithAnchors = (doc) => toMarkdown(doc, { frontMatter: true, headingIds: true });
+
 /**
  * Markdown as a new doc for the editor (plain front matter as its title and meta, as
  * portable-doc import takes it), how many blocks it has, and readMarkdown's notices
