@@ -35,6 +35,13 @@ export interface TextOptions {
    */
   frontMatter?: boolean;
   /**
+   * Write only the top-level heading whose id is this (else whose anchor, as headingIds writes it)
+   * and the blocks under it, up to the next heading of the same or a higher level, as the React
+   * renderer's section option cuts it; '' when no top-level heading has it. A string (else a
+   * TypeError); round-trip mode refuses it.
+   */
+  section?: string;
+  /**
    * toMarkdown: 'reference' writes each link as [text][n] and `[n]: address` under the
    * text, one number per address in the order first linked; images stay inline. 'inline' (the
    * default) writes [text](address); 'notes' is ignored. Round-trip mode refuses 'reference'.
