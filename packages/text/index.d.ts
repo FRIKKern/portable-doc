@@ -126,7 +126,8 @@ export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;
 
 /**
  * The document as plain text: no markup, links as "text (url)", lists with
- * "- " and "1. ", tables as space-aligned columns. Same ending rule as
+ * "- " and "1. ", tables as space-aligned columns, an equation's TeX as symbols (E = mc²,
+ * (a+b)/2, α ≤ π; tex-text.js), an unknown macro as written. Same ending rule as
  * toMarkdown. Throws a TypeError only for a `width` that is not a whole number
  * from 20 to 1000, or a bad `links`; otherwise never throws.
  */
