@@ -187,6 +187,11 @@ $ cat notes.json | npx portable-doc render --format text
   The doc's title and meta, when strings, open the Markdown as front matter
   (`---` lines), so `import` gives them back; one that cannot be written so is
   left out and listed on stderr under its path (`/title`, `/meta/<key>`).
+- `--section install` renders only the top-level heading whose `id`, or slug
+  of its text (as `--heading-ids` makes it), is `install`, and the blocks
+  after it up to the next heading of its level or higher, in any format and
+  with `-o` or `--round-trip`. A name no heading has exits 2 and names the
+  closest section and every section there is.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
