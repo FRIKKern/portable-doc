@@ -103,7 +103,8 @@ its target instead.
   `toMarkdown(doc, { callouts: 'github' })` writes each callout as a GitHub
   alert, `> [!WARNING]` alone on its first line (info, neutral and peace are
   `[!NOTE]`, success `[!TIP]`, danger and loss `[!CAUTION]`), its title in bold,
-  then its text and body, so GitHub draws a colored box. `'label'` (the
+  then its text and body, so GitHub draws a colored box, and `fromMarkdown`
+  reads it back with its tone, title, text and body. `'label'` (the
   default) writes `> **Warning:** text`; any other value is a TypeError, and
   round-trip mode refuses `'github'`.
   `{ section: 'install' }` writes only the top-level heading with id `install`
@@ -253,7 +254,13 @@ only `![alt](src)`, or an HTML block of one `<img>` (in `<p>`, `<div>` or
 `width` and `height`; an image among words, a linked image or a row of badges
 stays inline. A callout's first
 paragraph is its `content`, and every block after it in the quote is read
-into its `slots.body`. A `<details>` HTML block with its `<summary>`, up to
+into its `slots.body`. A marker names its tone, or an alias of one: `note`
+and `important` are info, `tip` success, `warn` warning, `caution` and `error`
+danger, any other word info. When the marker stands alone on its line and the
+rest of its paragraph is one bold run, as a GitHub alert's title, that run's
+words are its `title` and the next paragraph its `content`. Obsidian's fold
+sign is kept: `[!note]-` gives `collapsible: true, collapsed: true`, and
+`[!note]+` gives `collapsible: true`. A `<details>` HTML block with its `<summary>`, up to
 the `</details>` block that closes it (paired by depth), is an `expandable`:
 the summary's words its `summary`, `<details open>` gives `open: true`, and
 the Markdown between read as its `blocks`; one on one line keeps its inner
