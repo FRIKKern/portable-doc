@@ -475,33 +475,37 @@ test(`the shipped page carries the real cap, ${MAX_DOC_BYTES} bytes: pasted JSON
   page.window.close(); // before the doc settles: rendering 2 MB is not what this checks
 });
 
-test('Copy HTML on broken JSON copies the last good render and says so', async () => {
+test('Copy on the HTML tab on broken JSON copies the last good render and says so', async () => {
   const page = await mountPage({ examples: [TINY] });
   const copied = [];
   Object.defineProperty(page.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => void copied.push(text) } });
   const stale = () => page.window.document.querySelector('.pg-stale');
-  page.click('Copy HTML');
+  page.click('HTML');
+  await page.until(() => page.window.document.querySelector('#pg-tab-html')?.getAttribute('aria-selected') === 'true', () => 'the HTML tab open');
+  page.click('Copy');
   await page.until(() => copied.length === 1, () => 'a first copy');
   const good = copied[0];
   assert.ok(good.length > 0, 'the example rendered some HTML');
   await page.until(() => page.status() === `Copied ${good.length} characters of HTML.`, () => `a fresh copy, not "${page.status()}"`);
   typeIn(page, '{"blocks": [');
   await page.until(stale, () => 'the "last good render" note');
-  page.click('Copy HTML');
+  page.click('Copy');
   await page.until(() => copied.length === 2, () => 'a second copy');
   assert.equal(copied[1], good, 'the HTML of the last good render is what was copied');
   await page.until(() => page.status() === `Copied ${good.length} characters of HTML of the last good render.`, () => `the stale wording, not "${page.status()}"`);
 });
 
-test('Copy HTML on a page that never rendered says there is nothing to copy and copies nothing', async () => {
+test('Copy on the HTML tab of a page that never rendered says there is nothing to copy and copies nothing', async () => {
   const broken = '{"blocks": [';
   const page = await mountPage({ hash: linkTo(broken), examples: [TINY] });
   assert.equal(page.text(), broken, 'the link opens its broken JSON as typed');
   assert.equal(page.status(), 'Opened the doc from the link.');
   const copied = [];
   Object.defineProperty(page.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => void copied.push(text) } });
-  page.click('Copy HTML');
-  const said = 'Nothing to copy: there is no rendered HTML yet.';
+  page.click('HTML');
+  await page.until(() => page.window.document.querySelector('#pg-tab-html')?.getAttribute('aria-selected') === 'true', () => 'the HTML tab open');
+  page.click('Copy');
+  const said = 'Nothing to copy: the HTML tab is empty.';
   await page.until(() => page.status() === said, () => `"${said}", not "${page.status()}"`);
   assert.deepEqual(copied, [], 'the clipboard was not written');
 });

@@ -266,11 +266,6 @@ function App({ examples, initial }) {
     const kind = isExampleHash(hash) ? ' It is an example link: it opens the example as it ships.' : '';
     setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${kind}${long}${broken}`);
   };
-  const copyHtml = async () => {
-    if (!view.html) return setStatus('Nothing to copy: there is no rendered HTML yet.');
-    const from = view.stale ? ' of the last good render' : '';
-    setStatus((await copyText(view.html)) ? `Copied ${view.html.length} characters of HTML${from}.` : 'The browser refused to copy.');
-  };
   const onKeyDown = (event) => {
     const shortcut = shortcutOf(event, MAC);
     if (shortcut) {
@@ -372,7 +367,6 @@ function App({ examples, initial }) {
         <button type="button" onClick={format}>Format JSON</button>
         <button type="button" title="Lay the JSON out as portable-doc format --canonical does" onClick={typeFirst}>Type and id first</button>
         <button type="button" onClick={share}>Share link</button>
-        <button type="button" onClick={copyHtml}>Copy HTML</button>
         <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
         <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
         <input ref={fileInput} type="file" hidden accept=".json,.md,.markdown,application/json,text/markdown" aria-label="Open a .json or .md file" onChange={pickFile} />
