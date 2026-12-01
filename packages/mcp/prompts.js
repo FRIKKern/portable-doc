@@ -11,7 +11,18 @@ const STEPS = [
   'Call `render` with the doc (format markdown or html) to show the result, and show it to the user.',
 ];
 
-const steps = () => STEPS.map((step, i) => `${i + 1}. ${step}`).join('\n');
+// The repair path for a doc that fails validate: upgrade, check, read the errors, edit by id, check again.
+const FIX_STEPS = [
+  'Call `upgrade` with the doc. It moves fields stored under old names to their current names; keep the doc it gives.',
+  'Call `validate` on that doc. If it gives { ok: true }, skip to the last step.',
+  'Call `explain` with the errors and the doc. It says where each error is and why, in plain words.',
+  'To find the block an error is about, call `find` with the doc and words from that block; it gives the block\'s id.',
+  'Call `apply_ops` with ops that name blocks by id and diff: true; show the user the changes it gives. A refused op changes nothing; read its error and try again.',
+  'Call `validate` again until it gives { ok: true }.',
+  'Call `render` with the fixed doc (format markdown) and show it to the user.',
+];
+
+const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
   {
@@ -25,6 +36,12 @@ export const PROMPTS = [
     description: 'Turn Markdown into a checked PortableDoc: import_markdown, validate, explain, apply_ops, render.',
     arguments: [{ name: 'markdown', description: 'The Markdown to turn into a doc', required: true }],
     text: ({ markdown }) => `Turn this Markdown into a PortableDoc:\n\n${markdown}\n\nThe draft is the Markdown above. Use the portable-doc tools in this order:\n${steps()}`,
+  },
+  {
+    name: 'fix_doc',
+    description: 'Fix a PortableDoc that fails validate: upgrade, validate, explain, find, apply_ops with diff, render.',
+    arguments: [{ name: 'doc', description: "The doc's JSON text", required: true }],
+    text: ({ doc }) => `Fix this PortableDoc so validate gives { ok: true }:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(FIX_STEPS)}`,
   },
 ];
 
