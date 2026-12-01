@@ -1131,6 +1131,13 @@ changed, only counted on a last line. A folder stands for every `.json` file
 under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or
 inexact number a rewrite would change, or a file that cannot be written.
 
+`--json` prints the places as a list of `{ file, path, before, after }`
+for scripts and review bots, with the same text around the words as the
+lines show, and with `--write` the files it rewrote as `{ file, replaced }`.
+Phrases split across marks add `{ split: n }`, and a file it could not read,
+or left as it is, adds one last entry `{ errors: [{ file, message }] }`, as
+`relink --json` does. The exit codes are the same.
+
 ## Lint
 
 ```console

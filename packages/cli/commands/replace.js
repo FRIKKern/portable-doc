@@ -6,6 +6,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { eachBlock } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
+import { replaceOutput } from '../replace-json.js';
 import { UsageError, closest, jsonText, load, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { compileRegex } from './find.js';
@@ -14,7 +15,7 @@ import { listTypes } from './types.js';
 export const order = 8.65;
 export const synopsis = '<old> <new> [file...] [--write] [--ignore-case] [--type <type>]';
 export const summary = 'rewrite a word or phrase in the text of docs, leaving ids and addresses alone';
-export const usage = `Usage: portable-doc replace <old> <new> [file...] [--write] [--ignore-case] [--word | --regex] [--type <type>]
+export const usage = `Usage: portable-doc replace <old> <new> [file...] [--write] [--ignore-case] [--word | --regex] [--type <type>] [--json]
 
 Finds <old> in the words of docs: each inline text leaf's value and the text, title, caption,
 alt and label of blocks, nested ones too. Ids, types and addresses are never changed (relink
@@ -30,11 +31,14 @@ A folder stands for every .json file under it.
                   compile, or that can match empty text, is a usage error; write \\b for --word
   --type T        change words only in blocks of type T (an alias such as h2 means its type),
                   nested ones too; an unknown type is a usage error naming the closest
+  --json          print a JSON list of { file, path, before, after } for each place, with --write
+                  of { file, replaced } for each file rewritten, then { split: n } when some are
+                  split across marks, then { errors: [{ file, message }] } for each failure
 Exit: 0 nothing found (with --write: rewritten), 1 without --write: some text to replace,
 2 usage error, unreadable file, bad JSON, a doc whose repeated key or inexact number a rewrite
 would change, or a file that cannot be written.`;
 
-const flags = { '--write': 'write', '--ignore-case': 'ignoreCase', '--word': 'word', '--regex': 'regex', '--type': 'type=' };
+const flags = { '--write': 'write', '--ignore-case': 'ignoreCase', '--word': 'word', '--regex': 'regex', '--type': 'type=', '--json': 'json' };
 // A word character in any script, for --word: Café and naïve are words.
 const WORD = '[\\p{L}\\p{N}_]';
 
@@ -150,10 +154,11 @@ export async function run(args, io) {
   let code = 0;
   let found = 0;
   let split = 0;
+  const out = replaceOutput(io, opts.json);
   for (const file of inputs) {
     const input = await load(file, io);
     if (input.failure) {
-      io.stderr(`${input.name}: ${input.failure.message}\n`);
+      out.fail(input.name, input.failure.message);
       code = 2;
       continue;
     }
@@ -164,29 +169,27 @@ export async function run(args, io) {
     const count = seen.out.reduce((n, p) => n + (p.text.match(pattern) ?? []).length, 0);
     found += count;
     if (!opts.write) {
-      let lines = '';
-      for (const p of seen.out) for (const c of changes(p.text, pattern, to, opts.regex)) lines += `${input.name}: ${shown(p.path)}: ${shown(c.before)} -> ${shown(c.after)}\n`;
-      io.stdout(lines);
+      out.places(seen.out.flatMap((p) => changes(p.text, pattern, to, opts.regex).map((c) => ({ file: input.name, path: p.path, ...c }))));
       continue;
     }
     // A file whose keys or numbers JSON.parse would not keep as written is left as it is, as format leaves it.
     const lossy = lossyAt(readUtf8(file).replace(/^﻿/, ''));
     if (lossy) {
-      io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`);
+      const message = `left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`;
+      out.fail(input.name, message, shown(message));
       code = 2;
       continue;
     }
     for (const p of seen.out) p.set(opts.regex ? p.text.replace(pattern, to) : p.text.replace(pattern, () => to));
     try {
       fs.writeFileSync(file, jsonText(doc));
-      io.stdout(`${input.name}: replaced ${count}\n`);
+      out.replaced(input.name, count);
     } catch (error) {
-      io.stderr(`${input.name}: cannot write: ${writeWords(error)}\n`);
+      out.fail(input.name, `cannot write: ${writeWords(error)}`);
       code = 2;
     }
   }
-  if (!found && code === 0) io.stdout(`no text holds ${shown(from)}\n`);
-  if (split) io.stdout(`${split} more split across marks (such as bold and plain), not changed\n`);
+  out.end(found, split, from);
   return code || (found && !opts.write ? 1 : 0);
 }
 
@@ -223,4 +226,11 @@ names the closest one. A match is
 found within one text leaf: a phrase split across bold and plain text is not
 changed, only counted on a last line. A folder stands for every \`.json\` file
 under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or
-inexact number a rewrite would change, or a file that cannot be written.`;
+inexact number a rewrite would change, or a file that cannot be written.
+
+\`--json\` prints the places as a list of \`{ file, path, before, after }\`
+for scripts and review bots, with the same text around the words as the
+lines show, and with \`--write\` the files it rewrote as \`{ file, replaced }\`.
+Phrases split across marks add \`{ split: n }\`, and a file it could not read,
+or left as it is, adds one last entry \`{ errors: [{ file, message }] }\`, as
+\`relink --json\` does. The exit codes are the same.`;
