@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
+import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -13,7 +14,7 @@ export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids]
-       portable-doc import <folder> -o <folder> [--json] [--ids]
+       portable-doc import <folder> -o <folder> [--json] [--ids] [--check]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
@@ -22,6 +23,8 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --json                print { ok, file, doc, notices } (with -o, { ok, file, output, notices }), or { ok, file, error }
                         where error is { kind, message } and kind is "read" or "write"
   --ids                 give every block an id as ids does, listing each on stderr (with --json, an id_added notice)
+  --check               with a folder: write nothing; name each note whose doc is missing or differs from what
+                        import would write, with the first differing line (--json: each file's state)
 Each notice (text cut by the work budget or a line limit, the cut runs past the cap counted as one,
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
@@ -29,9 +32,10 @@ stderr as file:line: code at path: fix. They do not change the exit.
 A folder imports each .md and .markdown file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
-Exit: 0 imported, 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
+Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs,
+2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check' };
 
 /** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
 export function convert(text, ids = false) {
@@ -64,6 +68,7 @@ async function runFolder(folder, outFolder, opts, io) {
   const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown)$/, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
+  if (opts.check) return reportCheck(await checkFolder(notes, target, convert, opts.ids, io), opts.json, io);
   const files = [];
   for (const note of notes) {
     const input = await read(note, io);
@@ -94,6 +99,7 @@ export async function run(args, io) {
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe Markdown to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
+  if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
   const input = await read(files[0] ?? '-', io);
   const fail = (said, error, extra = {}) => {
@@ -159,4 +165,11 @@ with no Markdown file is a usage error, exit 2.
 [\`ids\`](#ids) does (a heading a slug of its text, \`setup\`, \`setup-2\`; any
 other block its type and a number, \`paragraph-1\`), and lists each on stderr
 as \`file: path: id setup\`; with \`--json\` each is an \`id_added\` notice,
-\`{ code, path, id }\`. It works with \`-o\` and a folder too.`;
+\`{ code, path, id }\`. It works with \`-o\` and a folder too.
+
+\`import notes/ -o docs/ --check\` writes nothing: it names each note whose doc is
+missing or is not what import would write now, \`notes/a.md: docs/a.json differs\`
+and the first differing line, and exits 1 when any does, 0 when all match, so
+CI can keep Markdown notes the source of the docs beside them. \`--json\` prints
+\`{ ok, files: [{ file, output, state }] }\`, \`state\` \`"same"\`, \`"missing"\` or
+\`"differs"\`; with \`--ids\` it compares the docs \`--ids\` would write.`;

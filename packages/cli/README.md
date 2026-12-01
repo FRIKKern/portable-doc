@@ -510,6 +510,13 @@ other block its type and a number, `paragraph-1`), and lists each on stderr
 as `file: path: id setup`; with `--json` each is an `id_added` notice,
 `{ code, path, id }`. It works with `-o` and a folder too.
 
+`import notes/ -o docs/ --check` writes nothing: it names each note whose doc is
+missing or is not what import would write now, `notes/a.md: docs/a.json differs`
+and the first differing line, and exits 1 when any does, 0 when all match, so
+CI can keep Markdown notes the source of the docs beside them. `--json` prints
+`{ ok, files: [{ file, output, state }] }`, `state` `"same"`, `"missing"` or
+`"differs"`; with `--ids` it compares the docs `--ids` would write.
+
 ## Outline
 
 ```console
