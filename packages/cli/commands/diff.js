@@ -8,6 +8,7 @@ import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { isFolder } from '../check.js';
 import { asDoc, diffDocs, withoutIds } from '../diff-core.js';
 import { countsLine, diffFolders, readme as foldersReadme } from '../diff-folders.js';
+import { atRev, readme as revReadme } from '../diff-rev.js';
 import { MAX_LINES, lineDiff, linesOf, unified } from '../diff-text.js';
 import { jsonFailureText, parseJson } from '../json.js';
 import { UsageError, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
@@ -17,6 +18,7 @@ export const order = 4;
 export const synopsis = '<a> <b>';
 export const summary = 'compare two docs block by block';
 export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown | --stat | --text] [--ignore-ids] [--color auto|always|never]
+       portable-doc diff <file.json> --rev <ref> [--json | --markdown | --stat | --text] [--ignore-ids]
        portable-doc diff <old-folder> <new-folder> [--json | --markdown] [--ignore-ids]
        portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>
 
@@ -30,12 +32,13 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
                     nothing when the text is the same; each side at most 20,000 lines
   --ignore-ids      match and compare blocks without their ids (nested blocks too), for a doc whose ids
                     were regenerated; not with --stat or --git
+  --rev <ref>       compare the one file with the same path at a git commit; not there: all added
   --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
                     and when a side cannot be read, is bad JSON, is nested deeper than 1,000 levels
                     or is not a doc, so git goes on to the next file
 Two folders: one line per .json doc added (+), removed (-) or changed (~, with its counts), by path.
-Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, bad JSON,
+Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, unknown ref, bad JSON,
 JSON nested deeper than 1,000 levels, or not a doc.`;
 
 const COLORS = ['auto', 'always', 'never'];
@@ -43,7 +46,7 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=' };
+const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=', '--rev': 'rev=' };
 
 function parse(args) {
   const { files, opts } = parseArgs(flags, args);
@@ -53,17 +56,20 @@ function parse(args) {
   if (opts.stat && (opts.json || opts.markdown || opts.git)) throw new UsageError(`--stat cannot go with ${opts.json ? '--json' : opts.markdown ? '--markdown' : '--git'}`);
   if (opts.ignoreIds && (opts.stat || opts.git)) throw new UsageError(`--ignore-ids cannot go with ${opts.stat ? '--stat' : '--git'}`);
   if (!COLORS.includes(opts.color)) throw new UsageError(`--color must be auto, always or never, not "${shown(opts.color)}"`);
-  if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== 2) throw new UsageError(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : 'give two files');
+  if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== (opts.rev ? 1 : 2)) throw new UsageError(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : opts.rev ? 'give one file with --rev' : 'give two files');
+  if (opts.rev && (opts.git || files[0] === '-')) throw new UsageError(opts.git ? '--rev cannot go with --git' : '--rev compares a file, not stdin');
   if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   return { files, opts };
 }
 
-/** { doc } or { error } for one side. git passes /dev/null for a side that does not exist: an empty doc. */
-async function load(file, io, git) {
+/** { doc } or { error } for one side. git passes /dev/null for a side that does not exist: an empty doc. With rev: file as at that git commit. */
+async function load(file, io, git, rev) {
   if (git && file === '/dev/null') return { doc: { blocks: [], rest: {} } };
-  let text;
+  const old = rev ? atRev(file, rev) : {};
+  if (old.error) return old;
+  let text = old.text;
   try {
-    text = file === '-' ? await io.readStdin() : readUtf8(file);
+    text ??= file === '-' ? await io.readStdin() : readUtf8(file);
   } catch (error) {
     return { error: readWords(error) };
   }
@@ -151,13 +157,13 @@ function textDiff(sides, names, paint, io) {
 /** Run `portable-doc diff <args>`. Resolves to the exit code. */
 export async function run(args, io) {
   const { files, opts } = parse(args);
-  const folders = opts.git ? 0 : files.filter((f) => f !== '-' && isFolder(f)).length;
+  const folders = opts.git || opts.rev ? 0 : files.filter((f) => f !== '-' && isFolder(f)).length;
   if (folders) return diffFolders(files, folders, opts, io, (f) => load(f, io));
-  const [oldFile, newFile] = opts.git ? [files[1], files[4]] : files;
+  const [oldFile, newFile] = opts.git ? [files[1], files[4]] : opts.rev ? [files[0], files[0]] : files;
   // git adds the new path and a rename message after the seven arguments for a renamed file.
-  const names = opts.git ? [`a/${shown(files[0])}`, `b/${shown(files[7] ?? files[0])}`] : files.map((f) => (f === '-' ? '<stdin>' : shown(f)));
+  const names = opts.git ? [`a/${shown(files[0])}`, `b/${shown(files[7] ?? files[0])}`] : opts.rev ? [`${shown(files[0])}@${shown(opts.rev)}`, shown(files[0])] : files.map((f) => (f === '-' ? '<stdin>' : shown(f)));
   const head = `${opts.git ? 'portable-doc diff ' : ''}${names[0]}${opts.git ? ' ' : ' → '}${names[1]}`;
-  const sides = [await load(oldFile, io, opts.git), await load(newFile, io, opts.git)];
+  const sides = [await load(oldFile, io, opts.git, opts.rev), await load(newFile, io, opts.git)];
   const errors = sides.map((s, k) => s.error && { file: names[k], message: s.error }).filter(Boolean);
   const failed = errors.map((e) => `${e.file}: ${e.message}`);
   // Under --json, a side that cannot be loaded is JSON on stdout too, as validate --json reports it.
@@ -309,4 +315,4 @@ printing why in the diff, since git stops at a driver that exits
 non-zero. \`git diff\` uses the driver; \`git log -p\` and \`git show\` need
 \`--ext-diff\`.
 
-${foldersReadme}`;
+${foldersReadme}\n\n${revReadme}`;

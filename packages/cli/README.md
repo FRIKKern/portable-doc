@@ -467,6 +467,23 @@ listings are never colored. A doc that cannot be read, is bad JSON or is not a
 doc is named on stderr with why, the other docs are still compared, and the
 exit is 2; else 0 when the folders hold the same docs and 1 when they differ.
 
+### Against a commit
+
+```console
+$ npx portable-doc diff guide.json --rev HEAD~1
+guide.json@HEAD~1 → guide.json: 0 added, 0 removed, 0 moved, 1 changed
+~ paragraph p1: text: The quick [-brown-]{+red+} fox jumps.
+```
+
+`--rev <ref>` takes one file and compares its version at a git commit
+(`HEAD`, `main`, `HEAD~1`, a tag or a hash) with the one on disk, block by
+block as above, naming the old side `<file>@<ref>`. It goes with `--json`,
+`--markdown`, `--stat`, `--text` and `--ignore-ids`, not with `--git`
+or stdin (exit 2). git runs without a shell. A file that commit does not hold
+counts as an empty doc, so every block shows as added. A ref that is not a
+commit, or a file outside a git repository, exits 2, with `--json` as an
+`errors` entry on stdout.
+
 ## Preview
 
 ```console
