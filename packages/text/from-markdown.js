@@ -13,6 +13,7 @@ import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
 import { details } from './details-import.js';
+import { loneMath, mathFence } from './math-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -417,6 +418,7 @@ function code(node, state) {
   const source = str(node.tok.content).replace(/\n+$/, '');
   const lang = langOf(node);
   if (lang === 'mermaid') return [{ type: 'diagram', source }];
+  if (lang === 'math') return mathFence(source) ?? [codeBlock(source, lang)];
   if (lang === 'portabledoc') return fence(source, node, state);
   return [codeBlock(source, lang)];
 }
@@ -443,7 +445,7 @@ function block(node, state) {
       const content = inline(node.children, state.level + 1, state.past);
       return blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }];
     }
-    case 'paragraph': return loneImage(node) ?? paragraph(inline(node.children, state.level + 1, state.past));
+    case 'paragraph': return loneImage(node) ?? loneMath(node) ?? paragraph(inline(node.children, state.level + 1, state.past));
     case 'bullet_list': case 'ordered_list': {
       const notes = [];
       const out = list(node, state.depth, notes, state.base, state.level, state.ids);

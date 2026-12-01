@@ -170,7 +170,8 @@ export function aliasTable(): { aliases: Readonly<Record<string, { to: string; r
 /**
  * GFM Markdown as PortableDoc blocks: headings, paragraphs with marks and
  * links, lists (task lists as checklists), code, tables, quotes, callouts
- * (`> [!tone]`), dividers, ```mermaid diagrams and ```portabledoc fences.
+ * (`> [!tone]`), dividers, ```mermaid diagrams, ```math fences and lone
+ * $`tex`$ paragraphs as equations, and ```portabledoc fences.
  * The result passes @portable-doc/validate. Never throws.
  */
 export function fromMarkdown(markdown: string): Block[];
