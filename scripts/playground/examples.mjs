@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CODES } from '@portable-doc/validate';
+import { TEMPLATES } from '../../packages/cli/templates.js';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const read = (...parts) => JSON.parse(fs.readFileSync(path.join(root, ...parts), 'utf8'));
@@ -26,7 +27,11 @@ export function oldNameFixtures(names = fs.readdirSync(path.join(root, 'fixtures
   return names.filter((file) => /^old-alone-.+\.json$/.test(file)).sort().map((file) => [file.slice('old-alone-'.length, -'.json'.length), file]);
 }
 
-// The playground's example menu: two starter docs, one doc per golden block type
+// The menu label of each `new --template` starter (packages/cli/templates.js).
+const templateLabels = { guide: 'Guide', changelog: 'Changelog', meeting: 'Meeting notes' };
+
+// The playground's example menu: two starter docs, then the docs `new --template`
+// writes, one doc per golden block type
 // holding that golden's input, one broken doc per reason code that has a fixture,
 // then one doc per field stored under its old name alone, to try Use current names
 // on. The first entry is what the page opens on.
@@ -34,6 +39,10 @@ export function playgroundExamples() {
   const starters = [
     { id: 'starter', group: 'Start here', label: 'A tour of the format', doc: read('scripts', 'playground', 'starter.json') },
     { id: 'three-mistakes', group: 'Start here', label: 'Three mistakes for the checker', doc: read('fixtures', 'broken', 'mixed-three-codes.json').doc },
+    ...Object.keys(TEMPLATES).map((name) => {
+      const label = templateLabels[name] ?? name;
+      return { id: `template-${name}`, group: 'Start here', label, doc: TEMPLATES[name].make(label) };
+    }),
   ];
   const goldens = fs.readdirSync(path.join(root, 'goldens', 'blocks')).filter((file) => file.endsWith('.golden.json')).sort().map((file) => {
     const golden = read('goldens', 'blocks', file);
