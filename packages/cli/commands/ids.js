@@ -5,17 +5,19 @@ import fs from 'node:fs';
 import { toPlainText } from '@portable-doc/text';
 import { slug } from '../anchors.js';
 import { isFolder, jsonFiles } from '../check.js';
+import { writeIds } from '../ids-write.js';
 import { lossyAt } from '../json.js';
 import { renameId } from '../rename-id.js';
-import { UsageError, isRenderable, load, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { eachBlock, isHeading } from './outline.js';
 
 export const order = 9.5;
-export const synopsis = '[file...] [-o out] [--check]';
+export const synopsis = '[file...] [-o out] [--check] [--write]';
 export const summary = 'give every block without an id a stable one, or list those blocks';
 export const usage = `Usage: portable-doc ids [file] [-o out]
        portable-doc ids [file...] --check
+       portable-doc ids <file...> --write [--dedupe]
        portable-doc ids [file] --rename <old> <new> [-o out]
        portable-doc ids [file] --dedupe [-o out]
 
@@ -24,6 +26,7 @@ of its text (setup, setup-2), any other block its type and a number (list-1, par
 id is unique in the doc; ids already set are kept as they are. stderr lists each id it added.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --check               name each block with no id, and change nothing
+  --write               give the ids (with --dedupe: rename repeats) in place, naming each file
   --rename <old> <new>  give the block with id <old> the id <new> instead, and point each address
                         in the doc equal to #<old> at #<new>; stderr names the block and how many
                         links moved. Refused (exit 2, nothing written) when no block has <old>, or
@@ -31,13 +34,15 @@ id is unique in the doc; ids already set are kept as they are. stderr lists each
   --dedupe              give each block whose id an earlier block has the first free -2, -3 suffix;
                         stderr names each rename. #links keep meaning the first block, as a browser
                         reads them. With --check: name each repeated id, change nothing, exit 1
-A folder stands for every .json file under it, as validate reads it (with --check).
+A folder stands for every .json file under it, as validate reads it (with --check or --write).
 Exit: 0 written (with --check: every block has an id, or with --dedupe no id repeats), 1 with
 --check: some block has none (with --dedupe: some id repeats),
 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or a doc
 whose repeated key or inexact number a rewrite would change (nothing is written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--check': 'check', '--rename': 'rename', '--dedupe': 'dedupe' };
+const flags = { '--output': 'output=', '-o': 'output=', '--check': 'check', '--write': 'write', '--rename': 'rename', '--dedupe': 'dedupe' };
+const addedLine = (name, { path, id }) => `${name}: ${shown(path)}: id ${shown(id)}\n`;
+const dedupedLine = (name, { path, from, to }) => `${name}: ${shown(path)}: id ${shown(from)} -> ${shown(to)}, ${shown(`#${from}`)} links still mean the first block\n`;
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -139,6 +144,10 @@ export async function run(args, io) {
   const taken = takeRename(args);
   const { files, opts } = parseArgs(flags, taken.args);
   if (opts.rename) throw new UsageError('--rename given twice');
+  if (opts.write) {
+    if (opts.check || opts.output !== undefined || taken.rename) throw new UsageError('--write rewrites each file in place, so it takes no --check, -o or --rename');
+    return writeIds(files, io, opts.dedupe ? { fix: dedupeIds, line: dedupedLine, done: 'renamed' } : { fix: fillIds, line: addedLine, done: 'added' });
+  }
   if (opts.check) {
     if (opts.output !== undefined) throw new UsageError('--check changes nothing, so it takes no -o');
     if (taken.rename) throw new UsageError('--check changes nothing, so it takes no --rename');
@@ -160,7 +169,7 @@ export async function run(args, io) {
   if (renamed?.refused) return io.stderr(`${input.name}: ${shown(renamed.refused)}; nothing written\n`), 2;
   const deduped = opts.dedupe ? dedupeIds(input.doc) : undefined;
   const added = renamed || deduped ? [] : fillIds(input.doc);
-  const text = `${JSON.stringify(input.doc, null, 2)}\n`;
+  const text = jsonText(input.doc);
   if (output === undefined) io.stdout(text);
   else {
     try {
@@ -169,11 +178,9 @@ export async function run(args, io) {
       return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
     }
   }
-  if (deduped) {
-    const link = (id) => shown(`#${id}`);
-    io.stderr(deduped.length ? deduped.map(({ path, from, to }) => `${input.name}: ${shown(path)}: id ${shown(from)} -> ${shown(to)}, ${link(from)} links still mean the first block\n`).join('') : `${input.name}: no id repeats\n`);
-  } else if (renamed) io.stderr(`${input.name}: ${shown(renamed.path)}: id ${shown(taken.rename[1])}, ${renamed.links} ${renamed.links === 1 ? 'link' : 'links'} moved\n`);
-  else io.stderr(added.length ? added.map(({ path, id }) => `${input.name}: ${shown(path)}: id ${shown(id)}\n`).join('') : `${input.name}: every block has an id\n`);
+  if (deduped) io.stderr(deduped.length ? deduped.map((d) => dedupedLine(input.name, d)).join('') : `${input.name}: no id repeats\n`);
+  else if (renamed) io.stderr(`${input.name}: ${shown(renamed.path)}: id ${shown(taken.rename[1])}, ${renamed.links} ${renamed.links === 1 ? 'link' : 'links'} moved\n`);
+  else io.stderr(added.length ? added.map((a) => addedLine(input.name, a)).join('') : `${input.name}: every block has an id\n`);
   return 0;
 }
 
@@ -215,6 +222,11 @@ doc has, so an id already set is never renamed. A \`#\` link keeps pointing at t
 browser reads it today, so no link changes meaning; stderr names each rename
 and says so. With \`--check\` it names each repeated id, writes nothing and
 exits 1 when one repeats.
+
+\`--write\` gives the ids in place (with \`--dedupe\`, renames repeats): each
+file or folder doc that changes is rewritten as \`format\` writes it and named
+(\`docs/guide.json: 7 ids added\`); one that needs nothing is untouched, and
+one whose repeated key or inexact number a rewrite would change is left, exit 2.
 
 \`--check\` names each block with no id and changes nothing, exiting 1, so a
 CI step fails on a doc whose blocks cannot be addressed. A folder stands for
