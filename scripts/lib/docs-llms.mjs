@@ -1,11 +1,14 @@
 // llms.txt and llms-full.txt for the docs site, so an AI agent reads the format in one fetch.
 // llms.txt is the llms.txt layout: a title, a one-paragraph summary, then relative links to the
-// site's pages, each block type with its tier. llms-full.txt is SPEC.md, then the reason codes from
-// packages/validate/CODES.md, as plain Markdown.
+// site's pages, each CLI command with its synopsis and summary as `portable-doc help` lists them,
+// each MCP tool with the first sentence of its description, each block type with its tier.
+// llms-full.txt is SPEC.md, then the reason codes from packages/validate/CODES.md, as plain Markdown.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadCommands } from '../../packages/cli/registry.js';
+import { TOOLS } from '../../packages/mcp/tools.js';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const summary = 'PortableDoc is a JSON document: an ordered list of blocks, each with a type from a closed set and a composition tier (element, widget or section). A validator refuses a doc that breaks the schema with a reason code, and every renderer turns the same doc into the same output. llms-full.txt holds the whole specification and the reason codes as Markdown.';
@@ -17,12 +20,17 @@ const pagesIndex = [
   ['Conformance', 'conformance.html', 'every block type against every renderer'],
   ['Playground', 'playground.html', 'edit a doc as JSON and see it render and get checked'],
 ];
+const commands = [...(await loadCommands()).values()];
+// A tool's first sentence: up to the first . ! or ? that ends the text or comes before white space.
+const firstSentence = (text) => text.match(/^[\s\S]*?[.!?](?=\s|$)/)?.[0] ?? text;
 
 /** The llms.txt index: `pages` are the block pages, `{ type, tier }`, in the order to list them. */
 export function llmsIndex({ pages }) {
   const docs = pagesIndex.map(([title, href, note]) => `- [${title}](${href}): ${note}`);
+  const cli = commands.map(({ name, synopsis, summary }) => `- [${name}](cli.html): \`${`portable-doc ${name} ${synopsis}`.trim()}\`: ${summary}`);
+  const tools = TOOLS.map(({ name, description }) => `- [${name}](mcp.html): ${firstSentence(description)}`);
   const blocks = pages.map(({ type, tier }) => `- [${type}](blocks/${type}.html): ${tier ?? 'no tier'}`);
-  return `# PortableDoc\n\n> ${summary}\n\n## Docs\n\n${docs.join('\n')}\n\n## Block types\n\n${blocks.join('\n')}\n\n## Optional\n\n- [Full text](llms-full.txt): SPEC.md then CODES.md in one file\n`;
+  return `# PortableDoc\n\n> ${summary}\n\n## Docs\n\n${docs.join('\n')}\n\n## Command line\n\n${cli.join('\n')}\n\n## MCP tools\n\n${tools.join('\n')}\n\n## Block types\n\n${blocks.join('\n')}\n\n## Optional\n\n- [Full text](llms-full.txt): SPEC.md then CODES.md in one file\n`;
 }
 
 /** llms-full.txt: the spec's Markdown, then the reason codes' Markdown. */
