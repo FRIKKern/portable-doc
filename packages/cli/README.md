@@ -461,6 +461,13 @@ its id when set. `h1` to `h6` count as headings, and the text reads old
 field names as `render --format text` does. `--json` prints the same as a
 list of `{ level, text, path, id }`.
 
+`--numbered` puts a section number before each heading, counted from the top
+level present: `1`, `1.1`, `1.2`, `1.2.1`, `2` (a skipped level counts
+0), in the list, in the table of contents (`- [1.2 Install](#install)`) and
+as `number` in each `--json` row. `--depth N` (1 to 6) lists headings down
+to N levels, the top one present counting as 1; `--depth 1` lists only the
+top level. Numbers and anchors stay those of the whole doc.
+
 `--markdown` prints a table of contents to paste into a page: a nested list
 of links, `- [Install](#install)`, two spaces deeper per level below the top
 level present. Each anchor is the id `render --format html --heading-ids`
