@@ -40,6 +40,15 @@ const TRANSLATE_STEPS = [
   'Call `render` with the doc (format markdown) and show it to the user.',
 ];
 
+// The summary path: read a long doc a section at a time, so it never has to fit in one reply.
+const SUMMARY_STEPS = (words) => [
+  'Call `stats` with the doc to learn its size: blocks, words and reading time.',
+  'Call `outline` with the doc to list its headings, each with its level, path and id.',
+  'For each top-level heading, call `section` with the doc and its id (or its path when the id is null), and note that section\'s point in a sentence.',
+  `From those notes, write a summary of about ${words} words.`,
+  'Give a one-line excerpt of the doc for a preview.',
+];
+
 const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
@@ -76,6 +85,15 @@ export const PROMPTS = [
     ],
     text: ({ doc, language }) => `Translate this PortableDoc into ${language}, keeping its ids and structure:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(TRANSLATE_STEPS)}`,
   },
+  {
+    name: 'summarize_doc',
+    description: 'Summarize a long PortableDoc a section at a time: stats, outline, section per top-level heading, then a summary and an excerpt.',
+    arguments: [
+      { name: 'doc', description: "The doc's JSON text", required: true },
+      { name: 'length', description: 'About how many words the summary has (default 100)', required: false },
+    ],
+    text: ({ doc, length }) => `Summarize this PortableDoc:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(SUMMARY_STEPS(/^\s*[1-9]\d{0,4}\s*$/.test(length ?? '') ? Number(length) : 100))}`,
+  },
 ];
 
 /** What prompts/list gives: each prompt's name, description and arguments. */
@@ -86,6 +104,7 @@ export function getPrompt(name, args = {}) {
   const prompt = PROMPTS.find((p) => p.name === name);
   if (!prompt) throw new McpError(ErrorCode.InvalidParams, `no prompt ${JSON.stringify(String(name).slice(0, 100))}; prompts: ${PROMPTS.map((p) => p.name).join(', ')}`);
   for (const arg of prompt.arguments) {
+    if (!arg.required) continue;
     const value = args?.[arg.name];
     if (typeof value !== 'string' || !value.trim()) throw new McpError(ErrorCode.InvalidParams, `prompt ${name} needs argument "${arg.name}"`);
   }
