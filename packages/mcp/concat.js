@@ -15,7 +15,8 @@ const hasId = (b) => typeof b.id === 'string' && b.id !== '';
  * A block id already used earlier becomes id-2, id-3, ..., the first not used anywhere in the result,
  * and each doc's own #links to an id renamed at its first block of that id follow it:
  * { doc, renamed: [{ from, to, path }], relinked: [{ from, to, path }] }, paths JSON pointers
- * of the renamed id and of the changed link's block.
+ * of the renamed id and of the changed link's block, and sources: [{ index, title, from, to }], each doc's
+ * position in docs, its title or null, and the top-level block range slice takes for it in the joined doc.
  */
 export function concat(docs) {
   const first = docs[0];
@@ -47,5 +48,11 @@ export function concat(docs) {
     b.id = to;
   });
   const relinked = ids.flatMap((m, d) => relinkAnchors(blocks, starts[d], starts[d + 1] ?? blocks.length, m));
-  return { doc: { ...own, blocks }, renamed, relinked };
+  const sources = docs.map((doc, index) => ({
+    index,
+    title: isMap(doc) && typeof doc.title === 'string' ? doc.title : null,
+    from: starts[index],
+    to: starts[index] + blocksOf(doc).length,
+  }));
+  return { doc: { ...own, blocks }, renamed, relinked, sources };
 }
