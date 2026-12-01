@@ -11,6 +11,7 @@ MCP client ──stdio──► portable-doc-mcp
                                                       (BARKPARK_URL set: POST $BARKPARK_URL/v1/plugins/bulldocs/render)
                                         markdown  ─► @portable-doc/text toMarkdown  ─► { markdown }
                                         text      ─► @portable-doc/text toPlainText ─► { text }
+                        diff       ─► packages/cli/diff-core.js diffDocs ─► { same, summary, changes }
                         import_markdown ─► @portable-doc/text readMarkdown ─► { doc: { blocks }, notices }
 ```
 
@@ -20,12 +21,13 @@ MCP client ──stdio──► portable-doc-mcp
 | `explain` | `errors` (at most `MAX_ERRORS`), optional `doc` | `{ explanations: [{ code, path, where, text }] }` |
 | `apply_ops` | `doc`, `ops` (≤ 100) | `{ ok: true, doc }`, or a tool error `{ ok: false, index, error }` |
 | `render` | `doc`, optional `format`: `html` (default), `markdown`, `text`; optional `mode` for `markdown` only: `readable` (default), `round-trip` | `{ html }`, `{ markdown }` or `{ text }`; `round-trip` gives `{ markdown, lost }`, Markdown that `fromMarkdown` reads back; a broken doc is a tool error `{ error, errors, more }` |
+| `diff` | `a`, `b` (two docs) | `{ same, summary: { added, removed, moved, changed, doc }, changes }`, the changes `portable-doc diff --json` gives: one `{ kind, type, id, from, to, fields }` per block `added`, `removed`, `moved` or `changed`, `from` and `to` its indexes in `a` and `b`, and `fields` the `{ path, from?, to? }` or `{ path, words }` that differ; the same docs give `{ same: true, changes: [] }`; a side that is not a doc is `InvalidParams` |
 | `blocks` | optional `type` (a block type or alias) | no `type`: `{ blocks: [{ type, description }], aliases: [{ type, aliasOf, sets }] }`, the description being the tier and the type's own fields (the spec has no prose); with one: `{ type, aliasOf?, sets?, tier, fields: [{ name, type, required, enum?, minimum?, maximum?, description? }], example }`, `aliasOf` and `sets` only for an alias (`h2` gives `aliasOf: 'heading'`, `sets: { level: 2 }`), `example` the golden input or `null` |
 | `import_markdown` | `markdown` (a string) | `{ doc: { blocks }, notices }`, the same import as `portable-doc import`: a doc `validate` accepts, and one notice `{ code, path, line, lines?, fix? }` for each thing the import kept or changed (such as `fence_not_json` for a `portabledoc` fence that is not JSON); a `markdown` that is not a string is `InvalidParams` |
 
 Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint: true`: nothing is stored, and the same arguments give the same answer. Only `render` sets `openWorldHint: true`, because with `BARKPARK_URL` set its `html` format posts the doc to Barkpark; the others set it to `false`.
 
-Bad arguments are `InvalidParams` (-32602), and so are an unknown `format` or block `type`, and `tools/call` params that are not `{ name, arguments: {…} }`; `apply_ops` and `render` need a blocks array (`{ blocks: [...] }` or `[...]`), while `validate` accepts any JSON value and returns validator diagnostics for invalid shapes. A refused op, a doc that does not validate and a failed render are tool results with `isError`.
+Bad arguments are `InvalidParams` (-32602), and so are an unknown `format` or block `type`, and `tools/call` params that are not `{ name, arguments: {…} }`; `apply_ops`, `render` and `diff` need a blocks array (`{ blocks: [...] }` or `[...]`), while `validate` accepts any JSON value and returns validator diagnostics for invalid shapes. A refused op, a doc that does not validate and a failed render are tool results with `isError`.
 
 An `apply_ops` refusal's `error` is `{ code, target, op }`, `index` the op refused:
 
@@ -65,7 +67,7 @@ Two ops succeed with the doc unchanged: `remove-block` on an unknown id, and `mo
 
 Every answer is JSON in `content[0].text`, because many clients read only `content`. `structuredContent` repeats it when both copies fit in one reply. A reply stays under 10 MiB − 256 KiB on the wire, inside the 10 MiB an MCP stdio client reads per message. An answer too big to send twice comes as compact JSON text alone, with no `structuredContent`. One too big to send once is a tool error that gives its size.
 
-Other limits: 16 MiB per message in, 200,000 JSON values per call, a doc no deeper than `MAX_VALUE_DEPTH` (1,000 JSON levels) for `apply_ops` and `render`, so the arguments that wrap it may nest 1,001 levels of arrays and objects (`validate` takes any depth and answers `too_deep`). A call with a table edit also counts the JSON inside strings that start with `[` or `{`, where Barkpark's normalizer puts it when it decodes the string: a list in the string's place, a map one level down, wrapped in a list. An `explain` location is at most 1,000 characters: a deep path keeps its innermost steps, and long keys, types and ids are cut at 100.
+Other limits: 16 MiB per message in, 200,000 JSON values per call, a doc no deeper than `MAX_VALUE_DEPTH` (1,000 JSON levels) for `apply_ops`, `render` and `diff`, so the arguments that wrap it may nest 1,001 levels of arrays and objects (`validate` takes any depth and answers `too_deep`). A call with a table edit also counts the JSON inside strings that start with `[` or `{`, where Barkpark's normalizer puts it when it decodes the string: a list in the string's place, a map one level down, wrapped in a list. An `explain` location is at most 1,000 characters: a deep path keeps its innermost steps, and long keys, types and ids are cut at 100.
 
 ## Run
 

@@ -8,6 +8,7 @@ import { TABLE_OPS } from './ops/intents.js';
 import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
+import { asDoc, diffDocs } from '../cli/diff-core.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -84,6 +85,20 @@ export const TOOLS = [
     },
   },
   {
+    name: 'diff',
+    annotations: LOCAL,
+    description:
+      'Compare two PortableDocs block by block, as portable-doc diff --json does, to show what an edit did before it is saved. ' +
+      'Gives { same, summary: { added, removed, moved, changed, doc }, changes }: one change { kind, type, id, from, to, fields } per block added, removed, moved or changed (from and to are block indexes in a and b), ' +
+      'and kind doc for the doc\'s own keys; fields lists { path, from?, to? } or, for text, { path, words: [{ op, text }] }. The same docs give { same: true, changes: [] }.',
+    inputSchema: {
+      type: 'object',
+      properties: { a: { ...DOC, description: 'The doc before: ' + DOC.description }, b: { ...DOC, description: 'The doc after: ' + DOC.description } },
+      required: ['a', 'b'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'blocks',
     annotations: LOCAL,
     description: "The block types a PortableDoc can hold, read from the synced spec. No argument: every type with its tier and its own fields, plus the aliases. { type }: that type's fields (type, required, enum and limits where the spec has them) and the golden example block.",
@@ -126,8 +141,8 @@ function checkArgs(tool, args) {
 const show = (v) => (isMap(v) ? 'an object' : typeof v === 'string' ? JSON.stringify(clip(v)) : JSON.stringify(v));
 const held = (doc) => (!isMap(doc) ? show(doc) : Object.hasOwn(doc, 'blocks') ? `blocks ${show(doc.blocks)}` : 'no blocks');
 
-function checkDoc(doc, size) {
-  if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) throw bad(`doc must be an object with a blocks array, or a blocks array, got ${held(doc)}`);
+function checkDoc(doc, size, name = 'doc') {
+  if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) throw bad(`${name} must be an object with a blocks array, or a blocks array, got ${held(doc)}`);
   if (size.over === 'depth') throw bad(`the doc or ops nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`);
 }
 
@@ -199,6 +214,12 @@ export function handlers(config) {
       }
       const local = await renderLocal(args.doc, format, mode);
       return result(local.value, !local.ok, 'render');
+    },
+    diff(args, size) {
+      checkDoc(args.a, size, 'a');
+      checkDoc(args.b, size, 'b');
+      const { equal, summary, changes } = diffDocs(asDoc(args.a), asDoc(args.b));
+      return result({ same: equal, summary, changes }, false, 'diff');
     },
     blocks(args) {
       if (Object.hasOwn(args, 'type') && typeof args.type !== 'string') throw bad('type must be a string');
