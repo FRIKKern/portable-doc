@@ -1,5 +1,5 @@
 import { CODES, MAX_ERRORS, MAX_VALUE_DEPTH, validate } from '@portable-doc/validate';
-import { readMarkdown } from '@portable-doc/text';
+import { currentNames, readMarkdown } from '@portable-doc/text';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { explain } from './explain.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
@@ -9,6 +9,7 @@ import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
+import { changes as renamed } from '../cli/commands/upgrade.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -123,6 +124,19 @@ export const TOOLS = [
       type: 'object',
       properties: { markdown: { type: 'string', description: 'The Markdown text' } },
       required: ['markdown'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'upgrade',
+    annotations: LOCAL,
+    description:
+      "Move each field a PortableDoc stores under an old name (a heading's text, a code block's code, ...) to its current name, by the rule every renderer reads it with, as portable-doc upgrade does, so the doc renders the same. " +
+      'Gives { doc, changes, dropped }: changes [{ path, from, to }] the place of each object whose keys moved, from the old names it lost and to the current ones it gained, as portable-doc upgrade --json lists them; dropped [{ path, name, field }] each value that lost to the current name. A doc with no old names gives changes: [] and the doc as it was.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
+      required: ['doc'],
       additionalProperties: false,
     },
   },
@@ -246,6 +260,12 @@ export function handlers(config) {
       const { title, ...meta } = front?.keys ?? {};
       const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
       return result({ doc, notices }, false, 'import_markdown');
+    },
+    upgrade(args, size) {
+      checkDoc(args.doc, size);
+      const dropped = [];
+      const doc = currentNames(args.doc, (d) => dropped.push(d));
+      return result({ doc, changes: renamed(args.doc, doc), dropped }, false, 'upgrade');
     },
   };
 }

@@ -13,6 +13,7 @@ MCP client ──stdio──► portable-doc-mcp
                                         text      ─► @portable-doc/text toPlainText ─► { text }
                         diff       ─► packages/cli/diff-core.js diffDocs ─► { same, summary, changes }
                         import_markdown ─► @portable-doc/text readMarkdown ─► { doc: { title?, meta?, blocks }, notices }
+                        upgrade    ─► @portable-doc/text currentNames ─► { doc, changes, dropped }
 ```
 
 | Tool | Takes | Gives |
@@ -24,6 +25,7 @@ MCP client ──stdio──► portable-doc-mcp
 | `diff` | `a`, `b` (two docs) | `{ same, summary: { added, removed, moved, changed, doc }, changes }`, the changes `portable-doc diff --json` gives: `{ kind, type, id, from, to, fields }` for each added, removed, moved or changed block (and `kind: 'doc'` for the doc's own keys), with field and word changes; same docs give `{ same: true, changes: [] }`; a side that is not a doc is `InvalidParams` |
 | `blocks` | optional `type` (a block type or alias) | no `type`: `{ blocks: [{ type, description }], aliases: [{ type, aliasOf, sets }] }`, the description being the tier and the type's own fields (the spec has no prose); with one: `{ type, aliasOf?, sets?, tier, fields: [{ name, type, required, enum?, minimum?, maximum?, description? }], example }`, `aliasOf` and `sets` only for an alias (`h2` gives `aliasOf: 'heading'`, `sets: { level: 2 }`), `example` the golden input or `null` |
 | `import_markdown` | `markdown` (a string) | `{ doc: { title?, meta?, blocks }, notices }`, the same import as `portable-doc import`: a doc `validate` accepts, its title and meta from plain front matter, and one notice `{ code, path, line, lines?, fix? }` for each thing the import kept or changed (such as `fence_not_json` for a `portabledoc` fence that is not JSON); a `markdown` that is not a string is `InvalidParams` |
+| `upgrade` | `doc` | `{ doc, changes, dropped }`, as `portable-doc upgrade` writes it: the doc with each field stored under an old name (a heading's `text`, a code block's `code`, ...) moved to its current name, `changes` `[{ path, from, to }]` for each object whose keys moved, as `portable-doc upgrade --json` lists them, and `dropped` `[{ path, name, field }]` for each value that lost to the current name; a doc with no old names gives `changes: []` and the doc as it was; a `doc` that is not a doc is `InvalidParams` |
 
 Every tool declares the MCP annotations `readOnlyHint: true` and `idempotentHint: true`: nothing is stored, and the same arguments give the same answer. Only `render` sets `openWorldHint: true`, because with `BARKPARK_URL` set its `html` format posts the doc to Barkpark; the others set it to `false`.
 
