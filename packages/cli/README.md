@@ -260,7 +260,10 @@ the same for scripts. `--example` with a code prints only its example doc,
 so `portable-doc codes duplicate_block_id --example | portable-doc explain -`
 shows the error live. `--markdown` prints the list as a Markdown table, each
 code linked to its section on `codes.html`, to paste into a wiki or a PR
-comment. An unknown code exits 2 and names the closest one.
+comment. `--find <words>` lists only the codes whose name or meaning holds
+all the words, in any case, name matches first, so `codes --find "too deep"`
+finds a code by the words of its message; none found exits 1. An unknown
+code exits 2 and names the closest one.
 
 ## Render
 
