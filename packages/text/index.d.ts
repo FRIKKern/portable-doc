@@ -73,6 +73,16 @@ export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;
  */
 export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
 
+/**
+ * The doc's first `words` words (default 40) of readable text as one line, ending in "…" when it
+ * cut, for a link preview, a search result or a meta description. A heading's words come first, in
+ * doc order; code, code tabs, terminals, diffs, diagrams, tables, sheets, the toc and dividers are
+ * skipped, and so are list markers. Words split only at whitespace, so an emoji or accent sequence
+ * is never split. '' for a doc with no text. Throws a TypeError only for a `words` that is not a
+ * whole number from 1 to 500.
+ */
+export function toExcerpt(doc: Doc | unknown, options?: Pick<TextOptions, 'embeds'> & { words?: number }): string;
+
 /** A value the fold of old names lost: `path` the JSON pointer to its key, `name` that key, `field` the current name kept. */
 export interface OldNameDrop {
   path: string;

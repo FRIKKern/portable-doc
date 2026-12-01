@@ -150,3 +150,34 @@ export const toMarkdown = (doc, options) => {
 /** The document as readable plain text: no markup, links as "text (url)". With `{ width }`,
  * paragraphs, list items, quotes and callouts wrap at that many terminal cells. */
 export const toPlainText = (doc, options) => render(doc, false, options, widthOf(options));
+
+// Blocks an excerpt leaves out: code and its kin, tables, the toc and dividers say nothing a preview reads.
+const NOT_EXCERPT = new Set(['code', 'code-tabs', 'terminal', 'diff', 'diagram', 'table', 'sheet', 'toc', 'divider']);
+// A plain-text list line's marker and task box, which are not words.
+const LIST_MARK = /^[ \t]*(?:-|\d{1,9}\.)[ \t]+(?:\[[ x]\][ \t]+)?/gm;
+
+/** toExcerpt's `words` option: absent (40), or a whole number from 1 to 500. */
+function wordsOf(options) {
+  const n = isMap(options) ? options.words : undefined;
+  if (n === undefined) return 40;
+  if (!Number.isInteger(n) || n < 1 || n > 500) throw new TypeError('toExcerpt: words must be a whole number from 1 to 500');
+  return n;
+}
+
+/**
+ * The doc's first `words` words (default 40) of readable text as one line, ending in "…" when it
+ * cut, for a link preview, a search result or a meta description. Code, tables, the toc and
+ * dividers are skipped; words split only at whitespace, so an emoji or accent sequence stays whole.
+ */
+export const toExcerpt = (doc, options) => {
+  const n = wordsOf(options);
+  const words = [];
+  // Block by block, in order, so a heading's words come first; it stops once it has one word too many.
+  for (const b of blocksOf(doc)) {
+    if (!isMap(b) || NOT_EXCERPT.has(str(b.type))) continue;
+    const text = render([b], false, options).replace(LIST_MARK, '');
+    for (const w of text.split(/\s+/)) if (w !== '') words.push(w);
+    if (words.length > n) return `${words.slice(0, n).join(' ')}…`;
+  }
+  return words.join(' ');
+};

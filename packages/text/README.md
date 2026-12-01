@@ -43,6 +43,21 @@ its target instead.
   `portable-doc import` leave out of the blocks; a value it cannot write so is
   in `lost` with reason `front_matter`.
 
+## Excerpt
+
+`toExcerpt(doc, { words: 40 })` gives the doc's first 40 words of readable
+text as one line, ending in `…` when it cut: for a link preview, a search
+result or a page's meta description. Headings, paragraphs, lists, quotes and
+callouts count, in doc order; code, code tabs, terminals, diffs, diagrams,
+tables, sheets, the toc and dividers are skipped, and list markers are not
+words. Words split only at whitespace, so an emoji or accent sequence stays
+whole. `words` is 1 to 500 (default 40), else a TypeError; a doc with no text
+gives `''`.
+
+```js
+toExcerpt(doc, { words: 3 }); // 'Release notes Read…'
+```
+
 ## The rules
 
 - **Output.** Blocks are separated by one blank line. The result ends with
