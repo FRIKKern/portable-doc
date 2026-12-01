@@ -13,6 +13,7 @@ import { codeAnchor } from './playground/code-link.js';
 import { writeLlms } from './lib/docs-llms.mjs';
 import { oldNamesFor, writeOldNames } from './lib/docs-old-names.mjs';
 import { writeStarters } from './lib/docs-starters.mjs';
+import { writeExamples } from './lib/docs-examples.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -138,7 +139,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 </style>
 </head>
 <body>
-  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav></header>
+  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav></header>
   <main>${body}</main>
 </body>
 </html>\n`;
@@ -483,6 +484,7 @@ export function generateDocsSite(output = defaultOutput) {
       llms: writeLlms(staging, blockPages.pages),
       oldNames: writeOldNames(staging, page, stamp),
       starters: writeStarters(staging, page, stamp),
+      examples: writeExamples(staging, page, stamp),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
     blockCount = blockPages.pages.length;
