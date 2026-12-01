@@ -66,7 +66,7 @@ test('renaming a heading makes --check exit 1, and --write brings the toc back i
     fs.writeFileSync(file, JSON.stringify(doc));
     const stale = await call(['toc', file, '--check']);
     assert.equal(stale.status, 1);
-    assert.match(stale.stderr, /toc out of date at \/blocks\/1/);
+    assert.match(stale.stdout, /toc out of date at \/blocks\/1/);
 
     const wrote = await call(['toc', file, '--write']);
     assert.equal(wrote.status, 0, wrote.stderr);

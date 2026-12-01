@@ -31,8 +31,8 @@ test('toc --check and --write over a folder name and fix only the stale doc, lea
 
     const checked = await call(['toc', '--check', dir]);
     assert.equal(checked.status, 1, checked.stderr);
-    assert.equal(checked.stderr, `${stale}: toc out of date at /blocks/1; run portable-doc toc --write\n`);
-    assert.match(checked.stdout, /fresh\.json: toc up to date/);
+    assert.equal(checked.stdout, `${stale}: toc out of date at /blocks/1; run portable-doc toc --write\n`);
+    assert.equal(checked.stderr, '');
     assert.doesNotMatch(checked.stdout + checked.stderr, /plain\.json/);
 
     const wrote = await call(['toc', '--write', dir]);
@@ -49,7 +49,7 @@ test('toc --check and --write over a folder name and fix only the stale doc, lea
     // A file named on its own still gets a toc, even next to a folder.
     const named = await call(['toc', '--check', plain, sub]);
     assert.equal(named.status, 1);
-    assert.match(named.stderr, /plain\.json: toc out of date/);
+    assert.match(named.stdout, /plain\.json: toc out of date/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
