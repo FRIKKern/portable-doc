@@ -3,6 +3,7 @@ import { currentNames, readMarkdown } from '@portable-doc/text';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { explain } from './explain.js';
 import { MAX_MATCHES, SNIPPET, find } from './find.js';
+import { section } from './section.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
 import { applyOps } from './ops/apply.js';
 import { TABLE_OPS } from './ops/intents.js';
@@ -156,6 +157,20 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'section',
+    annotations: LOCAL,
+    description:
+      'Read one section of a PortableDoc, so a doc too big for one reply is worked on a part at a time. id names a top-level heading (heading, or h1 to h6 by their level): its id, or its JSON pointer such as /blocks/3. ' +
+      'Gives { blocks, from, to }: the heading and each top-level block after it up to the next heading of the same or a higher level (an h2 stops at the next h2 or h1), from and to being the top-level indexes of its first and last block. ' +
+      'An id that names no top-level heading is InvalidParams.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC, id: { type: 'string', minLength: 1, description: "A top-level heading's id, or its JSON pointer such as /blocks/3" } },
+      required: ['doc', 'id'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -293,6 +308,13 @@ export function handlers(config) {
       if (typeof args.text !== 'string') throw bad('text must be a string');
       if (args.text.trim() === '') throw bad('text must hold a word, not only whitespace');
       return result(find(Array.isArray(args.doc) ? args.doc : args.doc.blocks, args.text), false, 'find');
+    },
+    section(args, size) {
+      checkDoc(args.doc, size);
+      if (typeof args.id !== 'string') throw bad('id must be a string');
+      const found = section(Array.isArray(args.doc) ? args.doc : args.doc.blocks, args.id);
+      if (!found) throw bad(`id ${JSON.stringify(clip(args.id))} names no top-level heading; give a top-level heading's id, or its pointer such as /blocks/3`);
+      return result(found, false, 'section');
     },
   };
 }

@@ -15,6 +15,7 @@ Tools:
   import_markdown  turn Markdown into a doc, with notices
   upgrade          move fields under old names to their current names
   find             list the blocks whose text holds some words
+  section          read one heading and the blocks under it
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
