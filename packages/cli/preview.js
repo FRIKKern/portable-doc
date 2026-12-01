@@ -217,7 +217,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
           }
           if (!problems.length) {
             try {
-              const r = await renderHtml(input.doc);
+              const r = await renderHtml(input.doc, { headingIds: true });
               if (r.html) state.body = r.html;
               else problems.push([`${input.name}: ${r.missing}`]);
             } catch (error) {
