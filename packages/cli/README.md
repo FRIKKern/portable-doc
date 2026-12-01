@@ -47,7 +47,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
-| [`replace <old> <new> [file...] [--write] [--ignore-case]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
+| [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
@@ -1038,7 +1038,11 @@ script next to them, so `cat` leaves `catalog` and `concat` alone.
 ones as its replacement, with `$1`, `$2` and `$<name>` for its groups:
 `replace --regex 'v(\d+)\.x' 'v$1.0' docs/` turns `v2.x` into `v2.0`. A
 pattern that does not compile or can match empty text is a usage error, and
-`--word` cannot go with it (write `\b`). A match is
+`--word` cannot go with it (write `\b`). `--type heading` changes the
+words only in blocks of that type, nested ones too, so a paragraph that
+quotes the old name is left alone; `--type image` changes only alt and
+caption text, an alias such as `h2` means its type, and an unknown type
+names the closest one. A match is
 found within one text leaf: a phrase split across bold and plain text is not
 changed, only counted on a last line. A folder stands for every `.json` file
 under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or
