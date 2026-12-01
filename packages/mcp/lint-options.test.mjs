@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { RULES } from '../cli/lint-core.js';
+import { TOOLS, callTool } from './tools.js';
+
+const doc = {
+  blocks: [
+    { type: 'paragraph', content: [{ type: 'text', value: 'word '.repeat(200).trim() }] },
+    { type: 'image', src: '/img/harbour.jpg', alt: 'IMG_1.jpg' },
+  ],
+};
+const rules = async (args) => (await callTool({}, 'lint', { doc, ...args })).structuredContent.problems.map((p) => [p.rule, p.path]);
+const invalid = (pattern) => (e) => {
+  assert.equal(e.code, ErrorCode.InvalidParams, e.message);
+  assert.match(e.message, pattern);
+  return true;
+};
+
+test('the lint description names all eight rules, and lint takes ignore and max_words', () => {
+  const tool = TOOLS.find((t) => t.name === 'lint');
+  assert.equal(RULES.length, 8);
+  for (const rule of RULES) assert.ok(tool.description.includes(rule), rule);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'ignore', 'max_words']);
+  assert.deepEqual(tool.inputSchema.properties.ignore.items.enum, RULES);
+  assert.equal(tool.inputSchema.properties.max_words.minimum, 20);
+});
+
+test('a 200-word paragraph and an alt that is a file name give long-paragraph and alt-filename', async () => {
+  assert.deepEqual(await rules({}), [['long-paragraph', '/blocks/0'], ['alt-filename', '/blocks/1']]);
+});
+
+test('ignore leaves the named rules out', async () => {
+  assert.deepEqual(await rules({ ignore: ['long-paragraph'] }), [['alt-filename', '/blocks/1']]);
+  assert.deepEqual(await rules({ ignore: ['long-paragraph', 'alt-filename'] }), []);
+  assert.deepEqual(await rules({ ignore: [] }), await rules({}));
+});
+
+test('max_words sets the long-paragraph limit', async () => {
+  assert.deepEqual(await rules({ max_words: 300 }), [['alt-filename', '/blocks/1']]);
+  assert.deepEqual(await rules({ max_words: 200 }), [['alt-filename', '/blocks/1']]);
+  assert.deepEqual(await rules({ max_words: 199 }), [['long-paragraph', '/blocks/0'], ['alt-filename', '/blocks/1']]);
+});
+
+test('an unknown rule in ignore, or a max_words that is not a whole number from 20, is InvalidParams', async () => {
+  await assert.rejects(callTool({}, 'lint', { doc, ignore: ['long-paragraf'] }), invalid(/unknown rule "long-paragraf" in ignore; the rules: heading-jump, .*alt-filename\. Did you mean long-paragraph\?$/));
+  await assert.rejects(callTool({}, 'lint', { doc, ignore: ['zzzzzzzz'] }), invalid(/unknown rule "zzzzzzzz" in ignore; the rules: [a-z, -]+$/));
+  await assert.rejects(callTool({}, 'lint', { doc, ignore: 'long-paragraph' }), invalid(/ignore must be an array of rule names/));
+  await assert.rejects(callTool({}, 'lint', { doc, ignore: [1] }), invalid(/ignore must hold rule names/));
+  for (const max_words of [5, 19, 20.5, '150', null]) {
+    await assert.rejects(callTool({}, 'lint', { doc, max_words }), invalid(/max_words must be a whole number from 20$/), String(max_words));
+  }
+});

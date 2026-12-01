@@ -18,7 +18,7 @@ import { fillIds } from '../cli/commands/ids.js';
 import { getBlock } from '../cli/commands/get.js';
 import { anchorKeys, byAnchor } from '../cli/anchor-key.js';
 import { closest } from '../cli/shared.js';
-import { lint as lintDoc } from '../cli/commands/lint.js';
+import { MAX_WORDS, MIN_WORDS, RULES, lintProblems } from './lint-options.js';
 import { outline } from '../cli/commands/outline.js';
 import { byAddress, links as listLinks } from '../cli/commands/links.js';
 import { stats } from '../cli/commands/stats.js';
@@ -50,12 +50,12 @@ export const TOOLS = [
     name: 'lint',
     annotations: LOCAL,
     description:
-      'List what a valid PortableDoc does that readers suffer from, nested blocks too, as portable-doc lint --json does for one doc: a heading level that skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph, two headings with the same anchor, a link whose words are its address. ' +
-      'Gives { problems: [{ rule, path, message }] }: rule one of heading-jump, image-alt, link-words, empty-paragraph, duplicate-anchor, bare-url, path the JSON pointer of the block, message the fix. ' +
-      'A clean doc gives { problems: [] }. Fix each with one apply_ops edit to the block at its path.',
+      `List what a valid PortableDoc does that readers suffer from, nested blocks too, as portable-doc lint --json does for one doc: a heading level that skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph, two headings with the same anchor, a link whose words are its address, a paragraph of more than max_words words (default ${MAX_WORDS}), alt text that is a file name (IMG_1234.jpg). ` +
+      `Gives { problems: [{ rule, path, message }] }: rule one of ${RULES.join(', ')}, path the JSON pointer of the block, message the fix. ` +
+      'ignore leaves the rules it names out, as portable-doc lint --ignore does. A clean doc gives { problems: [] }. Fix each with one apply_ops edit to the block at its path.',
     inputSchema: {
       type: 'object',
-      properties: { doc: DOC },
+      properties: { doc: DOC, ignore: { type: 'array', items: { type: 'string', enum: RULES }, description: 'rules to leave out, as portable-doc lint --ignore' }, max_words: { type: 'integer', minimum: MIN_WORDS, default: MAX_WORDS, description: `the most words a paragraph may hold before long-paragraph flags it, a whole number from ${MIN_WORDS}, as portable-doc lint --max-words` } },
       required: ['doc'],
       additionalProperties: false,
     },
@@ -358,7 +358,7 @@ export function handlers(config) {
     },
     lint(args, size) {
       checkDoc(args.doc, size);
-      return result({ problems: lintDoc(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'lint');
+      return result({ problems: lintProblems(args) }, false, 'lint');
     },
     explain(args) {
       checkErrors(args.errors);
