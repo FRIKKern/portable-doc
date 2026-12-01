@@ -1,7 +1,8 @@
 // The playground's output tabs (the live render, then its HTML, Markdown and
 // text) and the box that turns pasted Markdown into a doc.
 import { useRef, useState } from 'react';
-import { downloadOf } from './outputs.js';
+import { copyText } from './editing.js';
+import { copyOf, downloadOf } from './outputs.js';
 
 const TABS = [
   ['render', 'Render'],
@@ -24,8 +25,8 @@ function save(file) {
 
 /**
  * The live render and the doc's HTML, Markdown and text, one tab each. Arrow keys, Home and
- * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
- * tab's output; `say` puts a line in the status.
+ * End move between tabs. Download saves the open tab and Copy puts it on the clipboard: the
+ * doc's `json` on Render, else the tab's output; `say` puts a line in the status.
  */
 export function Outputs({ view, json, say, onRenderClick }) {
   const [tab, setTab] = useState('render');
@@ -47,6 +48,12 @@ export function Outputs({ view, json, say, onRenderClick }) {
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
+  };
+  const copy = async () => {
+    const out = copyOf(tab, view, json);
+    if (!out) return say?.(`Nothing to copy: the ${LABELS[tab]} tab is empty.`);
+    const from = view.stale && tab !== 'render' ? ' of the last good render' : '';
+    say?.((await copyText(out.text)) ? `Copied ${out.text.length} characters of ${out.label}${from}.` : 'The browser refused to copy.');
   };
   return (
     <section className="pg-pane" aria-label="Output">
@@ -71,6 +78,7 @@ export function Outputs({ view, json, say, onRenderClick }) {
           ))}
         </div>
         {view.stale ? <span className="pg-stale">last good render</span> : null}
+        <button type="button" className="pg-download" onClick={copy}>Copy</button>
         <button type="button" className="pg-download" onClick={download}>Download</button>
       </div>
       <div className="pg-render" role="tabpanel" id="pg-panel-render" aria-labelledby="pg-tab-render" hidden={tab !== 'render'} tabIndex={0} onClick={onRenderClick}>
