@@ -825,6 +825,12 @@ edits by id still work; a different id is allowed but must not clash with
 another block's. The doc must still validate, else nothing is written (exit 1).
 `--block` takes no `key=value` and no `--type` (exit 2).
 
+`set --doc guide.json title="Install guide" meta.lang=nb meta.tags='["setup"]'`
+sets keys on the doc itself rather than a block: `title`, and `meta.<key>` for
+any key (`meta` is made when missing); `key=` removes one. `blocks` cannot be
+set this way, and a bare blocks array has no keys to set (exit 2). The doc must
+still validate, else nothing is written, and `-o` and `--write` work as for a block.
+
 ## Types
 
 ```console

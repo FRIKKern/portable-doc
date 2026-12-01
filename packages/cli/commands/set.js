@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { validate } from '@portable-doc/validate';
 import { lossyAt } from '../json.js';
 import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { setDoc } from '../set-doc.js';
 import { setType } from '../set-type.js';
 import { shown } from '../words.js';
 import { getBlock } from './get.js';
@@ -15,6 +16,7 @@ export const summary = 'change fields of one block, by its block path or id, if 
 export const usage = `Usage: portable-doc set <file> <path-or-id> <key=value>... [-o file | --write]
        portable-doc set <file> <path-or-id> --block <block.json> [-o file | --write]
        portable-doc set --type <type> <file-or-folder>... <key=value>... [--write]
+       portable-doc set --doc <file> <key=value>... [-o file | --write]
 
 Finds the block as get finds it (a block path such as /blocks/3, else its id; nested blocks
 count) and sets each key to its value. A value that parses as JSON is that JSON (level=3,
@@ -30,11 +32,14 @@ its errors are listed and nothing is written. Without -o or --write it prints th
                         file (a folder reads every .json under it); lists each change, file,
                         block path, key: old -> new, and exits 1 when there is any; --write
                         rewrites each changed doc that still validates (no -o)
+  --doc                 set keys on the doc itself, not a block: title=..., meta.<key>=...
+                        (meta is made when missing); blocks cannot be set, nor a bare
+                        blocks array, which has no keys (exit 2)
 Exit: 0 set, 1 no such block (names the nearest path or id) or the changed doc does not
 validate, 2 usage error, unreadable file, bad JSON, not a doc, a doc whose repeated key or
 inexact number a rewrite would change, or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--write': 'write', '--type': 'type=', '--block': 'block=' };
+const flags = { '--output': 'output=', '-o': 'output=', '--write': 'write', '--type': 'type=', '--block': 'block=', '--doc': 'doc' };
 
 /** `key=value` words as [{ key, value }]; value undefined removes the key. Throws UsageError for a bad one. */
 export function assignments(words) {
@@ -91,6 +96,9 @@ export async function run(args, io) {
     if (opts.block === '-' && files[0] === '-') throw new UsageError('give the doc or the block on stdin, not both');
     if (opts.block === '-' && io.stdinIsTTY) throw new UsageError('give a block file, or pipe a block to stdin');
   }
+  const onDoc = Boolean(opts.doc);
+  if (onDoc && (opts.type !== undefined || opts.block !== undefined)) throw new UsageError('--doc sets keys on the doc itself, so it takes no --type or --block');
+  if (onDoc && files.length < 2) throw new UsageError('give a file ("-" for stdin) and at least one key=value');
   if (opts.type !== undefined) {
     if (opts.output !== undefined) throw new UsageError('-o writes one file; --type changes many, so give --write or neither');
     // The key=value words come last; every word before them is a file or folder.
@@ -99,8 +107,8 @@ export async function run(args, io) {
     if (at === files.length) throw new UsageError('give at least one key=value');
     return setType(opts.type, files.slice(0, at), assignments(files.slice(at)), { write: Boolean(opts.write) }, io);
   }
-  if (opts.block === undefined && files.length < 3) throw new UsageError('give a file ("-" for stdin), a block path or id, and at least one key=value');
-  const [file, key, ...words] = files;
+  if (!onDoc && opts.block === undefined && files.length < 3) throw new UsageError('give a file ("-" for stdin), a block path or id, and at least one key=value');
+  const [file, key, ...words] = onDoc ? [files[0], null, ...files.slice(1)] : files;
   if (key === '') throw new UsageError('give a block path or id');
   const changes = opts.block === undefined ? assignments(words) : [];
   if (opts.write && opts.output !== undefined) throw new UsageError('give -o or --write, not both');
@@ -117,13 +125,14 @@ export async function run(args, io) {
   // A doc whose keys or numbers JSON.parse would not keep as written is refused, as format refuses it.
   const lossy = lossyAt(raw.text);
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
-  const found = getBlock(Array.isArray(input.doc) ? input.doc : input.doc.blocks, key);
-  if (!found.block) {
+  const found = onDoc ? { ...setDoc(input.doc, changes), path: 'the doc' } : getBlock(Array.isArray(input.doc) ? input.doc : input.doc.blocks, key);
+  if (found.error) return io.stderr(`${input.name}: ${found.error}\n`), 2;
+  if (!onDoc && !found.block) {
     const what = key.startsWith('/') ? 'no block at' : 'no block with id';
     return io.stderr(`${input.name}: ${what} ${shown(key)}${found.near === undefined ? '' : `\nDid you mean ${shown(found.near)}?`}\n`), 1;
   }
   if (next) replaceBlock(found.block, next.block);
-  for (const { key: field, value } of changes) {
+  for (const { key: field, value } of onDoc ? [] : changes) {
     if (value === undefined) delete found.block[field];
     // defineProperty, so a key such as __proto__ is an own field, as JSON.parse makes it.
     else Object.defineProperty(found.block, field, { value, enumerable: true, writable: true, configurable: true });
@@ -139,7 +148,7 @@ export async function run(args, io) {
   } catch (error) {
     return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
-  io.stdout(`${shown(output)}: ${next ? 'replaced' : 'set'} ${shown(found.path)}\n`);
+  io.stdout(`${shown(output)}: ${next ? 'replaced' : 'set'} ${onDoc ? found.path : shown(found.path)}\n`);
   return 0;
 }
 
@@ -180,4 +189,10 @@ table or a translated paragraph, or to change a block's type or nested
 content. The new block keeps the old id when it has none, so links and later
 edits by id still work; a different id is allowed but must not clash with
 another block's. The doc must still validate, else nothing is written (exit 1).
-\`--block\` takes no \`key=value\` and no \`--type\` (exit 2).`;
+\`--block\` takes no \`key=value\` and no \`--type\` (exit 2).
+
+\`set --doc guide.json title="Install guide" meta.lang=nb meta.tags='["setup"]'\`
+sets keys on the doc itself rather than a block: \`title\`, and \`meta.<key>\` for
+any key (\`meta\` is made when missing); \`key=\` removes one. \`blocks\` cannot be
+set this way, and a bare blocks array has no keys to set (exit 2). The doc must
+still validate, else nothing is written, and \`-o\` and \`--write\` work as for a block.`;
