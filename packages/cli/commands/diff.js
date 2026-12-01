@@ -3,10 +3,12 @@
 // as a Markdown list or as JSON. The comparison itself is in ../diff-core.js.
 
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
-import { asDoc, diffDocs, withoutIds } from '../diff-core.js';
+import { asDoc, diffDocs } from '../diff-core.js';
+import { isMap } from '../diff-shared.js';
 import { jsonFailureText, parseJson } from '../json.js';
 import { UsageError, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
 import { clip, shown } from '../words.js';
+import { eachBlock } from './outline.js';
 
 export const order = 4;
 export const synopsis = '<a> <b>';
@@ -63,6 +65,17 @@ async function load(file, io, git) {
   if (walkDepth(parsed.value) > MAX_VALUE_DEPTH) return { error: `nested deeper than ${MAX_VALUE_DEPTH} levels` };
   const doc = asDoc(parsed.value);
   return doc ? { doc } : { error: `not a doc: give a blocks array or { "blocks": [...] }, got ${got(parsed.value)}` };
+}
+
+/**
+ * The doc with its blocks' ids left out (diff --ignore-ids), so blocks match and compare by content alone:
+ * every top block's, and every nested block's where the schema keeps them (a callout's slots.body too), as outline walks them.
+ */
+function withoutIds(doc) {
+  const blocks = structuredClone(doc.blocks);
+  for (const b of blocks) if (isMap(b)) delete b.id;
+  eachBlock(blocks, (b) => void delete b.id);
+  return { blocks, rest: doc.rest };
 }
 
 // What a side held instead of a doc, as validate's not_a_doc says it: "none" for a missing blocks, Infinity for 1e999.

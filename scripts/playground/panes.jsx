@@ -1,6 +1,8 @@
 // The playground's output tabs (the live render, then its HTML, Markdown and
-// text) and the box that turns pasted Markdown into a doc.
-import { useRef, useState } from 'react';
+// text, and what changed since the doc was opened) and the box that turns pasted
+// Markdown into a doc.
+import { useMemo, useRef, useState } from 'react';
+import { changesOf } from './changes.js';
 import { downloadOf } from './outputs.js';
 
 const TABS = [
@@ -8,6 +10,7 @@ const TABS = [
   ['html', 'HTML'],
   ['markdown', 'Markdown'],
   ['text', 'Text'],
+  ['changes', 'Changes'],
 ];
 
 const LABELS = Object.fromEntries(TABS);
@@ -22,13 +25,41 @@ function save(file) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+// One changed field: its path, then a word diff or "old → new".
+function Field({ field }) {
+  const words = field.words?.map((word, k) => (word.op === '-' ? <del key={k}>{word.text}</del> : word.op === '+' ? <ins key={k}>{word.text}</ins> : <span key={k}>{word.text}</span>));
+  return <li><code>{field.path}</code>: {words ?? `${field.from} → ${field.to}`}</li>;
+}
+
+/** What changed between `base`, the JSON the editor was opened with, and the view's doc, block by block. */
+function Changes({ base, view }) {
+  const shown = useMemo(() => changesOf(base, view.doc), [base, view.doc]);
+  const stale = view.stale ? <p className="pg-round-trip" data-state="stale">These are the changes in the last good render: the JSON in the editor now does not parse or draw.</p> : null;
+  if (shown.note) return <>{stale}<p className="pg-round-trip" data-state="no-changes">{shown.note}</p></>;
+  return (
+    <>
+      {stale}
+      <p className="pg-round-trip" data-state="changes">{shown.summary}</p>
+      <ul className="pg-round-trip pg-lost" aria-label="Changed blocks">
+        {shown.rows.map((row, index) => (
+          <li key={index} data-kind={row.kind}>
+            <code>{row.sign}</code> {row.label}{row.moved ? `: moved ${row.moved}` : ''}
+            {row.fields.length ? <ul>{row.fields.map((field, k) => <Field key={k} field={field} />)}</ul> : null}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /**
  * The live render and the doc's HTML, Markdown and text, one tab each. Arrow keys, Home and
  * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
- * tab's output, named after the view's parsed `doc`; `say` puts a line in the status.
+ * tab's output, named after the view's parsed `doc`; `say` puts a line in the status. Changes
+ * lists what changed since `base`, the JSON the doc was opened with (null when it was not).
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S.
  */
-export function Outputs({ view, json, say, onRenderClick, downloadRef }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, downloadRef }) {
   const [tab, setTab] = useState('render');
   const buttons = useRef({});
   const choose = (id) => {
@@ -48,6 +79,7 @@ export function Outputs({ view, json, say, onRenderClick, downloadRef }) {
   const shown = roundTrip ? { ...view, markdown: view.roundTrip?.markdown ?? '' } : view;
   const sources = { html: shown.html, markdown: shown.markdown, text: shown.text };
   const download = () => {
+    if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
     const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href, view.doc);
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
@@ -105,6 +137,9 @@ export function Outputs({ view, json, say, onRenderClick, downloadRef }) {
           ) : null}
         </div>
       ))}
+      <div className="pg-source" role="tabpanel" id="pg-panel-changes" aria-labelledby="pg-tab-changes" hidden={tab !== 'changes'} tabIndex={0}>
+        {tab === 'changes' ? <Changes base={base} view={view} /> : null}
+      </div>
     </section>
   );
 }
