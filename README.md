@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 330 changes · Markdown import reads GitHub alerts back with their tone and title ([#687](https://github.com/FRIKKern/portable-doc/pull/687))
+- **Today** · 331 changes · explain --markdown prints a folder's errors as one Markdown report to post on a pull request ([#689](https://github.com/FRIKKern/portable-doc/pull/689))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
