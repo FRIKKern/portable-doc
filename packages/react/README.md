@@ -16,6 +16,12 @@ export function Article() {
 Use `renderPortableDocument(blocks)` when a framework needs the inner HTML
 string rather than a React element.
 
+Use `renderPage(value, { title, css, cssHref })` when a server without React
+(Express, an Astro endpoint) serves a doc: it gives a whole `<!doctype html>`
+page with the title (else the doc's `title`, else `PortableDoc`), the stylesheet
+inline from `css` or linked from `cssHref`, and the render inside the
+`bp-paper-surface` div. It takes the same options as `PortableDoc` too.
+
 `PortableDoc` takes these props; `renderPortableDocument` takes the same ones
 except `value` (its first argument), `className`, `lang` and `dir`:
 
