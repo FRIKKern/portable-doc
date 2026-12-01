@@ -300,6 +300,15 @@ punctuation mark from a doc or a file name is escaped with a backslash, so doc
 text cannot open a link, a mark or a mention. It is never colored, exits as the
 text does, and cannot go with `--json` or `--git` (exit 2).
 
+`--text` compares what a reader sees: each doc's plain text, as
+`render --format text` prints it, line by line, printed as a unified diff
+(`--- a.json`, `+++ b.json`, then `@@` hunks with three lines of context
+and `-` and `+` lines), with no block paths or field names. It prints
+nothing and exits 0 when the text is the same, exits 1 when it differs, is
+colored as `--color` says, and cannot go with `--json`, `--markdown`,
+`--stat` or `--git` (exit 2). A side whose text is longer than 20,000
+lines is refused (exit 2).
+
 `--stat` prints only how much changed, as one line of the non-zero counts:
 `2 added, 1 removed, 1 moved, 3 changed`, ending `doc keys changed` when the
 doc's own keys differ, or `no changes` when the docs are the same. It exits as
