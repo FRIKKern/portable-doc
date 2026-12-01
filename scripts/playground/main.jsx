@@ -11,7 +11,7 @@ import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, lineColumn, parseJson, rangeOfPointer } from './parse.js';
 import { isExampleHash, shareHashOf } from './share.js';
-import { appendBlock, copyText, currentNamesIn, shiftLines } from './editing.js';
+import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
 import { opening, useEditorDoc } from './ways-in.js';
@@ -20,6 +20,8 @@ import { MarkdownBox, Outputs } from './panes.jsx';
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() } };
 const LONG_LINK = 8000;
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MOD = MAC ? 'Cmd' : 'Ctrl';
 const pretty = (value) => JSON.stringify(value, null, 2);
 // Engine messages for a blown stack differ by browser and mean nothing to a reader.
 const plainWords = (error) => (error instanceof RangeError && /call stack|recursion/i.test(error.message) ? 'the doc nests too deep to draw' : error.message);
@@ -109,6 +111,7 @@ function App({ examples, initial }) {
   const tabOut = useRef(false);
   const fileInput = useRef(null);
   const editor = useRef(null);
+  const download = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
 
@@ -195,6 +198,15 @@ function App({ examples, initial }) {
     setStatus((await copyText(view.html)) ? `Copied ${view.html.length} characters of HTML${from}.` : 'The browser refused to copy.');
   };
   const onKeyDown = (event) => {
+    const shortcut = shortcutOf(event, MAC);
+    if (shortcut) {
+      event.preventDefault();
+      tabOut.current = false;
+      if (shortcut === 'format') format();
+      else if (shortcut === 'share') share();
+      else download.current?.();
+      return;
+    }
     if (event.key === 'Escape') {
       tabOut.current = true;
       return;
@@ -301,7 +313,7 @@ function App({ examples, initial }) {
               onDragOver={dragOver}
               onDrop={dropFile}
             />
-            <p id="pg-keys" className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it.</p>
+            <p id="pg-keys" className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
@@ -312,7 +324,7 @@ function App({ examples, initial }) {
             <Outline headings={view.outline ?? []} onJump={jump} />
           </section>
         </div>
-        <Outputs view={view} json={text} say={setStatus} onRenderClick={openLinksElsewhere} />
+        <Outputs view={view} json={text} say={setStatus} onRenderClick={openLinksElsewhere} downloadRef={download} />
       </div>
     </>
   );
