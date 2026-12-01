@@ -1,8 +1,11 @@
 // Share links: the doc text in the URL hash as `#doc=<format>.<base64url>`.
 // `deflate` is raw DEFLATE of the UTF-8 text (CompressionStream), `json` is the
-// UTF-8 text itself. The shorter one wins; `json` when the browser cannot compress.
+// UTF-8 text itself, `pack` is `deflate` after share-pack.js packs the text. The shortest
+// wins; `json` when the browser cannot compress.
 // A link opens at most MAX_DOC_BYTES of doc text, so a small link cannot unpack into
 // a doc that freezes or crashes the tab. Errors are plain sentences for the status line.
+
+import { packDoc, unpackDoc } from './share-pack.js';
 
 const PREFIX = '#doc=';
 // The shipped cap. build.mjs bakes it into the bundle as PLAYGROUND_DOC_CAP; a test build
@@ -54,6 +57,9 @@ function fromBase64url(text) {
 function tooBig() {
   return new Error(`This link holds a doc too big to open (over ${MAX_DOC_BYTES / 1_000_000} MB)`);
 }
+
+// share-pack.js sizes each step of packing through these, so the size rules stay here.
+const SIZE_RULES = { overCap, utf8Length, tooBig };
 
 function utf8(bytes) {
   try {
@@ -107,22 +113,25 @@ async function inflate(bytes) {
 export async function encodeShare(text, { compress: pack = typeof CompressionStream === 'function' } = {}) {
   const bytes = new TextEncoder().encode(text);
   if (overCap(bytes)) throw new Error(`This doc is too big to share (over ${MAX_DOC_BYTES / 1_000_000} MB)`);
-  const plain = `${PREFIX}json.${toBase64url(bytes)}`;
-  if (!pack) return plain;
-  const packed = `${PREFIX}deflate.${toBase64url(await compress(bytes))}`;
-  return packed.length < plain.length ? packed : plain;
+  const links = [`${PREFIX}json.${toBase64url(bytes)}`];
+  if (!pack) return links[0];
+  links.push(`${PREFIX}deflate.${toBase64url(await compress(bytes))}`);
+  const keys = packDoc(text, SIZE_RULES);
+  if (keys !== null) links.push(`${PREFIX}pack.${toBase64url(await compress(new TextEncoder().encode(keys)))}`);
+  return links.reduce((best, link) => (link.length < best.length ? link : best));
 }
 
 // The doc text from a hash, null when the hash carries no doc. Throws on a broken link.
 export async function decodeShare(hash) {
   if (!hash.startsWith(PREFIX)) return null;
   const [format, data = ''] = hash.slice(PREFIX.length).split(/\.(.*)/s);
-  if (format !== 'json' && format !== 'deflate') throw new Error(`This link uses an unknown format "${format.slice(0, 20)}"`);
+  if (!['json', 'deflate', 'pack'].includes(format)) throw new Error(`This link uses an unknown format "${format.slice(0, 20)}"`);
   const empty = () => new Error('This link is broken: it holds no doc');
   if (data === '') throw empty();
   const bytes = fromBase64url(data);
   if (format !== 'json' && typeof DecompressionStream !== 'function') throw new Error('This browser cannot open compressed links');
-  const text = utf8(format === 'json' ? bytes : await inflate(bytes));
+  const unpacked = utf8(format === 'json' ? bytes : await inflate(bytes));
+  const text = format === 'pack' ? unpackDoc(unpacked, SIZE_RULES) : unpacked;
   if (text === '') throw empty();
   return text;
 }
