@@ -19,6 +19,8 @@
 // block modules under `./blocks/` and the `PortableDoc` dispatcher never conflict
 // over it.
 
+import { resolveHref } from './url-resolver'
+
 /* ── the type-keyed AST (Barkpark's own block grammar, NOT Sanity PortableText) ── */
 
 export type Inline = string | number | ({ type: string } & Record<string, unknown>)
@@ -60,7 +62,9 @@ const URL_STRIPPED = /[\t\n\r]/g
  * of `Render.Util.safe_url/1` (twin of web/lib/safe-href.ts & pdrender sanitizeURL).
  * Permitted: allowlisted scheme, root-relative `/…` (NOT protocol-relative
  * `//host`), or scheme-less in-doc `#`/`?`/`./`/`../` forms. */
-export function safeUrl(href: unknown): string {
+export function safeUrl(raw: unknown): string {
+  // A `resolveUrl` option rewrites the address first; its answer is checked here.
+  const href = resolveHref(raw)
   if (typeof href !== 'string') return '#'
   // Remove the URL parser's own deletions FIRST and everywhere, not just at the
   // head: `/<TAB>/evil.example` is not a path segment named "<TAB>", it is the

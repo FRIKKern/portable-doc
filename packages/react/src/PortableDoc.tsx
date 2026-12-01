@@ -38,6 +38,7 @@ import { sectionOf } from './section'
 import { omitBlocks } from './omit'
 import { headingAnchors } from './heading-anchors'
 import { contentsDepth, contentsNav } from './contents'
+import { withUrlResolver } from './url-resolver'
 
 export type { Block, Inline, InlineObjectRenderer, WikilinkRenderer } from './inline'
 export type { BlockAttributes, CoreBlockRenderer } from './blocks/chrome'
@@ -100,6 +101,9 @@ export interface PortableDocProps {
   /** `'new-tab'`: write `target="_blank" rel="noopener noreferrer"` on every
    * http(s) link, leaving `#anchors`, relative and mailto links alone. Off by default. */
   externalLinks?: 'new-tab'
+  /** Rewrites each link and media address (not `#anchors`) before it is checked and
+   * written; one that throws or returns a non-string keeps the address as written. */
+  resolveUrl?: (href: string) => string
   /** Render only the top-level heading with this `id` and the blocks under it,
    * up to the next heading of the same or a higher level. No such heading renders nothing. */
   section?: string
@@ -157,10 +161,12 @@ export function renderPortableDocument(
   const kept = Array.isArray(options.omitTypes) ? omitBlocks(list, options.omitTypes) : list
   const blocks = kept.map((b) => capDepth(b, notice))
   const nav = options.contents ? contentsNav(headingAnchors(kept, { idPrefix: options.idPrefix ?? '' }), contentsDepth(options.contents), ctx.t) : ''
-  return nav + withExternalLinks(options.externalLinks, () =>
-    withWikilinkRenderer(options.wikilink, () =>
-      withInlineObjects(options.inlineObjects, () =>
-        withTooDeepNotice(notice, () => renderBlocks(blocks, ctx)),
+  return nav + withUrlResolver(options.resolveUrl, () =>
+    withExternalLinks(options.externalLinks, () =>
+      withWikilinkRenderer(options.wikilink, () =>
+        withInlineObjects(options.inlineObjects, () =>
+          withTooDeepNotice(notice, () => renderBlocks(blocks, ctx)),
+        ),
       ),
     ),
   )
