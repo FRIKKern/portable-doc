@@ -163,6 +163,11 @@ graphemes, so an emoji is never split; a first word longer than that is cut
 between graphemes. `chars` is a whole number from 20 to 1000. Given `words`
 and `chars`, the shorter cut wins; given neither, it is a TypeError.
 
+`toExcerpt(doc, { words: 30, section: 'install' })` reads only the blocks under
+the top-level heading with that id or anchor, the cut toMarkdown's `section`
+makes, without the heading's own words: a link preview to `#install`. No such
+heading gives `''`; a `section` that is not a string is a TypeError.
+
 ```js
 import { toExcerpt } from '@portable-doc/text';
 

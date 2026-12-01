@@ -313,7 +313,8 @@ function pushWords(text, words, limit) {
  * both, the shorter cut wins; neither, or one out of range, is a TypeError. It skips code, tables, the
  * toc, images and dividers, keeps a link's words but not its address and a list's items but not their
  * markers, and walks the blocks in order, stopping once it has enough. A doc with no words gives ''.
- * `embeds` works as it does for toPlainText. */
+ * `embeds` works as it does for toPlainText. `section` excerpts only the blocks under that heading,
+ * as toMarkdown's section cuts it; no such heading gives ''; a non-string is a TypeError. */
 export function toExcerpt(doc, options) {
   const { words: most, chars } = isMap(options) ? options : {};
   const bad = (v, lo, hi) => v !== undefined && !(Number.isInteger(v) && v >= lo && v <= hi);
@@ -323,8 +324,13 @@ export function toExcerpt(doc, options) {
   // Each word is at least one grapheme, so `chars` words always reach past a `chars` cut.
   const limit = Math.min(most ?? chars, chars ?? most);
   const ctx = makeCtx(false, options, 0, { open: [], expanded: 0, refs: null, excerpt: true });
+  const key = options.section;
+  if (key !== undefined && typeof key !== 'string') throw new TypeError('toExcerpt: section must be a string');
+  // A section is the blocks under its heading, the heading's own words left out.
+  const all = blocksOf(doc);
+  const blocks = key === undefined ? all : sectionOf(all, key, (b) => toPlainText([b]).trim()).blocks.slice(1);
   const words = [];
-  for (const b of blocksOf(doc)) {
+  for (const b of blocks) {
     if (words.length > limit) break;
     pushWords(renderBlock(b, ctx), words, limit);
   }
