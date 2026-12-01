@@ -913,6 +913,13 @@ line on stderr, so the merged doc validates when the inputs do. Without
 Exit 2 for a usage error, bad JSON, a file that is not a doc, or a file that
 cannot be written.
 
+A folder stands for every `.json` under it, sorted by name, so the parts
+`split -o parts/` writes join back in order with `merge parts/ -o guide.json`;
+the `index.json` that `split --index` writes is left out, with a line on
+stderr. Folders and files can be mixed; fewer than two docs in all is a usage
+error. `--title T` gives the merged doc the title T in place of the first
+doc's.
+
 `--headings` puts a heading (level 2, or `--level n`) above each input's
 blocks: its title, else its file name without `.json`, so the joined guide
 shows where each chapter starts. Its id is a slug of that text, with `-2` when
