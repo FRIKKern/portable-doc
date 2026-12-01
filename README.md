@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 74 changes · links --check names each relative link whose file does not exist, and exits 1 ([#312](https://github.com/FRIKKern/portable-doc/pull/312))
+- **Today** · 75 changes · outline --markdown prints a linked table of contents to paste into a page ([#316](https://github.com/FRIKKern/portable-doc/pull/316))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
