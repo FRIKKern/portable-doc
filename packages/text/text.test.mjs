@@ -218,7 +218,7 @@ test('a link with no label shows its URL escaped like any text', () => {
 test('equation TeX sits in a math fence or code span, never as raw HTML or markup', () => {
   assert.equal(toMarkdown([{ type: 'equation', tex: '<script>x</script>\n\n# H', display: true }]), '```math\n<script>x</script>\n\n# H\n```\n');
   assert.equal(toMarkdown([{ type: 'equation', tex: 'a<img src=x>' }]), '$`a<img src=x>`$\n');
-  assert.equal(toPlainText([{ type: 'equation', tex: 'E = mc^2' }]), 'E = mc^2\n');
+  assert.equal(toPlainText([{ type: 'equation', tex: 'E = mc^2' }]), 'E = mc²\n');
 });
 
 test('a heading that is only # keeps its text, and prose cannot become a table', () => {
