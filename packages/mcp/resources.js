@@ -5,6 +5,7 @@ import { docSchema } from '../cli/commands/schema.js';
 import { codeDetail } from '../cli/commands/codes.js';
 import { CODES } from '@portable-doc/validate';
 import { TEMPLATES } from '../cli/templates.js';
+import { closest } from '../cli/shared.js';
 
 // Resources a client can attach to a chat without a tool call: the reason codes table
 // (CODES.md, through readCodes), the whole-doc JSON Schema `portable-doc schema` prints,
@@ -59,5 +60,29 @@ export function readResource(uri) {
     const type = uri.slice(BLOCKS_PREFIX.length);
     if (hasType(cat, type)) return json(uri, blockDetail(cat, type));
   }
-  throw new McpError(ErrorCode.InvalidParams, `no resource ${shown}; resources/list gives ${CODES_URI}, ${CODE_PREFIX}<code>, ${SCHEMA_URI}, ${TEMPLATES_PREFIX}<name> and ${BLOCKS_PREFIX}<type>`);
+  const near = nearest(uri);
+  throw new McpError(ErrorCode.InvalidParams, `no resource ${shown}; resources/list gives ${CODES_URI}, ${CODE_PREFIX}<code>, ${SCHEMA_URI}, ${TEMPLATES_PREFIX}<name> and ${BLOCKS_PREFIX}<type>${near ? `. Did you mean ${near}?` : ''}`);
+}
+
+const NAMED = [CODE_PREFIX, TEMPLATES_PREFIX, BLOCKS_PREFIX];
+
+// The names that read under each prefix: reason codes with a detail, templates, block types and aliases.
+function namesUnder(prefix) {
+  if (prefix === CODE_PREFIX) return CODES.filter((code) => codeDetail(code));
+  if (prefix === TEMPLATES_PREFIX) return Object.keys(TEMPLATES);
+  const cat = getCatalog();
+  return cat.error ? [] : Object.keys(cat.blocks).concat(Object.keys(cat.aliases));
+}
+
+/**
+ * The real resource uri closest to an unknown one, or undefined: the name within two edits under
+ * its prefix (an unknown prefix within two edits of one of the three), else the codes table or the schema.
+ */
+function nearest(uri) {
+  if (typeof uri !== 'string' || uri.length > 200) return undefined;
+  const exact = NAMED.find((p) => uri.startsWith(p));
+  const cut = exact ? exact.length : uri.lastIndexOf('/') + 1;
+  const prefix = exact ?? closest(uri.slice(0, cut), NAMED);
+  const name = prefix && uri.length > cut && closest(uri.slice(cut), namesUnder(prefix));
+  return name ? prefix + name : closest(uri, [CODES_URI, SCHEMA_URI]);
 }
