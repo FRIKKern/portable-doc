@@ -94,7 +94,8 @@ its target instead.
   `'reference'`), so one options object serves both.
   `{ images: 'alt' }` writes each image as its alt text alone, with no address,
   for a model prompt or a plain email, and `'none'` leaves it out (a figure
-  keeps its caption), in both writers. `'inline'` is the default; any other
+  keeps its caption), in both writers; a field-image block writes its label
+  alone under `'alt'` and nothing under `'none'`. `'inline'` is the default; any other
   value is a TypeError, and round-trip mode refuses all but `'inline'`.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,

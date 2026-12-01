@@ -140,6 +140,13 @@ function media(v) {
 function fieldImage(b, ctx) {
   const url = safeUrl(media(b.value ?? ''));
   if (url === null) return row(b, ctx, 'No image');
+  // images 'alt': the label alone, with no address; 'none': nothing, as for an image block.
+  const images = ctx.options?.images;
+  if (images === 'none') return '';
+  if (images === 'alt') {
+    const label = one(ctx, stringish(b.label));
+    return label === '' ? '' : ctx.md ? ctx.start(label) : label;
+  }
   return row(b, ctx, ctx.md ? `![${one(ctx, stringish(b.label))}](${ctx.url(url)})` : url);
 }
 
