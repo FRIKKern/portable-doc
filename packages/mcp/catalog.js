@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { toMarkdown, toPlainText } from '@portable-doc/text';
 
 // The `blocks` tool reads the synced spec and goldens from the repo root at startup. The
 // package is private and runs from a checkout, the same way @portable-doc/validate imports
@@ -78,15 +79,24 @@ export function listBlocks(catalog) {
 
 export const hasType = (catalog, type) => Object.hasOwn(catalog.blocks, type) || Object.hasOwn(catalog.aliases, type);
 
+// How the golden example reads outside HTML; a writer that throws gives null for its field.
+const written = (write, example) => {
+  if (!example) return null;
+  try { return write([example]); } catch { return null; }
+};
+
 export function blockDetail(catalog, type) {
   const alias = Object.hasOwn(catalog.aliases, type) ? catalog.aliases[type] : null;
   const name = alias ? alias['x-alias-of'] : type;
   const def = alias ?? catalog.blocks[name];
+  const example = catalog.examples.get(name) ?? null;
   return {
     type,
     ...(alias ? { aliasOf: name, sets: alias['x-set'] ?? {} } : {}),
     tier: def['x-tier'] ?? null,
     fields: fieldsOf(def),
-    example: catalog.examples.get(name) ?? null,
+    example,
+    markdown: written(toMarkdown, example),
+    text: written(toPlainText, example),
   };
 }
