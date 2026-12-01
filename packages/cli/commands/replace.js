@@ -8,11 +8,12 @@ import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { UsageError, jsonText, load, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
+import { compileRegex } from './find.js';
 
 export const order = 8.65;
 export const synopsis = '<old> <new> [file...] [--write] [--ignore-case]';
 export const summary = 'rewrite a word or phrase in the text of docs, leaving ids and addresses alone';
-export const usage = `Usage: portable-doc replace <old> <new> [file...] [--write] [--ignore-case] [--word]
+export const usage = `Usage: portable-doc replace <old> <new> [file...] [--write] [--ignore-case] [--word | --regex]
 
 Finds <old> in the words of docs: each inline text leaf's value and the text, title, caption,
 alt and label of blocks, nested ones too. Ids, types and addresses are never changed (relink
@@ -23,11 +24,14 @@ A folder stands for every .json file under it.
   --write         rewrite each file that has one, laid out as format lays it out, and name it
   --ignore-case   match <old> whatever its case
   --word          match <old> only as a whole word: no letter, digit or _ next to it
+  --regex         read <old> as a JavaScript regular expression (u flag) and <new> as its
+                  replacement: $1, $2 and $<name> put in its groups. A pattern that does not
+                  compile, or that can match empty text, is a usage error; write \\b for --word
 Exit: 0 nothing found (with --write: rewritten), 1 without --write: some text to replace,
 2 usage error, unreadable file, bad JSON, a doc whose repeated key or inexact number a rewrite
 would change, or a file that cannot be written.`;
 
-const flags = { '--write': 'write', '--ignore-case': 'ignoreCase', '--word': 'word' };
+const flags = { '--write': 'write', '--ignore-case': 'ignoreCase', '--word': 'word', '--regex': 'regex' };
 // A word character in any script, for --word: Café and naïve are words.
 const WORD = '[\\p{L}\\p{N}_]';
 
@@ -85,8 +89,18 @@ export function places(blocks, pattern) {
 
 const lowSurrogate = (s, i) => /[\udc00-\udfff]/.test(s[i] ?? '');
 
+/** What `hit` (a match of `pattern` in `text`) becomes: `to` with its $ groups filled in when `regex`. */
+function replacement(text, pattern, hit, to, regex) {
+  if (!regex) return to;
+  // A sticky copy matches at hit.index only, so lookbehind and $` see the whole text.
+  const at = new RegExp(pattern.source, pattern.flags.replace('g', '') + 'y');
+  at.lastIndex = hit.index;
+  const whole = text.replace(at, to);
+  return whole.slice(hit.index, whole.length - (text.length - hit.index - hit[0].length));
+}
+
 /** Each match of `pattern` in `text`: { before, after }, the text around it with old and new words, `…` where cut. */
-function changes(text, pattern, to) {
+function changes(text, pattern, to, regex) {
   const rows = [];
   for (const hit of text.matchAll(pattern)) {
     const end = hit.index + hit[0].length;
@@ -96,7 +110,7 @@ function changes(text, pattern, to) {
     if (lowSurrogate(text, until)) until++;
     const left = `${from > 0 ? '…' : ''}${text.slice(from, hit.index)}`;
     const right = `${text.slice(end, until)}${until < text.length ? '…' : ''}`;
-    rows.push({ before: left + hit[0] + right, after: left + to + right });
+    rows.push({ before: left + hit[0] + right, after: left + replacement(text, pattern, hit, to, regex) + right });
   }
   return rows;
 }
@@ -111,8 +125,12 @@ export async function run(args, io) {
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
+  if (opts.regex && opts.word) throw new UsageError('--word cannot go with --regex: write \\b in the pattern');
+  // compileRegex refuses a pattern that does not compile or that matches empty text, as find --regex does.
+  if (opts.regex) compileRegex(from);
   const literal = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(opts.word ? `(?<!${WORD})${literal}(?!${WORD})` : literal, opts.ignoreCase ? 'giu' : 'gu');
+  const source = opts.regex ? from : opts.word ? `(?<!${WORD})${literal}(?!${WORD})` : literal;
+  const pattern = new RegExp(source, opts.ignoreCase ? 'giu' : 'gu');
   let code = 0;
   let found = 0;
   let split = 0;
@@ -131,7 +149,7 @@ export async function run(args, io) {
     found += count;
     if (!opts.write) {
       let lines = '';
-      for (const p of seen.out) for (const c of changes(p.text, pattern, to)) lines += `${input.name}: ${shown(p.path)}: ${shown(c.before)} -> ${shown(c.after)}\n`;
+      for (const p of seen.out) for (const c of changes(p.text, pattern, to, opts.regex)) lines += `${input.name}: ${shown(p.path)}: ${shown(c.before)} -> ${shown(c.after)}\n`;
       io.stdout(lines);
       continue;
     }
@@ -142,7 +160,7 @@ export async function run(args, io) {
       code = 2;
       continue;
     }
-    for (const p of seen.out) p.set(p.text.replace(pattern, () => to));
+    for (const p of seen.out) p.set(opts.regex ? p.text.replace(pattern, to) : p.text.replace(pattern, () => to));
     try {
       fs.writeFileSync(file, jsonText(doc));
       io.stdout(`${input.name}: replaced ${count}\n`);
@@ -176,7 +194,12 @@ around it before and after) and exits 1 when there is one. \`--write\`
 rewrites each file that has one, laid out as \`format\` lays it out, and names
 it. \`--ignore-case\` matches the old words whatever their case. \`--word\`
 matches them only as a whole word, with no letter, digit or \`_\` of any
-script next to them, so \`cat\` leaves \`catalog\` and \`concat\` alone. A match is
+script next to them, so \`cat\` leaves \`catalog\` and \`concat\` alone.
+\`--regex\` reads the old words as a JavaScript regular expression and the new
+ones as its replacement, with \`$1\`, \`$2\` and \`$<name>\` for its groups:
+\`replace --regex 'v(\\d+)\\.x' 'v$1.0' docs/\` turns \`v2.x\` into \`v2.0\`. A
+pattern that does not compile or can match empty text is a usage error, and
+\`--word\` cannot go with it (write \`\\b\`). A match is
 found within one text leaf: a phrase split across bold and plain text is not
 changed, only counted on a last line. A folder stands for every \`.json\` file
 under it. Exit 2 for an unreadable file, bad JSON, a doc whose repeated key or
