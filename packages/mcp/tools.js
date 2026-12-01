@@ -12,6 +12,7 @@ import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
+import { stats } from '../cli/commands/stats.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -176,6 +177,19 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'stats',
+    annotations: LOCAL,
+    description:
+      'How big a PortableDoc is, as portable-doc stats --json counts it, so an agent knows before it edits or summarises a doc whether to read it whole or a section at a time. ' +
+      'Gives { blocks, types, words, headings, links, images, minutes }: blocks counts every block, nested ones too; types is how many of each type, sorted by name; words the words in its plain text; minutes a reading time at 230 words a minute, rounded up.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
+      required: ['doc'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -328,6 +342,10 @@ export function handlers(config) {
       if (got.ok) return result(got.value, false, 'section');
       const named = JSON.stringify(clip(args.id));
       throw bad(got.type === undefined ? `no top-level block ${named}; section takes a top-level heading's id or /blocks/<n>` : `${named} is a block of type ${JSON.stringify(clip(got.type))}, not a heading; section takes a top-level heading`);
+    },
+    stats(args, size) {
+      checkDoc(args.doc, size);
+      return result(stats(args.doc), false, 'stats');
     },
   };
 }
