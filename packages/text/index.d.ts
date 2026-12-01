@@ -75,7 +75,7 @@ export interface TextOptions {
  * it change how it reads), `not-a-block` or `old_name_dropped` (folding an old name into the
  * current one loses a value; `fix` then says how to keep it). It is written readably.
  * `front_matter`: the doc's title or a meta value ("/title", "/meta/<key>", or "/meta" when it is
- * not an object) that front matter cannot hold: not a string, a line break in it, a meta
+ * not an object) that front matter cannot hold: not a string (a meta list of strings is kept), a line break in it, a meta
  * `title` or a key that is not a name. It is left out.
  */
 export interface LostBlock {
@@ -312,10 +312,10 @@ export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItem
  * keeps nesting as text (`nesting_kept_as_text`) in source order, then a `net` one; it is empty
  * when none happened. When the import falls back to one code block, its one notice is
  * `import_fell_back`. `limits` are merged over IMPORT_WORK, so each one left out keeps its default.
- * Text that opens with front matter (`---` lines) also gives `front`: when each key is plain text,
- * it is left out of the blocks and `keys` holds them; else `keys` is null and it reads as Markdown. Never throws.
+ * Text that opens with front matter (`---` lines) also gives `front`: when each key is plain text or a list of it,
+ * it is left out of the blocks and `keys` holds them, a list as an array; else `keys` is null and it reads as Markdown. Never throws.
  */
 export function readMarkdown(
   markdown: string,
   limits?: Partial<ImportLimits>,
-): { blocks: Block[]; notices: ImportNotice[]; work: number; front?: { lines: number; keys: Record<string, string> | null } };
+): { blocks: Block[]; notices: ImportNotice[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };

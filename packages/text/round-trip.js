@@ -185,24 +185,27 @@ export function roundTrip(doc, write) {
 // Front matter as import reads it (portable-doc import): `key: value` lines between --- lines,
 // the key a name, the value plain text or quoted. A value is written plain only when it reads
 // back as itself plain; else in single quotes, a quote in it doubled. A line break cannot be.
+// A meta list of such strings is written [a, 'b, c'], an item with a comma always quoted.
 const KEY = /^[A-Za-z_][\w-]*$/;
 const PLAIN_VALUE = /^[A-Za-z][\w ,.()/-]*$/;
 const NOT_STRING = /^(?:null|true|false|yes|no|on|off)$/i;
-const frontValue = (v) => (PLAIN_VALUE.test(v) && /\S$/.test(v) && !NOT_STRING.test(v) ? v : `'${v.replaceAll("'", "''")}'`);
+const frontValue = (v, item) => (PLAIN_VALUE.test(v) && !(item && v.includes(',')) && /\S$/.test(v) && !NOT_STRING.test(v) ? v : `'${v.replaceAll("'", "''")}'`);
+const oneLine = (v) => typeof v === 'string' && !/[\r\n]/.test(v);
 const pointer = (k) => k.replaceAll('~', '~0').replaceAll('/', '~1');
 
 /**
  * A doc's title and meta as front matter, { text, lost }: `text` is '' when there is nothing to
- * write. A title or meta value that is not a string, holds a line break, or whose key import
- * cannot read back (a meta `title`, a key that is not a name) is left out and listed in `lost`
- * as { path, id: null, type: null, reason: 'front_matter' }.
+ * write. A title or meta value that is not a string (in meta, or a list of strings), holds a line
+ * break, or whose key import cannot read back (a meta `title`, a key that is not a name) is left
+ * out and listed in `lost` as { path, id: null, type: null, reason: 'front_matter' }.
  */
 export function frontMatterOf(doc) {
   const lines = [];
   const lost = [];
   if (!isMap(doc)) return { text: '', lost };
   const add = (key, value, path) => {
-    if (typeof value === 'string' && !/[\r\n]/.test(value) && KEY.test(key)) lines.push(`${key}: ${frontValue(value)}`);
+    const list = Array.isArray(value) && key !== 'title' && value.every(oneLine);
+    if ((list || oneLine(value)) && KEY.test(key)) lines.push(`${key}: ${list ? `[${value.map((v) => frontValue(v, true)).join(', ')}]` : frontValue(value)}`);
     else lost.push({ path, id: null, type: null, reason: 'front_matter' });
   };
   if (Object.hasOwn(doc, 'title')) add('title', doc.title, '/title');
