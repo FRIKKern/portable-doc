@@ -33,6 +33,7 @@ import {
 import { renderBlocks } from './blocks/registry'
 import { capDepth } from './blocks/depth'
 import { type ChromeStrings, type RenderCtx, makeCtx } from './blocks/chrome'
+import { rootAttrs } from './root-attrs'
 
 export type { Block, Inline, InlineObjectRenderer, WikilinkRenderer } from './inline'
 export type { BlockAttributes, CoreBlockRenderer } from './blocks/chrome'
@@ -40,6 +41,8 @@ export type { BlockAttributes, CoreBlockRenderer } from './blocks/chrome'
 /** A whole document: `{ blocks }`, the shape validate, the CLI and the playground use. */
 export interface PortableDocument {
   blocks: Block[]
+  /** `lang` and `dir` here set `<PortableDoc>`'s root when its props do not. */
+  meta?: { lang?: string; dir?: string; [key: string]: unknown }
 }
 
 export interface PortableDocProps {
@@ -48,6 +51,10 @@ export interface PortableDocProps {
   value: Block[] | PortableDocument | null | undefined
   /** Extra class(es) appended to the `bp-paper-surface` root. */
   className?: string
+  /** The root's `lang`, a language tag (`he`, `pt-BR`); else the doc's `meta.lang`. */
+  lang?: string
+  /** The root's `dir`: `ltr`, `rtl` or `auto`; else the doc's `meta.dir`. */
+  dir?: 'ltr' | 'rtl' | 'auto'
   /**
    * The renderer's chrome words in your language, keyed by the English text
    * (e.g. `{ "Recommendation: ": "Anbefaling: " }`) — the same map Barkpark's
@@ -95,10 +102,13 @@ export interface PortableDocProps {
  * produces. Ship `@portable-doc/react/paper-surface.css` (or your own copy of
  * it) to skin it.
  */
-export function PortableDoc({ value, className, ...options }: PortableDocProps) {
+export function PortableDoc({ value, className, lang, dir, ...options }: PortableDocProps) {
   const cls = className ? `bp-paper-surface ${className}` : 'bp-paper-surface'
   const html = renderPortableDocument(value, options)
-  return <div className={cls} dangerouslySetInnerHTML={{ __html: html }} />
+  const a = rootAttrs(value, { lang, dir })
+  return (
+    <div className={cls} lang={a.lang} dir={a.dir} dangerouslySetInnerHTML={{ __html: html }} />
+  )
 }
 
 /**
@@ -109,7 +119,7 @@ export function PortableDoc({ value, className, ...options }: PortableDocProps) 
  */
 export function renderPortableDocument(
   value: Block[] | PortableDocument | null | undefined,
-  options: Omit<PortableDocProps, 'value' | 'className'> = {},
+  options: Omit<PortableDocProps, 'value' | 'className' | 'lang' | 'dir'> = {},
 ): string {
   const ctx = makeCtx(options.strings)
   ctx.blocks = options.blocks
