@@ -26,7 +26,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isLinkMark = (m) => m === 'link' || (isMap(m) && m.type === 'link');
 
 /** A text leaf's link address ('' for a bare link mark), or null when no mark links it. */
-function markHref(n) {
+export function markHref(n) {
   const m = Array.isArray(n.marks) ? n.marks.find(isLinkMark) : undefined;
   if (m === undefined) return null;
   const href = isMap(m) ? ((isMap(m.attrs) ? m.attrs.href : undefined) ?? m.href) : '';

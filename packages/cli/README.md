@@ -30,6 +30,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`outline [file]`](#outline) | list a doc's headings with their block paths |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
+| [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`upgrade [file]`](#upgrade) | move fields stored under old names to their current names |
 
 ## Validate
@@ -386,6 +387,25 @@ with level 2), its fields: name, JSON type, required or optional, and the
 allowed values where the schema names them. The facts come from the synced
 schema, as the MCP `blocks` tool shows them to agents. `--json` prints the
 same for scripts. An unknown type exits 2 and names the closest one.
+
+## Links
+
+```console
+$ npx portable-doc links notes.json
+https://example.com/tides  tide tables  /blocks/1
+/img/harbour.jpg  The harbour at dawn  /blocks/2
+https://example.com/fuel  Fuel dock  /blocks/3/slots/body/0
+```
+
+Every address a doc holds, nested blocks too (in a section, a callout's body,
+a card), so you can check them before publishing: inline links, as a link
+mark or a link node, and the `href`, `src`, `poster` and `url` of blocks
+such as an image, a video or a card's action. Each line is the address, its
+words (the link text, or an image's alt, an action's label) and the block path
+it sits in. `--json` prints a list of `{ href, text, path }`. Give a folder,
+or more than one file, and each doc's links are listed under its name (`--json`:
+a list of `{ file, links }`). A doc without links prints `<file>: no links`
+and exits 0; an unreadable file or bad JSON exits 2.
 
 ## Upgrade
 
