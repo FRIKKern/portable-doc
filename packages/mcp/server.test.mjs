@@ -191,7 +191,9 @@ describe('over stdio with the SDK client', () => {
     assert.equal(files.length, 9);
     for (const f of files) {
       const g = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));
-      assert.deepEqual((await call(client, 'apply_ops', { doc: g.before, ops: [g.op] })).structuredContent, { ok: true, doc: g.after }, f);
+      const { check, ...applied } = (await call(client, 'apply_ops', { doc: g.before, ops: [g.op] })).structuredContent;
+      assert.deepEqual(applied, { ok: true, doc: g.after }, f);
+      assert.equal(typeof check?.ok, 'boolean', f);
     }
   });
 
