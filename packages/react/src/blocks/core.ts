@@ -76,8 +76,8 @@ function headingIdAttr(b: Block, inline: unknown, ctx: RenderCtx): string {
       .replace(/[^\p{L}\p{N}]+/gu, '-')
       .replace(/^-+|-+$/g, '') ||
     'section'
-  let id = base
-  for (let n = 2; seen.has(id); n++) id = `${base}-${numberText(n)}`
+  let id = `${ctx.headingIdPrefix ?? ''}${base}`
+  for (let n = 2; seen.has(id); n++) id = `${ctx.headingIdPrefix ?? ''}${base}-${numberText(n)}`
   seen.add(id)
   return ` id="${escapeAttr(id)}"`
 }

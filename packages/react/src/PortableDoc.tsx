@@ -85,6 +85,9 @@ export interface PortableDocProps {
   /** Give every heading an `id`: its own, else a slug of its text, unique in
    * the render (`intro`, `intro-2`). Off by default. */
   headingIds?: boolean
+  /** With headingIds, written before every heading id (`post-1-install`), so two docs
+   * on one page keep distinct anchors. Anything but letters, digits, - and _ is ignored. */
+  idPrefix?: string
   /** Write `loading="lazy" decoding="async"` on every image, so a long doc
    * does not fetch all its pictures on open. Off by default. */
   lazyImages?: boolean
@@ -135,6 +138,7 @@ export function renderPortableDocument(
   ctx.blockAttributes = options.blockAttributes
   ctx.formSeq = { n: 0 }
   if (options.headingIds) ctx.headingIds = new Set()
+  if (typeof options.idPrefix === 'string' && /^[\p{L}\p{N}_-]+$/u.test(options.idPrefix)) ctx.headingIdPrefix = options.idPrefix
   if (options.lazyImages) ctx.lazyImages = true
   const off = options.headingOffset
   if (Number.isInteger(off) && (off as number) > 0 && (off as number) <= 5) ctx.headingOffset = off

@@ -52,6 +52,9 @@ except `value` (its first argument), `className`, `lang` and `dir`:
   slug of its text, unique in the render (`intro`, `intro-2`). Off by default.
   `headingAnchors(value)` lists those headings as `[{ level, text, id }]` in
   render order, with the same ids, for a sidebar of your own.
+- `idPrefix`: with `headingIds`, written before every heading id (`post-1-install`),
+  so two docs on one page keep distinct anchors; `headingAnchors(value, { idPrefix })`
+  gives the same ids. Anything but letters, digits, `-` and `_` is ignored.
 - `lazyImages`: writes `loading="lazy" decoding="async"` on every `<img>` (image,
   figure, card media, field image), so a long doc does not fetch all its
   pictures on open. Off by default.

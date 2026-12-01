@@ -52,6 +52,8 @@ export interface RenderCtx {
   /** Heading ids written so far in this render, present only with the
    * `headingIds` option; absent, headings carry no id. */
   headingIds?: Set<string> | undefined
+  /** With the `idPrefix` option, the text written before every heading id. */
+  headingIdPrefix?: string | undefined
   /** True with the `lazyImages` option: every `<img>` loads lazily. */
   lazyImages?: boolean | undefined
   /** With the `headingOffset` option, how many levels deeper each heading tag
