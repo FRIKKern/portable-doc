@@ -121,11 +121,11 @@ The list has one `blocks/<type>` per block type; an alias such as `h2` reads too
 npm ci && npm run react:build && node packages/mcp/bin/portable-doc-mcp.mjs
 ```
 
-The server takes no arguments: `--help` (or `-h`) prints the usage, tools and env vars, `--version` (or `-v`) prints the package version, and any other argument exits 2.
+The server takes no arguments: `--help` (or `-h`) prints the usage, tools and env vars, `--version` (or `-v`) prints the package version, `--config claude`, `--config cursor` or `--config vscode` prints the JSON to paste into that client to add the server (below), and any other argument exits 2.
 
 No server and no env needed: every tool runs locally. Local html is `renderPortableDocument`'s inner HTML with the field and embed emitters loaded, without the `.bp-paper-surface` wrapper `<PortableDoc>` adds, so it matches Barkpark's reader byte for byte on every block golden; skin it with `paper-surface.css`, the `@portable-doc/react/paper-surface.css` export (`import '@portable-doc/react/paper-surface.css'`, built into `packages/react/dist`). It loads `packages/react/dist` on the first html render, so the other tools work unbuilt and an unbuilt html render says what to run. `blocks` reads the synced spec and goldens from the checkout and names a missing file in plain words. Every local render validates first, as Barkpark does.
 
-A stdio MCP client starts it the same way. Run the client from the checkout root, or make the path absolute; leave `env` out to render locally:
+A stdio MCP client starts it the same way. `node packages/mcp/bin/portable-doc-mcp.mjs --config claude` prints this entry with the bin's absolute path and names the client's config file on stderr; `cursor` prints the same `mcpServers` block, and `vscode` the `servers` block, with `"type": "stdio"`, that VS Code's `mcp.json` reads. By hand, run the client from the checkout root, or make the path absolute; leave `env` out to render locally:
 
 ```json
 {

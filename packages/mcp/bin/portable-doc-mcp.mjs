@@ -1,9 +1,12 @@
 #!/usr/bin/env node
+import { fileURLToPath } from 'node:url';
+
 const HELP = `portable-doc-mcp: a Model Context Protocol server for PortableDoc, over stdio.
 
-Usage: portable-doc-mcp [-h | --help | -v | --version]
+Usage: portable-doc-mcp [-h | --help | -v | --version | --config claude|cursor|vscode]
 
 Run with no arguments from an MCP client; it reads JSON-RPC on stdin and answers on stdout.
+--config prints the JSON to paste into that client's config to add this server.
 
 Tools:
   validate         check a doc against the spec
@@ -36,6 +39,17 @@ if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
 if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
   const { VERSION } = await import('../index.js');
   process.stdout.write(`${VERSION}\n`);
+  process.exit(0);
+}
+if (args[0] === '--config' && args.length <= 2) {
+  const { CLIENTS, configFor } = await import('../client-config.js');
+  const config = configFor(args[1] ?? '', fileURLToPath(import.meta.url));
+  if (!config) {
+    process.stderr.write(`portable-doc-mcp: --config takes ${Object.keys(CLIENTS).join(', ')}, got ${JSON.stringify(args[1] ?? '')}\n`);
+    process.exit(2);
+  }
+  process.stderr.write(`portable-doc-mcp: paste into ${CLIENTS[args[1]].file}\n`);
+  process.stdout.write(`${JSON.stringify(config, null, 2)}\n`);
   process.exit(0);
 }
 if (args.length > 0) {
