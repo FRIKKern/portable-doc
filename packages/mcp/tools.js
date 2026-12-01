@@ -17,6 +17,7 @@ import { changes as renamed } from '../cli/commands/upgrade.js';
 import { lint as lintDoc } from '../cli/commands/lint.js';
 import { byAddress, links as listLinks } from '../cli/commands/links.js';
 import { stats } from '../cli/commands/stats.js';
+import { fillIds } from '../cli/commands/ids.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -97,6 +98,20 @@ export const TOOLS = [
         diff: { type: 'boolean', default: false, description: 'true adds changes and summary, the diff tool reply between the doc sent and the doc returned' },
       },
       required: ['doc', 'ops'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'ids',
+    annotations: LOCAL,
+    description:
+      'Give every block of a PortableDoc that has no id a stable one, nested blocks too, as portable-doc ids writes it, so apply_ops can name it. ' +
+      'Gives { doc, added: [{ path, id }] }: a heading gets a slug of its text (setup, setup-2), any other block its type and a number (list-1, paragraph-2); each new id is unique in the doc, and ids already set are kept. ' +
+      'path is the JSON pointer of the block. The doc sent is not changed; a doc whose blocks all have ids gives added: [].',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
+      required: ['doc'],
       additionalProperties: false,
     },
   },
@@ -334,6 +349,12 @@ export function handlers(config) {
       if (args.diff !== true) return result(reply, false, 'apply_ops');
       const { summary, changes } = diffDocs(asDoc(args.doc), asDoc(applied.value));
       return result({ ...reply, changes, summary }, false, 'apply_ops');
+    },
+    ids(args, size) {
+      checkDoc(args.doc, size);
+      const doc = structuredClone(args.doc);
+      const added = fillIds(doc);
+      return result({ doc, added }, false, 'ids');
     },
     async render(args, size) {
       checkDoc(args.doc, size);
