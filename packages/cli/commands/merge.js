@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -12,20 +13,22 @@ import { eachBlock } from './outline.js';
 export const order = 9.8;
 export const synopsis = '<file> <file>... [-o file]';
 export const summary = 'join docs into one, renaming block ids that would clash';
-export const usage = `Usage: portable-doc merge <file> <file>... [-o file] [--headings [--level n]]
+export const usage = `Usage: portable-doc merge <file|folder>... [-o file] [--title t] [--headings [--level n]]
 
 Writes one doc whose blocks are each input's blocks in order; the first doc's title, meta and
-other keys are kept. A block id (nested ones too) already used by an earlier block gets -2, -3,
+other keys are kept. A folder gives every .json under it, sorted by name, leaving out the
+index.json split --index writes (one line on stderr). A block id (nested ones too) already used by an earlier block gets -2, -3,
 and so on; each rename is one line on stderr: <file>: <path>: id <old> -> <new>.
   -o, --output <file>   write the doc to this file, not stdout; never one of the inputs
+  --title <t>           the merged doc's title, in place of the first doc's
   --headings            put a heading above each input's blocks: its title, else its file name
                         without .json (stdin with no title gets none); its id is a slug of the text
   --level <n>           the level of those headings, 1 to 6 (default 2)
-Exit: 0 written, 2 usage error (fewer than two files, -o naming an input, --level not 1 to 6),
+Exit: 0 written, 2 usage error (fewer than two docs, -o naming an input, --level not 1 to 6),
 unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would
 change, or a file that cannot be written (nothing is written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=' };
+const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--title': 'title=' };
 
 /** Give each block id already used by an earlier block a free -2, -3 suffix: [{ input, path, from, to }]. `used` is shared across inputs. */
 export function renameClashes(blocks, used, input, base = '/blocks') {
@@ -59,9 +62,27 @@ function titleHeading(file, doc, level, used) {
   return { type: 'heading', id, level, text };
 }
 
+/** The inputs with each folder replaced by its .json files in name order, less split's index.json (named on stderr). */
+function expand(args, io) {
+  const files = [];
+  for (const arg of args) {
+    if (arg === '-' || !isFolder(arg)) {
+      files.push(arg);
+      continue;
+    }
+    const index = path.join(arg, 'index.json');
+    for (const f of jsonFiles(arg)) {
+      if (f === index) io.stderr(`${shown(f)}: left out, the index split --index writes\n`);
+      else files.push(f);
+    }
+  }
+  return files;
+}
+
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
-  if (files.length < 2) throw new UsageError('merge takes two or more files');
+  const { files: given, opts } = parseArgs(flags, args);
+  const files = expand(given, io);
+  if (files.length < 2) throw new UsageError(given.some((f) => f !== '-' && isFolder(f)) ? 'merge takes two or more docs; a folder counts each .json in it' : 'merge takes two or more files');
   if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin (-) can be given once');
   if (files.includes('-') && io.stdinIsTTY) throw new UsageError('pipe a doc to stdin for -');
   if (opts.level !== undefined && !opts.headings) throw new UsageError('--level goes with --headings');
@@ -92,6 +113,7 @@ export async function run(args, io) {
   }
   const first = docs[0].doc;
   const merged = Array.isArray(first) ? { blocks } : { ...first, blocks };
+  if (opts.title !== undefined) merged.title = opts.title;
   const text = jsonText(merged);
   if (output === null) io.stdout(text);
   else {
@@ -120,6 +142,13 @@ line on stderr, so the merged doc validates when the inputs do. Without
 \`-o\` the doc goes to stdout; \`-o\` never overwrites one of the inputs.
 Exit 2 for a usage error, bad JSON, a file that is not a doc, or a file that
 cannot be written.
+
+A folder stands for every \`.json\` under it, sorted by name, so the parts
+\`split -o parts/\` writes join back in order with \`merge parts/ -o guide.json\`;
+the \`index.json\` that \`split --index\` writes is left out, with a line on
+stderr. Folders and files can be mixed; fewer than two docs in all is a usage
+error. \`--title T\` gives the merged doc the title T in place of the first
+doc's.
 
 \`--headings\` puts a heading (level 2, or \`--level n\`) above each input's
 blocks: its title, else its file name without \`.json\`, so the joined guide
