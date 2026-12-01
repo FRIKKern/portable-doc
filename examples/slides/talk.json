@@ -1,0 +1,27 @@
+{
+  "title": "Notes that present themselves",
+  "blocks": [
+    { "type": "paragraph", "content": [{ "type": "text", "value": "A short talk, written as an ordinary doc." }] },
+    { "type": "heading", "id": "why", "level": 2, "text": "Why one source" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "The notes a team writes are often the talk it gives. Copying them into slide software leaves two copies to keep." }] },
+    { "type": "heading", "id": "how", "level": 2, "text": "How the deck is cut" },
+    {
+      "type": "list",
+      "items": [
+        [{ "type": "text", "value": "Each top-level heading starts a slide." }],
+        [{ "type": "text", "value": "The blocks under it, up to the next one, fill it." }],
+        [{ "type": "text", "value": "Blocks before the first heading make a title slide." }]
+      ]
+    },
+    { "type": "heading", "level": 3, "text": "Smaller headings stay inside" },
+    { "type": "paragraph", "content": [{ "type": "text", "value": "A level 3 heading belongs to the slide above it." }] },
+    { "type": "heading", "id": "keys", "level": 2, "text": "Moving through it" },
+    { "type": "code", "lang": "sh", "value": "npm start -- talk.json\nopen talk.html" },
+    {
+      "type": "callout",
+      "tone": "info",
+      "title": "Keys",
+      "content": [{ "type": "text", "value": "Arrow keys or space move; the slide number sits in the address, so a link opens that slide." }]
+    }
+  ]
+}
