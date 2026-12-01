@@ -38,7 +38,7 @@ export const TOOLS = [
   {
     name: 'explain',
     annotations: LOCAL,
-    description: 'Turn validate errors into plain words: where in the doc, and why the code refuses it. Pass the doc too to name the blocks.',
+    description: 'Turn validate errors into plain words: where in the doc, and why the code refuses it. Pass the doc too to name the blocks and to get the nearest real type for an unknown one.',
     inputSchema: {
       type: 'object',
       properties: {
