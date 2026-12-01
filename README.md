@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 239 changes · Shell completion offers the values a flag takes, such as diff --color auto, always or never ([#542](https://github.com/FRIKKern/portable-doc/pull/542))
+- **Today** · 241 changes · stats --csv prints a header and one row per doc for a spreadsheet: file, words, minutes, blocks, headings, links, images ([#543](https://github.com/FRIKKern/portable-doc/pull/543))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
