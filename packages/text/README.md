@@ -75,6 +75,10 @@ its target instead.
   `toMarkdown(doc, { headingOffset: 1 })` writes each heading one level deeper
   (`#` as `##`, capped at `######`), so a doc nests under a page's own title;
   0 to 5, else a TypeError, and round-trip mode refuses an offset.
+  `toMarkdown(doc, { headingIds: true })` ends each heading line with
+  `{#install}`, the anchor the React renderer's `headingIds` gives it, so a
+  Hugo, Pandoc or kramdown page keeps its links; a boolean, and round-trip
+  mode refuses it.
   `toMarkdown(doc, { links: 'reference' })` writes `[the docs][1]` in the text
   and `[1]: https://example.com` under it, one number per address, so a long
   doc reads cleanly in a terminal; images stay inline. `'inline'` is the
