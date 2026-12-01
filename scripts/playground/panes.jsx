@@ -6,7 +6,7 @@ import { changesOf } from './changes.js';
 import { findIn } from './find.js';
 import { Lint } from './lint-pane.jsx';
 import { copyText } from './editing.js';
-import { copyOf, downloadOf } from './outputs.js';
+import { copyOf, downloadOf, markdownWithAnchors } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
 
@@ -107,10 +107,13 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
   const [roundTrip, setRoundTrip] = useState(false);
   // With Round-trip ticked the Markdown tab shows, and Download saves, the round-trip Markdown.
   const lost = roundTrip ? (view.roundTrip?.lost ?? []) : null;
+  const [headingIds, setHeadingIds] = useState(false);
+  // With Heading anchors ticked each heading ends in {#anchor}; round-trip Markdown cannot carry them, so ticking one unticks the other.
+  const anchored = useMemo(() => (headingIds && view.doc !== undefined ? markdownWithAnchors(view.doc) : null), [headingIds, view.doc]);
   const [forEmail, setForEmail] = useState(false);
   // With For email ticked the Text tab shows, and Download saves, the text wrapped at 72 with links as notes.
   const emailText = useMemo(() => (forEmail && view.doc !== undefined ? emailTextOf(view.doc) : null), [forEmail, view.doc]);
-  const shown = { ...view, ...(roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : {}), ...(emailText === null ? {} : { text: emailText }) };
+  const shown = { ...view, ...(roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : anchored === null ? {} : { markdown: anchored }), ...(emailText === null ? {} : { text: emailText }) };
   const sources = { html: shown.html, markdown: shown.markdown, text: shown.text };
   const download = () => {
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
@@ -162,7 +165,12 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
         <div key={id} className="pg-source" role="tabpanel" id={`pg-panel-${id}`} aria-labelledby={`pg-tab-${id}`} hidden={tab !== id} tabIndex={0}>
           {id === 'markdown' ? (
             <label className="pg-round-trip">
-              <input type="checkbox" checked={roundTrip} onChange={(event) => setRoundTrip(event.target.checked)} /> Round-trip: Markdown that import reads back as the same blocks
+              <input type="checkbox" checked={roundTrip} onChange={(event) => { setRoundTrip(event.target.checked); if (event.target.checked) setHeadingIds(false); }} /> Round-trip: Markdown that import reads back as the same blocks
+            </label>
+          ) : null}
+          {id === 'markdown' ? (
+            <label className="pg-round-trip">
+              <input type="checkbox" checked={headingIds} onChange={(event) => { setHeadingIds(event.target.checked); if (event.target.checked) setRoundTrip(false); }} /> Heading anchors: each heading ends in {'{#anchor}'}
             </label>
           ) : null}
           {id === 'text' ? (
