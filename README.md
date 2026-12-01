@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 105 changes · The docs site has an Old names page: each old field and type name a reader still accepts, its current name and why ([#362](https://github.com/FRIKKern/portable-doc/pull/362))
+- **Today** · 106 changes · llms.txt lists every CLI command and MCP tool with its one-line summary ([#364](https://github.com/FRIKKern/portable-doc/pull/364))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
