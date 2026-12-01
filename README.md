@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 247 changes · MCP blocks for one type also gives minimal: its smallest valid block, as types --example builds it ([#551](https://github.com/FRIKKern/portable-doc/pull/551))
+- **Today** · 252 changes · Examples page says to run each example from a clone after npm ci, not to copy its folder out ([#564](https://github.com/FRIKKern/portable-doc/pull/564))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
