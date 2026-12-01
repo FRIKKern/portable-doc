@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 275 changes · Round-trip Markdown keeps a footnote that ends the doc as [^n]: lines instead of listing it lost ([#602](https://github.com/FRIKKern/portable-doc/pull/602))
+- **Today** · 276 changes · codes examples and fix hints write blocks with content, the current name, not the text shorthand upgrade rewrites ([#604](https://github.com/FRIKKern/portable-doc/pull/604))
 - **Yesterday** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
 - **Last month** · 99 changes, 101 milestones closed
