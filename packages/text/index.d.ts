@@ -155,6 +155,9 @@ export interface OldNameDrop {
  */
 export function currentNames<T>(doc: T, onDrop?: (drop: OldNameDrop) => void): T;
 
+/** The alias table: each old name, keyed "<owner>.<name>", with its current name `to` and the `reason` it was renamed. */
+export function aliasTable(): { aliases: Readonly<Record<string, { to: string; reason: string; convert?: string; currentWhitespaceWins: boolean }>> };
+
 /**
  * GFM Markdown as PortableDoc blocks: headings, paragraphs with marks and
  * links, lists (task lists as checklists), code, tables, quotes, callouts
