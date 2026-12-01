@@ -28,7 +28,9 @@ const repoFileUrl = 'https://github.com/FRIKKern/portable-doc/blob/main/';
 
 // SPEC.md (or a package README) as HTML, raw HTML off; a relative link points at that file on GitHub, since the
 // site holds no copy of it, resolved against `folder`, the Markdown file's own folder in the repo ('' for the root).
-// Headings sit one level down, so the page's own h1 stays the only one.
+// Headings sit one level down, so the page's own h1 stays the only one. Each heading gets an id from
+// headingSlug and a link mark to itself; a Contents list of the #, ## and ### headings
+// (the page's h2 to h4) leads the page.
 export function renderSpec(markdown, folder = '') {
   const base = new URL(folder ? `${folder.replace(/\/+$/, '')}/` : '', repoFileUrl);
   const md = new MarkdownIt({ html: false });
@@ -38,13 +40,36 @@ export function renderSpec(markdown, folder = '') {
     if (href && !/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(href)) tokens[idx].attrSet('href', new URL(href, base).href);
     return linkOpen(tokens, idx, options, env, self);
   };
+  const tokens = md.parse(markdown, {});
+  const seen = new Set();
+  const contents = [];
+  tokens.forEach((token, idx) => {
+    if (token.type !== 'heading_open') return;
+    const text = (tokens[idx + 1].children ?? []).filter((child) => child.type === 'text' || child.type === 'code_inline').map((child) => child.content).join('');
+    const id = headingSlug(text, seen);
+    token.attrSet('id', id);
+    tokens.slice(idx).find((t) => t.type === 'heading_close').meta = { id };
+    if (Number(token.tag.slice(1)) <= 3) contents.push(`<li class="level-${token.tag.slice(1)}"><a href="#${escapeHtml(id)}">${escapeHtml(text)}</a></li>`);
+  });
   for (const rule of ['heading_open', 'heading_close']) {
     md.renderer.rules[rule] = (tokens, idx, options, env, self) => {
       tokens[idx].tag = `h${Math.min(Number(tokens[idx].tag.slice(1)) + 1, 6)}`;
-      return self.renderToken(tokens, idx, options);
+      const mark = tokens[idx].meta?.id ? `<a class="anchor" href="#${escapeHtml(tokens[idx].meta.id)}" aria-label="Link to this section">#</a>` : '';
+      return mark + self.renderToken(tokens, idx, options);
     };
   }
-  return md.render(markdown);
+  const list = contents.length ? `<nav class="contents" aria-label="Contents"><p><strong>Contents</strong></p><ul>${contents.join('')}</ul></nav>` : '';
+  return list + md.renderer.render(tokens, md.options, {});
+}
+
+// A heading's id: letters and digits of any script, lowercased, every other run one `-`, 'section'
+// when nothing is left; made unique against `seen` with -2, -3 (the React headingIds rule).
+export function headingSlug(text, seen = new Set()) {
+  const base = String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'section';
+  let id = base;
+  for (let n = 2; seen.has(id); n++) id = `${base}-${n}`;
+  seen.add(id);
+  return id;
 }
 
 // One anchored section per reason code, from the rows of the CODES.md table: what refuses it and where
@@ -100,6 +125,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
   .golden { padding: 24px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; color: #111; overflow: auto; }
   .source { overflow: auto; padding: 16px; border: 1px solid #bcd0cb; border-radius: 12px; font-size: .86rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .spec { overflow-wrap: anywhere; padding: 20px; border: 1px solid #bcd0cb; border-radius: 12px; background: #fff; line-height: 1.55; }
+  .spec nav.contents { display: block; } .spec .contents ul { margin: 0; padding-left: 20px; } .spec .contents li.level-2 { margin-left: 18px; } .spec .contents li.level-3 { margin-left: 36px; } .spec .anchor { margin-left: 8px; font-weight: 400; text-decoration: none; opacity: .5; } .spec .anchor:hover, .spec .anchor:focus { opacity: 1; }
   .spec pre { overflow: auto; line-height: 1.3; } .spec table { border-collapse: collapse; } .spec th, .spec td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid #d5e0dd; vertical-align: top; }
   @media (prefers-color-scheme: dark) { :root { background: #101715; color: #e7f2ef; } .card, .spec { background: #17211f; border-color: #38534c; } .stamp { color: #a8bdb7; } @scope (body) to (.golden) { a { color: #74d4bd; } img { border-color: #38534c; } } .fields th, .fields td, .spec th, .spec td, .source { border-color: #38534c; } }
 </style>
