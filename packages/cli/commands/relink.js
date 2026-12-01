@@ -11,7 +11,7 @@ import { addresses } from './links.js';
 export const order = 8.6;
 export const synopsis = '<old> <new> [file...] [--write]';
 export const summary = 'rewrite one address to another across docs, for a moved page or image';
-export const usage = `Usage: portable-doc relink <old> <new> [file...] [--write] [--prefix]
+export const usage = `Usage: portable-doc relink <old> <new> [file...] [--write] [--prefix] [--json]
 
 Finds each address equal to <old>, or <old>#fragment (the fragment is kept), in the places
 links reads: link marks and link nodes, and the href, src, poster and url of blocks, nested
@@ -20,10 +20,13 @@ A folder stands for every .json file under it.
   --write   rewrite each file that has one, laid out as format lays it out, and name it
   --prefix  move every address under <old> to <new>, keeping the rest (path, query, #fragment);
             each prefix ends with / or is a whole scheme and host, such as https://docs.example
+  --json    print a JSON list of { file, path, from, to } for each place, with --write of
+            { file, relinked } for each file rewritten, then { errors: [{ file, message }] }
+            when a file could not be read or was left as it is
 Exit: 0 nothing to relink (with --write: rewritten), 1 without --write: some address to relink,
 2 usage error, unreadable file, bad JSON, or a file that cannot be written.`;
 
-const flags = { '--write': 'write', '--prefix': 'prefix' };
+const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -59,11 +62,17 @@ export async function run(args, io) {
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   let code = 0;
   let found = 0;
+  const rows = [];
+  const errors = [];
+  const fail = (file, message, text = message) => {
+    if (opts.json) errors.push({ file, message });
+    else io.stderr(`${file}: ${text}\n`);
+    code = 2;
+  };
   for (const file of inputs) {
     const input = await load(file, io);
     if (input.failure) {
-      io.stderr(`${input.name}: ${input.failure.message}\n`);
-      code = 2;
+      fail(input.name, input.failure.message);
       continue;
     }
     const doc = input.doc;
@@ -72,6 +81,10 @@ export async function run(args, io) {
       .filter((a) => a.to !== null);
     if (!places.length) continue;
     found += places.length;
+    if (!opts.write && opts.json) {
+      for (const a of places) rows.push({ file: input.name, path: a.path, from: a.href, to: a.to });
+      continue;
+    }
     if (!opts.write) {
       io.stdout(places.map((a) => `${input.name}: ${shown(a.path)}: ${shown(a.href)} -> ${shown(a.to)}\n`).join(''));
       continue;
@@ -79,20 +92,23 @@ export async function run(args, io) {
     // A file whose keys or numbers JSON.parse would not keep as written is left as it is, as format leaves it.
     const lossy = lossyAt(readUtf8(file).replace(/^﻿/, ''));
     if (lossy) {
-      io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`);
-      code = 2;
+      const message = `left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`;
+      fail(input.name, message, shown(message));
       continue;
     }
     for (const a of places) for (const set of a.sets) set(a.to);
     try {
       fs.writeFileSync(file, jsonText(doc));
-      io.stdout(`${input.name}: relinked ${places.length}\n`);
+      if (opts.json) rows.push({ file: input.name, relinked: places.length });
+      else io.stdout(`${input.name}: relinked ${places.length}\n`);
     } catch (error) {
-      io.stderr(`${input.name}: cannot write: ${writeWords(error)}\n`);
-      code = 2;
+      fail(input.name, `cannot write: ${writeWords(error)}`);
     }
   }
-  if (!found && code === 0) io.stdout(`no address ${opts.prefix ? 'starts with' : 'is'} ${shown(from)}\n`);
+  if (opts.json) {
+    if (errors.length) rows.push({ errors });
+    io.stdout(jsonText(rows));
+  } else if (!found && code === 0) io.stdout(`no address ${opts.prefix ? 'starts with' : 'is'} ${shown(from)}\n`);
   return code || (found && !opts.write ? 1 : 0);
 }
 
@@ -130,4 +146,10 @@ content/guide.json: /blocks/4: https://old.example/docs/img/b.png -> https://doc
 
 Each prefix ends with \`/\` or is a whole scheme and host, such as
 \`https://docs.example\`, so \`https://old.example/docs/\` never matches
-\`https://old.example/docs-old/\`; any other prefix is a usage error (exit 2).`;
+\`https://old.example/docs-old/\`; any other prefix is a usage error (exit 2).
+
+\`--json\` prints the places as a list of \`{ file, path, from, to }\` for
+scripts, and with \`--write\` the files it rewrote as \`{ file, relinked }\`.
+A file it could not read, or left as it is, adds one last entry
+\`{ errors: [{ file, message }] }\`. It works with \`--prefix\`; the exit
+codes are the same.`;
