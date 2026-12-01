@@ -5,6 +5,7 @@ import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { UsageError, closest, isRenderable, jsonText, load, parseArgs, renderHtml } from '../shared.js';
 import { shown } from '../words.js';
 import { eachBlock } from './outline.js';
+import { anchorKeys, byAnchor } from '../anchor-key.js';
 
 export const order = 7.7;
 export const synopsis = '<file> <path-or-id>';
@@ -12,9 +13,10 @@ export const summary = 'print one block, by its block path or id, as JSON, Markd
 export const usage = `Usage: portable-doc get <file> <path-or-id> [--format json|markdown|text|html]
 
 Prints the block at a block path, such as /blocks/3/blocks/1 as outline, links and diff print
-them, or else the block whose id is the argument. Nested blocks count. "-" reads stdin.
+them, or else the block whose id is the argument, or else the heading whose page anchor it is
+(#install, as render --heading-ids links it). Nested blocks count. "-" reads stdin.
   --format <f>   json (the default), markdown, text or html (as render --format html writes it)
-Exit: 0 printed, 1 no such block (names the nearest path or id), 2 usage error, unreadable file,
+Exit: 0 printed, 1 no such block (names the nearest path, id or anchor), 2 usage error, unreadable file,
 bad JSON, not a doc, or html asked for before @portable-doc/react is built.`;
 
 const flags = { '--format': 'format=' };
@@ -43,9 +45,12 @@ export async function run(args, io) {
   const input = await load(file, io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   if (!isRenderable(input.doc)) return io.stderr(`${input.name}: not a doc: a blocks array or { "blocks": [...] }\n`), 2;
-  const found = getBlock(Array.isArray(input.doc) ? input.doc : input.doc.blocks, key);
+  const blocks = Array.isArray(input.doc) ? input.doc : input.doc.blocks;
+  let found = getBlock(blocks, key);
+  // After paths and ids, a heading's page anchor; set leaves anchors out, as they move when a heading's text does.
+  if (!found.block && !key.startsWith('/')) found = byAnchor(blocks, key) ?? (key.startsWith('#') ? { near: closest(key, anchorKeys(blocks)) } : found);
   if (!found.block) {
-    const what = key.startsWith('/') ? 'no block at' : 'no block with id';
+    const what = key.startsWith('/') ? 'no block at' : key.startsWith('#') ? 'no heading with anchor' : 'no block with id';
     return io.stderr(`${input.name}: ${what} ${shown(key)}${found.near === undefined ? '' : `\nDid you mean ${shown(found.near)}?`}\n`), 1;
   }
   if (format === 'html') {
@@ -69,10 +74,12 @@ Did you mean install?
 
 One block, by the block path \`outline\`, \`find\`, \`links\` and \`diff\` print,
 or by its id, nested blocks too: for a script or an agent that has the path
-and wants the block without \`jq\`. \`--format\` is \`json\` (the default, the
+and wants the block without \`jq\`. Failing both, a heading by the page anchor
+a link to it holds (\`#install\`, as \`render --heading-ids\` and
+\`outline --markdown\` give it), for a person who has the page link. \`--format\` is \`json\` (the default, the
 block as it is in the doc), \`markdown\`, \`text\` or \`html\`: the block as
 \`render --format html\` writes a whole doc, React renderer, field and embed
 blocks on, to paste into a page or a bug report; it needs
 \`npm run react:build\` once, else exits 2 saying so. Exit 0 when the block is
-there, 1 when it is not (naming the nearest path or id within two edits), 2 for
+there, 1 when it is not (naming the nearest path, id or anchor within two edits), 2 for
 a usage error, an unreadable file, bad JSON or a file that is not a doc.`;

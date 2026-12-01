@@ -613,12 +613,14 @@ Did you mean install?
 
 One block, by the block path `outline`, `find`, `links` and `diff` print,
 or by its id, nested blocks too: for a script or an agent that has the path
-and wants the block without `jq`. `--format` is `json` (the default, the
+and wants the block without `jq`. Failing both, a heading by the page anchor
+a link to it holds (`#install`, as `render --heading-ids` and
+`outline --markdown` give it), for a person who has the page link. `--format` is `json` (the default, the
 block as it is in the doc), `markdown`, `text` or `html`: the block as
 `render --format html` writes a whole doc, React renderer, field and embed
 blocks on, to paste into a page or a bug report; it needs
 `npm run react:build` once, else exits 2 saying so. Exit 0 when the block is
-there, 1 when it is not (naming the nearest path or id within two edits), 2 for
+there, 1 when it is not (naming the nearest path, id or anchor within two edits), 2 for
 a usage error, an unreadable file, bad JSON or a file that is not a doc.
 
 ## Set
