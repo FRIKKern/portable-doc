@@ -8,7 +8,7 @@ import { applyOps } from './ops/apply.js';
 import { TABLE_OPS } from './ops/intents.js';
 import { render } from './render.js';
 import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
-import { FORMATS, MODES, pageOf, renderLocal } from './local.js';
+import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
 
@@ -83,7 +83,7 @@ export const TOOLS = [
   {
     name: 'render',
     annotations: NETWORK,
-    description: "Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. standalone: true, for html only, gives { html } as one whole page that opens offline, as portable-doc render --standalone writes it: the doc's title (else PortableDoc) and the stylesheet inline. A local render validates first: a broken doc is a tool error with the validator's errors.",
+    description: `Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. standalone: true, for html only, gives { html } as one whole page that opens offline, as portable-doc render --standalone writes it: the doc's title (else PortableDoc) and the stylesheet inline. width, for text only, wraps the text at that many cells (${MIN_WIDTH} to ${MAX_WIDTH}), such as 72 for an email. A local render validates first: a broken doc is a tool error with the validator's errors.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -91,6 +91,7 @@ export const TOOLS = [
         format: { type: 'string', enum: FORMATS, default: 'html', description: 'html, markdown or text' },
         mode: { type: 'string', enum: MODES, description: 'markdown only: leave it out for readable, or round-trip for Markdown that reads back' },
         standalone: { type: 'boolean', default: false, description: 'html only: true gives one whole page, title and stylesheet inline' },
+        width: { type: 'integer', minimum: MIN_WIDTH, maximum: MAX_WIDTH, description: `text only: wrap at this many cells (${MIN_WIDTH} to ${MAX_WIDTH}), such as 72 for email` },
       },
       required: ['doc'],
       additionalProperties: false,
@@ -259,13 +260,16 @@ export function handlers(config) {
       const standalone = Object.hasOwn(args, 'standalone') ? args.standalone : false;
       if (typeof standalone !== 'boolean') throw bad('standalone must be true or false');
       if (standalone && format !== 'html') throw bad(`standalone applies only to format html, not ${format}`);
+      const width = Object.hasOwn(args, 'width') ? args.width : undefined;
+      if (width !== undefined && (!Number.isInteger(width) || width < MIN_WIDTH || width > MAX_WIDTH)) throw bad(`width must be a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}`);
+      if (width !== undefined && format !== 'text') throw bad(`width applies only to format text, not ${format}`);
       if (format === 'html' && config.base) {
         const rendered = await render(args.doc, config);
         if (!rendered.ok) return result({ error: rendered.error }, true, 'render');
         const page = standalone ? pageOf(args.doc, rendered.html) : { ok: true, value: { html: rendered.html } };
         return result(page.value, !page.ok, 'render');
       }
-      const local = await renderLocal(args.doc, format, mode, standalone);
+      const local = await renderLocal(args.doc, format, mode, standalone, width);
       return result(local.value, !local.ok, 'render');
     },
     diff(args, size) {
