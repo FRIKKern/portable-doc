@@ -196,6 +196,17 @@ toExcerpt(doc, { chars: 20 }); // 'Release notes Read…'
   A lone mark with no letter, digit or picture (`-`, `§`, `—`) is no word.
 - A doc with no words gives `''`. `embeds` works as it does for `toPlainText`.
 
+## Email
+
+`toEmailHtml(doc)` writes the doc as the HTML body of an email: one 600px
+column, every element styled inline, with the style strings of
+[`goldens/email.html`](../../goldens/email.html), so a mail app with no
+stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
+code, dividers, images, tables, links and inline marks; another block reads as
+a paragraph of its words. Text is escaped; a link keeps only an http, https or
+mailto address, an image only http or https. `portable-doc render --format
+email` prints it.
+
 ## From Markdown
 
 ```js

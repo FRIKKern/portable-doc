@@ -134,6 +134,15 @@ export function toMarkdown(doc: Doc | unknown, options?: TextOptions): string;
 export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
 
 /**
+ * The document as the HTML body of an email: one 600px column, every element styled inline (no
+ * stylesheet or class), with the style strings of goldens/email.html. Headings, paragraphs, lists,
+ * quotes, callouts, code, dividers, images, tables, links and inline marks; another block reads
+ * as a paragraph of its words. Text is escaped; a link keeps only an http, https or mailto address,
+ * an image only http or https. Never throws.
+ */
+export function toEmailHtml(doc: Doc | unknown): string;
+
+/**
  * The first `words` words of the document's readable text as one line, ending in "…" when it
  * cut: for a link preview, a search result or a page's meta description. With `chars`, the line,
  * "…" included, is at most that many graphemes, cut after a whole word (a first word too long for
