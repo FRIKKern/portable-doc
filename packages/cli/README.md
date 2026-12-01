@@ -40,6 +40,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
+| [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
@@ -663,6 +664,28 @@ its count of blocks, such as `2 blocks`, in file-name order, so
 `--json` prints a list of `{ file, path, type, snippet }`, or of
 `{ file, blocks }` with `--files`. Exit 0 when a
 block holds the words, 1 when none does, 2 for an unreadable file or bad JSON.
+
+## Words
+
+```console
+$ npx portable-doc words docs --not-in words.txt
+3  harbor  docs/harbour.json:/blocks/2
+1  recieve  docs/visits.json:/blocks/0/slots/body/1
+```
+
+Spell checkers do not read PortableDoc JSON, so `words` lists each distinct
+word of the docs' plain text, most frequent first: its count, the word, and
+the file and block path where it is first seen. A word is a run of letters and
+digits in any script, with single apostrophes or hyphens inside it, and case
+does not count (Unicode case folding, so `Harbour` and `harbour` are one
+word). A word is counted once, in the innermost block that holds it. Give a
+folder and every `.json` file under it is read. `--not-in words.txt` reads
+a file of allowed words, one per line, with `#` comment lines, and lists only
+the words not in it, so a team keeps a project dictionary and CI shows new or
+misspelled words. `--min 3` hides words seen fewer than three times.
+`--json` prints a list of `{ word, count, places }`, with up to five
+`{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
+lists any word, 2 for an unreadable file or bad JSON.
 
 ## Get
 
