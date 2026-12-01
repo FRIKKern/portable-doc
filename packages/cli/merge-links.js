@@ -11,7 +11,7 @@ import { addresses } from './link-list.js';
 const hasId = (b) => typeof b.id === 'string' && b.id.trim() !== '';
 
 /** Each heading under `blocks` paired with its anchor, in order, as links --check and render --heading-ids read them. */
-function headingAnchors(blocks) {
+export function headingAnchors(blocks) {
   const heads = [];
   eachBlock(blocks, (b) => void (isHeading(b) && heads.push(b)));
   return anchors(outline(blocks)).map((name, i) => [name, heads[i]]);
@@ -32,7 +32,7 @@ export function targetsOf(docs) {
 }
 
 // An anchor as a #link: spaces, % and parentheses percent-encoded, as outline --markdown writes them.
-const hash = (id) => `#${id.replace(/[\s%]/g, encodeURIComponent).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))}`;
+export const hash = (id) => `#${id.replace(/[\s%]/g, encodeURIComponent).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))}`;
 
 /**
  * Rewrite, in place, each link from an input to an input (its file, file#name, or its own #name)
