@@ -11,6 +11,12 @@ export interface TextOptions {
    */
   embeds?: Record<string, Doc>;
   /**
+   * toMarkdown and toPlainText: 'alt' writes each image as its alt text alone, with no
+   * address; 'none' leaves it out (a figure keeps its caption). 'inline' (the default) writes
+   * the image as before. Any other value is a TypeError; round-trip mode refuses all but 'inline'.
+   */
+  images?: 'inline' | 'alt' | 'none';
+  /**
    * toMarkdown only: write each heading this many levels deeper, capped at ######, so a doc
    * nests under a page's own title. A whole number from 0 to 5 (else a TypeError); default 0.
    * Round-trip mode refuses any offset but 0 with a TypeError.

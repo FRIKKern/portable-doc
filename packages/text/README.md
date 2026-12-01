@@ -88,6 +88,10 @@ its target instead.
   first use, as plain-text email keeps lines short; an in-page (`#…`) link
   stays its text. Each writer ignores the other's value (`'notes'`,
   `'reference'`), so one options object serves both.
+  `{ images: 'alt' }` writes each image as its alt text alone, with no address,
+  for a model prompt or a plain email, and `'none'` leaves it out (a figure
+  keeps its caption), in both writers. `'inline'` is the default; any other
+  value is a TypeError, and round-trip mode refuses all but `'inline'`.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,
