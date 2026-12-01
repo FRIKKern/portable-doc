@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc completion`: print a bash, zsh or fish completion script, built from commands/,
+// `portable-doc completion`: print a bash, zsh, fish or PowerShell completion script, built from commands/,
 // so a new command file completes with no edit here.
 
+import { powershell } from '../completion-powershell.js';
 import { completionValues } from '../completion-values.js';
 import { loadCommands } from '../registry.js';
 import { UsageError, parseArgs } from '../shared.js';
@@ -9,18 +10,19 @@ import { shown } from '../words.js';
 
 export const order = 9.9;
 export const synopsis = '<shell>';
-export const summary = 'print a shell completion script for bash, zsh or fish';
-export const usage = `Usage: portable-doc completion <bash|zsh|fish>
+export const summary = 'print a shell completion script for bash, zsh, fish or PowerShell';
+export const usage = `Usage: portable-doc completion <bash|zsh|fish|powershell>
 
 Prints a script that completes the command names, each command's long options, the values a
 flag's usage names as a|b|c (diff --color, render --format), the block types after types and
 --type, the reason codes after codes, and files otherwise.
-  bash   eval "$(portable-doc completion bash)" in ~/.bashrc
-  zsh    portable-doc completion zsh > "\${fpath[1]}/_portable-doc", then restart zsh
-  fish   portable-doc completion fish > ~/.config/fish/completions/portable-doc.fish
+  bash        eval "$(portable-doc completion bash)" in ~/.bashrc
+  zsh         portable-doc completion zsh > "\${fpath[1]}/_portable-doc", then restart zsh
+  fish        portable-doc completion fish > ~/.config/fish/completions/portable-doc.fish
+  powershell  portable-doc completion powershell | Out-String | Invoke-Expression in $PROFILE
 Exit: 0 printed, 2 usage error.`;
 
-export const SHELLS = ['bash', 'zsh', 'fish'];
+export const SHELLS = ['bash', 'zsh', 'fish', 'powershell'];
 
 /** A command's long options, read from the '  --flag' lines of its usage (an '  -o, --output' line too). */
 export const longOptions = (text) => [...new Set([...text.matchAll(/^ {2}(?:-[a-zA-Z], )?(--[a-z][a-z0-9-]*)/gm)].map((m) => m[1]))];
@@ -109,7 +111,7 @@ ${argCases(list, values).map(([name, words]) => `complete -c portable-doc -n ${f
 ${flagCases(list, values).map(([name, flag, words]) => `complete -c portable-doc -n '__fish_seen_subcommand_from ${name}' -l ${flag.slice(2)} -x -a '${words.join(' ')}'`).join('\n')}
 `;
 
-const SCRIPTS = { bash, zsh, fish };
+const SCRIPTS = { bash, zsh, fish, powershell };
 
 /** The completion script for `shell`, from `commands` (a Map from name to command, as loadCommands gives). */
 export function completionScript(shell, commands) {
@@ -119,8 +121,8 @@ export function completionScript(shell, commands) {
 
 export async function run(args, io) {
   const { files } = parseArgs({}, args);
-  if (files.length !== 1) throw new UsageError('give one shell: bash, zsh or fish');
-  if (!SHELLS.includes(files[0])) throw new UsageError(`unknown shell ${shown(files[0])}: give bash, zsh or fish`);
+  if (files.length !== 1) throw new UsageError('give one shell: bash, zsh, fish or powershell');
+  if (!SHELLS.includes(files[0])) throw new UsageError(`unknown shell ${shown(files[0])}: give bash, zsh, fish or powershell`);
   io.stdout(completionScript(files[0], await loadCommands()));
   return 0;
 }
@@ -131,7 +133,7 @@ export const readme = `## Completion
 $ eval "$(npx portable-doc completion bash)"
 \`\`\`
 
-Prints a completion script for bash, zsh or fish. It completes the command
+Prints a completion script for bash, zsh, fish or PowerShell. It completes the command
 names, each command's long options (read from its \`--help\` text), the values
 a flag's usage names as \`a|b|c\` (\`diff --color\`, \`render --format\`,
 \`new --template\`) and the shells after \`completion\`, the block
@@ -146,5 +148,7 @@ Install it once per shell:
   start a new shell (\`compinit\` must run in \`~/.zshrc\`); or add
   \`source <(portable-doc completion zsh)\` to \`~/.zshrc\` after \`compinit\`.
 - fish: \`portable-doc completion fish > ~/.config/fish/completions/portable-doc.fish\`.
+- PowerShell (Windows, or pwsh anywhere): add
+  \`portable-doc completion powershell | Out-String | Invoke-Expression\` to \`$PROFILE\`.
 
 Any other shell is a usage error and exits 2.`;

@@ -54,7 +54,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`ids [file...] [-o out] [--check]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`completion <shell>`](#completion) | print a shell completion script for bash, zsh or fish |
+| [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
 
@@ -1292,7 +1292,7 @@ heading, else its first block. Each is one line on stderr (`link <old> ->
 $ eval "$(npx portable-doc completion bash)"
 ```
 
-Prints a completion script for bash, zsh or fish. It completes the command
+Prints a completion script for bash, zsh, fish or PowerShell. It completes the command
 names, each command's long options (read from its `--help` text), the values
 a flag's usage names as `a|b|c` (`diff --color`, `render --format`,
 `new --template`) and the shells after `completion`, the block
@@ -1307,6 +1307,8 @@ Install it once per shell:
   start a new shell (`compinit` must run in `~/.zshrc`); or add
   `source <(portable-doc completion zsh)` to `~/.zshrc` after `compinit`.
 - fish: `portable-doc completion fish > ~/.config/fish/completions/portable-doc.fish`.
+- PowerShell (Windows, or pwsh anywhere): add
+  `portable-doc completion powershell | Out-String | Invoke-Expression` to `$PROFILE`.
 
 Any other shell is a usage error and exits 2.
 <!-- commands:end -->

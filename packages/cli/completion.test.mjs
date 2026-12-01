@@ -34,11 +34,11 @@ test('completion reads the long options from the usage lines, a short-and-long l
   assert.deepEqual(longOptions(usage), ['--json', '--output']);
 });
 
-test('completion with an unknown shell, or none, exits 2 naming bash, zsh and fish', async () => {
+test('completion with an unknown shell, or none, exits 2 naming bash, zsh, fish and powershell', async () => {
   for (const args of [['completion', 'tcsh'], ['completion'], ['completion', 'bash', 'zsh']]) {
     const r = await call(args);
     assert.equal(r.status, 2, args.join(' '));
     assert.equal(r.stdout, '');
-    assert.match(r.stderr, /bash, zsh or fish/, args.join(' '));
+    assert.match(r.stderr, /bash, zsh, fish or powershell/, args.join(' '));
   }
 });
