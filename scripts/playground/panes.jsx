@@ -41,9 +41,13 @@ export function Outputs({ view, json, say, onRenderClick }) {
     event.preventDefault();
     choose(TABS[(next + TABS.length) % TABS.length][0]);
   };
-  const sources = { html: view.html, markdown: view.markdown, text: view.text };
+  const [roundTrip, setRoundTrip] = useState(false);
+  // With Round-trip ticked the Markdown tab shows, and Download saves, the round-trip Markdown.
+  const lost = roundTrip ? (view.roundTrip?.lost ?? []) : null;
+  const shown = roundTrip ? { ...view, markdown: view.roundTrip?.markdown ?? '' } : view;
+  const sources = { html: shown.html, markdown: shown.markdown, text: shown.text };
   const download = () => {
-    const file = downloadOf(tab, view, json, new URL('playground/paper-surface.css', document.baseURI).href);
+    const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href);
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
@@ -78,7 +82,25 @@ export function Outputs({ view, json, say, onRenderClick }) {
       </div>
       {Object.entries(sources).map(([id, source]) => (
         <div key={id} className="pg-source" role="tabpanel" id={`pg-panel-${id}`} aria-labelledby={`pg-tab-${id}`} hidden={tab !== id} tabIndex={0}>
+          {id === 'markdown' ? (
+            <label className="pg-round-trip">
+              <input type="checkbox" checked={roundTrip} onChange={(event) => setRoundTrip(event.target.checked)} /> Round-trip: Markdown that import reads back as the same blocks
+            </label>
+          ) : null}
           <pre>{source || '(nothing to show)'}</pre>
+          {id === 'markdown' && lost ? (
+            lost.length === 0 ? (
+              <p className="pg-round-trip">Every block is kept.</p>
+            ) : (
+              <ul className="pg-round-trip pg-lost" aria-label="Blocks not kept">
+                {lost.map((block) => (
+                  <li key={block.path}>
+                    <code>{block.path}</code> {block.type ?? 'not a block'}: {block.reason}
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
         </div>
       ))}
     </section>
