@@ -14,6 +14,7 @@ import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './loc
 import { MAX_HEADING_OFFSET, textOptions } from './render-options.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
+import { fillIds } from '../cli/commands/ids.js';
 import { lint as lintDoc } from '../cli/commands/lint.js';
 import { byAddress, links as listLinks } from '../cli/commands/links.js';
 import { stats } from '../cli/commands/stats.js';
@@ -97,6 +98,19 @@ export const TOOLS = [
         diff: { type: 'boolean', default: false, description: 'true adds changes and summary, the diff tool reply between the doc sent and the doc returned' },
       },
       required: ['doc', 'ops'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'ids',
+    annotations: LOCAL,
+    description:
+      'Give every block of a PortableDoc that has no id a unique one, nested blocks too, as portable-doc ids writes it, so apply_ops can name each block. ' +
+      'Gives { doc, added: [{ path, id }] }: a heading gets a slug of its text (setup, setup-2), any other block its type and a number (list-1, paragraph-2); ids already set are kept. The doc sent is not changed.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
+      required: ['doc'],
       additionalProperties: false,
     },
   },
@@ -334,6 +348,12 @@ export function handlers(config) {
       if (args.diff !== true) return result(reply, false, 'apply_ops');
       const { summary, changes } = diffDocs(asDoc(args.doc), asDoc(applied.value));
       return result({ ...reply, changes, summary }, false, 'apply_ops');
+    },
+    ids(args, size) {
+      checkDoc(args.doc, size);
+      const doc = structuredClone(args.doc);
+      const added = fillIds(doc);
+      return result({ doc, added }, false, 'ids');
     },
     async render(args, size) {
       checkDoc(args.doc, size);
