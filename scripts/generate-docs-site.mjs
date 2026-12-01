@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import MarkdownIt from 'markdown-it';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { CODES } from '@portable-doc/validate';
+import { mistakeExampleId, mistakeFixtures } from './playground/examples.mjs';
 import { writePlayground } from './playground/page.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -47,8 +48,10 @@ export function renderSpec(markdown, folder = '') {
 }
 
 // One anchored section per reason code, from the rows of the CODES.md table: what refuses it and where
-// the rule comes from, plus a broken fixture that expects it, when one does. A code with no row throws.
+// the rule comes from, plus a broken fixture that expects it, when one does, and a link to the playground's
+// Mistakes example for the code, when it has one. A code with no row throws.
 export function codesBody(markdown, codes, broken = []) {
+  const mistakes = new Set(mistakeFixtures(broken.map((entry) => entry.name)).map(([code]) => code));
   const md = new MarkdownIt({ html: false });
   const rows = new Map();
   for (const line of markdown.split('\n')) {
@@ -64,7 +67,8 @@ export function codesBody(markdown, codes, broken = []) {
     const example = fixture
       ? `<h3>Example</h3><p>From <code>fixtures/broken/${escapeHtml(fixture.name)}</code>, refused at ${fixture.expect.filter((e) => e.code === code).map((e) => `<code>${escapeHtml(e.path)}</code>`).join(', ')}.</p><pre class="source"><code>${escapeHtml(JSON.stringify(fixture.doc, null, 2))}</code></pre>`
       : '';
-    return `<section class="code" id="${escapeHtml(code)}"><h2><a href="#${escapeHtml(code)}"><code>${escapeHtml(code)}</code></a></h2><p>Refused when ${md.renderInline(refused)}.</p><p>From: ${md.renderInline(from)}.</p>${example}</section>`;
+    const tryIt = mistakes.has(code) ? `<p><a class="try-it" href="playground.html#example=${encodeURIComponent(mistakeExampleId(code))}">Try it in the playground</a></p>` : '';
+    return `<section class="code" id="${escapeHtml(code)}"><h2><a href="#${escapeHtml(code)}"><code>${escapeHtml(code)}</code></a></h2><p>Refused when ${md.renderInline(refused)}.</p><p>From: ${md.renderInline(from)}.</p>${tryIt}${example}</section>`;
   }).join('');
   return `<h1>Reason codes</h1><p class="lede">Every error the check gives names one of these codes. Each has its own anchor, so a message can link straight to it: <code>codes.html#unknown_block_type</code>.</p>${sections}`;
 }
