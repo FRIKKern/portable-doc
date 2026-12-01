@@ -7,6 +7,7 @@ import { toPlainText } from '@portable-doc/text';
 import { isFolder } from '../check.js';
 import { lossyAt } from '../json.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { indexDoc } from '../split-index.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf } from './outline.js';
@@ -14,19 +15,20 @@ import { isHeading, levelOf } from './outline.js';
 export const order = 9.7;
 export const synopsis = '[file] -o <folder> [--level n]';
 export const summary = 'write one doc per top-level heading into a folder';
-export const usage = `Usage: portable-doc split [file] -o <folder> [--level n] [--force]
+export const usage = `Usage: portable-doc split [file] -o <folder> [--level n] [--index] [--force]
 
 Cuts the doc's top-level blocks at each heading of the level and writes one doc per part, named
 NN-<slug of the heading>.json; blocks before the first heading go to 00-intro.json. Each part keeps
 the doc's other keys, and its title is the doc's title and the heading's text. One line per file.
   -o, --output <folder>   the folder to write into, created if missing
   --level <n>             the heading level to cut at, 1 to 6 (default 2)
+  --index                 also write index.json: the doc's title and a list linking each part
   --force                 replace files that are already there
 Exit: 0 written, 2 usage error, unreadable file, bad JSON, not a doc, a doc with no blocks,
 a file already there (without --force; nothing is written), a file that cannot be written, or a
 doc whose repeated key or inexact number a rewrite would change (nothing is written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force' };
+const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force', '--index': 'index' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -67,8 +69,9 @@ export async function run(args, io) {
     const text = p.heading ? toPlainText([p.heading]).trim() : '';
     const name = p.heading ? `${String(++n).padStart(width, '0')}-${slug(text) || 'part'}.json` : `${'0'.repeat(width)}-intro.json`;
     const titled = [typeof title === 'string' ? title.trim() : '', text].filter(Boolean).join(' — ');
-    return { file: path.join(folder, name), doc: { ...(titled ? { title: titled } : {}), ...rest, blocks: p.blocks } };
+    return { file: path.join(folder, name), words: text || 'Introduction', doc: { ...(titled ? { title: titled } : {}), ...rest, blocks: p.blocks } };
   });
+  if (opts.index) out.push({ file: path.join(folder, 'index.json'), doc: indexDoc(typeof title === 'string' ? title.trim() : '', out) });
   if (files[0] !== undefined && files[0] !== '-' && out.some((o) => sameFile(files[0], o.file))) throw new UsageError('a part would overwrite the input file');
   const there = opts.force ? [] : out.filter((o) => fs.existsSync(o.file));
   if (there.length) return io.stderr(there.map((o) => `${shown(o.file)}: already there (--force replaces it)\n`).join('')), 2;
@@ -106,5 +109,9 @@ its title is the doc's title and the heading's text (\`Guide — Install\`).
 Every block lands in exactly one part, so each part validates when the doc
 does. The \`-o\` folder is made when missing; a file already there stops the
 run before anything is written, unless \`--force\`. One line per written file.
+With \`--index\`, \`index.json\` is written too: a doc titled as the input,
+with a heading and a list whose items link each part (\`./01-install.json\`)
+with its heading's words, in order, so \`links --check\` on the folder finds
+every one; it obeys \`--force\` like the parts.
 Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
 a file already there, or a file that cannot be written.`;
