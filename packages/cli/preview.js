@@ -11,6 +11,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
+import { lintBox } from './preview-lint.js';
 import { readWords, stylesheet } from './shared.js';
 import { explainError, shown } from './words.js';
 
@@ -70,7 +71,7 @@ function problemsOf(input) {
   return result.ok ? { problems: [], more: 0 } : { problems: result.errors.map((e) => explainError(e, input.doc)), more: result.more ?? 0 };
 }
 
-function pageHtml({ title, problems, more = 0, notices = [], watch, body, nonce, view = 'render', where = '/' }) {
+function pageHtml({ title, problems, more = 0, notices = [], lint = '', watch, body, nonce, view = 'render', where = '/' }) {
   // The lost watch is its own line: it hides nothing, and the doc's problems stay as they were.
   const notice = watch ? `<p class="pd-watch" role="alert">${esc(watch)}</p>\n` : '';
   // A Markdown file's import notices, in the box the problems use: what the import kept or changed.
@@ -122,7 +123,7 @@ new EventSource('/events').addEventListener('reload', () => location.reload());
 </head>
 <body>
 <main>
-${views}${notice}${imported}${reasons}${body ?? ''}
+${views}${notice}${imported}${reasons}${lint}${body ?? ''}
 </main>
 </body>
 </html>
@@ -194,7 +195,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
 
   // One doc's state, refreshed one load at a time: a change during a load runs it again.
   const docOf = (docFile) => {
-    const state = { title: path.basename(docFile), problems: [], more: 0, notices: [], body: null, markdown: null, text: null };
+    const state = { title: path.basename(docFile), problems: [], more: 0, notices: [], lint: '', body: null, markdown: null, text: null };
     let running = null;
     let again = false;
     async function refresh() {
@@ -204,6 +205,8 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
           again = false;
           const input = await load(docFile, io);
           const { problems, more } = problemsOf(input);
+          // lint reads a valid doc only; a broken one has explain's errors instead.
+          const lint = problems.length ? '' : lintBox(input.doc);
           if (!problems.length) {
             try {
               state.markdown = toMarkdown(input.doc);
@@ -224,6 +227,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
           state.problems = problems;
           state.more = more;
           state.notices = input.notices ?? [];
+          state.lint = lint;
           reload();
         } while (again);
       })();
