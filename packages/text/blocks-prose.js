@@ -30,7 +30,9 @@ function heading(b, ctx) {
   // A safe integer or an all-digit string from 1 to 6, else 2: '0x3', true, [3], ' 3 ' are 2.
   const n = typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level;
   const level = Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
-  return `${'#'.repeat(level)} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}`;
+  // toMarkdown's headingOffset (checked there: 0 to 5) nests the doc deeper, capped at 6.
+  const offset = ctx.options.headingOffset ?? 0;
+  return `${'#'.repeat(Math.min(level + offset, 6))} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}`;
 }
 
 const headingAt = (level) => (b, ctx) => heading({ ...b, level }, ctx);
