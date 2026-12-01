@@ -14,6 +14,7 @@ Tools:
   blocks           list the block types, or describe one
   import_markdown  turn Markdown into a doc, with notices
   upgrade          move fields under old names to their current names
+  stats            count a doc's blocks by type, words, headings, links and reading time
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)

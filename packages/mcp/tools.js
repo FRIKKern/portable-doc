@@ -10,6 +10,7 @@ import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MODES, renderLocal } from './local.js';
 import { asDoc, diffDocs } from '../cli/diff-core.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
+import { stats } from '../cli/commands/stats.js';
 
 export const MAX_OPS = 100;
 // An echoed name stops at 100 UTF-16 units, one less where that would split a surrogate pair, so no half emoji is shown.
@@ -133,6 +134,19 @@ export const TOOLS = [
     description:
       "Move each field a PortableDoc stores under an old name (a heading's text, a code block's code, ...) to its current name, by the rule every renderer reads it with, as portable-doc upgrade does, so the doc renders the same. " +
       'Gives { doc, changes, dropped }: changes [{ path, from, to }] the place of each object whose keys moved, from the old names it lost and to the current ones it gained, as portable-doc upgrade --json lists them; dropped [{ path, name, field }] each value that lost to the current name. A doc with no old names gives changes: [] and the doc as it was.',
+    inputSchema: {
+      type: 'object',
+      properties: { doc: DOC },
+      required: ['doc'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'stats',
+    annotations: LOCAL,
+    description:
+      'How big a PortableDoc is, as portable-doc stats --json counts it, before editing or summarising it. ' +
+      'Gives { blocks, types, words, headings, links, images, minutes }: blocks counted nested ones too, types the count of each block type sorted by name, words in its plain text, and minutes a reading time at 230 words a minute, rounded up.',
     inputSchema: {
       type: 'object',
       properties: { doc: DOC },
@@ -266,6 +280,10 @@ export function handlers(config) {
       const dropped = [];
       const doc = currentNames(args.doc, (d) => dropped.push(d));
       return result({ doc, changes: renamed(args.doc, doc), dropped }, false, 'upgrade');
+    },
+    stats(args, size) {
+      checkDoc(args.doc, size);
+      return result(stats(args.doc), false, 'stats');
     },
   };
 }
