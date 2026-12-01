@@ -54,12 +54,22 @@ export function nameOf(doc) {
   return { title: 'doc', slug: 'doc' };
 }
 
+// The root's lang and dir as <PortableDoc> writes them (packages/react/src/root-attrs.ts):
+// meta.lang when it has a BCP 47 shape, else en; meta.dir only when ltr, rtl or auto.
+const LANG_TAG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
+function rootLangOf(doc) {
+  const meta = doc && typeof doc === 'object' && !Array.isArray(doc) && doc.meta && typeof doc.meta === 'object' && !Array.isArray(doc.meta) ? doc.meta : {};
+  const lang = typeof meta.lang === 'string' && LANG_TAG.test(meta.lang) ? meta.lang : 'en';
+  return ['ltr', 'rtl', 'auto'].includes(meta.dir) ? ` lang="${lang}" dir="${meta.dir}"` : ` lang="${lang}"`;
+}
+
 /**
  * What the Download button saves for the open `tab`: { name, type, text }, or null when
  * there is nothing to save. The Render tab saves the doc's `json`; the HTML tab a whole
  * page around the view's HTML that links `stylesheet`; Markdown and Text their view.
  * Files are named after `doc` (the parsed doc) by nameOf, and the page carries its title and,
- * when the doc has words, a meta description of its first 30 as toExcerpt writes them.
+ * when the doc has words, a meta description of its first 30 as toExcerpt writes them. Its
+ * <html> takes lang and dir from the doc's meta by rootLangOf.
  */
 export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', doc = undefined) {
   const { title, slug } = nameOf(doc);
@@ -69,7 +79,7 @@ export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', do
     const href = String(stylesheet).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
     const excerpt = toExcerpt(doc, { words: 30 });
     const description = excerpt ? `<meta name="description" content="${escapeHtml(excerpt)}">\n` : '';
-    const text = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escapeHtml(title)}</title>\n${description}<link rel="stylesheet" href="${href}">\n</head>\n<body>\n<div class="bp-paper-surface bp-paper-article">\n${view.html}\n</div>\n</body>\n</html>\n`;
+    const text = `<!doctype html>\n<html${rootLangOf(doc)}>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escapeHtml(title)}</title>\n${description}<link rel="stylesheet" href="${href}">\n</head>\n<body>\n<div class="bp-paper-surface bp-paper-article">\n${view.html}\n</div>\n</body>\n</html>\n`;
     return { name: `${slug}.html`, type: 'text/html;charset=utf-8', text };
   }
   const file = FILES[tab];
