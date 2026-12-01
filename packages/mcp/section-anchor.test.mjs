@@ -48,10 +48,12 @@ test('next is the following heading id, its /blocks/<n> without one, and null fo
   assert.deepEqual(await at('notes-2'), { from: 9, to: 11, next: null });
 });
 
-test('an anchor that names no top-level heading is InvalidParams; a block id wins over an anchor', async () => {
+test('an anchor that names no heading is InvalidParams; a block id wins over an anchor', async () => {
   // A heading with its own id has that id as its anchor, not a slug of its words.
   await refused('questions', /no top-level block "questions"; section takes a top-level heading's id, anchor or/);
-  await refused('#notes', /no top-level block "#notes"/);
+  // #notes is the heading nested in box: it reads among its own siblings.
+  const nested = (await callTool({}, 'section', { doc, id: '#notes' })).structuredContent;
+  assert.deepEqual([nested.parent, nested.from, nested.to, nested.next], ['/blocks/8/blocks', 0, 1, null]);
   await refused('#', /no top-level block "#"/);
   await refused('setup', /"setup" is a block of type "paragraph", not a heading/, { blocks: [para('setup'), h2('Setup')] });
 });
