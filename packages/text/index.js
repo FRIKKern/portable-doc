@@ -22,6 +22,8 @@ export const FENCE_TYPES = Object.freeze([...FENCE_TYPE_SET].sort());
 // level, stays small. `width` is plain text's line length in terminal cells for prose
 // (0: no wrapping); `narrow(n)` is the context for blocks indented n cells.
 function makeCtx(md, options, depth, state, width = 0) {
+  // Reference links: each address its number, the first time it is linked (state.refs).
+  const ref = md && state.refs ? (url) => state.refs.get(url) ?? state.refs.set(url, state.refs.size + 1).get(url) : null;
   const ctx = {
     md,
     options,
@@ -30,10 +32,10 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, o),
-    text: (s, o) => renderInline(str(s), md, o),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     list: (items, o) => listOut(md ? items.map((i) => ({ ...i, head: ctx.start(i.head ?? '') })) : items, { ...o, wrap: width }),
@@ -43,7 +45,7 @@ function makeCtx(md, options, depth, state, width = 0) {
     url: mdUrl,
     // `label` is already rendered for the mode; `url` already passed safeUrl.
     link: (label, url) => {
-      if (md) return `[${label || escInline(url)}](${mdUrl(url)})`;
+      if (md) return `[${label || escInline(url)}]${ref ? `[${ref(url)}]` : `(${mdUrl(url)})`}`;
       if (label === '' || label === url) return url;
       // As inline links: a mailto or tel address equal to the label is not repeated.
       return url.startsWith('#') || label === url.replace(/^(mailto|tel):/i, '') ? label : `${label} (${url})`;
@@ -119,10 +121,22 @@ function headingOffsetOf(options) {
   return n;
 }
 
-function render(doc, md, options, width = 0) {
+/** Markdown's `links` option: absent or 'inline' (false), or 'reference' (true). */
+function referenceLinksOf(options) {
+  const v = isMap(options) ? options.links : undefined;
+  if (v === undefined || v === 'inline') return false;
+  if (v !== 'reference') throw new TypeError("toMarkdown: links must be 'inline' or 'reference'");
+  return true;
+}
+
+function render(doc, md, options, width = 0, references = false) {
   const blocks = blocksOf(doc);
-  const out = renderBlocks(blocks, makeCtx(md, isMap(options) ? options : {}, 0, { open: [], expanded: 0 }, width));
-  return out === '' ? '' : `${out}\n`;
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null };
+  const out = renderBlocks(blocks, makeCtx(md, isMap(options) ? options : {}, 0, state, width));
+  if (out === '') return '';
+  // Reference links: each address's definition, in number order, under the text.
+  const defs = state.refs?.size ? `\n\n${[...state.refs].map(([url, n]) => `[${n}]: ${mdUrl(url)}`).join('\n')}` : '';
+  return `${out}${defs}\n`;
 }
 
 export { currentNames } from './current-names.js';
@@ -135,12 +149,18 @@ export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED,
  * A doc's string title and meta open it as front matter; a value that cannot be written so is in `lost`.
  * With `{ headingOffset: n }` (0 to 5, else a TypeError) each heading is n levels deeper, capped at
  * ######, so the doc nests under a page's own title; round-trip mode refuses an offset.
+ * With `{ links: 'reference' }` each link is written [text][n], and `[n]: address` under the text,
+ * one number per address; images stay inline; round-trip mode refuses it. Any other value but
+ * 'inline' (the default) is a TypeError.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
-  if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options);
+  const references = referenceLinksOf(options);
+  if (!isMap(options) || options.mode !== 'round-trip') return render(doc, true, options, 0, references);
   // Deeper headings would not read back as the same levels.
   if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');
+  // Round-trip Markdown keeps its own link form.
+  if (references) throw new TypeError("toMarkdown: round-trip mode cannot take links: 'reference'");
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
