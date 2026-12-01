@@ -1,0 +1,25 @@
+# Copy into .github/workflows/ of a repo whose docs are portable-doc JSON under docs/.
+# A pull request that touches docs/ fails when a doc is broken (validate), has an authoring
+# problem (lint), links to a file that is not there (links) or is not laid out (format).
+name: docs
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+jobs:
+  portable-doc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the docs
+        run: npx portable-doc check docs/ --github
+      - name: Check the layout
+        run: npx portable-doc format --check docs/
