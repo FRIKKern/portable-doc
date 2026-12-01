@@ -94,6 +94,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text currentNames', 'rewrites old field names in a doc to their current names; returns a doc, writes no text'],
   ['@portable-doc/text fromMarkdown', 'reads Markdown into blocks'],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
+  ['@portable-doc/text toExcerpt', 'writes the first words of a document as a one-line preview; leaving the rest out is its job'],
   ['@portable-doc/validate compile', 'compiles a schema'],
   ['@portable-doc/validate validate', 'validates a document'],
   ['@portable-doc/validate walkDepth', "measures a document's depth"],

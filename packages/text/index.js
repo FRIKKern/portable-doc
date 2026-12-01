@@ -24,6 +24,8 @@ export const FENCE_TYPES = Object.freeze([...FENCE_TYPE_SET].sort());
 function makeCtx(md, options, depth, state, width = 0) {
   // Reference links (Markdown) and link notes (plain text): each address its number, the first time it is linked (state.refs).
   const ref = state.refs ? (url) => state.refs.get(url) ?? state.refs.set(url, state.refs.size + 1).get(url) : null;
+  // An excerpt (toExcerpt) writes a link as its words alone.
+  const bare = state.excerpt === true;
   const ctx = {
     md,
     options,
@@ -32,13 +34,17 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
-    list: (items, o) => listOut(md ? items.map((i) => ({ ...i, head: ctx.start(i.head ?? '') })) : items, { ...o, wrap: width }),
+    // An excerpt reads a list as its items' words, with no markers or boxes.
+    list: (items, o) =>
+      bare
+        ? items.flatMap((i) => [i.head ?? '', i.body ?? '']).join('\n')
+        : listOut(md ? items.map((i) => ({ ...i, head: ctx.start(i.head ?? '') })) : items, { ...o, wrap: width }),
     blocks: (list) => renderBlocks(list, makeCtx(md, options, depth + 1, state, width)),
     bold: (t) => (md && t !== '' ? `**${t}**` : t),
     code: (s) => (md ? codeSpan(s) : s),
@@ -46,6 +52,7 @@ function makeCtx(md, options, depth, state, width = 0) {
     // `label` is already rendered for the mode; `url` already passed safeUrl.
     link: (label, url) => {
       if (md) return `[${label || escInline(url)}]${ref ? `[${ref(url)}]` : `(${mdUrl(url)})`}`;
+      if (bare) return label || url;
       if (label === '' || label === url) return url;
       // As inline links: a mailto or tel address equal to the label is not repeated.
       if (url.startsWith('#') || label === url.replace(/^(mailto|tel):/i, '')) return label;
@@ -55,10 +62,14 @@ function makeCtx(md, options, depth, state, width = 0) {
   return ctx;
 }
 
+// What an excerpt leaves out, at any depth: code, tables, the table of contents, images and dividers.
+const EXCERPT_SKIP = new Set(['code', 'code-tabs', 'terminal', 'diff', 'chat-tool-diff', 'table', 'sheet', 'toc', 'image', 'divider']);
+
 function renderBlock(b, ctx) {
   if (!isMap(b)) return '';
   if (ctx.depth >= MAX_DEPTH) return TOO_DEEP;
   const type = str(b.type);
+  if (ctx.state.excerpt && EXCERPT_SKIP.has(type)) return '';
   const handler = Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : unknown;
   try {
     const out = handler(b, ctx);
@@ -183,3 +194,41 @@ export const toMarkdown = (doc, options) => {
  * number per address, as plain-text email does; 'inline' is the default, Markdown's 'reference'
  * is ignored, and any other value is a TypeError. */
 export const toPlainText = (doc, options) => render(doc, false, options, widthOf(options), linkNotesOf(options));
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+// A word counts when it holds a letter, a digit or a picture, so a lone "-", "§" or "—" is not one.
+const WORDY = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
+
+/** Push `text`'s words onto `words`, split only between graphemes that are all whitespace, until there are more than `limit`. */
+function pushWords(text, words, limit) {
+  let word = '';
+  const end = () => {
+    if (WORDY.test(word)) words.push(word);
+    word = '';
+  };
+  for (const { segment } of graphemes.segment(text)) {
+    if (!/^\s+$/.test(segment)) {
+      word += segment;
+      continue;
+    }
+    end();
+    if (words.length > limit) return;
+  }
+  end();
+}
+
+/** The first `words` words (1 to 500, else a TypeError) of a doc's readable text as one line, ending
+ * in "…" when it cut. It skips code, tables, the toc, images and dividers, keeps a link's words but not
+ * its address and a list's items but not their markers, and walks the blocks in order, stopping once it
+ * has enough. A doc with no words gives ''. `embeds` works as it does for toPlainText. */
+export function toExcerpt(doc, options) {
+  const limit = isMap(options) ? options.words : undefined;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new TypeError('toExcerpt: words must be a whole number from 1 to 500');
+  const ctx = makeCtx(false, options, 0, { open: [], expanded: 0, refs: null, excerpt: true });
+  const words = [];
+  for (const b of blocksOf(doc)) {
+    if (words.length > limit) break;
+    pushWords(renderBlock(b, ctx), words, limit);
+  }
+  return words.slice(0, limit).join(' ') + (words.length > limit ? '…' : '');
+}
