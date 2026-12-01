@@ -80,6 +80,17 @@ A client that lists prompts shows two, each one user message that walks the mode
 
 A missing or blank argument, or an unknown prompt, is `InvalidParams` naming it. The prompts name only tools in this server; `prompts.test.mjs` checks each against `TOOLS`.
 
+## Resources
+
+A client that lists resources can attach the rules to a chat without a tool call. Each is JSON.
+
+| Resource | Gives |
+|---|---|
+| `portable-doc://codes` | `{ codes: [{ code, refusedWhen }] }`, the reason codes table from `CODES.md` |
+| `portable-doc://blocks/<type>` | the `blocks` tool's answer for that type: `{ type, tier, fields, example }` |
+
+The list has one `blocks/<type>` per block type; an alias such as `h2` reads too. An unknown uri is `InvalidParams` naming it.
+
 ## Run
 
 ```sh
