@@ -179,6 +179,14 @@ control characters escaped, as in `validate`. A value, field path, block type or
 than 60 characters is cut at 60 and ends `…`, never inside an emoji;
 `--json` keeps them whole.
 
+`--markdown` prints the same changes as a Markdown list to paste into a
+review comment: the count line, a blank line, then one bullet per block,
+`- **changed** paragraph p1: text: The quick ~~brown~~**red** fox jumps\.`,
+with `added`, `removed`, `moved` or `changed` in bold. Every ASCII
+punctuation mark from a doc or a file name is escaped with a backslash, so doc
+text cannot open a link, a mark or a mention. It is never colored, exits as the
+text does, and cannot go with `--json` or `--git` (exit 2).
+
 Color: `--color auto` (the default) colors only on a terminal, and not when
 `NO_COLOR` is set; `always` and `never` force it. `--json` is never colored
 and prints `{ equal, from, to, summary: { added, removed, moved, changed, doc },

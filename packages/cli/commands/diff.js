@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc diff`: two docs compared block by block, as one line per block
-// or as JSON. The comparison itself is in ../diff-core.js.
+// `portable-doc diff`: two docs compared block by block, as one line per block,
+// as a Markdown list or as JSON. The comparison itself is in ../diff-core.js.
 
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { asDoc, diffDocs } from '../diff-core.js';
@@ -11,13 +11,14 @@ import { clip, shown } from '../words.js';
 export const order = 4;
 export const synopsis = '<a> <b>';
 export const summary = 'compare two docs block by block';
-export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json] [--color auto|always|never]
+export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown] [--color auto|always|never]
        portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>
 
 Compares two docs block by block. One line per block that differs:
   + added   - removed   > moved   ~ changed
 with a word diff ([-old-]{+new+}) inside changed text and "old → new" for other fields.
   --json            print the changes as JSON (never colored)
+  --markdown        print the changes as a Markdown list for a review comment (never colored)
   --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
                     and when a side cannot be read, is bad JSON, is nested deeper than 1,000 levels
@@ -30,11 +31,12 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-const flags = { '--json': 'json', '--git': 'git', '--color': 'color=' };
+const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--color': 'color=' };
 
 function parse(args) {
   const { files, opts } = parseArgs(flags, args);
   opts.color ??= 'auto';
+  if (opts.markdown && (opts.json || opts.git)) throw new UsageError(`--markdown cannot go with ${opts.json ? '--json' : '--git'}`);
   if (!COLORS.includes(opts.color)) throw new UsageError(`--color must be auto, always or never, not "${shown(opts.color)}"`);
   if (opts.git ? files.length !== 7 && files.length !== 9 : files.length !== 2) throw new UsageError(opts.git ? '--git takes the seven (or, for a rename, nine) arguments git passes' : 'give two files');
   if (files.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
@@ -84,30 +86,40 @@ function context(text, first, last) {
   return `${head.replace(/…$/, '')}…${tail.replace(/^…/, '')}`;
 }
 
-function fieldLine(f, paint) {
+// Every ASCII punctuation mark backslash-escaped, so doc text cannot open a link, a mark, a list or a mention.
+const mdEscape = (s) => s.replace(/[!-/:-@[-`{-~]/g, '\\$&');
+// A mark around the word, its outer spaces kept outside so the mark still renders; a removed space is left out.
+const mdMark = (text, m) => text.replace(/^(\s*)([^]*?)(\s*)$/, (_, a, core, z) => (core ? `${a}${m}${core}${m}${z}` : m === '**' ? text : ''));
+const WORD = { '-': 'removed', '+': 'added', '>': 'moved', '~': 'changed' };
+
+/** How a change is written: as a terminal line (colored by paint) or as a Markdown bullet. */
+const textStyle = (paint) => ({ sign: (op) => paint(op, op), esc: (s) => s, word: (op, t) => paint(op, op === '-' ? `[-${t}-]` : `{+${t}+}`) });
+const markdownStyle = { sign: (op) => `- **${WORD[op]}**`, esc: mdEscape, word: (op, t) => mdMark(mdEscape(t), op === '-' ? '~~' : '**') };
+
+function fieldLine(f, st) {
   // The path is built from the doc's own keys, so a long key is cut as a value is; --json keeps it whole.
-  const path = shown(clip(f.path || '(value)', MAX_VALUE));
-  if (!f.words) return `${path}: ${value(f.from)} → ${value(f.to)}`;
+  const path = st.esc(shown(clip(f.path || '(value)', MAX_VALUE)));
+  if (!f.words) return `${path}: ${st.esc(value(f.from))} → ${st.esc(value(f.to))}`;
   const parts = f.words.map((w, k) => {
-    if (w.op === '=') return shown(context(w.text, k === 0, k === f.words.length - 1));
-    return paint(w.op, w.op === '-' ? `[-${shown(w.text)}-]` : `{+${shown(w.text)}+}`);
+    if (w.op === '=') return st.esc(shown(context(w.text, k === 0, k === f.words.length - 1)));
+    return st.word(w.op, shown(w.text));
   });
   return `${path}: ${parts.join('')}`;
 }
 
-function blockLine(c, paint) {
-  if (c.kind === 'doc') return `${paint('~', '~')} doc: ${c.fields.map((f) => fieldLine(f, paint)).join('; ')}`;
+function blockLine(c, st) {
+  if (c.kind === 'doc') return `${st.sign('~')} doc: ${c.fields.map((f) => fieldLine(f, st)).join('; ')}`;
   const at = c.kind === 'removed' ? c.from : c.to;
   // A long type or id is cut on a whole character, as a value is.
-  const type = shown(clip(c.type, MAX_VALUE));
-  const id = c.id === null ? null : shown(clip(c.id, MAX_VALUE));
+  const type = st.esc(shown(clip(c.type, MAX_VALUE)));
+  const id = c.id === null ? null : st.esc(shown(clip(c.id, MAX_VALUE)));
   const label = `${type} ${id === null ? `at [${at}]` : id}`;
-  const fields = c.fields.map((f) => fieldLine(f, paint)).join('; ');
+  const fields = c.fields.map((f) => fieldLine(f, st)).join('; ');
   switch (c.kind) {
-    case 'added': return `${paint('+', '+')} ${type} ${id === null ? '' : `${id} `}at [${c.to}]`;
-    case 'removed': return `${paint('-', '-')} ${type} ${id === null ? '' : `${id} `}at [${c.from}]`;
-    case 'moved': return `${paint('>', '>')} ${label}: moved [${c.from}] → [${c.to}]${fields ? `; ${fields}` : ''}`;
-    default: return `${paint('~', '~')} ${label}: ${fields}`;
+    case 'added': return `${st.sign('+')} ${type} ${id === null ? '' : `${id} `}at [${c.to}]`;
+    case 'removed': return `${st.sign('-')} ${type} ${id === null ? '' : `${id} `}at [${c.from}]`;
+    case 'moved': return `${st.sign('>')} ${label}: moved [${c.from}] → [${c.to}]${fields ? `; ${fields}` : ''}`;
+    default: return `${st.sign('~')} ${label}: ${fields}`;
   }
 }
 
@@ -129,7 +141,7 @@ export async function run(args, io) {
   const result = diffDocs(sides[0].doc, sides[1].doc);
   const ok = result.equal ? 0 : 1;
   if (opts.json) return io.stdout(jsonText({ equal: result.equal, from: names[0], to: names[1], summary: result.summary, changes: result.changes })), opts.git ? 0 : ok;
-  const color = opts.color === 'always' || (opts.color === 'auto' && io.stdoutIsTTY && !process.env.NO_COLOR);
+  const color = !opts.markdown && (opts.color === 'always' || (opts.color === 'auto' && io.stdoutIsTTY && !process.env.NO_COLOR));
   const paint = (op, text) => (color ? `\u001b[${SGR[op]}m${text}\u001b[0m` : text);
   if (result.equal) {
     if (opts.git) io.stdout(`${head}: the same blocks; only the JSON layout differs\n`);
@@ -137,7 +149,12 @@ export async function run(args, io) {
   }
   const s = result.summary;
   const docKeys = s.doc ? ', doc keys changed' : '';
-  const lines = [`${head}: ${s.added} added, ${s.removed} removed, ${s.moved} moved, ${s.changed} changed${docKeys}`, ...result.changes.map((c) => blockLine(c, paint))];
+  const counts = `${s.added} added, ${s.removed} removed, ${s.moved} moved, ${s.changed} changed${docKeys}`;
+  if (opts.markdown) {
+    const lines = [`${mdEscape(names[0])} → ${mdEscape(names[1])}: ${counts}`, '', ...result.changes.map((c) => blockLine(c, markdownStyle))];
+    return io.stdout(`${lines.join('\n')}\n`), ok;
+  }
+  const lines = [`${head}: ${counts}`, ...result.changes.map((c) => blockLine(c, textStyle(paint)))];
   io.stdout(`${lines.join('\n')}\n`);
   return opts.git ? 0 : ok;
 }
@@ -168,6 +185,14 @@ doc's own keys (\`title\`, …) come first, as \`~ doc:\`. Every string from a d
 control characters escaped, as in \`validate\`. A value, field path, block type or id longer
 than 60 characters is cut at 60 and ends \`…\`, never inside an emoji;
 \`--json\` keeps them whole.
+
+\`--markdown\` prints the same changes as a Markdown list to paste into a
+review comment: the count line, a blank line, then one bullet per block,
+\`- **changed** paragraph p1: text: The quick ~~brown~~**red** fox jumps\\.\`,
+with \`added\`, \`removed\`, \`moved\` or \`changed\` in bold. Every ASCII
+punctuation mark from a doc or a file name is escaped with a backslash, so doc
+text cannot open a link, a mark or a mention. It is never colored, exits as the
+text does, and cannot go with \`--json\` or \`--git\` (exit 2).
 
 Color: \`--color auto\` (the default) colors only on a terminal, and not when
 \`NO_COLOR\` is set; \`always\` and \`never\` force it. \`--json\` is never colored

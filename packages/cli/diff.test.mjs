@@ -334,3 +334,25 @@ test('a long unchanged word in text is cut as a value is, so the line stays shor
   assert.ok(line.endsWith('[-a-]{+b+}'), line);
   assert.equal(JSON.parse((await call(['diff', '--json', a, b])).stdout).changes[0].fields[0].words[0].text, `${word} `);
 });
+
+test('diff --markdown lists changes as escaped bullets', async () => {
+  const a = write([p('p1', 'Pay the fee now.')]);
+  const b = write([p('p1', 'Pay the *fee* now.'), { id: 'c', type: 'callout', tone: 'info', text: 'New.' }]);
+  const r = await call(['diff', '--markdown', '--color', 'always', a, b], { tty: true });
+  assert.equal(r.status, 1, r.stderr);
+  const esc = (s) => s.replace(/[!-/:-@[-`{-~]/g, '\\$&');
+  assert.deepEqual(r.stdout.split('\n'), [
+    `${esc(a)} → ${esc(b)}: 1 added, 0 removed, 0 moved, 1 changed`,
+    '',
+    '- **changed** paragraph p1: text: Pay the ~~fee~~**\\*fee\\*** now\\.',
+    '- **added** callout c at [1]',
+    '',
+  ]);
+  assert.doesNotMatch(r.stdout, /\u001b/);
+  assert.deepEqual([(await call(['diff', '--markdown', a, a])).status, (await call(['diff', '--markdown', a, a])).stdout], [0, '']);
+  for (const args of [['diff', '--markdown', '--json', a, b], ['diff', '--git', '--markdown', 'x', a, '0', '100644', b, '1', '100644']]) {
+    const bad = await call(args);
+    assert.equal(bad.status, 2, args.join(' '));
+    assert.match(bad.stderr, /--markdown cannot go with/);
+  }
+});
