@@ -38,6 +38,12 @@ export function where(path, doc) {
   // Without a doc, a leading index can only come from a bare blocks array.
   const rootIsBlocks = Array.isArray(doc) || doc === undefined;
   const holders = [];
+  // A card or callout slot reads as the block names it: slots/body/1 is "body, block 2".
+  let slot = null;
+  const say = (word) => {
+    words.push(slot === null ? word : `${slot}, ${word}`);
+    slot = null;
+  };
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
     holders.push(node);
@@ -45,9 +51,17 @@ export function where(path, doc) {
       node = doc?.blocks;
       continue;
     }
+    const slotted = node === undefined || (isMap(node) && ['card', 'callout'].includes(node.type));
+    if (key === 'slots' && slotted && i + 1 < keys.length && !isIndex(keys[i + 1])) {
+      const slots = isMap(node) && Object.hasOwn(node, key) ? node[key] : undefined;
+      holders.push(slots);
+      node = isMap(slots) && Object.hasOwn(slots, keys[++i]) ? slots[keys[i]] : undefined;
+      slot = clip(keys[i]);
+      continue;
+    }
     const cell = isMap(node) && node.type === 'table' ? cellWords(keys, i) : null;
     if (cell) {
-      words.push(cell.word);
+      say(cell.word);
       for (let k = 0; k < cell.used; k++) {
         if (k) holders.push(node);
         node = (isMap(node) || Array.isArray(node)) && Object.hasOwn(node, keys[i + k]) ? node[keys[i + k]] : undefined;
@@ -59,13 +73,14 @@ export function where(path, doc) {
     if (Array.isArray(node) || (node === undefined && index !== null)) {
       const child = Array.isArray(node) ? node[index ?? -1] : undefined;
       const noun = holdsBlocks(keys, holders, i, rootIsBlocks) ? 'block' : 'item';
-      words.push(index === null ? `"${clip(key)}"` : `${noun} ${index + 1}${describe(child)}`);
+      say(index === null ? `"${clip(key)}"` : `${noun} ${index + 1}${describe(child)}`);
       node = child;
     } else {
-      words.push(`field "${clip(key)}"`);
+      say(`field "${clip(key)}"`);
       node = isMap(node) && Object.hasOwn(node, key) ? node[key] : undefined;
     }
   }
+  if (slot !== null) words.push(slot);
   return tail(words) || 'the blocks array';
 }
 
