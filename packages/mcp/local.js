@@ -39,7 +39,7 @@ export function pageOf(doc, html) {
   return { ok: true, value: { html: standalonePage({ title: titleOf(doc), css, body: `<div class="bp-paper-surface">${html}</div>\n` }) } };
 }
 
-export async function renderLocal(doc, format, mode = 'readable', standalone = false, width = undefined) {
+export async function renderLocal(doc, format, mode = 'readable', standalone = false, width = undefined, options = {}) {
   const checked = validate(doc);
   if (!checked.ok) {
     const n = checked.errors.length + (checked.more ?? 0);
@@ -50,8 +50,9 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
     const { markdown, lost } = toMarkdown(doc, { mode: 'round-trip' });
     return { ok: true, value: { markdown, lost } };
   }
-  if (format === 'markdown') return { ok: true, value: { markdown: toMarkdown(doc) } };
-  if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? undefined : { width }) } };
+  // options: render's links and headingOffset, already checked for this format (render-options.js).
+  if (format === 'markdown') return { ok: true, value: { markdown: toMarkdown(doc, options) } };
+  if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? options : { ...options, width }) } };
   let renderer;
   try {
     renderer = await loadReact();
