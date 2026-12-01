@@ -6,6 +6,7 @@ import { stringOf } from './number-text.js';
 import { asList, codeSpan, fence, isMap, listIndent, maxOf, nonblank, paras, parasOf, str, tableOut } from './util.js';
 import { body, bodyOf, linked } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
+import { slug } from './heading-anchors.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -95,7 +96,9 @@ function toc(b, ctx) {
     counters[rel] += 1;
     for (let l = rel + 1; l <= depth; l++) counters[l] = 0;
     const label = (b.numbered === true ? `${counters.slice(1, rel + 1).join('.')}. ` : '') + item.text;
-    const text = item.anchor !== '' && ctx.md ? linked(ctx, ctx.text(label, { oneLine: true }), `#${item.anchor}`) : ctx.text(label, { oneLine: true });
+    // With headingIds, an item without an anchor links to the slug its text's heading gets.
+    const href = item.anchor || (ctx.state.anchors ? slug(item.text) : '');
+    const text = href !== '' && ctx.md ? linked(ctx, ctx.text(label, { oneLine: true }), `#${href}`) : ctx.text(label, { oneLine: true });
     const nest = Math.min(rel - 1, prev);
     prev = nest + 1;
     lines.push(`${'  '.repeat(nest)}- ${ctx.start(text)}`);
