@@ -1,6 +1,7 @@
 // The playground's other views of a doc, and Markdown into a doc. Plain
 // functions, so the tests run them without a browser.
 import { readMarkdown, toMarkdown, toPlainText } from '@portable-doc/text';
+import { stats } from '../../packages/cli/doc-stats.js';
 import { headingsOf } from './outline.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
@@ -11,6 +12,16 @@ import { MAX_DOC_BYTES, overCap } from './share.js';
  * could not keep ({ path, id, type, reason }).
  */
 export const outputsOf = (doc) => ({ markdown: toMarkdown(doc), text: toPlainText(doc), roundTrip: toMarkdown(doc, { mode: 'round-trip' }) });
+
+/**
+ * The Check pane's size line, such as '412 words · 6 headings · 9 links · about 2 min read':
+ * counted by the same code as `portable-doc stats`, so the two never disagree.
+ */
+export function sizeOf(doc) {
+  const { words, headings, links, minutes } = stats(doc);
+  const counted = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  return { words, headings, links, minutes, line: `${counted(words, 'word')} · ${counted(headings, 'heading')} · ${counted(links, 'link')} · about ${minutes} min read` };
+}
 
 /**
  * Markdown as a new doc for the editor (plain front matter as its title and meta, as
