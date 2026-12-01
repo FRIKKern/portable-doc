@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc lint`: what the schema accepts but readers suffer from: heading jumps,
-// images without alt text, links without words and empty paragraphs.
+// images without alt text, links without words, empty paragraphs, headings sharing an anchor
+// and links whose words are their address.
 
 import { toPlainText } from '@portable-doc/text';
+import { anchors } from '../anchors.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -12,16 +14,21 @@ import { eachBlock, outline } from './outline.js';
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json]
+export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule]]
 
 Each authoring problem the schema accepts, nested blocks too: a heading level that
-skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph.
+skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
+two headings with the same anchor, a link whose words are its address.
 One line each: file: rule at /block/path: fix.
 A folder stands for every .json file under it.
-  --json   print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
+  --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
+  --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
+             empty-paragraph, duplicate-anchor, bare-url
 Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json' };
+const flags = { '--json': 'json', '--ignore': 'ignore=' };
+/** Every rule lint checks, in the order it lists them. */
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const ADDRESS = ['href', 'src', 'poster', 'url'];
@@ -50,13 +57,32 @@ export function lint(blocks) {
   for (const [path, b] of byPath) {
     if (b.type === 'paragraph' && toPlainText([b]).trim() === '' && !links([b]).length) out.push({ rule: 'empty-paragraph', path, message: 'the paragraph has no words; write some or remove it' });
   }
+  // Each heading's anchor before anchors() adds -2, -3: a repeat means #anchor reaches the first only.
+  const first = new Map();
+  for (const h of outline(blocks)) {
+    const id = anchors([h])[0];
+    if (!first.has(id)) first.set(id, h.path);
+    else out.push({ rule: 'duplicate-anchor', path: h.path, message: `the anchor #${shown(id)} is also the heading's at ${shown(first.get(id))}, so links reach that one only; give one other words or its own id` });
+  }
+  for (const l of links(blocks)) {
+    if (l.href !== '' && l.text === l.href) out.push({ rule: 'bare-url', path: l.path, message: `the link to ${shown(l.href)} shows the address as its words; give it words that say where it goes` });
+  }
   return out;
+}
+
+/** The rule names in --ignore's value; an unknown one is a usage error that lists the rules. */
+function ignored(value) {
+  if (value === undefined) return new Set();
+  const names = value.split(',').map((n) => n.trim());
+  for (const n of names) if (!RULES.includes(n)) throw new UsageError(`unknown rule ${shown(n)} in --ignore; the rules: ${RULES.join(', ')}`);
+  return new Set(names);
 }
 
 const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  const ignore = ignored(opts.ignore);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -72,7 +98,7 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []) });
+    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []).filter((p) => !ignore.has(p.rule)) });
   }
   const found = docs.some((d) => d.problems?.length);
   if (one && !failed) io.stdout(opts.json ? jsonText(docs[0].problems) : docs[0].problems.map(line(docs[0].file)).join(''));
@@ -88,13 +114,19 @@ notes.json: heading-jump at /blocks/3: h2 is followed by h4; make it h3
 notes.json: image-alt at /blocks/5: the image has no alt text; say what it shows in alt
 notes.json: link-words at /blocks/6: the link to https://example.com/fuel has no words; give it text that says where it goes
 notes.json: empty-paragraph at /blocks/7: the paragraph has no words; write some or remove it
+notes.json: duplicate-anchor at /blocks/9: the anchor #install is also the heading's at /blocks/2, so links reach that one only; give one other words or its own id
+notes.json: bare-url at /blocks/10: the link to https://example.com shows the address as its words; give it words that say where it goes
 \`\`\`
 
 What a doc can do that the schema accepts but readers suffer from, nested
 blocks too (in a section, a callout's body, a tab): a heading level that skips
-one (h2, then h4), an image with no \`alt\`, a link with no words, and a
-paragraph with no words. One line each: \`file: rule at /path: fix\`. A doc's
-first heading may be any level. \`--json\` prints a list of
+one (h2, then h4), an image with no \`alt\`, a link with no words, a
+paragraph with no words, two headings with the same anchor (so \`#install\`
+reaches the first only, in the HTML render with \`--heading-ids\` and in
+\`outline --markdown\`), and a link whose words are its own address. One line
+each: \`file: rule at /path: fix\`. A doc's first heading may be any level.
+\`--ignore bare-url,duplicate-anchor\` leaves those rules out; an unknown rule
+name is a usage error that lists the rules. \`--json\` prints a list of
 \`{ rule, path, message }\`; give a folder, or more than one file, and
 \`--json\` prints a list of \`{ file, problems }\`. Exit 1 when any doc has a
 problem, 0 when none; an unreadable file or bad JSON exits 2.`;

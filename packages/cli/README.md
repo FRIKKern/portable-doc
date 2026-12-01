@@ -681,13 +681,19 @@ notes.json: heading-jump at /blocks/3: h2 is followed by h4; make it h3
 notes.json: image-alt at /blocks/5: the image has no alt text; say what it shows in alt
 notes.json: link-words at /blocks/6: the link to https://example.com/fuel has no words; give it text that says where it goes
 notes.json: empty-paragraph at /blocks/7: the paragraph has no words; write some or remove it
+notes.json: duplicate-anchor at /blocks/9: the anchor #install is also the heading's at /blocks/2, so links reach that one only; give one other words or its own id
+notes.json: bare-url at /blocks/10: the link to https://example.com shows the address as its words; give it words that say where it goes
 ```
 
 What a doc can do that the schema accepts but readers suffer from, nested
 blocks too (in a section, a callout's body, a tab): a heading level that skips
-one (h2, then h4), an image with no `alt`, a link with no words, and a
-paragraph with no words. One line each: `file: rule at /path: fix`. A doc's
-first heading may be any level. `--json` prints a list of
+one (h2, then h4), an image with no `alt`, a link with no words, a
+paragraph with no words, two headings with the same anchor (so `#install`
+reaches the first only, in the HTML render with `--heading-ids` and in
+`outline --markdown`), and a link whose words are its own address. One line
+each: `file: rule at /path: fix`. A doc's first heading may be any level.
+`--ignore bare-url,duplicate-anchor` leaves those rules out; an unknown rule
+name is a usage error that lists the rules. `--json` prints a list of
 `{ rule, path, message }`; give a folder, or more than one file, and
 `--json` prints a list of `{ file, problems }`. Exit 1 when any doc has a
 problem, 0 when none; an unreadable file or bad JSON exits 2.
