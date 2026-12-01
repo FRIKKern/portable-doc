@@ -38,12 +38,12 @@ test("set-link rewrites an action block's href", async () => {
 
 test('set-link refuses a block without the address, an unknown id, a repeated id and a to that is not a string', async () => {
   const noLink = { op: 'set-link', id: 'n', from: '/old', to: '/new' };
-  await refusal(noLink, { code: 'invalid_op', op: noLink });
+  await refusal(noLink, { code: 'invalid_op', op: noLink, reason: 'block "n" holds no address equal to from "/old"', addresses: [] });
   const keepOnly = { op: 'set-link', id: 'p', from: '/gone', to: '/new' };
-  await refusal(keepOnly, { code: 'invalid_op', op: keepOnly });
+  await refusal(keepOnly, { code: 'invalid_op', op: keepOnly, reason: 'block "p" holds no address equal to from "/gone"', addresses: ['/old', '/keep'] });
   await refusal({ op: 'set-link', id: 'nope', from: '/old', to: '/new' }, { code: 'block_not_found', target: 'nope', op: 'set-link' });
   const notString = { op: 'set-link', id: 'p', from: '/old', to: 7 };
-  await refusal(notString, { code: 'invalid_op', op: notString });
+  await refusal(notString, { code: 'invalid_op', op: notString, reason: 'to must be a string' });
   const twice = { blocks: [...DOC.blocks, { id: 'a', type: 'action', label: 'Again', href: '/old' }] };
   const reply = await callTool({}, 'apply_ops', { doc: twice, ops: [{ op: 'set-link', id: 'a', from: '/old', to: '/new' }] });
   assert.equal(reply.isError, true);
