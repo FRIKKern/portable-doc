@@ -1,9 +1,10 @@
 // The playground's output tabs (the live render, then its HTML, Markdown and
-// text, what changed since the doc was opened, and every block with its path) and
+// text, what changed since the doc was opened, every block with its path, and lint's problems) and
 // the box that turns pasted Markdown into a doc, and the Find pane.
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
 import { findIn } from './find.js';
+import { Lint } from './lint-pane.jsx';
 import { downloadOf } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
@@ -15,6 +16,7 @@ const TABS = [
   ['text', 'Text'],
   ['changes', 'Changes'],
   ['blocks', 'Blocks'],
+  ['lint', 'Lint'],
 ];
 
 const LABELS = Object.fromEntries(TABS);
@@ -83,7 +85,7 @@ function Blocks({ view, onJump }) {
  * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
  * tab's output, named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
- * Blocks lists every block, and a click hands its path to `onJump`.
+ * Blocks lists every block and Lint each problem lint finds; a click hands its path to `onJump`.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S.
  */
 export function Outputs({ view, json, base = null, say, onRenderClick, onJump, downloadRef }) {
@@ -111,6 +113,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
   const download = () => {
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
     if (tab === 'blocks') return say?.('Nothing to download from the Blocks tab: it lists the blocks and their paths.');
+    if (tab === 'lint') return say?.('Nothing to download from the Lint tab: it lists the problems lint finds and their fixes.');
     const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href, view.doc);
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
@@ -178,6 +181,9 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-blocks" aria-labelledby="pg-tab-blocks" hidden={tab !== 'blocks'} tabIndex={0}>
         {tab === 'blocks' ? <Blocks view={view} onJump={onJump} /> : null}
+      </div>
+      <div className="pg-source" role="tabpanel" id="pg-panel-lint" aria-labelledby="pg-tab-lint" hidden={tab !== 'lint'} tabIndex={0}>
+        {tab === 'lint' ? <Lint view={view} onJump={onJump} /> : null}
       </div>
     </section>
   );
