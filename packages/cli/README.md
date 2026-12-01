@@ -587,7 +587,13 @@ becomes `docs/a/b.json`), front matter included. `-o` is then required; its
 folder is made when missing and cannot be inside the input. Each file gets one
 line, `file -> doc`, and its notices on stderr start with its own name.
 `--json` prints `{ ok, files: [...] }`, one entry per note as above. A folder
-with no Markdown file is a usage error, exit 2.
+with no Markdown file is a usage error, exit 2. A relative link from one note to
+another note of the same import, `./setup.md` or `../guide/intro.markdown#start`,
+is renamed to the doc import writes for it, `./setup.json` or
+`../guide/intro.json#start` (the `#fragment` and any `?query` kept), so
+`links --check` on the docs still finds it; each rename is a `link_to_doc`
+notice, `{ code, path, href, to }`. URLs and links to files that are not among
+the notes stay as written, and `--keep-links` leaves every address as written.
 
 `--ids` gives every block of the new doc an id, nested ones too, as
 [`ids`](#ids) does (a heading a slug of its text, `setup`, `setup-2`; any
@@ -600,7 +606,7 @@ missing or is not what import would write now, `notes/a.md: docs/a.json differs`
 and the first differing line, and exits 1 when any does, 0 when all match, so
 CI can keep Markdown notes the source of the docs beside them. `--json` prints
 `{ ok, files: [{ file, output, state }] }`, `state` `"same"`, `"missing"` or
-`"differs"`; with `--ids` it compares the docs `--ids` would write.
+`"differs"`; with `--ids` (or `--keep-links`) it compares the docs that import would write.
 
 ## Outline
 

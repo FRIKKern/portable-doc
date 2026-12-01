@@ -7,7 +7,8 @@ import { jsonText, read } from './shared.js';
 import { shown } from './words.js';
 
 /** One row per note: { ok, file, output, state } with state 'same', 'missing' or 'differs' (and the first differing
- * line as diff), or { ok: false, file, output?, error } when the note or its doc cannot be read. Writes nothing. */
+ * line as diff), or { ok: false, file, output?, error } when the note or its doc cannot be read. Writes nothing.
+ * `convert(text, ids, note)` gives the { doc } import would write for that note. */
 export async function checkFolder(notes, target, convert, ids, io) {
   const rows = [];
   for (const note of notes) {
@@ -17,7 +18,7 @@ export async function checkFolder(notes, target, convert, ids, io) {
       rows.push({ ok: false, file: input.name, error: input.failure });
       continue;
     }
-    const want = jsonText(convert(input.text, ids).doc);
+    const want = jsonText(convert(input.text, ids, note).doc);
     if (!fs.existsSync(target(note))) {
       rows.push({ ok: true, file: input.name, output, state: 'missing' });
       continue;
