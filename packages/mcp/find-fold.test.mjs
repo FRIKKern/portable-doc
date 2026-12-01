@@ -7,7 +7,7 @@ const found = async (doc, text) => (await callTool({}, 'find', { doc, text })).s
 
 test('cafe finds Café, and the snippet keeps the accent', async () => {
   const doc = { blocks: [para('Café au lait', 'drink'), para('Tea')] };
-  assert.deepEqual(await found(doc, 'cafe'), [{ id: 'drink', type: 'paragraph', path: '/blocks/0', snippet: 'Café au lait' }]);
+  assert.deepEqual(await found(doc, 'cafe'), [{ id: 'drink', type: 'paragraph', path: '/blocks/0', snippet: 'Café au lait', section: null }]);
   // Typed with the accent, or the doc holding e plus a combining accent, finds it the same way.
   assert.deepEqual((await found(doc, 'CAFÉ')).map((m) => m.id), ['drink']);
   assert.deepEqual((await found({ blocks: [para('Café noir')] }, 'café'))[0].snippet, 'Café noir');
@@ -23,7 +23,7 @@ test("don't finds don’t, and dashes read as -", async () => {
 test('naive finds naïve nested in a callout, with its pointer', async () => {
   const doc = { blocks: [{ type: 'callout', tone: 'info', content: [{ type: 'text', value: 'Note' }], slots: { body: [para('A naïve plan.', 'plan')] } }] };
   const hit = (await found(doc, 'naive')).find((m) => m.id === 'plan');
-  assert.deepEqual(hit, { id: 'plan', type: 'paragraph', path: '/blocks/0/slots/body/0', snippet: 'A naïve plan.' });
+  assert.deepEqual(hit, { id: 'plan', type: 'paragraph', path: '/blocks/0/slots/body/0', snippet: 'A naïve plan.', section: null });
 });
 
 test('a long block is cut around the hit at the same place, in its own text', async () => {
