@@ -1,8 +1,8 @@
 import { MAX_DEPTH, isMap, str } from '../inline'
 
-type Path = (string | typeof EACH)[]
+export type Path = (string | typeof EACH)[]
 
-const EACH = Symbol('each')
+export const EACH = Symbol('each')
 
 const LIST_TYPES = [
   'list',
@@ -14,7 +14,7 @@ const LIST_TYPES = [
   'bulleted_list',
 ]
 
-const BLOCK_SLOTS = new Map<string, Path[]>([
+export const BLOCK_SLOTS = new Map<string, Path[]>([
   ['section', [['blocks', EACH]]],
   ['columns', [['columns', EACH, EACH]]],
   [
@@ -78,7 +78,7 @@ export function capDepth(block: unknown, notice: string, depth = 0): unknown {
   )
 }
 
-function updatePath(value: unknown, path: Path, fn: (v: unknown) => unknown): unknown {
+export function updatePath(value: unknown, path: Path, fn: (v: unknown) => unknown): unknown {
   if (path.length === 0) return fn(value)
   const [head, ...rest] = path as [string | typeof EACH, ...Path]
   if (head === EACH) return Array.isArray(value) ? value.map((v) => updatePath(v, rest, fn)) : value

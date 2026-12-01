@@ -35,6 +35,7 @@ import { capDepth } from './blocks/depth'
 import { type ChromeStrings, type RenderCtx, makeCtx } from './blocks/chrome'
 import { rootAttrs } from './root-attrs'
 import { sectionOf } from './section'
+import { omitBlocks } from './omit'
 
 export type { Block, Inline, InlineObjectRenderer, WikilinkRenderer } from './inline'
 export type { BlockAttributes, CoreBlockRenderer } from './blocks/chrome'
@@ -97,6 +98,9 @@ export interface PortableDocProps {
   /** Render only the top-level heading with this `id` and the blocks under it,
    * up to the next heading of the same or a higher level. No such heading renders nothing. */
   section?: string
+  /** Leave out every block of these types, at any depth (in a section, a callout's
+   * body, a tab), e.g. `['chat-thinking']` for a public page. A non-array is ignored. */
+  omitTypes?: string[]
 }
 
 /**
@@ -141,7 +145,8 @@ export function renderPortableDocument(
       ? value.blocks
       : []
   const list = typeof options.section === 'string' ? sectionOf(all, options.section) : all
-  const blocks = list.map((b) => capDepth(b, notice))
+  const kept = Array.isArray(options.omitTypes) ? omitBlocks(list, options.omitTypes) : list
+  const blocks = kept.map((b) => capDepth(b, notice))
   return withExternalLinks(options.externalLinks, () =>
     withWikilinkRenderer(options.wikilink, () =>
       withInlineObjects(options.inlineObjects, () =>
