@@ -109,13 +109,16 @@ doc to stdout. `--write` rewrites each file that is not laid out that way and
 names it; `--check` names each such file and changes nothing, so a CI step
 fails on a doc someone saved by hand. A folder stands for every `.json` file
 under it, as `validate` reads it. `--write` and `--check` together are a
-usage error, and so is `--write` on stdin.
+usage error, and so is `--write` on stdin. Format changes only the layout,
+never a value: a file with a key repeated in one object, or a number JSON cannot
+keep exactly (such as an integer past 2^53), is refused with its line and
+column and left as it is.
 
 | Exit | When |
 |---|---|
 | 0 | done; with `--check`, every file is laid out |
 | 1 | with `--check`, some file is not |
-| 2 | a usage error, a file that cannot be read or written, or bad JSON (with its line and column) |
+| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), or a repeated key or inexact number |
 
 ## Explain
 

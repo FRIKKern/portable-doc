@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import { isFolder, jsonFiles } from '../check.js';
+import { lossyAt } from '../json.js';
 import { UsageError, jsonText, parseArgs, parseDoc, readUtf8, readWords, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -19,7 +20,8 @@ as validate reads it.
   --write   rewrite each file that is not laid out that way, and name it
   --check   name each file that is not laid out that way, and change nothing
 Exit: 0 done (with --check: every file is laid out), 1 with --check: some file is not, 2 usage error,
-unreadable file, bad JSON (with its line and column), or a file that cannot be written.`;
+unreadable file, bad JSON (with its line and column), a file that cannot be written, or a file
+whose repeated key or inexact number a rewrite would change (it is left as it is).`;
 
 const flags = { '--write': 'write', '--check': 'check' };
 
@@ -32,8 +34,13 @@ async function lay(file, io) {
   } catch (error) {
     return { name, failure: { message: readWords(error) } };
   }
-  const parsed = parseDoc(name, text.replace(/^\uFEFF/, ''));
-  return parsed.failure ? parsed : { name, file, text, laid: jsonText(parsed.doc) };
+  const body = text.replace(/^\uFEFF/, '');
+  const parsed = parseDoc(name, body);
+  if (parsed.failure) return parsed;
+  // Layout only: a file whose keys or numbers JSON.parse would not keep as written is refused, never rewritten.
+  const lossy = lossyAt(body);
+  if (lossy) return { name, failure: { message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
+  return { name, file, text, laid: jsonText(parsed.doc) };
 }
 
 export async function run(args, io) {
@@ -84,10 +91,13 @@ doc to stdout. \`--write\` rewrites each file that is not laid out that way and
 names it; \`--check\` names each such file and changes nothing, so a CI step
 fails on a doc someone saved by hand. A folder stands for every \`.json\` file
 under it, as \`validate\` reads it. \`--write\` and \`--check\` together are a
-usage error, and so is \`--write\` on stdin.
+usage error, and so is \`--write\` on stdin. Format changes only the layout,
+never a value: a file with a key repeated in one object, or a number JSON cannot
+keep exactly (such as an integer past 2^53), is refused with its line and
+column and left as it is.
 
 | Exit | When |
 |---|---|
 | 0 | done; with \`--check\`, every file is laid out |
 | 1 | with \`--check\`, some file is not |
-| 2 | a usage error, a file that cannot be read or written, or bad JSON (with its line and column) |`;
+| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), or a repeated key or inexact number |`;
