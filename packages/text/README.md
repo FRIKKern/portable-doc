@@ -660,9 +660,21 @@ inline code (`pandoc-import.js`), each line kept where it was:
 
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
-or indented code they stay code. Three fences do more:
+or indented code they stay code. Five fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
+- ` ```diff ` or ` ```patch ` is a `diff` block of its source: its `file` from
+  a `+++ b/` header (else `--- a/`), or the fence's `title="x"`, and its `lang`
+  from the file's extension (`x.js` is `javascript`). Both Markdown modes
+  write a diff back as that fence when its file and lang are those, else
+  with its `file · lang · +N −M` line first.
+- ` ```console ` or ` ```shell-session `, or a ` ```sh `, ` ```bash ` or
+  ` ```zsh ` fence whose first non-blank line is a `$ ` prompt, is a
+  `terminal` block, `title="x"` its title, holding a `code` block of the
+  fence's language per command: its `$ ` line (or `> ` when no line has `$ `)
+  and the output under it. A plain script stays code. Both Markdown modes
+  write a terminal of such code blocks, with no footer and not live, back as
+  that fence.
 - ` ```math ` is a display `equation` block of its TeX (a blank ` ```math `
   fence stays an empty code block), and a paragraph that is only a `` $`tex`$ `` span is an
   inline one; such a span among other words stays inline code.
@@ -1123,7 +1135,7 @@ back and compares, never by a list of types.
 The round trip is lossless only for blocks of these types, and only where import accepts the block:
 
 - in their own Markdown or a portabledoc fence: `callout`, `chart`, `code`, `diagram`, `divider`, `eyebrow`, `heading`, `heatmap`, `list`, `paragraph`, `pullquote`, `stat`, `stats`, `table`;
-- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `equation`.
+- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `diff`, `equation`.
 <!-- round-trip-types:end -->
 
 Round-trip mode reads the Markdown back once per block and once for the whole.

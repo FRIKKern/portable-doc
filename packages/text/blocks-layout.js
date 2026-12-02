@@ -10,6 +10,7 @@ import { slug } from './heading-anchors.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
 import { hugoOf, hugoVideo } from './hugo-flavor.js';
 import { obsidianFootnotes, obsidianOf } from './obsidian-flavor.js';
+import { diffTitle, sessionOf, withTitle } from './fence-types-import.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -24,6 +25,9 @@ function section(b, ctx) {
 const columns = (b, ctx) => ctx.blocks(asList(b.columns).flatMap((col) => asList(col)));
 
 function terminal(b, ctx) {
+  // A shell session (fence-types-import.js) is the ```console fence it was read from.
+  const session = ctx.md ? sessionOf(b, asList(fieldOf(b, 'children'))) : null;
+  if (session) return withTitle(fence(session.source, session.lang), str(b.title).trim());
   const live = b.live === true || b.live === 'true' || b.live === 'live';
   const title = [ctx.text(str(b.title), { oneLine: true }), live ? '(live)' : ''].filter(Boolean).join(' ');
   return paras(title && ctx.bold(title), ctx.blocks(asList(fieldOf(b, 'children'))), ctx.text(str(b.footer)));
@@ -217,6 +221,9 @@ function diff(b, ctx) {
   const file = str(b.file).trim();
   const lang = str(b.lang).trim();
   const source = str(b.diff);
+  // A diff whose file and lang its ```diff fence carries is that fence alone (fence-types-import.js).
+  const title = ctx.md && source.trim() !== '' ? diffTitle(b) : null;
+  if (title !== null) return withTitle(fence(source, 'diff'), title);
   const ops = source === '' ? [] : source.replace(/\n$/, '').split('\n').map(diffOp);
   const tally = source.trim() === '' ? '' : `+${ops.filter((o) => o === '+').length} −${ops.filter((o) => o === '-').length}`;
   const head = [file && (ctx.md ? codeSpan(file) : file), lang, tally].filter(Boolean).join(' · ');

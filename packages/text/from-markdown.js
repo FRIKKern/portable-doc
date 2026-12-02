@@ -23,6 +23,7 @@ import { liquidToMarkdown } from './liquid-import.js';
 import { pandocToMarkdown } from './pandoc-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
+import { DIFF_LANGS, diffBlock, terminalBlock } from './fence-types-import.js';
 
 const MAX_FENCE_BLOCKS = 50;
 // Display blocks a ```portabledoc fence may hold, at the top and nested anywhere the
@@ -443,6 +444,10 @@ function code(node, state) {
   if (lang === 'portabledoc') return fence(source, node, state);
   // A Hugo {{< highlight >}} read as a fence names the options it drops (shortcode-import.js).
   for (const n of highlightNotices(node.tok)) state.splits.push({ code: n.code, ...whereOf(node, state), ...n });
+  // A ```diff is a diff block; a ```console, or a shell fence that opens on "$ ", a terminal of its
+  // commands, while a block more fits under MAX_DEPTH (fence-types-import.js).
+  const own = DIFF_LANGS.has(lang) ? diffBlock(source, title) : state.depth + 1 < MAX_DEPTH ? terminalBlock(source, lang, title) : null;
+  if (own) return [own];
   return [title ? { ...codeBlock(source, lang), filename: title } : codeBlock(source, lang)];
 }
 
