@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
 // Headings become bold lines, tables aligned text in a code fence, images their alt and address.
+// Any other block (a diagram, a stat, tabs, steps, a footnote) is its words as the plain-text
+// writer (toPlainText) writes them, escaped, so the word test (writers-keep-words.test.mjs) holds
+// these messages to the same words.
 // The text is split between blocks into messages under the platform's limit, never inside a fence.
 
 import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { calloutLabel } from './callout-tone.js';
-import { fieldOf } from './read-aliases.js';
+import { fieldOf, itemOf, readField } from './read-aliases.js';
 import { emailHref } from './email-html.js';
-import { inlineText } from './inline.js';
+import { codeValue, inlineText, leafValue } from './inline.js';
 import { texText } from './tex-text.js';
+import { toPlainText } from './index.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -70,7 +74,7 @@ function inline(f, nodes, m = {}, depth = 0) {
   switch (str(n.type)) {
     case 'text': {
       const own = { ...m };
-      let text = str(n.value ?? n.text);
+      let text = leafValue(n);
       let href = null;
       for (const mark of asList(n.marks)) {
         const name = markName(mark);
@@ -84,7 +88,7 @@ function inline(f, nodes, m = {}, depth = 0) {
     case 'strong': case 'bold': return kids({ bold: true });
     case 'em': case 'italic': return kids({ italic: true });
     case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-    case 'code': return leaf(f, str(n.value ?? n.text), { ...m, code: true });
+    case 'code': return leaf(f, codeValue(n), { ...m, code: true });
     case 'link': return linkTo(str(n.href), (extra = {}) => kids(extra));
     case 'tag': return leaf(f, `#${str(n.name)}`, m);
     case 'hardBreak': case 'break': return '\n';
@@ -98,6 +102,10 @@ const plain = (v) => (typeof v === 'string' ? v : inlineText(v)).replace(/\s+/g,
 const quoted = (s) => s.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
 const HEADINGS = new Set(['heading', 'h1', 'h2', 'h3']);
 const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/g, 'ʼʼʼ')}\n\`\`\``;
+/** The blocks whose body is their words, written with their marks and links. */
+const PROSE = new Set(['paragraph', 'ingress', 'eyebrow']);
+/** A block chat has no form for: its plain text, escaped, with no line that would open a fence. */
+const asText = (f, b) => f.esc(toPlainText([b]).trim()).replace(/```/g, 'ʼʼʼ');
 /** A block nested in a list item or callout, a fence written out in place. */
 const nestedText = (k) => (typeof k === 'string' ? k : fenced(k.fence, k.lines));
 
@@ -115,13 +123,22 @@ function listOf(f, b, depth, ordered) {
 function table(f, b) {
   const cells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
   const text = (c) => plain(isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
-  const rows = [asList(fieldOf(b, 'head')), ...asList(b.rows).map(cells)].filter((r) => r.length).map((r) => r.map(text));
+  let head = asList(fieldOf(b, 'head'));
+  let rest = asList(b.rows);
+  // With no head, a table's columns are its head, and a keyed column's cells sit under its key.
+  const read = readField(b, 'columns');
+  const columns = read.name === 'columns' ? asList(read.value) : [];
+  if (!head.length && columns.length && columns.every(isMap)) {
+    head = columns.map((c) => itemOf(c, 'table.columns[]', 'text') ?? str(c.key));
+    if (columns.every((c) => typeof c.key === 'string' && c.key !== '')) rest = rest.map((r) => (isMap(r) ? columns.map((c) => r[c.key] ?? '') : r));
+  }
+  const rows = [head, ...rest.map(cells)].filter((r) => r.length).map((r) => r.map(text));
   if (!rows.length) return '';
   const widths = [];
   for (const r of rows) r.forEach((c, i) => { widths[i] = Math.max(widths[i] ?? 0, [...c].length); });
   const line = (r) => r.map((c, i) => c + ' '.repeat(widths[i] - [...c].length)).join('  ').trimEnd();
   const lines = rows.map((r) => f.raw(line(r)));
-  if (asList(fieldOf(b, 'head')).length) lines.splice(1, 0, widths.map((w) => '-'.repeat(w)).join('  '));
+  if (head.length) lines.splice(1, 0, widths.map((w) => '-'.repeat(w)).join('  '));
   return { fence: '', lines };
 }
 
@@ -129,8 +146,8 @@ function block(f, b, depth = 0) {
   if (!isMap(b) || depth >= MAX_DEPTH) return '';
   const type = str(b.type);
   if (HEADINGS.has(type)) {
-    const text = plain(body(b));
-    return text === '' ? '' : f.bold(f.esc(text));
+    // Its words bold on one line, its links kept as links.
+    return inline(f, body(b), { bold: true }).replace(/\s*\n\s*/g, ' ').trim();
   }
   if (LIST_TYPES.includes(type)) return listOf(f, b, depth, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
   switch (type) {
@@ -162,7 +179,7 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
-    default: return inline(f, body(b)).trim();
+    default: return PROSE.has(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }
 
