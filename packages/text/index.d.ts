@@ -368,6 +368,26 @@ export function fromOrg(org: string): {
   notices: OrgNotice[];
 };
 
+/** A {{template}} fromWikitext kept as its name and plain arguments, one notice per template name. */
+export interface WikitextNotice {
+  code: 'wikitext_template_kept_as_text';
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * MediaWiki wikitext as a doc: = to ====== headings (a lone = Title = the title), '' ''' '''''
+ * marks, [[Page|words]] wikilinks, [[File:x.png|thumb|caption]] images and figures, [https://x
+ * words] and bare links, * # ; : lists, {| |} tables, <ref> footnotes at <references/>,
+ * <syntaxhighlight lang>, <source>, <pre> and leading-space code, <nowiki>, ---- and __TOC__.
+ * [[Category:X]] goes to meta.tags; a {{template}} keeps its name and plain arguments, noticed.
+ */
+export function fromWikitext(wikitext: string): {
+  doc: { title?: string; meta?: { tags: string[] }; blocks: Block[] };
+  notices: WikitextNotice[];
+};
+
 /** What fromLatex kept as words or did not follow: a command or environment with no doc form (one per name), \input, deep nesting. */
 export interface LatexNotice {
   code: 'latex_command_kept_as_text' | 'latex_environment_unwrapped' | 'latex_input_not_followed' | 'latex_nesting_kept_as_text';

@@ -844,6 +844,25 @@ as `[1]`, their definitions one footnote block at the end. A drawer
 (`:PROPERTIES:` … `:END:`) and any other `#+KEYWORD` line are dropped, and
 `#+INCLUDE` kept as text, each with a notice.
 
+## From wikitext
+
+`fromWikitext(wikitext)` reads a MediaWiki page (MediaWiki, Fandom and other wikis
+export wikitext) into `{ doc, notices }`. `=` to `======` are headings by their
+`=` count, and the one `= Title =`, when it is the first heading, is the doc's
+`title`. `''italic''`, `'''bold'''` and `'''''both'''''` are marks; `[[Page]]` and
+`[[Page|words]]` are wikilinks, so `links --check` and `graph` follow them;
+`[[File:x.png|thumb|caption]]` alone on a line is a figure of `./x.png` (an image
+without `thumb` or `frame`); `[https://x words]` and bare addresses are links. `*`,
+`#` and `*#` lists nest by marker count, `;term : text` is a bold term then its
+text. `{| … |}` tables read `|-` rows, `||` cells and a first row of `!` cells as
+the head. `<ref>` markers read as `[1]`, their notes one footnote block where
+`<references/>` (or `{{Reflist}}`) stands. `<syntaxhighlight lang>` and
+`<source lang>` are code with `lang`, `<pre>` and lines that start with a space
+code; `<nowiki>` is kept as written, `----` is a divider and `__TOC__` a toc
+block. `[[Category:X]]` goes to `meta.tags`; a `{{template}}` keeps its name and
+plain arguments as text, with one `wikitext_template_kept_as_text` notice per
+template name. Comments are dropped.
+
 ## From LaTeX
 
 `fromLatex(latex)` reads a LaTeX article into `{ doc, notices }`: the body between
