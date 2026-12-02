@@ -2,19 +2,24 @@
 // `portable-doc watch`: run check over a folder once, then recheck each doc as it is saved and print
 // only what changed, so a writer need not rerun check by hand.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
-import { UsageError, load, parseArgs } from '../shared.js';
+import { lossyAt } from '../json.js';
+import { fixDoc } from '../lint-fix.js';
+import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
 import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
+import { findToc, writeToc } from './toc.js';
+import { upgraded } from './upgrade.js';
 
 export const order = 8.85;
 export const synopsis = '[folder]';
 export const summary = 'run check over a folder, then recheck each doc as it is saved';
-export const usage = `Usage: portable-doc watch [folder] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc watch [folder] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config] [--fix]
 
 Runs check over every .json doc under the folder (default: the working folder), printing each
 problem as check does and a total, then watches it. Each time a doc is saved (a burst of saves
@@ -22,13 +27,18 @@ within 150 ms counts once) it checks that doc again and prints only what changed
 when they differ from before, file: clean now when they went away, and the new total. A save that
 changes nothing prints nothing. Dot folders, node_modules and editor temp files are left out.
   --skip, --ignore, --max-words and --no-config work as for check, portable-doc.json included.
+  --fix  first tidy each saved doc in place, as upgrade --write, lint --fix (not with --skip lint,
+         --ignore rules left), toc --write (a doc with a toc block) and format --write do, writing it
+         back only when its bytes change and naming it (file: fixed lint 1, toc, layout); then check
+         it. Its own write is not checked again. Docs are tidied only when saved.
 Runs until Ctrl-C. Not for stdin.
 Exit: 0 stopped, 2 usage error or a folder that cannot be watched.`;
 
-export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig' };
+export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--fix': 'fix' };
 export const DEBOUNCE_MS = 150;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const hash = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 /** Whether a changed path under the watched folder, relative to it, is a doc to recheck. */
 function isDoc(rel) {
@@ -57,6 +67,49 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     const input = await load(file, io);
     if (input.failure) return [`${input.name}: ${input.failure.message}\n`];
     return checks.flatMap((check) => RUN[check](file, input.doc, lintOptions).map((p) => line({ file: input.name, check, ...p })));
+  }
+
+  const written = new Map(); // file -> the hash of the bytes --fix last wrote to it
+
+  /**
+   * --fix: rewrite one saved doc tidied, only when its bytes change, and name what changed.
+   * Returns false when the save is the one --fix itself wrote, so it needs no check again.
+   */
+  async function tidy(file) {
+    let bytes;
+    try {
+      bytes = fs.readFileSync(file);
+    } catch {
+      return true; // the check names why it cannot be read
+    }
+    const own = written.get(file);
+    written.delete(file);
+    if (own === hash(bytes)) return false;
+    const input = await read(file, io);
+    const parsed = input.failure ? input : parseDoc(input.name, input.text);
+    if (parsed.failure || !isRenderable(parsed.doc)) return true; // left for the check to report
+    const laid = jsonText(parsed.doc) !== input.text;
+    const { doc, changed } = upgraded(parsed.doc);
+    const blocks = Array.isArray(doc) ? doc : doc.blocks;
+    const lint = skip.has('lint') ? 0 : fixDoc(blocks, lintOptions.ignore, lintOptions.terms, lintOptions.headingCase).fixes.length;
+    const toc = findToc(blocks) ? writeToc(blocks).changed : false;
+    const text = jsonText(doc);
+    if (text === bytes.toString('utf8')) return true;
+    const lossy = lossyAt(input.text);
+    if (lossy) {
+      io.stderr(`${input.name}: ${shown(`not fixed, left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`);
+      return true;
+    }
+    try {
+      fs.writeFileSync(file, text);
+    } catch (error) {
+      io.stderr(`${input.name}: cannot write: ${writeWords(error)}\n`);
+      return true;
+    }
+    written.set(file, hash(Buffer.from(text)));
+    const parts = [changed.length && `upgrade ${changed.length}`, lint && `lint ${lint}`, toc && 'toc', (laid || !(changed.length || lint || toc)) && 'layout'].filter(Boolean);
+    io.stdout(`${input.name}: fixed ${parts.join(', ')}\n`);
+    return true;
   }
 
   const seen = new Map(); // file -> its problem lines
@@ -88,6 +141,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
       if (before?.length) io.stdout(`${shown(file)}: gone\n${total()}`);
       return;
     }
+    if (opts.fix && !(await tidy(file))) return;
     const now = await linesOf(file);
     seen.set(file, now);
     if (before === undefined ? !now.length : now.join('') === before.join('')) return;
@@ -166,4 +220,13 @@ differ from before, \`file: clean now\` when they went away, and the new total.
 A save that changes nothing prints nothing, and saves within 150 ms count as
 one. Dot folders, \`node_modules\`, \`portable-doc.json\` and editor temp files
 are left out. \`--skip\`, \`--ignore\`, \`--max-words\`, \`--no-config\` and
-\`portable-doc.json\` work as for \`check\`. Ctrl-C stops it with exit 0.`;
+\`portable-doc.json\` work as for \`check\`. Ctrl-C stops it with exit 0.
+
+\`--fix\` tidies each doc as it is saved, before the check: it moves old field
+names as \`upgrade --write\` does, applies \`lint --fix\` (left out with
+\`--skip lint\`; rules \`--ignore\` names stay unfixed), refreshes the toc of a
+doc that has a toc block as \`toc --write\` does, and lays it out as
+\`format --write\` does. The doc is written back only when its bytes change, and named
+(\`docs/notes.json: fixed lint 1, toc\`), so the editor reloads it once; the
+save that write causes is not checked again. A doc whose repeated key or
+inexact number a rewrite would change is left as it is and named.`;
