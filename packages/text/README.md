@@ -56,6 +56,11 @@ its target instead.
   math is its TeX in a ` ```math ` fence or a `` $`…`$ `` span (import reads
   both back as equations), images are
   Markdown images with their alt text, dividers `---`.
+- **Outline.** Every text writer keeps the doc's headings in order, the ones in
+  a tab, a callout or an expandable too: a tab is its label in bold over its
+  blocks, so a heading in it stays a heading. Where a format cannot say a
+  heading or its level (plain text, a man page's two, a heading inside an Org
+  or AsciiDoc block, an rst rubric), `writers-keep-headings.test.mjs` says why.
 - **Number columns.** A table column of type `num` or `delta` (from `cols`
   or `columns`) is right-aligned, as the renderer shows it: `---:` under its
   head in Markdown, its cells padded on the left in plain text.
@@ -194,10 +199,15 @@ its target instead.
   data" line the renderer does, except a route: the renderer shows "no data"
   for a route without a track, while its text keeps its caption and stats and
   shows "no data" only when those are blank too.
-- **Unknown block types** never throw. A block of an unknown type shows its
-  `content` (inline) or `text` field as a paragraph when it has one, and
-  nothing otherwise. Blocks nested deeper than 100 levels show "Nested too
-  deep to show".
+- **Unknown block types** never throw. A block of an unknown type, as a doc
+  from a newer app carries, shows the words of its `title`, `text`, `content`,
+  `items` and `children`, in that order, as one paragraph, and nothing when
+  it has none; an unknown inline node shows the same words inline. Every text
+  writer (LaTeX, Confluence, man, wikitext, reStructuredText, Org, AsciiDoc)
+  writes them so, wherever the block sits, and round-trip Markdown keeps the
+  block whole in a `portabledoc` fence, listed as lost since import cannot
+  splice that type back. Blocks nested deeper than 100 levels show "Nested
+  too deep to show".
 
 ## Excerpt
 
@@ -343,7 +353,7 @@ saying it gets none), `= headings =` with one `=` a level, `''italic''`,
 relative `.json` link (the page its file name, after `pagePrefix`); `*` and `#`
 lists, nested, checklists as ☐ and ☑; `{| class="wikitable"` tables with `!`
 head cells and a number column right-aligned; `<syntaxhighlight lang="…">`
-code (a language it does not know written with none); callouts as a
+code, `lang` or `language` (a language it does not know written with none); callouts as a
 `<div class="pd-callout pd-callout-warning">` with a bold label, or as the
 `calloutTemplate` named; `[[File:x.png|thumb|alt=…|caption]]` images (a web
 address is a link); a `[n]` footnote marker as a `<ref>` and `<references />`
@@ -1079,9 +1089,10 @@ a first `= Title =`, when no other heading has one `=`, is the doc's `title`. `'
 wikilinks, so `links --check` and `graph` work across an imported wiki; `[[File:x.png|thumb|caption]]`
 is an image, a figure when framed with a caption; `[https://x words]` and bare URLs are links. `*`,
 `#` and `*#` lists nest by marker count; `; term : text` (or a `:` line after it) is an item with the
-term in bold. `{| … |}` tables read `|-` rows, `||` and `!!` cells, a first row of `!` cells the head.
-`<ref>…</ref>` (and `<ref name=a />` again) is an `[n]` marker, the notes one footnote block where
-`<references/>` (or `{{reflist}}`) stands, else at the end. `<syntaxhighlight lang>` and
+term in bold. `{| … |}` tables read `|-` rows, `||` and `!!` cells, a first row of `!` cells the head
+(a table of that row alone a head with no rows). `<ref>…</ref>` (and `<ref name=a />` again) is an
+`[n]` marker, the notes one footnote block where `<references/>` (or `{{reflist}}`) stands, else at
+the end; refs all named `fn-1` to `fn-n`, as `toWikitext` writes them, keep those numbers. `<syntaxhighlight lang>` and
 `<source lang>` are code with that `lang`; `<pre>` and lines opening with a space code. `<nowiki>`
 text is kept as written, `----` is a divider, `__TOC__` a toc block, and each `[[Category:X]]`
 goes in `meta.tags`. A template `{{name|a|b}}` keeps its name and plain arguments as text, one
@@ -1122,7 +1133,8 @@ paragraphs, marks and links; an `ac:link` to an `ri:page` a wikilink to that pag
 row of `th` is its head. The `code` macro is code in its `language` (`latex` an equation),
 its CDATA body as written; `info`, `tip`, `note`, `warning` and `panel` are callouts with
 their `title`; `expand` is an expandable and `toc` a toc block. An `ac:image` with `ri:url`
-is an image, and with `ri:attachment` one at `./<file>`, with a notice to copy it beside the
+is an image when `safeImageUrl` keeps the address (a safe one, or a path with no scheme), else
+only its words, and with `ri:attachment` one at `./<file>`, with a notice to copy it beside the
 doc. Any other macro keeps its body's words, one notice per macro name. What `toConfluence`
 writes reads back to the same block types.
 

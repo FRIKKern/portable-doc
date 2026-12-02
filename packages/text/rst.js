@@ -8,7 +8,7 @@
 // a transition, or ending in ::.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, leafValue, objectText } from './inline.js';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, indent, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
@@ -133,7 +133,11 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'tag': return plain(`#${str(n.name)}`);
     case 'chip': return plain([str(n.text), str(n.note)].filter(Boolean).join(' — '));
     case 'valueref': return plain(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
-    default: return asList(n.children).length || 'content' in n ? kids() : plain(objectText(n));
+    default: {
+      // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
+      const run = unknownRun(n);
+      return run ? inline(run, c, depth + 1, linked) : plain(objectText(n));
+    }
   }
 }
 
@@ -333,6 +337,8 @@ const HANDLERS = {
   terminal: (b, c) => join([nonblank(b.title) && bold(str(b.title), c), blocks(asList(fieldOf(b, 'children')), c), atStart(esc(oneLine(str(b.footer))))]),
   equation: (b) => math(b.tex, b.display === true),
   expandable: (b, c) => join([nonblank(b.summary) && bold(str(b.summary), c), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  // Each tab its label in bold over its blocks: at the top a heading in a tab stays a section.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && bold(str(t.label), c), blocks(asList(t.blocks), c)]))),
   image: (b, c) => image(b, c),
   figure: (b, c) => (isMap(b.child) && b.child.type === 'image' ? image(b.child, c, str(b.caption)) : join([isMap(b.child) ? blocks([b.child], c) : '', nonblank(b.caption) && render([{ t: oneLine(str(b.caption)), s: 'i' }], c)])),
   table,

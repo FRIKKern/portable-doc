@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { importMeta } from '@portable-doc/text';
+import { MAX_DEPTH } from '@portable-doc/validate';
 import { writeDataImages } from './data-images.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
@@ -29,6 +30,19 @@ const attr = (node, name) => (node ? Object.entries(node.attrs).find(([k]) => lo
 const on = (node) => !!node && !/^(?:0|false|off|none)$/i.test(attr(node, 'val') ?? '');
 const safeHref = (href) => (/^(?:https?:|mailto:)/i.test(href ?? '') ? href.trim() : null);
 const find = (node, name) => [...elements(node)].filter((e) => localName(e.name) === name);
+// The elements named `name` under `node`, not those inside one found or inside a text box (w:txbxContent)
+// below it: a drawing's own picture and its own text boxes, never a nested box's. Read without recursion.
+function nearest(node, name) {
+  const found = [];
+  const stack = [...node.children].reverse();
+  while (stack.length) {
+    const n = stack.pop();
+    const local = localName(n.name);
+    if (local === name) found.push(n);
+    else if (local !== 'txbxContent') for (let i = n.children.length - 1; i >= 0; i--) stack.push(n.children[i]);
+  }
+  return found;
+}
 
 // The file's own properties (docProps/core.xml): title, creator, language, created and keywords; none when it has none or cannot be read.
 function readCore(xml) {
@@ -103,10 +117,17 @@ function runMarks(rPr, styles) {
 
 // A paragraph's (or cell's) inline parts: text pieces with their marks and link, pictures and text boxes.
 function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxes: [] }) {
-  for (const n of nodes) {
+  // Depth first, in document order, with a stack of [node, marks around it] instead of recursion, so wrappers nested deep cost no call stack.
+  const stack = [];
+  const push = (children, around) => {
+    for (let i = children.length - 1; i >= 0; i--) stack.push([children[i], around]);
+  };
+  push(nodes, outer);
+  while (stack.length) {
+    const [n, around] = stack.pop();
     const name = localName(n.name);
     if (name === 'r') {
-      const own = { ...outer, ...runMarks(child(n, 'rPr'), ctx.styles) };
+      const own = { ...around, ...runMarks(child(n, 'rPr'), ctx.styles) };
       for (const c of n.children) {
         const k = localName(c.name);
         const piece = k === 't' ? decode(c.text) : k === 'tab' ? '\t' : k === 'noBreakHyphen' ? '-' : k === 'cr' || (k === 'br' && !/^(?:page|column)$/.test(attr(c, 'type') ?? '')) ? '\n' : null;
@@ -118,20 +139,21 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
       const rel = ctx.rels.get(attr(n, 'id'));
       const href = rel?.external ? safeHref(rel.target) : null;
       if (!href) ctx.drop(attr(n, 'anchor') !== undefined ? 'a link to a place within the document (its words kept)' : 'a link that is not http, https or mailto (its words kept)');
-      inlineOf(n.children, ctx, href ? { ...outer, href } : outer, out);
-    } else if (name === 'AlternateContent') inlineOf(n.children.slice(0, 1), ctx, outer, out);
-    else if (!['pPr', 'rPr', 'del', 'moveFrom'].includes(name)) inlineOf(n.children, ctx, outer, out);
+      push(n.children, href ? { ...around, href } : around);
+    } else if (name === 'AlternateContent') push(n.children.slice(0, 1), around);
+    else if (!['pPr', 'rPr', 'del', 'moveFrom'].includes(name)) push(n.children, around);
   }
   return out;
 }
 
 // A drawing's picture (its r:embed, alt from the description, size from its extent) and its text boxes.
+// Only its nearest text boxes: one nested in them is theirs, read when they are, so each box is read once.
 function media(node, out) {
-  for (const box of find(node, 'txbxContent')) out.boxes.push(box);
-  const blip = find(node, 'blip')[0] ?? find(node, 'imagedata')[0];
+  for (const box of nearest(node, 'txbxContent')) out.boxes.push(box);
+  const blip = nearest(node, 'blip')[0] ?? nearest(node, 'imagedata')[0];
   if (!blip) return;
-  const docPr = find(node, 'docPr')[0];
-  const extent = find(node, 'extent')[0];
+  const docPr = nearest(node, 'docPr')[0];
+  const extent = nearest(node, 'extent')[0];
   const px = (v) => Math.round(Number(v) / EMU_PER_PX);
   const size = px(attr(extent, 'cx')) > 0 && px(attr(extent, 'cy')) > 0 ? { width: px(attr(extent, 'cx')), height: px(attr(extent, 'cy')) } : {};
   out.pictures.push({ id: attr(blip, 'embed') ?? attr(blip, 'id'), alt: (attr(docPr, 'descr') || attr(docPr, 'title') || '').trim(), size });
@@ -156,18 +178,29 @@ function inline(pieces) {
   return out;
 }
 
+// A cell's words into `content`, one line per paragraph: its own paragraphs (a nested table's too), not one
+// inside another, which that one's inlineOf already reads; then each one's nearest text boxes, read the same
+// way. So every paragraph is read once, however deep the wrappers around it.
+function cellWords(node, ctx, content, depth = 0) {
+  for (const p of nearest(node, 'p')) {
+    const got = inlineOf(p.children, ctx);
+    if (got.pictures.length) ctx.drop('an image in a table cell');
+    const words = inline(got.pieces);
+    if (content.length && words.length) content.push({ type: 'text', value: '\n' });
+    for (const w of words) content.push(w);
+    for (const box of got.boxes) {
+      if (depth >= MAX_DEPTH) ctx.drop(`a text box nested more than ${MAX_DEPTH} deep`);
+      else cellWords(box, ctx, content, depth + 1);
+    }
+  }
+}
+
 function table(tbl, ctx) {
   const rows = kids(tbl, 'tr').map((tr) => ({
     head: on(child(child(tr, 'trPr'), 'tblHeader')),
     cells: kids(tr, 'tc').flatMap((tc) => {
       const content = [];
-      for (const p of find(tc, 'p')) {
-        const got = inlineOf(p.children, ctx);
-        if (got.pictures.length) ctx.drop('an image in a table cell');
-        const words = inline(got.pieces);
-        if (content.length && words.length) content.push({ type: 'text', value: '\n' });
-        for (const w of words) content.push(w);
-      }
+      cellWords(tc, ctx, content);
       const span = Math.min(Number(attr(child(child(tc, 'tcPr'), 'gridSpan'), 'val')) || 1, 64);
       return [content, ...Array.from({ length: span - 1 }, () => [])];
     }),
@@ -230,11 +263,26 @@ function paragraph(p, ctx) {
     }
     add({ type: 'image', src: `./${ctx.images.get(rel.file).name}`, ...(pic.alt ? { alt: pic.alt } : {}), ...pic.size });
   }
-  for (const box of got.boxes) body(box.children, ctx);
+  for (const box of got.boxes) {
+    // A box inside a box inside a box: one nested deeper than a doc's blocks may is left out, with a notice.
+    if (ctx.boxDepth >= MAX_DEPTH) {
+      ctx.drop(`a text box nested more than ${MAX_DEPTH} deep`);
+      continue;
+    }
+    ctx.boxDepth++;
+    body(box.children, ctx);
+    ctx.boxDepth--;
+  }
 }
 
 function body(nodes, ctx) {
-  for (const n of nodes) {
+  // In document order with a stack, not recursion, so wrappers (w:sdt, w:ins) nested deep cost no call stack.
+  const stack = [...nodes].reverse();
+  const push = (children) => {
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  };
+  while (stack.length) {
+    const n = stack.pop();
     const name = localName(n.name);
     if (name === 'p') paragraph(n, ctx);
     else if (name === 'tbl') {
@@ -242,8 +290,8 @@ function body(nodes, ctx) {
       const t = table(n, ctx);
       if (t) ctx.blocks.push(t);
     } else if (name === 'altChunk') ctx.drop('an embedded file (altChunk)');
-    else if (name === 'AlternateContent') body(n.children.slice(0, 1), ctx);
-    else if (!['sectPr', 'del', 'moveFrom'].includes(name)) body(n.children, ctx);
+    else if (name === 'AlternateContent') push(n.children.slice(0, 1));
+    else if (!['sectPr', 'del', 'moveFrom'].includes(name)) push(n.children);
   }
 }
 
@@ -261,7 +309,7 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
   const text = (name) => files.get(name)?.toString('utf8').replace(/^﻿/, '');
   if (text('word/document.xml') === undefined) return { error: 'not a Word file: it has no word/document.xml' };
   const dropped = new Map();
-  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), title: undefined, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), title: undefined, boxDepth: 0, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
   let part = 'word/document.xml';
   try {
     ctx.rels = new Map();

@@ -2,6 +2,7 @@
 // functions, so the tests run them without a browser.
 import { readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { readNotebook } from '../../packages/cli/notebook-read.js';
+import { TEXT_FORMATS } from '../../packages/cli/text-formats.js';
 import { headingsOf } from './outline.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
@@ -25,6 +26,22 @@ export const latexOf = (doc) => toLatex(doc);
 
 /** The Confluence tab: the doc as Confluence storage format, as portable-doc render --format confluence prints it. */
 export const confluenceOf = (doc) => toConfluence(doc);
+
+// The text tabs the playground writes itself, with options of their own, in the order they stand.
+const OWN_TABS = ['email', 'markdown', 'text'];
+
+/**
+ * The text tabs, [name, label] each, from the rows of packages/cli/text-formats.js (the formats
+ * table's text formats, the ones a browser can write): Email, Markdown and Text first, then every
+ * other row in the table's order, so a writer added to the table is a tab with no other edit.
+ */
+export const textTabsOf = (rows = TEXT_FORMATS) => {
+  const own = OWN_TABS.flatMap((name) => rows.filter((row) => row.name === name));
+  return own.concat(rows.filter((row) => !OWN_TABS.includes(row.name))).map((row) => [row.name, row.label]);
+};
+
+/** The rows whose tab shows their writer's output as it is: every text tab but Email, Markdown and Text. */
+export const writerRowsOf = (rows = TEXT_FORMATS) => rows.filter((row) => !OWN_TABS.includes(row.name));
 
 /**
  * Markdown (MDX with `read` readMdx) as a new doc for the editor (plain front matter as its title and meta, as
@@ -58,14 +75,6 @@ export function docFromNotebook(notebook, limit = MAX_DOC_BYTES) {
   return { text: tidyJson(compact, limit), blocks: read.doc.blocks.length, notices: read.notices };
 }
 
-const FILES = {
-  email: ['html', 'text/html;charset=utf-8'],
-  markdown: ['md', 'text/markdown;charset=utf-8'],
-  text: ['txt', 'text/plain;charset=utf-8'],
-  latex: ['tex', 'application/x-tex;charset=utf-8'],
-  confluence: ['xml', 'application/xml;charset=utf-8'],
-};
-
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // Lowercase ASCII letters, digits and single dashes, at most 60 characters.
 const slugOf = (s) =>
@@ -98,13 +107,13 @@ function rootLangOf(doc) {
 /**
  * What the Download button saves for the open `tab`: { name, type, text }, or null when
  * there is nothing to save. The Render tab saves the doc's `json`; the HTML tab a whole
- * page around the view's HTML that links `stylesheet`; Email, Markdown, Text, LaTeX (.tex) and
- * Confluence (.xml) their view.
+ * page around the view's HTML that links `stylesheet`; every text tab its view, with the
+ * extension and media type its row of `rows` (text-formats.js) gives, such as .tex for LaTeX.
  * Files are named after `doc` (the parsed doc) by nameOf, and the page carries its title and,
  * when the doc has words, a meta description of its first 30 as toExcerpt writes them. Its
  * <html> takes lang and dir from the doc's meta by rootLangOf.
  */
-export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', doc = undefined) {
+export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', doc = undefined, rows = TEXT_FORMATS) {
   const { title, slug } = nameOf(doc);
   if (tab === 'render') return json?.trim() ? { name: `${slug}.json`, type: 'application/json', text: json.endsWith('\n') ? json : `${json}\n` } : null;
   if (tab === 'html') {
@@ -115,7 +124,7 @@ export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', do
     const text = `<!doctype html>\n<html${rootLangOf(doc)}>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escapeHtml(title)}</title>\n${description}<link rel="stylesheet" href="${href}">\n</head>\n<body>\n<div class="bp-paper-surface bp-paper-article">\n${view.html}\n</div>\n</body>\n</html>\n`;
     return { name: `${slug}.html`, type: 'text/html;charset=utf-8', text };
   }
-  const file = FILES[tab];
+  const file = rows.find((row) => row.name === tab)?.file;
   return file && view?.[tab] ? { name: `${slug}.${file[0]}`, type: file[1], text: view[tab] } : null;
 }
 
@@ -124,9 +133,12 @@ const COPY_LABELS = { html: 'HTML', email: 'email HTML', markdown: 'Markdown', t
 /**
  * What the Copy button puts on the clipboard for the open `tab`: { label, text }, or null when
  * there is nothing to copy. The Render tab copies the doc's `json` with a final newline, as
- * Download saves it; HTML, Email, Markdown, Text, LaTeX and Confluence copy their view as the tab shows it.
+ * Download saves it; HTML and every text tab of `rows` copy their view as the tab shows it, named
+ * by COPY_LABELS or else the tab's label.
  */
-export function copyOf(tab, view, json) {
+export function copyOf(tab, view, json, rows = TEXT_FORMATS) {
   if (tab === 'render') return json?.trim() ? { label: 'JSON', text: json.endsWith('\n') ? json : `${json}\n` } : null;
-  return COPY_LABELS[tab] && view?.[tab] ? { label: COPY_LABELS[tab], text: view[tab] } : null;
+  const row = rows.find((r) => r.name === tab);
+  const label = tab === 'html' ? COPY_LABELS.html : row && (COPY_LABELS[tab] ?? row.label);
+  return label && view?.[tab] ? { label, text: view[tab] } : null;
 }

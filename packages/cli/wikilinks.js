@@ -14,7 +14,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 const words = (v, depth = 0) => (depth >= MAX_VALUE_DEPTH ? '' : typeof v === 'string' ? v : Array.isArray(v) ? v.map((x) => words(x, depth + 1)).join('') : isMap(v) ? (typeof v.value === 'string' ? v.value : typeof v.text === 'string' ? v.text : words(v.children, depth + 1)) : '');
 
-/** Every wikilink under `blocks`, in document order: { href: '[[target]]', text, path, kind: 'wikilink', target }. */
+/** Every wikilink under `blocks`, in document order: { href: '[[target]]', text, path, kind: 'wikilink', target }, and set(target) to rewrite it. */
 export function wikilinks(blocks) {
   const paths = new Set();
   eachBlock(blocks, (_, at) => paths.add(at));
@@ -27,7 +27,9 @@ export function wikilinks(blocks) {
       if (!isMap(v)) return;
       if (v.type === 'wikilink' && typeof v.target === 'string') {
         const text = (typeof v.alias === 'string' && v.alias.trim() !== '' ? v.alias : words(v.children)).trim();
-        return void out.push({ href: `[[${v.target}]]`, text, path: at, kind: 'wikilink', target: v.target });
+        // `set` (not enumerable, so lists and JSON leave it out) writes a new target in place, for rename.
+        const found = { href: `[[${v.target}]]`, text, path: at, kind: 'wikilink', target: v.target };
+        return void out.push(Object.defineProperty(found, 'set', { value: (target) => void (v.target = target) }));
       }
       for (const [k, x] of Object.entries(v)) walk(x, `${p}/${step(k)}`, depth + 1);
     };

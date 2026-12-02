@@ -39,6 +39,33 @@ export function inlineText(nodes, depth = 0) {
   return leafValue(nodes) || inlineText(nodes.children, depth + 1);
 }
 
+/**
+ * The pieces of a node of a type no writer knows that hold its words, in order: its title, its
+ * text, its content as one run, each of its items, then each of its children. The one path every
+ * text writer reads such a node by: a block through the plain-text writer (blocks-prose.js
+ * unknown), an inline node through each writer's inline default (unknownRun).
+ */
+export function unknownPieces(n) {
+  const heads = ['title', 'text'].filter((k) => typeof n[k] === 'string' && n[k] !== '').map((k) => n[k]);
+  const content = asList(n.content).length ? [n.content] : [];
+  return heads.concat(content, asList(n.items), asList(n.children));
+}
+
+/** Pieces as one inline run, a space between each, so no two pieces' words join. */
+export const spaced = (pieces) => pieces.flatMap((p, i) => (i ? [' ', p] : [p]));
+
+/**
+ * The run an unknown inline node is written as: its children as they are when they are all it
+ * holds, else every piece of it spaced; null when it holds no list (no children, items or
+ * content), so its one display text (objectText) stands.
+ */
+export function unknownRun(n) {
+  const children = asList(n.children);
+  if (!children.length && !asList(n.items).length && !('content' in n)) return null;
+  const pieces = unknownPieces(n);
+  return pieces.length === children.length ? children : spaced(pieces);
+}
+
 /** An inline object's display text: the first non-empty text, title, label, name, value. */
 export function objectText(n) {
   for (const k of ['text', 'title', 'label', 'name', 'value']) if (typeof n[k] === 'string' && n[k] !== '') return n[k];
@@ -119,9 +146,10 @@ function flatten(nodes, marks, out, depth) {
     case 'tag': return void out.push({ text: `#${str(n.name)}`, marks, code: false, tag: isTagName(str(n.name)) });
     case 'chip': return leaf([str(n.text), str(n.note)].filter(Boolean).join(' — '));
     case 'valueref': return leaf(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
-    default:
-      if (asList(n.children).length || 'content' in n) return kids(null);
-      return leaf(objectText(n));
+    default: {
+      const run = unknownRun(n);
+      return run ? flatten(run, marks, out, depth + 1) : leaf(objectText(n));
+    }
   }
 }
 
@@ -154,6 +182,10 @@ function escapeBang(out) {
   while (k > 0 && out[k - 1] === '\\') k--;
   return (out.length - 1 - k) % 2 === 0 ? out.slice(0, -1) + '\\!' : out;
 }
+
+// flavor: 'obsidian': text Obsidian would read as maths or a highlight is escaped: every $ ($x$,
+// $$x$$), and a = beside another = or at the run's edge, where a run beside it could make ==.
+const escObsidian = (s) => s.replace(/\$/g, '\\$').replace(/=/g, (c, i, t) => (i === 0 || i === t.length - 1 || t[i - 1] === '=' || t[i + 1] === '=' ? '\\=' : c));
 
 // flavor: 'obsidian': a footnote marker [n] that names one of the doc's `count` notes is [^n].
 const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(n) >= 1 && Number(n) <= count ? `[^${Number(n)}]` : m));
@@ -209,7 +241,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian?.notes ? markers(escText(core), obsidian.notes) : escText(core);
+    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : escText(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());

@@ -64,9 +64,11 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`graph <folder or file...>`](#graph) | map which docs link to which, with backlinks and orphans |
 | [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
+| [`rename <old.json> <new.json> [--root <folder>] [--dry-run]`](#rename) | move a doc to a new path and rewrite every link to it across the folder |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
+| [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
@@ -909,6 +911,21 @@ raw form. `-o` is required. Each relative link and image (`./docs/setup.md`,
 is the address. A body that is not text (`text/plain` and `text/markdown`
 are; an image or an HTML page is not) is refused, and a failed fetch exits 2
 naming the status or error.
+
+Only public addresses are fetched, the first one and each one a redirect
+names, so a doc or a README cannot point import at the machine's own network:
+`localhost` and `*.localhost`, and an address in a range that is not the
+public internet (loopback `127.0.0.0/8` and `::1`, private `10/8`,
+`172.16/12`, `192.168/16` and `fc00::/7`, link-local `169.254/16`,
+cloud metadata `169.254.169.254` among them, and `fe80::/10`, `0/8`, shared
+`100.64/10`, `192.0.0/24`, documentation and benchmarking ranges, multicast
+and reserved `224/4` and `240/4`, and IPv6 outside `2000::/3`), however it is
+written (`127.1`, `2130706433`, `0x7f.1`, `[::ffff:127.0.0.1]`), are
+refused, exit 2. A host name is looked up once and refused when any address
+it has is one of those; the connection then goes only to the addresses that
+were checked, so a name cannot pass the check with one address and connect to
+another. Only `http` and `https` are fetched. The check is by address
+range, so the machine's own public address, or its router's, still passes.
 
 Reads GFM Markdown and writes a doc, `{ "blocks": [...] }`, as pretty JSON
 that `validate` accepts. An HTML page, `import page.html -o page.json` (`.html`
@@ -1846,6 +1863,35 @@ mean ./harbour/tides.json?)`. URLs and `/paths` are not looked up. With
 `--json` they are one more entry, `{ warnings: [{ file, to, near }] }`,
 `near` null when nothing is close. The exit codes stay the same.
 
+## Rename
+
+```console
+$ npx portable-doc rename guide/setup.json guide/install.json
+guide/setup.json -> guide/install.json
+guide/intro.json: /blocks/2: ./setup.json#ports -> ./install.json#ports
+notes/todo.json: /blocks/0: ../guide/setup.json -> ../guide/install.json
+notes/todo.json: /blocks/4: [[setup]] -> [[install]]
+```
+
+Moving a doc by hand breaks every link to it, and `relink` needs each old
+and new address worked out per folder. `rename` moves the doc (it never
+overwrites a file) and rewrites, in every doc under the root, each relative
+address to it, its `#fragment` kept and its path made relative to the doc
+that links it, and each `[[wikilink]]` that names it by file name. A
+wikilink by title is left, as the title did not change. The moved doc's own
+relative addresses are rewritten too, so they name the same files from its
+new folder. It prints the move, then one line per address it rewrote.
+
+The root is the git top (the current folder outside git), or `--root
+<folder>`, less the folders `portable-doc.json` excludes. `--dry-run`
+prints the same lines and writes nothing; `--json` prints `{ moved: { from,
+to }, changed: [{ file, path, from, to }] }`. A doc that would not validate
+after the change, or whose rewrite would change a value as `format` sees
+it, refuses the move and nothing is written (exit 2), and so does a new path
+that is there already. It reads at most 10,000 docs, each at most 32 MiB,
+and stops with a message past that; a `.json` file that is not a doc, such
+as `package.json`, is skipped.
+
 ## Replace
 
 ```console
@@ -2068,6 +2114,26 @@ check-docs:
     reports:
       codequality: gl-code-quality.json
 ```
+
+## Report
+
+```console
+$ npx portable-doc report content/ -o report.html
+$ npx portable-doc report content/ --json --fail-on problems
+```
+
+`report` writes one HTML page of a docs folder's health, to open after CI or
+keep as its artifact. It runs `check`'s validate, lint and links over the
+same docs `check` picks, counts each doc as `stats` does and links the docs
+as `graph` does. The page holds a summary line (docs, problems per check,
+orphans, dead links), a table of the docs (file, title, words, minutes,
+problems, links in and out) that sorts by a click on a column head, each row
+opening on its problems with their block paths, and the lists of dead links
+and orphans. It needs no script and no outside file and carries the
+Content-Security-Policy `render --standalone` uses, so it opens offline.
+`--json` writes the same data as `{ summary, docs, deadLinks, orphans }`.
+It exits 0 whatever the docs hold, as a report; `--fail-on problems` exits
+1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.
 
 ## Watch
 

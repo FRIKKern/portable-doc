@@ -50,6 +50,9 @@ function options(args) {
   return { skip, maxWords, maxSentenceWords, terms };
 }
 
+/** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
+export const lintOptions = options;
+
 const problems = (doc, { skip, maxWords, maxSentenceWords, terms }) => lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords, maxSentenceWords, terms }).filter((p) => !skip.has(p.rule));
 
 /** The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at `max_sentence_words`. */

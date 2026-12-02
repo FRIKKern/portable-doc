@@ -155,7 +155,7 @@ function code(b) {
   return source.trim() === '' ? '' : fenced(source.split('\n'));
 }
 
-/** A table as aligned text in a fence; keyed rows, merged cells and drawn columns as plain text. */
+/** A table as aligned text in a fence; merged cells, drawn columns and keyed rows past the cell cap as plain text. */
 function table(b) {
   const parts = tableParts(b);
   if (parts === null) return fallback(b);

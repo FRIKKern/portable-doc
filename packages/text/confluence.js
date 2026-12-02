@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // toConfluence: a PortableDoc document as Confluence storage format, the XHTML a Confluence page
 // is saved as. Headings, paragraphs, lists, task lists, tables, code, equations, quotes, callouts,
-// expandables, images, figures and footnotes have a storage form; any other block is its plain
+// expandables, tabs, images, figures and footnotes have a storage form; any other block is its plain
 // text (toPlainText), escaped, with an equation inside it kept as its TeX. Each field is read as
 // the plain-text writer reads it, as toLatex does, so the word test (writers-keep-words.test.mjs)
 // holds this writer to the same words.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, leafValue, objectText } from './inline.js';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { calloutTone } from './callout-tone.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
@@ -109,7 +109,11 @@ function inline(nodes, depth = 0, linked = false) {
     case 'tag': return esc(`#${str(n.name)}`);
     case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
-    default: return asList(n.children).length || 'content' in n ? kids() : esc(objectText(n));
+    default: {
+      // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
+      const run = unknownRun(n);
+      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+    }
   }
 }
 
@@ -205,23 +209,30 @@ export function cellContent(cell) {
 }
 const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
 
+// The cells a keyed table may hold before it is written as a note, as the plain-text writer counts them.
+const TABLE_CELL_CAP = 10_000;
+
 /**
- * A table's head and rows of cells, n columns wide, or null where the plain-text writer's form is
- * kept: keyed rows, merged cells and drawn columns (delta, spark).
+ * A table's head and rows of cells, n columns wide, and each column's type, or null where the
+ * plain-text writer's form is kept: merged cells, drawn columns (delta, spark) and keyed rows past
+ * the cell cap. With no head, each keyed column takes its cell from a row object by its key.
  */
 export function tableParts(b) {
   let head = asList(fieldOf(b, 'head'));
   let rows = asList(b.rows);
   const columns = readField(b, 'columns').name === 'columns' ? asList(b.columns) : [];
   const types = Array.from({ length: Math.max(columns.length, asList(b.cols).length) }, (_, j) => [columns[j], asList(b.cols)[j]].map((x) => (isMap(x) ? str(x.type) : '')).find(Boolean) ?? '');
-  const keyed = columns.length && columns.every(isMap) && !columns.every((x) => typeof x.text === 'string') && columns.every((x) => typeof x.key === 'string' && x.key !== '');
+  const keys = columns.length && columns.every((x) => isMap(x) && typeof x.key === 'string' && x.key !== '');
+  const keyed = keys && !columns.every((x) => typeof x.text === 'string');
+  const rowTotal = Array.isArray(b.rows) ? b.rows.length : b.rows == null ? 0 : 1;
   const spans = asList(b.spans).some((s) => isMap(s) && (Number(s.colspan) > 1 || Number(s.rowspan) > 1));
-  // Keyed rows, merged cells and drawn columns (delta, spark) keep the plain-text writer's form.
-  if (keyed || spans || types.some((t) => t === 'delta' || t === 'spark')) return null;
-  if (!head.length && columns.length && columns.every(isMap)) head = columns.map((x) => itemOf(x, 'table.columns[]', 'text') ?? str(x.key));
-  else if (!head.length && rows.length && isMap(rows[0]) && (rows[0].header || rowCells(rows[0]).every((x) => isMap(x) && !!x.header))) [head, rows] = [rowCells(rows[0]), rows.slice(1)];
+  if ((keyed && rowTotal * columns.length > TABLE_CELL_CAP) || spans || types.some((t) => t === 'delta' || t === 'spark')) return null;
+  if (!head.length && columns.length && columns.every(isMap)) {
+    head = columns.map((x) => itemOf(x, 'table.columns[]', 'text') ?? str(x.key));
+    if (keys) rows = rows.map((r) => (isMap(r) ? columns.map((x) => r[x.key] ?? '') : r));
+  } else if (!head.length && rows.length && isMap(rows[0]) && (rows[0].header || rowCells(rows[0]).every((x) => isMap(x) && !!x.header))) [head, rows] = [rowCells(rows[0]), rows.slice(1)];
   const cells = rows.map(rowCells);
-  return { head, cells, n: cells.reduce((m, r) => Math.max(m, r.length), head.length) };
+  return { head, cells, n: cells.reduce((m, r) => Math.max(m, r.length), head.length), types };
 }
 
 function table(b, c) {
@@ -273,6 +284,8 @@ const HANDLERS = {
   diff: (b) => join([lines(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code({ type: 'code', value: str(b.diff), lang: 'diff' })]),
   terminal: (b, c) => join([nonblank(b.title) && `<p><strong>${oneLine(esc(str(b.title)))}</strong></p>`, blocks(asList(fieldOf(b, 'children')), c), lines(esc(str(b.footer)))]),
   equation,
+  // Each tab its label in bold over its blocks, so a heading in a tab stays a heading.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && `<p><strong>${oneLine(esc(str(t.label)))}</strong></p>`, blocks(asList(t.blocks), c)]))),
   expandable,
   image,
   figure,

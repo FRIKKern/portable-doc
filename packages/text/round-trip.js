@@ -4,8 +4,10 @@
 // Decided by doing, never by a list of types: each block is written, read back and
 // compared, so a new block type is kept the day import can read it back.
 
-import { NAMED, QUOTED } from './blocks-prose.js';
-import { FOOTNOTES } from './blocks-layout.js';
+import { NAMED, QUOTED, proseHandlers } from './blocks-prose.js';
+import { FOOTNOTES, layoutHandlers } from './blocks-layout.js';
+import { dataHandlers } from './blocks-data.js';
+import { appHandlers } from './blocks-apps.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
 import { frontLiteral } from './front-matter.js';
@@ -43,6 +45,14 @@ function dropFix(block) {
 
 /** A block as a ```portabledoc fence holding it, in the form of a code block for the readable writer. */
 const fenced = (block) => ({ type: 'code', lang: 'portabledoc', value: JSON.stringify([block]) });
+/**
+ * Whether a block's type is one no text writer knows, as a doc from a newer app carries. Its own
+ * form is its words alone, so when import cannot splice its fence back it is still written as that
+ * fence, the block whole for a reader that knows it, and listed as lost all the same.
+ */
+const unknownType = (b) => typeof b.type === 'string' && ![proseHandlers, layoutHandlers, dataHandlers, appHandlers].some((h) => Object.hasOwn(h, b.type));
+/** What a block import cannot bring back is written as: an unknown block's fence, else the block. */
+const keptAs = (b) => (unknownType(b) ? fenced(b) : b);
 
 /** A callout's body, when it has blocks: import reads a `> [!tone]` quote's blocks back into it. */
 const calloutBody = (b) => (b.type === 'callout' && isMap(b.slots) && Array.isArray(b.slots.body) && b.slots.body.length ? b.slots.body : null);
@@ -91,7 +101,7 @@ function planLevel(list, base, write, levels, depth = 0) {
   };
   const fence = (i) => {
     const check = checkFence([blocks[i]], new Set());
-    if (check.reason) return lost.set(kept[i].at, check.reason), blocks[i];
+    if (check.reason) return lost.set(kept[i].at, check.reason), keptAs(blocks[i]);
     if (drops(i)) return blocks[i];
     const f = fenced(blocks[i]);
     return readsBack(write([f]), [blocks[i]]) ? f : (lost.set(kept[i].at, 'changed'), blocks[i]);
@@ -144,7 +154,7 @@ function claimIds(level, used, levels) {
     const isNamed = entry[NAMED] === true;
     if (!isNamed && ownForm(entry, level.blocks[i])) return;
     const check = isNamed ? (used.has(entry.id) ? { reason: 'id' } : { ids: [entry.id] }) : checkFence([level.blocks[i]], used);
-    if (check.reason) return level.lost.set(level.kept[i].at, check.reason), (level.plan[i] = level.blocks[i]);
+    if (check.reason) return level.lost.set(level.kept[i].at, check.reason), (level.plan[i] = keptAs(level.blocks[i]));
     for (const id of check.ids) used.add(id);
   });
 }
@@ -177,7 +187,8 @@ function collect(level, levels, out = []) {
  * Each block is written in its own Markdown when that reads back as the block, else, for a
  * callout with a body, in its own Markdown with each block of its body decided the same way,
  * else as a portabledoc fence when import splices that back (checkFence, the importer's own
- * rule). A block neither brings back keeps its own form and is listed, with the fence's reason;
+ * rule). A block neither brings back keeps its own form (a block of a type no writer knows, its
+ * fence) and is listed, with the fence's reason;
  * inside a callout's body its path is the callout's plus `/slots/body/<n>`. Then each list is
  * read back whole: where a block and the one before it read back as something else together
  * (an emphasised paragraph right after a diagram reads as its caption), the second is fenced.

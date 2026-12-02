@@ -92,3 +92,45 @@ test('render --format asciidoc prints the doc as AsciiDoc', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, '= Guide\n\n== Guide\n\nUse \\*this*\n');
 });
+
+test('a code block or an equation holding include::, ifdef::, ifndef::, ifeval:: or endif:: lines writes no live preprocessor line, each kept with the backslash Asciidoctor drops', () => {
+  const LINES = ['include::/etc/passwd[]', 'ifdef::env-github[]', 'ifndef::x[]', 'ifeval::[{a} == 1]', 'endif::[]', 'include::/etc/passwd[lines=1..2]  ', 'include::a b.txt[]\r', 'endif::x[]\t'];
+  const src = LINES.join('\n');
+  const doc = [
+    { type: 'code', lang: 'sh', value: src },
+    { type: 'code', value: `x\n${src}\n` },
+    { type: 'equation', tex: src, display: true },
+    { type: 'equation', tex: src, display: false },
+    { type: 'code-tabs', tabs: [{ label: 'a', value: src }] },
+    { type: 'diff', diff: src },
+    { type: 'mystery', text: src },
+    p(t(src)),
+    p(t('include::a b.txt[]')),
+    { type: 'heading', level: 2, content: [t('x')] },
+  ];
+  const out = toAsciiDoc({ title: 'include::t[]', blocks: doc });
+  // A line Asciidoctor reads as a directive: one ending in ] once its end space is cut.
+  const live = out.split('\n').filter((l) => /^(include|ifdef|ifndef|ifeval|endif)::.*\]$/.test(l.replace(/\s+$/, '')));
+  assert.deepEqual(live, []);
+  // Asciidoctor drops the backslash before a directive it escapes, so the shown text is the doc's.
+  assert.equal(out.split('\n').filter((l) => l.startsWith('\\include::/etc/passwd[]')).length, 5);
+  assert.equal(out.split('\n').filter((l) => l === '\\include::a b.txt[]').length, 1);
+  // Lines Asciidoctor would not read as a directive are left as they are.
+  const plain = toAsciiDoc([{ type: 'code', value: ' include::x[]\ninclude::x\ninclude::[]\nincludes::x[]' }]);
+  assert.match(plain, /^ include::x\[\]\ninclude::x\ninclude::\[\]\nincludes::x\[\]$/m);
+});
+
+test('a directive line holding \\r, U+2028, U+2029, U+0085, U+00A0 or U+3000 is escaped too, as Asciidoctor\'s Ruby patterns read it (the review\'s cases, checked with Asciidoctor 2.0.26)', () => {
+  const S = 'include::/tmp/rv1179/secret.txt';
+  const lines = [`${S}[\r]`, `${S}[\u2028]`, `${S}[\u2029]`, `${S}[\u0085]`, 'ifndef::a\u00a0b[]', 'ifdef::x\u3000y[]', `${S}\u00a0[]`];
+  for (const line of lines) {
+    for (const block of [{ type: 'code', lang: 'sh', value: `cr\n${line}` }, { type: 'equation', display: true, tex: `cr\n${line}` }]) {
+      const out = toAsciiDoc({ title: 'T', blocks: [block] });
+      assert.ok(out.split('\n').includes(`\\${line}`), JSON.stringify(out));
+    }
+  }
+  // Ruby's \s is ASCII only and its rstrip cuts no U+00A0: these are no directives, so they keep no backslash.
+  for (const line of ['include:: x[]', `${S}[] y`, `${S}[]\u00a0`, 'include::\u00a0[]x', 'ifdef::a b[]']) {
+    assert.ok(toAsciiDoc([{ type: 'code', value: `x\n${line}` }]).split('\n').includes(line), JSON.stringify(line));
+  }
+});

@@ -3,11 +3,12 @@
 // reads it, as toWikitext does, so the word test (writers-keep-words.test.mjs) holds this writer to
 // the same words. Org has no escape character; text Org would read as markup (an emphasis marker
 // that could open, [[ and ]] links, [fn: notes, {{{ macros, << targets, @@ snippets, \ entities,
-// $ math, a line opening with * # | : - + 1. or -----) gets a zero-width space that breaks it,
-// never inside a word, as the Org manual advises.
+// $ math, src_LANG{…} and call_NAME(…) code that Babel runs on export, a line opening with * # | :
+// - + 1. or -----) gets a zero-width space that breaks it, never inside a word, as the Org manual
+// advises. Runs written side by side are joined with one more where the join would open one.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, leafValue, objectText } from './inline.js';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, indent, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
@@ -27,6 +28,25 @@ function esc(s) {
     const opens = (ch === '[' && (next === '[' || s.startsWith('fn:', i + 1))) || (ch === ']' && next === ']') || (ch === '{' && s.startsWith('{{', i + 1));
     if (opens || (ch === '<' && next === '<') || (ch === '@' && next === '@') || ch === '\\' || ch === '$') out += ZW;
   }
+  return babel(out);
+}
+// Org runs src_LANG{…} or [ and call_NAME( or [ at a word's start on export: a zero-width space
+// after its first letter keeps it words (one after the _ would only make the space part of LANG,
+// and one before the _ could open an underline). Any case, so a reader without case is safe too.
+const babel = (s) => s.replace(/(?<![\p{L}\p{N}])(?:(s)(?=rc_)|(c)(?=all_))/giu, `$1$2${ZW}`);
+// Openers Org reads across two runs written side by side.
+const OPENERS = ['src_', 'call_', '{{{', '[[', ']]', '[fn:', '<<', '@@'];
+/** Written runs joined, a zero-width space at a join that would open one of OPENERS. */
+function glue(parts) {
+  let out = '';
+  for (const part of parts) {
+    if (out !== '' && part !== '') {
+      const k = Math.min(out.length, 4);
+      const w = (out.slice(-k) + part.slice(0, 5)).toLowerCase();
+      if (OPENERS.some((o) => { for (let i = Math.max(0, k - o.length + 1); i < k; i++) if (w.startsWith(o, i)) return true; return false; })) out += ZW;
+    }
+    out += part;
+  }
   return out;
 }
 /** A line that would open a heading, a comment or keyword, a table, a drawer, a list item or a rule shows as written. */
@@ -42,10 +62,14 @@ function wrap(mark, s) {
   return core === '' ? s : `${lead}${mark}${core}${mark}${s.slice(lead.length + core.length)}`;
 }
 // Inline code as ~code~, =code= when it holds a ~; one holding both is shown as text.
+// Org opens a ~ or = only after a space or -({'" and closes it only before a space or -.,;:!?')}["\,
+// so code beside a letter is no verbatim and its words are read as text: what would run or
+// expand in them (src_, call_, {{{, @@, [[, a \ command) is broken inside the markers too.
+const unlive = (s) => babel(s.replace(/\{(?=\{\{)|@(?=@)|\[(?=\[)|\\/g, `$&${ZW}`));
 function verbatim(s) {
   const t = s.replace(/\s+/g, ' ');
   const mark = !t.includes('~') ? '~' : !t.includes('=') ? '=' : '';
-  return mark && t.trim() !== '' ? wrap(mark, t) : esc(t);
+  return mark && t.trim() !== '' ? wrap(mark, unlive(t)) : esc(t);
 }
 
 /* ── links ── */
@@ -71,13 +95,12 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 
 /** Prose: a footnote marker [n] the doc's notes hold is an Org [fn:n] marker. */
 const prose = (t, c) =>
-  t
+  glue(t
     .split(/(\[\d+\])/)
     .map((part, i) => {
       const n = i % 2 ? Number(part.slice(1, -1)) : 0;
       return n >= 1 && c.notes[n - 1] ? `[fn:${n}]` : esc(part);
-    })
-    .join('');
+    }));
 
 function leaf(n, c, linked) {
   let t = leafValue(n);
@@ -111,7 +134,7 @@ function leaf(n, c, linked) {
 function inline(nodes, c, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return prose(str(nodes), c);
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return glue(unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (inLink = linked) => inline(asList(n.children), c, depth + 1, inLink);
@@ -128,7 +151,11 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'tag': return esc(`#${str(n.name)}`);
     case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
-    default: return asList(n.children).length || 'content' in n ? kids() : esc(objectText(n));
+    default: {
+      // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
+      const run = unknownRun(n);
+      return run ? inline(run, c, depth + 1, linked) : esc(objectText(n));
+    }
   }
 }
 
@@ -184,12 +211,16 @@ function code(source, lang) {
   return l ? `#+BEGIN_SRC ${l}\n${commaEsc(src)}\n#+END_SRC` : `#+BEGIN_EXAMPLE\n${commaEsc(src)}\n#+END_EXAMPLE`;
 }
 
-// \[…\] displayed, \(…\) inline; TeX holding its own closer is kept as LaTeX code.
+// \[…\] displayed, \(…\) inline, on one line: TeX reads a line break in maths as a space, and a line
+// of its own in Org could end the paragraph and so the fragment (a heading, a table, a %%( diary sexp,
+// a CLOCK: line…), leaving the rest as text that runs. TeX holding its own closer, or a % (a
+// comment that a join would make swallow the rest), is kept as LaTeX code.
 function math(tex, display) {
   const t = str(tex).trim();
   if (t === '') return '';
   const [open, close] = display ? ['\\[', '\\]'] : ['\\(', '\\)'];
-  return t.includes(close) ? code(t, 'latex') : `${open}${t}${close}`;
+  if (t.includes(close) || (/[\r\n]/.test(t) && t.includes('%'))) return code(t, 'latex');
+  return `${open}${t.split(/\r\n?|\n/).map((l) => l.trim()).filter((l) => l !== '').join(' ')}${close}`;
 }
 
 // [[file:x.png]] or the web address, with #+CAPTION and #+ATTR_HTML :alt and :width; an unsafe address is its words only.
@@ -200,7 +231,7 @@ function image(b, caption = '') {
   if (url === null) return para(esc(join([alt, cap], '\n')));
   const width = /^\d+$/.test(str(b.width).trim()) && Number(str(b.width)) > 0 ? str(b.width).trim() : '';
   // A : opening a word of the alt would open another attribute.
-  const attrs = [alt && `:alt ${alt.replace(/(^|\s):/g, `$1${ZW}:`)}`, width && `:width ${width}`].filter(Boolean).join(' ');
+  const attrs = [alt && `:alt ${babel(alt).replace(/(^|\s):/g, `$1${ZW}:`)}`, width && `:width ${width}`].filter(Boolean).join(' ');
   return join([cap && `#+CAPTION: ${esc(cap)}`, attrs && `#+ATTR_HTML: ${attrs}`, `[[${target(url)}]]`], '\n');
 }
 
@@ -248,7 +279,9 @@ const HANDLERS = {
   diff: (b) => join([para(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code(str(b.diff), 'diff')]),
   terminal: (b, c) => join([bold(b.title), blocks(asList(fieldOf(b, 'children')), c), para(esc(str(b.footer)))]),
   equation: (b) => math(b.tex, b.display === true),
-  expandable: (b, c) => join([bold(b.summary), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  expandable: (b, c) => join([bold(b.summary), inPlace(asList(fieldOf(b, 'blocks')), c)]),
+  // Each tab its label in bold over its blocks.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), inPlace(asList(t.blocks), c)]))),
   image: (b) => image(b),
   figure: (b, c) => (isMap(b.child) && b.child.type === 'image' ? image(b.child, str(b.caption)) : join([isMap(b.child) ? blocks([b.child], c) : '', para(wrap('/', esc(oneLine(str(b.caption)))))])),
   table,
@@ -271,6 +304,11 @@ function block(b, c) {
 function blocks(list, c) {
   const inner = { ...c, depth: c.depth + 1, nested: true };
   return join(asList(list).map((b) => block(b, inner)));
+}
+
+/** The blocks of a block written in its place, as a tab's or an expandable's: at the top a heading among them stays a heading. */
+function inPlace(list, c) {
+  return c.nested ? blocks(list, c) : join(asList(list).map((b) => block(b, { ...c, depth: c.depth + 1 })));
 }
 
 // A meta value as one line: a string, or a list of strings or of { name }.

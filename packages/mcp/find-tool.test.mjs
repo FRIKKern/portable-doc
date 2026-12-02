@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { MAX_MATCHES } from './find.js';
 import { TOOLS, callTool } from './tools.js';
 
@@ -95,4 +96,28 @@ test("regex, word and type are refused as portable-doc find refuses them", async
   await assert.rejects(callTool({}, 'find', { doc, type: 'image', word: true }), invalid(/word applies to text/));
   await assert.rejects(callTool({}, 'find', { doc, text: 'a', word: 'yes' }), invalid(/word must be true or false/));
   await assert.rejects(callTool({}, 'find', { doc, type: 'paragrap' }), invalid(/unknown block type "paragrap"; Did you mean "paragraph"\?/));
+});
+
+test('a regex that backtracks without end, such as (a+)+$, is InvalidParams within 1 s and later calls still answer', async () => {
+  // The handler runs before callTool's promise is made, so underBudget measures all of its work.
+  for (const [regex, value] of [['(a+)+$', 30], ['(a|aa)+$', 60], ['(?:a+)+b', 40]]) {
+    const error = await underBudget(1000, () => callTool({}, 'find', { doc: [para(`${'a'.repeat(value)}!`)], regex }).then(() => null, (e) => e));
+    assert.ok(invalid(/took longer than \d+ ms/)(error), regex);
+  }
+  assert.equal((await callTool({}, 'find', { doc: [para(`${'a'.repeat(30)}!`)], regex: 'a!' })).structuredContent.matches.length, 1);
+});
+
+test('a text or regex over 4096 characters is InvalidParams before any pattern is compiled', async () => {
+  for (const args of [{ regex: '\\p{L}'.repeat(2_000_000) }, { regex: '[\\p{L}\\p{N}]'.repeat(10_000) }, { text: 'a'.repeat(30_000) }]) {
+    const error = await underBudget(1000, () => callTool({}, 'find', { doc: [para('hello')], ...args }).then(() => null, (e) => e));
+    assert.ok(invalid(/(text|regex) is \d+ characters; at most 4096 are matched/)(error), Object.keys(args)[0]);
+  }
+});
+
+test('plain words are matched under the same limit, and words that fold too long are InvalidParams, not an internal error', async () => {
+  const slow = await underBudget(1000, () => callTool({}, 'find', { doc: [para('a'.repeat(1_000_000))], text: `${'a'.repeat(4000)}b` }).then(() => null, (e) => e));
+  assert.ok(invalid(/took longer than \d+ ms/)(slow));
+  // ﷽ folds (NFKD) to 18 letters, so 4000 of them make a pattern V8 will not compile.
+  const wide = await underBudget(1000, () => callTool({}, 'find', { doc: [para('hello')], text: '﷽'.repeat(4000) }).then(() => null, (e) => e));
+  assert.ok(wide === null || invalid(/too large|took longer than/)(wide), String(wide));
 });

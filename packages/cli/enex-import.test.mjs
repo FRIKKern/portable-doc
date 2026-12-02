@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { enexNotes, importEnex } from './enex-import.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -106,4 +107,45 @@ test('a file with no note is not an Evernote export: exit 2', () => {
   const r = run(['import', empty, '-o', path.join(tmp, 'none'), '--json']);
   assert.equal(r.status, 2);
   assert.equal(JSON.parse(r.stdout).error.kind, 'read');
+});
+
+// task-64dcb8720a1e2465: each unclosed opener in a note's ENML scanned to the end of the note, so 640 kB took past 20 s.
+test('a note of 640 kB of unclosed <li, <a, <p><en-todo/>, <en-crypt> and the like imports in under 2 s each', () => {
+  const shapes = {
+    li: '<li '.repeat(160_000),
+    a: '<a '.repeat(160_000),
+    todo: '<p><en-todo/>'.repeat(50_000),
+    crypt: '<en-crypt>'.repeat(64_000),
+    // Bypass shapes: the same openers spelt otherwise, and the other tags enmlHtml rewrites.
+    divTodo: '<DIV class="x"> <en-todo checked="true">'.repeat(16_000),
+    cryptAttrs: '<en-crypt hint="a"'.repeat(36_000),
+    todoTag: '<en-todo checked="true"'.repeat(28_000),
+    media: '<en-media hash="ab"'.repeat(36_000),
+    href: '<a href="evernote:x'.repeat(32_000),
+    checked: `<li style="${'--en-checked:true '.repeat(36_000)}`,
+    hrefs: `<a ${' href="evernote:x'.repeat(36_000)}`,
+    xml: '<?xml '.repeat(100_000),
+    doctype: '<!DOCTYPE '.repeat(64_000),
+  };
+  for (const [name, content] of Object.entries(shapes)) {
+    const one = path.join(tmp, `slow-${name}.enex`);
+    fs.writeFileSync(one, `<en-export>${note({ title: name, content })}</en-export>`);
+    const got = underBudget(2000, () => importEnex(one, path.join(tmp, `slow-${name}`)));
+    assert.equal(got.error, undefined, name);
+    assert.equal(got.docs.length, 1, name);
+  }
+});
+
+test('closed to-do lines, en-crypt and evernote: links still read as before around unclosed ones', () => {
+  const one = path.join(tmp, 'mixed.enex');
+  const content = '<p><en-todo checked="true"/>Milk</p><DIV><en-todo/>Eggs</DIV><en-crypt>secret</en-crypt><en-crypt hint="x"/><p>See <a href="evernote:///view/1/s1/cccc/cccc/">there</a></p><p><en-todo/>no close';
+  fs.writeFileSync(one, `<en-export>${note({ title: 'Mixed', content })}</en-export>`);
+  const got = importEnex(one, path.join(tmp, 'mixed'));
+  assert.equal(got.error, undefined);
+  const doc = JSON.parse(fs.readFileSync(got.docs[0].output, 'utf8'));
+  const list = doc.blocks.find((b) => b.type === 'list');
+  assert.deepEqual(list.items.map((i) => [flat(i.content).match(/"value":"([^"]+)"/)[1], i.checked]), [['Milk', true], ['Eggs', false]]);
+  assert.ok(!flat(doc).includes('secret'));
+  assert.equal(got.docs[0].notices.find((n) => n.code === 'enex_encrypted_left_out')?.count, 2);
+  assert.ok(addresses(doc).includes('evernote:///view/1/s1/cccc/cccc/'), flat(doc));
 });

@@ -8,7 +8,8 @@
 //   [https://x words], a bare URL             links
 //   * # *# and ; term : text                  lists nested by marker count; a definition a bold term then its text
 //   {| … |} with ! |- || !!                   tables, a first row of ! cells the head
-//   <ref>…</ref> <ref name=a /> <references/> [n] markers, one footnote block at <references/> (else at the end)
+//   <ref>…</ref> <ref name=a /> <references/> [n] markers, one footnote block at <references/> (else at the end);
+//                                             refs all named fn-1 to fn-n keep those numbers
 //   <syntaxhighlight lang> <source lang>      code with its lang; <pre> and lines opening with a space code
 //   <nowiki>…</nowiki>                        its text as written
 //   ---- and __TOC__                          a divider and a toc block
@@ -366,18 +367,27 @@ export function fromWikitext(wikitext, limits) {
   for (let k = 0; k < found.length; k++) if (seen.has(found[k].name) || !seen.add(found[k].name)) found[k] = null;
   for (let k = found.length - 1; k >= 0; k--) if (!found[k]) found.splice(k, 1);
   const refName = (attrs) => /\bname\s*=\s*["']?([^"'/>]+?)["']?\s*(?:\/|$|\s\w+=)/i.exec(attrs.replace(/\s+/g, ' '))?.[1]?.trim();
-  const ref = (m, attrs, body) => {
+  // <ref … /> (its / just before its first >) or <ref …>…</ref>, as /<ref\b([^>]*?)\/>|<ref\b([^>]*)>([\s\S]*?)<\/ref\s*>/gi.
+  const refs = (each) => replacePaired(src, /<(ref)\b/gi, /<\/(ref)\s*>/gi, (m, tag, attrs, body) => each(m, attrs, body), (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 4 ? each(src.slice(i, gt + 1), src.slice(i + 4, gt - 1)) : null));
+  // toWikitext names each note fn-n by its number: when every ref is so named, 1 to n with none
+  // missing, each note keeps its number, though a later one is cited first; else notes count up as cited.
+  const nums = [];
+  refs((m, attrs) => {
+    nums.push(Number(/^fn-([1-9]\d*)$/.exec(refName(attrs ?? '') ?? '')?.[1]));
+    return m;
+  });
+  const numbered = nums.length > 0 && nums.every((n) => n > 0) && new Set(nums).size === nums.reduce((a, b) => Math.max(a, b), 0);
+  src = refs((m, attrs, body) => {
     const name = refName(attrs ?? '');
     let n = name && named.get(name);
     if (!n) {
-      notes.push(body ?? '');
-      n = notes.length;
+      if (numbered) n = Number(name.slice(3));
+      else n = notes.push('');
+      notes[n - 1] = body ?? '';
       if (name) named.set(name, n);
     } else if (body && !notes[n - 1]) notes[n - 1] = body;
     return `${REF}${n}${REF}${lines(m)}`;
-  };
-  // <ref … /> (its / just before its first >) or <ref …>…</ref>, as /<ref\b([^>]*?)\/>|<ref\b([^>]*)>([\s\S]*?)<\/ref\s*>/gi.
-  src = replacePaired(src, /<(ref)\b/gi, /<\/(ref)\s*>/gi, (m, tag, attrs, body) => ref(m, attrs, body), (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 4 ? ref(src.slice(i, gt + 1), src.slice(i + 4, gt - 1)) : null));
+  });
   src = replacePaired(src, /<(references)\b/gi, /<\/(references)\s*>/gi, (m) => `${NOTES}${lines(m)}`, (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 11 ? `${NOTES}${lines(src.slice(i, gt + 1))}` : null));
 
   // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <br>, held text, magic words.
@@ -523,7 +533,7 @@ export function fromWikitext(wikitext, limits) {
     }
   }
 
-  /** A {| … |} table's inner lines as a table: |- parts rows, ! and | open cells, a first row of ! cells the head. */
+  /** A {| … |} table's inner lines as a table: |- parts rows, ! and | open cells, a first row of ! cells the head (a table of that row alone a head with no rows). */
   function table(rows) {
     const out = [];
     let row = null;
@@ -542,7 +552,7 @@ export function fromWikitext(wikitext, limits) {
     }
     const cells = (r) => r.map((c) => flat(inline(c.words)));
     const filled = out.filter((r) => r.length);
-    const hasHead = filled.length > 1 && filled[0].every((c) => c.head);
+    const hasHead = filled.length > 0 && filled[0].every((c) => c.head);
     return { type: 'table', ...(hasHead ? { head: cells(filled[0]) } : {}), rows: filled.slice(hasHead ? 1 : 0).map(cells) };
   }
 

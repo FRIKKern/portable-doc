@@ -6,7 +6,7 @@
 // as written; fonts are \f[B], \f[I] and \f[R], the bracket form groff and mandoc both read.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, leafValue, objectText } from './inline.js';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { toneLabel } from './callout-tone.js';
 import { fieldOf, itemOf } from './read-aliases.js';
@@ -75,7 +75,11 @@ function inline(nodes, depth = 0, linked = false) {
     case 'tag': return esc(`#${str(n.name)}`);
     case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
-    default: return asList(n.children).length || 'content' in n ? kids() : esc(objectText(n));
+    default: {
+      // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
+      const run = unknownRun(n);
+      return run ? inline(run, depth + 1, linked) : esc(objectText(n));
+    }
   }
 }
 
@@ -169,6 +173,8 @@ const HANDLERS = {
   terminal: (b, c) => join([nonblank(b.title) && para(font('B', oneLine(esc(str(b.title))))), blocks(asList(fieldOf(b, 'children')), c), paras(esc(str(b.footer)))]),
   equation: (b) => example(str(b.tex).trim()),
   expandable: (b, c) => join([nonblank(b.summary) && para(font('B', oneLine(esc(str(b.summary))))), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  // Each tab its label in bold over its blocks, so a heading in a tab stays a heading.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && para(font('B', oneLine(esc(str(t.label))))), blocks(asList(t.blocks), c)]))),
   image,
   figure: (b, c) => join([isMap(b.child) ? blocks([b.child], c) : '', para(font('I', oneLine(esc(str(b.caption)))))]),
   table,

@@ -6,7 +6,7 @@
 // * # : ; = or ----) gets <nowiki> around the smallest run; & is written &amp;.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, leafValue, objectText } from './inline.js';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { toneLabel } from './callout-tone.js';
 import { fieldOf, itemOf } from './read-aliases.js';
@@ -119,7 +119,11 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'tag': return esc(`#${str(n.name)}`);
     case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
-    default: return asList(n.children).length || 'content' in n ? kids() : esc(objectText(n));
+    default: {
+      // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
+      const run = unknownRun(n);
+      return run ? inline(run, c, depth + 1, linked) : esc(objectText(n));
+    }
   }
 }
 
@@ -246,12 +250,14 @@ const HANDLERS = {
   pullquote: (b, c) => quote(b, c, ''),
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
-  code: (b) => code(codeSource(b), b.lang),
-  'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && font("'''", 'b', esc(oneLine(str(t.label)))), code(codeSource({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value') }), t.lang)]))),
+  code: (b) => code(codeSource(b), fieldOf(b, 'lang')),
+  'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && font("'''", 'b', esc(oneLine(str(t.label)))), code(codeSource({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value') }), t.language || t.lang)]))),
   diff: (b) => join([para(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code(str(b.diff), 'diff')]),
   terminal: (b, c) => join([nonblank(b.title) && font("'''", 'b', esc(oneLine(str(b.title)))), blocks(asList(fieldOf(b, 'children')), c), para(esc(str(b.footer)))]),
   equation: (b) => math(b.tex, b.display === true),
   expandable: (b, c) => join([nonblank(b.summary) && font("'''", 'b', esc(oneLine(str(b.summary)))), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  // Each tab its label in bold over its blocks, so a heading in a tab stays a heading.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && font("'''", 'b', esc(oneLine(str(t.label)))), blocks(asList(t.blocks), c)]))),
   image: (b, c) => image(b, c),
   figure: (b, c) => (isMap(b.child) && b.child.type === 'image' ? image(b.child, c, str(b.caption)) : join([isMap(b.child) ? blocks([b.child], c) : '', para(font("''", 'i', esc(oneLine(str(b.caption)))))])),
   table,

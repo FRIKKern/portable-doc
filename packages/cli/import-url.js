@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc import <https address> -o doc.json`: the Markdown fetched as links --check --external
 // asks (same timeout, redirect limit and user-agent, a capped body), each relative address made full.
-// The fetch is passed in, so tests need no network.
+// Only public addresses are fetched, every redirect too (public-address.js). The fetch is passed in,
+// so tests need no network.
 
 import { addresses } from './link-list.js';
 import { MAX_BYTES, REDIRECTS, TIMEOUT, USER_AGENT, asked } from './links-external.js';
+import { hostRefusal, pinnedFetch } from './public-address.js';
 
 // A page on github.com's file view: fetched through its raw form.
 const BLOB = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i;
@@ -36,16 +38,28 @@ async function body(res, max) {
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
+// Why `url` (a URL) is not fetched, or null: an address that is not http or https, or whose host is localhost or an address that is not public.
+function urlRefusal(url) {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return `${url.protocol} addresses are not fetched, only http and https`;
+  const why = hostRefusal(url.hostname);
+  return why && `${url.hostname} is not a public address (${why}); import fetches only public web addresses`;
+}
+
 /**
  * Fetch `href` as Markdown text: { text } or { error } in plain words (the HTTP status, no answer
- * in time, a host that does not resolve, too many redirects, a body that is not text or too long).
+ * in time, a host that does not resolve, too many redirects, a body that is not text or too long,
+ * an address that is not public or not http(s), the first one and each one redirected to).
+ * The default fetch, pinnedFetch, also refuses a host that resolves to an address that is not public,
+ * and connects only to the addresses it checked.
  */
-export async function fetchText(href, { fetch = globalThis.fetch, timeout = TIMEOUT, redirects = REDIRECTS, maxBytes = MAX_BYTES } = {}) {
+export async function fetchText(href, { fetch = pinnedFetch(), timeout = TIMEOUT, redirects = REDIRECTS, maxBytes = MAX_BYTES } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout * 1000);
   try {
     let url = new URL(rawUrl(href)).href;
     for (let hop = 0; ; hop++) {
+      const refusal = urlRefusal(new URL(url));
+      if (refusal) return { error: hop ? `redirected to ${url}, but ${refusal}` : refusal };
       const res = await fetch(url, { method: 'GET', redirect: 'manual', signal: controller.signal, headers: { 'user-agent': USER_AGENT, accept: 'text/markdown, text/plain;q=0.9, text/*;q=0.8' } });
       const to = res.headers.get('location');
       if (res.status >= 300 && res.status < 400 && to) {
@@ -70,6 +84,7 @@ export async function fetchText(href, { fetch = globalThis.fetch, timeout = TIME
     if (controller.signal.aborted) return { error: `no answer within ${timeout} s` };
     if (err instanceof TypeError && /invalid url/i.test(err.message)) return { error: 'not a valid address' };
     const code = err?.cause?.code ?? err?.code;
+    if (code === 'ERR_NOT_PUBLIC') return { error: `${(err.code === code ? err : err.cause).message}; import fetches only public web addresses` };
     return { error: code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? 'the host does not resolve' : 'the server cannot be reached' };
   } finally {
     clearTimeout(timer);
