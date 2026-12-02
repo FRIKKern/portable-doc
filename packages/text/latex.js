@@ -169,10 +169,19 @@ function code(b) {
   return env('verbatim', verbatim(source, 'verbatim'));
 }
 
+// TeX that reads or writes files, or defines or spells a command, is run by the pdflatex that
+// builds the .tex, so an equation holding it is written as text with a notice instead of math.
+const UNSAFE_TEX = /\\(?:input|include|openin|openout|read|readline|write|immediate|catcode|csname|def|edef|gdef|xdef|let|futurelet|scantokens|newcommand|renewcommand|providecommand|special|endinput|usepackage|IfFileExists|InputIfFileExists|lstinputlisting|verbatiminput|includegraphics|pdfximage)(?![a-zA-Z])|\^\^/;
+/** An equation's TeX as math, inline or display, or as escaped text with a notice when it is unsafe to build. */
+function math(tex, display, displayed) {
+  if (UNSAFE_TEX.test(tex)) return `\\texttt{${oneLine(esc(tex))}} (equation not written as math: its TeX reads or writes files or defines commands)`;
+  return display === true ? displayed(tex) : `$${tex}$`;
+}
+
 function equation(b) {
   const tex = str(b.tex).trim();
   if (tex === '') return '';
-  return b.display === true ? env('equation*', tex) : `$${tex}$`;
+  return math(tex, b.display, (t) => env('equation*', t));
 }
 
 function quote(b, c, cite = nonblank(fieldOf(b, 'cite'))) {
@@ -245,10 +254,9 @@ function hold(x, math, depth = 0) {
   return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, hold(v, math, depth + 1)]));
 }
 function fallback(b, c) {
-  const math = [];
-  const text = toPlainText([hold(b, math)]);
-  const tex = (m) => str(m.tex).trim();
-  return lines(words(text, c)).replace(HELD, (held, i) => (!math[i] ? held : math[i].display === true ? `\\[${tex(math[i])}\\]` : `$${tex(math[i])}$`));
+  const found = [];
+  const text = toPlainText([hold(b, found)]);
+  return lines(words(text, c)).replace(HELD, (held, i) => (!found[i] ? held : math(str(found[i].tex).trim(), found[i].display, (t) => `\\[${t}\\]`)));
 }
 
 const HANDLERS = {

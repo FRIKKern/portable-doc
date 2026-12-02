@@ -335,7 +335,11 @@ $ cat notes.json | npx portable-doc render --format text
   as `\includegraphics` with the alt as a comment, a callout framed with its
   label in bold, and each `[n]` marker as its footnote. A block with no LaTeX
   form is its plain text. Every special character is escaped outside math and
-  verbatim. `-o` and `--section` work as for html.
+  verbatim. An equation whose TeX reads or writes files or defines commands
+  (`\input`, `\openin`, `\write`, `\catcode`, `\def` and the like) is written as
+  escaped text with a notice. Build a doc you did not write with
+  `pdflatex -no-shell-escape` and `openin_any=p`, so an image path cannot reach
+  files outside its folder. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

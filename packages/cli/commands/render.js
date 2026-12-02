@@ -22,7 +22,8 @@ export const summary = 'print a doc as html, markdown, text, email or LaTeX, or 
 export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
-                        latex (a LaTeX article) or docx (a Word file; needs -o)
+                        latex (a LaTeX article; build a doc you did not write with
+                        pdflatex -no-shell-escape and openin_any=p) or docx (a Word file; needs -o)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -221,7 +222,11 @@ $ cat notes.json | npx portable-doc render --format text
   as \`\\includegraphics\` with the alt as a comment, a callout framed with its
   label in bold, and each \`[n]\` marker as its footnote. A block with no LaTeX
   form is its plain text. Every special character is escaped outside math and
-  verbatim. \`-o\` and \`--section\` work as for html.
+  verbatim. An equation whose TeX reads or writes files or defines commands
+  (\`\\input\`, \`\\openin\`, \`\\write\`, \`\\catcode\`, \`\\def\` and the like) is written as
+  escaped text with a notice. Build a doc you did not write with
+  \`pdflatex -no-shell-escape\` and \`openin_any=p\`, so an image path cannot reach
+  files outside its folder. \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
