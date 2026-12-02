@@ -88,7 +88,7 @@ export function pointerOffsets(text) {
 }
 
 /** The line and column `pointer` (or the nearest value above it) starts at in `file`; null when the file cannot be read again. */
-function placer() {
+export function placer() {
   const files = new Map();
   return (file, pointer) => {
     if (!files.has(file)) {
@@ -107,8 +107,13 @@ function placer() {
   };
 }
 
+/** A file's path from the working folder, with forward slashes. */
+export const relativePath = (file) => path.relative(process.cwd(), path.resolve(file)).split(path.sep).join('/');
 /** A file as a relative URI: forward slashes, each segment percent-encoded. */
-const uriOf = (file) => path.relative(process.cwd(), path.resolve(file)).split(path.sep).map(encodeURIComponent).join('/');
+const uriOf = (file) => relativePath(file).split('/').map(encodeURIComponent).join('/');
+
+/** Where a problem is, as { line, column }: a bad JSON file's own spot, else its block's; null when unknown. */
+export const spotOf = (p, file, place) => (p.line ? { line: p.line, column: p.column } : p.check === 'read' ? null : place(file, p.path));
 
 /**
  * check's problems ({ file, check, rule, path, message, line?, column? }, `file` the name shown) as a SARIF 2.1.0 log.
@@ -121,7 +126,7 @@ export function sarifLog(problems, checks, sources) {
   const results = problems.map((p) => {
     const id = `${p.check}/${p.rule}`;
     const file = sources.get(p.file) ?? p.file;
-    const spot = p.line ? { line: p.line, column: p.column } : p.check === 'read' ? null : place(file, p.path);
+    const spot = spotOf(p, file, place);
     const physicalLocation = { artifactLocation: { uri: uriOf(file) }, ...(spot ? { region: { startLine: spot.line, startColumn: spot.column } } : {}) };
     const logical = p.check === 'read' ? {} : { logicalLocations: [{ fullyQualifiedName: p.path || '(root)', kind: 'element' }] };
     return {

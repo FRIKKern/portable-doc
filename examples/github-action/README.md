@@ -20,6 +20,10 @@ fixes the layout.
 
 Docs in another folder: change `docs/` in both steps and in the `paths` filter.
 
+Other CI: `check --junit -o check.xml` writes JUnit XML for the test tab of Jenkins, GitLab or
+Azure DevOps, and `check --gitlab -o gl-code-quality.json` writes the Code Quality report a GitLab
+merge request shows; the exit code is the same, so the step still fails on a problem.
+
 To leave a lint rule out, skip lint in `check` and run lint as its own step with `--ignore`:
 
 ```yaml
