@@ -52,6 +52,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
+| [`terms --suggest <folder...>`](#terms) | list spellings of one word that disagree across docs (e-mail and email), and add clear winners to lint.terms |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
@@ -1391,6 +1392,37 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
+
+## Terms
+
+```console
+$ npx portable-doc terms --suggest docs
+5  email  docs/setup.json:/blocks/2
+2  e-mail  docs/faq.json:/blocks/7
+
+4  GitHub  docs/setup.json:/blocks/4
+1  Github  docs/faq.json:/blocks/1
+$ npx portable-doc terms --suggest docs --write
+added "e-mail": "email" to lint.terms in portable-doc.json
+added "Github": "GitHub" to lint.terms in portable-doc.json
+```
+
+lint's terms rule holds a team to its spellings once they are listed, and
+`terms --suggest` finds which to list: words across the docs that differ
+only by case, a hyphen or a space (email and e-mail, GitHub and Github, login
+and log in). Each group lists its spellings, most-used first, with each one's
+count and the file and block path where it is first seen; the biggest group
+comes first. Words are read as the terms rule reads them, so code, terminal
+and maths blocks, inline code and addresses are left out. A capitalised word
+at a sentence start or in a heading, such as Email where the docs write email,
+is not counted as a variant. `--write` adds each group whose most-used
+spelling has at least 3 uses and 80 percent of the group to `lint.terms` in
+`portable-doc.json` (the nearest one, else a new one in the working folder),
+keeps any word the list already names, and prints what it added; `lint` then
+flags the other spellings and `lint --fix` puts the winner in. `--json`
+prints `{ groups, more, added }`. At most 10000 docs are read, each at most
+32 MiB, and at most 500 groups are listed. Exit 0, or 2 for a usage error, an
+unreadable file, bad JSON or a file that is not a doc.
 
 ## Strings
 

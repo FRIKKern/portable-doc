@@ -1,0 +1,40 @@
+{
+  "description": "terms --suggest --json: groups of spellings of one word, each spelling's count and first place, and what --write added to lint.terms",
+  "type": "object", "additionalProperties": false,
+  "required": ["groups", "more", "added"],
+  "properties": {
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["word", "total", "spellings"],
+        "properties": {
+          "word": {"type": "string"},
+          "total": {"type": "integer"},
+          "spellings": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["spelling", "count", "file", "path"],
+              "properties": {
+                "spelling": {"type": "string"},
+                "count": {"type": "integer"},
+                "file": {"type": "string"},
+                "path": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "more": {"type": "integer"},
+    "added": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["from", "to"],
+        "properties": {"from": {"type": "string"}, "to": {"type": "string"}}
+      }
+    }
+  }
+}

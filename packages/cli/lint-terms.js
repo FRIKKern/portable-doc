@@ -27,8 +27,8 @@ export function termsPattern(terms) {
   return keys.length ? new RegExp(`(?<!${WORD})(?:${keys.map(escape).join('|')})(?!${WORD})`, 'gu') : null;
 }
 
-// Each string a reader sees under `blocks`, outside code and maths: { path, holder, key }, path the block's.
-function spots(blocks) {
+/** Each string a reader sees under `blocks`, outside code and maths: { path, holder, key, block }, path the block's. */
+export function spots(blocks) {
   const paths = new Set();
   eachBlock(blocks, (_, path) => paths.add(path));
   const left = [];
@@ -41,7 +41,7 @@ function spots(blocks) {
       if (depth >= MAX_VALUE_DEPTH) return;
       if (Array.isArray(v)) return v.forEach((x, i) => !paths.has(`${at}/${i}`) && walk(x, `${at}/${i}`, depth + 1));
       if (!isMap(v) || isCode(v)) return;
-      for (const key of v.type === 'text' ? ['value', ...FIELDS] : FIELDS) if (typeof v[key] === 'string') out.push({ path, holder: v, key });
+      for (const key of v.type === 'text' ? ['value', ...FIELDS] : FIELDS) if (typeof v[key] === 'string') out.push({ path, holder: v, key, block });
       for (const [k, x] of Object.entries(v)) if (k !== 'marks' && typeof x === 'object' && !paths.has(`${at}/${step(k)}`)) walk(x, `${at}/${step(k)}`, depth + 1);
     };
     walk(block, path, 0);
