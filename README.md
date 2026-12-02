@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 90 changes · render --format latex writes an equation as math only when every command in it is a math command (allowlist, closes #893's bypasses) ([#914](https://github.com/FRIKKern/portable-doc/pull/914))
+- **Today** · 92 changes · book --check names a zip entry that inflates past 64 MB (or past 256 MB in all) instead of running out of memory ([#921](https://github.com/FRIKKern/portable-doc/pull/921))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
