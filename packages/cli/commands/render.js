@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text or email.
+// `portable-doc render`: print a doc as html, markdown, text or email, or write it as a Word file.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,13 +13,15 @@ import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { fillTemplate, templateNames, unknownNames } from '../render-template.js';
+import { toDocx } from '../docx.js';
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text or email';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text or email, or write a Word file';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
 
-  --format <f>          html, markdown (the default), text or email (html styled inline for mail)
+  --format <f>          html, markdown (the default), text, email (html styled inline for mail)
+                        or docx (a Word file; needs -o)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -41,13 +43,13 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
 const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email'];
+const FORMATS = ['html', 'markdown', 'text', 'email', 'docx'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text or email, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email or docx, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -60,6 +62,7 @@ export async function run(args, io) {
   if (error) throw new UsageError(error);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
+  if (format === 'docx' && output === undefined) throw new UsageError('--format docx writes a file, not stdout; give it with -o <out.docx>');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
   if (output !== undefined && opts.template !== undefined && sameFile(opts.template, output)) throw new UsageError('-o would overwrite the template');
   let template;
@@ -103,6 +106,11 @@ export async function run(args, io) {
       out = standalonePage({ title: titleOf(doc, files[0]), css, body: out, ...pageLang(doc) });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out });
   } else if (format === 'email') out = toEmailHtml(doc);
+  else if (format === 'docx') {
+    const docx = toDocx(doc, { base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
+    for (const note of docx.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
+    out = docx.data;
+  }
   else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
   else out = format === 'markdown' ? toMarkdown(doc, options) : toPlainText(doc, width === undefined ? options : { ...options, width });
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
@@ -189,6 +197,15 @@ $ cat notes.json | npx portable-doc render --format text
   the style strings of \`goldens/email.html\`. A link keeps only an http, https
   or mailto address, an image only http or https. \`-o\` and \`--section\` work
   as for html.
+- \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
+  Title style and headings in Heading 1 to 6, so Word's navigation pane and
+  contents work; bullet and numbered lists (nested, each keeping its start);
+  tables with the header row repeated on each page; links (http, https and
+  mailto only); bold, italic, struck and code text; code blocks in a
+  monospace style; and local png, jpeg and gif images packed in at their width
+  and height. A web image is its alt text linked to it. A block with no Word
+  form of its own is written as its plain text. \`-o\` is needed (exit 2
+  without it), and \`--section\` works as for html.
 - \`--format html --standalone\` writes one whole page instead: a doctype, a
   \`<title>\` from the doc's \`title\` or else its file name, and
   \`paper-surface.css\` inline, light or dark as the reader's system asks. The

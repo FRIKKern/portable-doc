@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: Apache-2.0
+// A doc as a Word file (Office Open XML): document, styles with Title and Heading1 to Heading6 (so Word's
+// navigation pane and contents work), numbering for lists, tables, links, and local images packed in.
+// `render --format docx` writes it; zip.js packs the parts.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { toPlainText } from '@portable-doc/text';
+import { MAX_DEPTH } from '@portable-doc/validate';
+import { fileImageSize } from './image-size.js';
+import { isRelative, target } from './commands/links.js';
+import { zip } from './zip.js';
+
+const NS = {
+  w: 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
+  r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+  wp: 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+  a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
+  pic: 'http://schemas.openxmlformats.org/drawingml/2006/picture',
+};
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+const MEDIA = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif' };
+const LIST_TYPES = ['list', 'bulletList', 'bullet_list', 'bulleted-list', 'bulleted_list', 'ordered-list', 'numbered_list'];
+// A4 with 1-inch margins: the text is 9026 twips wide, 5731510 EMU; an image is scaled down to fit.
+const TEXT_EMU = 5731510;
+const EMU_PER_PX = 9525;
+
+const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const asList = (v) => (Array.isArray(v) ? v : []);
+const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+// XML-escaped, with the characters XML 1.0 cannot hold (controls, lone surrogates) left out.
+const esc = (s) =>
+  str(s)
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
+    .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// An address kept as a link: http, https or mailto only.
+const safeHref = (href) => {
+  const t = str(href).replace(/[\x00-\x1f\x7f]/g, '').trim();
+  return /^(?:https?|mailto):/i.test(t) ? t : null;
+};
+const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
+const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
+const bodyOf = (b) => (Array.isArray(b.content) && b.content.length ? b.content : str(b.text));
+
+const para = (inner, props = '') => `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${inner}</w:p>`;
+const styled = (style, inner, extra = '') => para(inner, `<w:pStyle w:val="${style}"/>${extra}`);
+
+/**
+ * The doc as .docx bytes. `base` is the folder a local image's address is read from.
+ * Gives { data, notes }: notes, one line each, name each local image left out and why.
+ */
+export function toDocx(doc, { base = '.' } = {}) {
+  const rels = []; // [{ id, type, target, external }]
+  const media = []; // [{ name, data }]
+  const nums = []; // [{ ordered, start, level }]
+  const notes = [];
+  const linkIds = new Map();
+  const imageIds = new Map();
+  let pictures = 0;
+  const rel = (type, target, external) => (rels.push({ id: `rId${rels.length + 3}`, type, target, external }), rels.at(-1).id);
+  const linkId = (href) => linkIds.get(href) ?? (linkIds.set(href, rel('hyperlink', href, true)), linkIds.get(href));
+
+  function run(text, m) {
+    const props = [m.href && '<w:rStyle w:val="Hyperlink"/>', m.code && '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>', m.bold && '<w:b/>', m.italic && '<w:i/>', m.strike && '<w:strike/>'].filter(Boolean).join('');
+    const body = text.split(/\r\n?|\n/).map((line) => line.split('\t').map((t) => (t ? `<w:t xml:space="preserve">${esc(t)}</w:t>` : '')).join('<w:tab/>')).join('<w:br/>');
+    if (body === '') return '';
+    const r = `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${body}</w:r>`;
+    return m.href ? `<w:hyperlink r:id="${linkId(m.href)}">${r}</w:hyperlink>` : r;
+  }
+
+  function inline(nodes, m = {}, depth = 0) {
+    if (depth >= MAX_DEPTH) return '';
+    if (typeof nodes === 'string' || typeof nodes === 'number') return run(str(nodes), m);
+    if (Array.isArray(nodes)) return nodes.map((n) => inline(n, m, depth + 1)).join('');
+    if (!isMap(nodes)) return '';
+    const n = nodes;
+    const kids = (extra) => inline(asList(n.children).length ? n.children : asList(n.content), { ...m, ...extra }, depth + 1);
+    switch (str(n.type)) {
+      case 'text': {
+        const own = { ...m };
+        let text = str(n.value ?? n.text);
+        for (const mark of asList(n.marks)) {
+          const name = markName(mark);
+          if (name === 'bold' || name === 'strong') own.bold = true;
+          else if (name === 'italic' || name === 'em') own.italic = true;
+          else if (name === 'strike' || name === 's' || name === 'strikethrough') own.strike = true;
+          else if (name === 'code') own.code = true;
+          else if (name === 'link' && !own.href) own.href = safeHref(markAttr(mark, 'href'));
+          else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
+          else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+        }
+        return run(text, own);
+      }
+      case 'strong': case 'bold': return kids({ bold: true });
+      case 'em': case 'italic': return kids({ italic: true });
+      case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
+      case 'code': return run(str(n.value ?? n.text), { ...m, code: true });
+      case 'link': return kids(m.href ? {} : { href: safeHref(n.href) });
+      case 'tag': return run(`#${str(n.name)}`, m);
+      case 'hardBreak': case 'break': return '<w:r><w:br/></w:r>';
+      default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : run(str(n.text ?? n.value), m);
+    }
+  }
+
+  // Each list block is its own numbering instance, so an ordered list starts at its own number.
+  function list(b, depth, level, ordered) {
+    const numId = nums.push({ ordered, start: ordered && Number.isInteger(b.start) && b.start >= 0 ? b.start : 1, level: Math.min(level, 8) });
+    return asList(b.items).map((item) => {
+      const head = inline(isMap(item) ? bodyOf(item) : item);
+      const kids = isMap(item) ? asList(item.children).filter((c) => isMap(c) && typeof c.type === 'string') : [];
+      const numPr = `<w:numPr><w:ilvl w:val="${Math.min(level, 8)}"/><w:numId w:val="${numId}"/></w:numPr>`;
+      return styled('ListParagraph', head, numPr) + kids.map((c) => block(c, depth + 1, level + 1)).join('');
+    }).join('');
+  }
+
+  function table(b) {
+    let head = asList(b.head).length ? b.head : asList(b.header);
+    let rows = asList(b.rows);
+    const cellsOf = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
+    if (!head.length && rows.length && (b.header === true || (isMap(rows[0]) && rows[0].header === true))) [head, rows] = [cellsOf(rows[0]), rows.slice(1)];
+    if (!head.length && asList(b.columns).length) head = asList(b.columns).map((c) => (isMap(c) ? (c.text ?? c.key ?? '') : c));
+    const cols = rows.reduce((n, r) => Math.max(n, cellsOf(r).length), head.length);
+    if (cols === 0) return '';
+    const cell = (c, bold) => {
+      const content = isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c;
+      return `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(9026 / cols)}" w:type="dxa"/></w:tcPr>${para(inline(content, { bold }))}</w:tc>`;
+    };
+    const row = (cells, isHead) => `<w:tr>${isHead ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${Array.from({ length: cols }, (_, i) => cell(cells[i] ?? '', isHead)).join('')}</w:tr>`;
+    const border = (side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="A0A0A0"/>`;
+    const props = `<w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders></w:tblPr>`;
+    const grid = `<w:tblGrid>${`<w:gridCol w:w="${Math.floor(9026 / cols)}"/>`.repeat(cols)}</w:tblGrid>`;
+    // A table followed straight by another merges with it in Word; the empty paragraph keeps them apart.
+    return `<w:tbl>${props}${grid}${head.length ? row(head, true) : ''}${rows.map((r) => row(cellsOf(r), false)).join('')}</w:tbl>${para('')}`;
+  }
+
+  // A local png, jpeg or gif packed in at its width and height (the block's, else the file's), scaled to fit
+  // the page; a web image is its alt text linked to its address; a file not there, or another type, its alt text.
+  function image(b) {
+    const src = str(b.src).trim();
+    const alt = str(b.alt);
+    if (!isRelative(src)) {
+      const href = safeHref(src);
+      const words = alt || (href ? src : '');
+      return words ? para(run(words, href ? { href } : {})) : '';
+    }
+    const file = path.resolve(base, target(src));
+    let size = null;
+    try {
+      size = fileImageSize(file);
+    } catch {
+      notes.push(`image ${src} is not there; its alt text is written`);
+      return alt ? para(run(alt, {})) : '';
+    }
+    if (!size || !MEDIA[size.type]) {
+      notes.push(`image ${src} is not png, jpeg or gif; its alt text is written`);
+      return alt ? para(run(alt, {})) : '';
+    }
+    let id = imageIds.get(file);
+    if (!id) {
+      const name = `image${media.length + 1}.${size.type === 'jpeg' ? 'jpeg' : size.type}`;
+      media.push({ name, data: fs.readFileSync(file) });
+      id = rel('image', `media/${name}`, false);
+      imageIds.set(file, id);
+    }
+    // A width or height of the block's own: a whole number of pixels, or a string of one ("320" or "320px").
+    const own = (v) => {
+      const n = typeof v === 'string' && /^\d+(?:px)?$/.test(v.trim()) ? parseInt(v, 10) : v;
+      return Number.isInteger(n) && n > 0 ? n : null;
+    };
+    const w = own(b.width) ?? (own(b.height) ? Math.round((size.width * own(b.height)) / size.height) : size.width);
+    const h = own(b.height) ?? Math.round((size.height * w) / size.width);
+    const scale = Math.min(1, TEXT_EMU / (w * EMU_PER_PX));
+    const [cx, cy] = [Math.round(w * EMU_PER_PX * scale), Math.round(h * EMU_PER_PX * scale)];
+    const n = ++pictures;
+    const pic = `<pic:pic xmlns:pic="${NS.pic}"><pic:nvPicPr><pic:cNvPr id="${n}" name="Picture ${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>`;
+    return para(`<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Picture ${n}" descr="${esc(alt)}"/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.pic}">${pic}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`);
+  }
+
+  // Any block with no writer of its own: its plain text, a paragraph for each run of lines.
+  const plain = (b) => toPlainText([b]).split(/\n{2,}/).filter((t) => t.trim() !== '').map((t) => para(run(t, {}))).join('');
+
+  function block(b, depth = 0, level = 0) {
+    if (!isMap(b) || depth >= MAX_DEPTH) return '';
+    const type = str(b.type);
+    const kids = (children) => asList(children).map((c) => block(c, depth + 1, level)).join('');
+    const text = () => inline(bodyOf(b));
+    if (type === 'heading' || /^h[1-6]$/.test(type)) {
+      const raw = type === 'heading' ? (typeof b.level === 'string' && /^\d+$/.test(b.level) ? Number(b.level) : b.level) : Number(type[1]);
+      const words = text();
+      return words && styled(`Heading${Number.isInteger(raw) && raw >= 1 && raw <= 6 ? raw : 2}`, words);
+    }
+    if (LIST_TYPES.includes(type)) return list(b, depth, level, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
+    let out = '';
+    switch (type) {
+      case 'paragraph': out = text() && para(text()); break;
+      case 'quote': case 'blockquote': case 'pullquote': {
+        const cite = str(b.cite).trim();
+        const words = text() + (cite ? run(`\n— ${cite}`, {}) : '');
+        out = words && styled('Quote', words);
+        break;
+      }
+      case 'callout': {
+        const label = str(b.title).trim() || str(b.tone).replace(/^./, (c) => c.toUpperCase()) || 'Note';
+        out = para(run(label, { bold: true })) + (text() && para(text())) + kids(isMap(b.slots) ? b.slots.body : []);
+        break;
+      }
+      case 'code': {
+        const source = (str(b.value) || str(b.code) || str(b.content) || str(b.text)).replace(/\n+$/, '');
+        out = source && styled('Code', run(source, {}));
+        break;
+      }
+      case 'divider': return para('', '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="A0A0A0"/></w:pBdr>');
+      case 'image': out = str(b.src).trim() ? image(b) : ''; break;
+      case 'figure': out = block(b.child, depth + 1, level) + (str(b.caption) ? styled('Caption', run(str(b.caption), {})) : ''); break;
+      case 'table': out = table(b); break;
+      default: break;
+    }
+    return out || plain(b);
+  }
+
+  const blocks = Array.isArray(doc) ? doc : isMap(doc) ? asList(doc.blocks) : [];
+  const title = isMap(doc) && typeof doc.title === 'string' && doc.title.trim() ? styled('Title', run(doc.title.trim(), {})) : '';
+  const body = title + blocks.map((b) => block(b)).join('');
+  const document = `${XML}<w:document xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="${NS.wp}"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const docRels = [
+    `<Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/>`,
+    `<Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/>`,
+    ...rels.map((r) => `<Relationship Id="${r.id}" Type="${REL}/${r.type}" Target="${esc(r.target)}"${r.external ? ' TargetMode="External"' : ''}/>`),
+  ];
+  const types = [...new Set(media.map((m) => m.name.split('.').pop()))].map((ext) => `<Default Extension="${ext}" ContentType="${MEDIA[ext]}"/>`).join('');
+  const main = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
+  const entries = [
+    { name: '[Content_Types].xml', data: `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${types}<Override PartName="/word/document.xml" ContentType="${main}.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${main}.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="${main}.numbering+xml"/></Types>` },
+    { name: '_rels/.rels', data: `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>` },
+    { name: 'word/document.xml', data: document },
+    { name: 'word/_rels/document.xml.rels', data: `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${docRels.join('')}</Relationships>` },
+    { name: 'word/styles.xml', data: STYLES },
+    { name: 'word/numbering.xml', data: numbering(nums) },
+    ...media.map((m) => ({ name: `word/media/${m.name}`, data: m.data })),
+  ];
+  return { data: zip(entries), notes };
+}
+
+const BULLETS = ['•', '◦', '▪'];
+// Two list kinds, bullet (abstractNum 0) and decimal (1), nine levels each; a num for each list, restarting it at its start.
+function numbering(nums) {
+  const lvl = (ordered) => (l) => `<w:lvl w:ilvl="${l}"><w:start w:val="1"/><w:numFmt w:val="${ordered ? 'decimal' : 'bullet'}"/><w:lvlText w:val="${ordered ? `%${l + 1}.` : BULLETS[l % 3]}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 * (l + 1)}" w:hanging="360"/></w:pPr></w:lvl>`;
+  const abstract = (id, ordered) => `<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="hybridMultilevel"/>${Array.from({ length: 9 }, (_, l) => l).map(lvl(ordered)).join('')}</w:abstractNum>`;
+  const num = (n, i) => `<w:num w:numId="${i + 1}"><w:abstractNumId w:val="${n.ordered ? 1 : 0}"/>${n.ordered ? `<w:lvlOverride w:ilvl="${n.level}"><w:startOverride w:val="${n.start}"/></w:lvlOverride>` : ''}</w:num>`;
+  return `${XML}<w:numbering xmlns:w="${NS.w}">${abstract(0, false)}${abstract(1, true)}${nums.map(num).join('')}</w:numbering>`;
+}
+
+const heading = (n) => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="${n < 3 ? 360 : 240}" w:after="80"/><w:outlineLvl w:val="${n - 1}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${[40, 32, 28, 26, 24, 22][n - 1]}"/></w:rPr></w:style>`;
+const STYLES = `${XML}<w:styles xmlns:w="${NS.w}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>\
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>\
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="10"/><w:qFormat/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:sz w:val="56"/></w:rPr></w:style>\
+${[1, 2, 3, 4, 5, 6].map(heading).join('')}\
+<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/><w:pPr><w:spacing w:after="40"/><w:ind w:left="720"/><w:contextualSpacing/></w:pPr></w:style>\
+<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="29"/><w:qFormat/><w:pPr><w:ind w:left="720" w:right="720"/></w:pPr><w:rPr><w:i/><w:color w:val="404040"/></w:rPr></w:style>\
+<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/><w:spacing w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="20"/></w:rPr></w:style>\
+<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="35"/><w:qFormat/><w:rPr><w:i/><w:color w:val="595959"/><w:sz w:val="18"/></w:rPr></w:style>\
+<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>`;
