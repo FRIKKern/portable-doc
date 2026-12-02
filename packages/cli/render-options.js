@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// render's --links, --images, --front-matter and --callouts: the options @portable-doc/text's writers take.
+// render's --links, --images, --front-matter, --callouts and --flavor: the options @portable-doc/text's writers take.
 
 import { shown } from './words.js';
 
@@ -8,7 +8,7 @@ const IMAGES = ['inline', 'alt', 'none'];
 const CALLOUTS = ['github', 'mkdocs', 'docusaurus'];
 
 /**
- * The writer options for --links, --images, --front-matter and --callouts in `format` (with --round-trip
+ * The writer options for --links, --images, --front-matter, --callouts and --flavor in `format` (with --round-trip
  * none apply), as { options }, or { error } naming the flag that does not apply or its bad value.
  */
 export function textOptions(opts, format) {
@@ -26,12 +26,19 @@ export function textOptions(opts, format) {
   }
   if (opts.frontMatter) {
     if (writer !== 'markdown') return { error: '--front-matter is for --format markdown, without --round-trip (which always writes it)' };
-    options.frontMatter = true;
+    // --flavor hugo writes its own +++ front matter.
+    if (opts.flavor === undefined) options.frontMatter = true;
   }
   if (opts.callouts !== undefined) {
     if (writer !== 'markdown') return { error: '--callouts is for --format markdown, without --round-trip' };
     if (!CALLOUTS.includes(opts.callouts)) return { error: `--callouts must be github, mkdocs or docusaurus, not "${shown(opts.callouts)}"` };
     options.callouts = opts.callouts;
+  }
+  if (opts.flavor !== undefined) {
+    if (writer !== 'markdown') return { error: '--flavor is for --format markdown, without --round-trip' };
+    if (opts.flavor !== 'hugo') return { error: `--flavor must be hugo, not "${shown(opts.flavor)}"` };
+    if (opts.callouts !== undefined) return { error: '--flavor hugo writes its own callouts; give --callouts or --flavor, not both' };
+    options.flavor = 'hugo';
   }
   return { options };
 }

@@ -8,6 +8,7 @@ import { body, bodyOf, linked } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
+import { hugoOf, hugoVideo } from './hugo-flavor.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -226,6 +227,9 @@ const MAX_EMBEDS = 100;
 
 function embed(b, ctx) {
   const target = str(b.target);
+  // flavor: 'hugo': a YouTube or Vimeo player as its shortcode (hugo-flavor.js).
+  const player = hugoOf(ctx) ? hugoVideo(target) : null;
+  if (player) return player;
   const embeds = isMap(ctx.options.embeds) ? ctx.options.embeds : {};
   const doc = Object.hasOwn(embeds, target) ? embeds[target] : undefined;
   const blocks = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : null;

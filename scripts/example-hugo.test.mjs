@@ -17,7 +17,7 @@ test('a doc with a title and two headings opens with front matter and ends each 
       { type: 'heading', level: 2, id: 'setup', text: 'Set it up' },
     ],
   });
-  assert.ok(md.startsWith('---\ntitle: Guide\n---\n'), md);
+  assert.ok(md.startsWith('+++\ntitle = "Guide"\n+++\n'), md);
   assert.match(md, /^## Install \{#install\}$/m);
   assert.match(md, /^## Set it up \{#setup\}$/m);
 });
@@ -31,11 +31,21 @@ test('the two sample docs become content/a.md and content/b.md, and their links 
   const files = buildContent(readDocs(docsDir));
   assert.deepEqual(files.map((f) => f.file), ['content/a.md', 'content/b.md']);
   const [a, b] = files.map((f) => f.text);
-  for (const text of [a, b]) assert.match(text, /^---\ntitle: /);
+  for (const text of [a, b]) assert.match(text, /^\+\+\+\ntitle = "/);
   assert.match(a, /\(\.\.\/b\/#options\)/);
   assert.match(b, /^## Options \{#options\}$/m);
   assert.match(b, /\(\.\.\/a\/#first-doc\)/);
   assert.match(a, /^## Write a first doc \{#first-doc\}$/m);
+});
+
+test('a figure, a YouTube video, a callout and a link to another doc are Hugo shortcodes', () => {
+  const md = toHugo([
+    { type: 'figure', caption: 'The map', child: { type: 'image', src: './map.png', alt: 'A map' } },
+    { type: 'video', src: 'https://www.youtube.com/watch?v=abc123' },
+    { type: 'callout', tone: 'warning', content: [{ type: 'text', value: 'Back up first.' }] },
+    { type: 'paragraph', content: [{ type: 'text', value: 'Next', marks: [{ type: 'link', href: './b.json' }] }] },
+  ]);
+  assert.equal(md, '{{< figure src="./map.png" alt="A map" caption="The map" >}}\n\n{{< youtube abc123 >}}\n\n{{< notice warning >}}\n\nBack up first.\n\n{{< /notice >}}\n\n[Next]({{< ref "b.md" >}})\n');
 });
 
 test('importing the module writes nothing', async () => {

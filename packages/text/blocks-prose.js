@@ -4,6 +4,7 @@
 
 import { anchor } from './heading-anchors.js';
 import { flavorOf, flavoredCallout } from './callout-flavors.js';
+import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
 import { inlineText } from './inline.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
@@ -139,6 +140,8 @@ function callout(b, ctx) {
   const content = ctx.inline(body(b));
   // callouts: 'mkdocs' or 'docusaurus': that site's admonition (callout-flavors.js).
   if (flavorOf(ctx)) return flavoredCallout(b, ctx, tone, content, isMap(b.slots) ? asList(b.slots.body) : []);
+  // flavor: 'hugo': a paired notice shortcode around its text and body (hugo-flavor.js).
+  if (hugoOf(ctx)) return hugoCallout(b, ctx, tone, content, ctx.blocks(isMap(b.slots) ? asList(b.slots.body) : []));
   // Markdown wraps inside the quote's `> `.
   const within = ctx.md ? ctx.narrow(2) : ctx;
   const rest = within.blocks(isMap(b.slots) ? asList(b.slots.body) : []);
@@ -178,6 +181,8 @@ function code(b, ctx) {
   const source = codeSource(b);
   const lang = str(fieldOf(b, 'lang'));
   if (source.trim() === '') return ctx.md ? fence(source, lang) : '';
+  const titled = hugoOf(ctx) ? hugoHighlight(b, ctx, source, lang) : null;
+  if (titled) return titled;
   return ctx.md ? fence(source, lang) : source.replace(/\n+$/, '');
 }
 
@@ -219,7 +224,7 @@ function caption(b, ctx) {
   return c === '' ? '' : ctx.md ? `*${c}*` : c;
 }
 
-const figure = (b, ctx) => paras(isMap(b.child) ? ctx.blocks([b.child]) : '', caption(b, ctx));
+const figure = (b, ctx) => (hugoOf(ctx) && (ctx.options.images ?? 'inline') === 'inline' && hugoFigure(b)) || paras(isMap(b.child) ? ctx.blocks([b.child]) : '', caption(b, ctx));
 
 function diagram(b, ctx) {
   const source = str(b.source);
@@ -240,6 +245,8 @@ function video(b, ctx) {
   // Round-trip Markdown writes a vault video as ![[clip.mp4]], which import reads back as the block.
   const embed = ctx.md && roundTripMode(ctx) ? embedVideo(b) : null;
   if (embed) return embed;
+  const player = hugoOf(ctx) ? hugoVideo(b.src) : null;
+  if (player) return player;
   // A blank or refused address (javascript:, //host) renders no video, so write none.
   const url = safeUrl(str(b.src).trim());
   return url === null ? '' : ctx.link('Video', url);
