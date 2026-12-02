@@ -60,6 +60,7 @@
     "new": { "tool": "new", "flags": { "--title": "title", "--template": "template", "--force": { "none": "file" }, "--from": { "none": "gap" }, "--like": { "none": "gap" }, "--keep-text": { "none": "gap" } } },
     "outline": { "tool": "outline", "flags": {
       "--anchors": "anchors", "--json": { "none": "format" }, "--markdown": { "none": "gap" }, "--numbered": { "none": "gap" }, "--depth": { "none": "gap" } } },
+    "report": { "tool": "report", "flags": { "--json": { "none": "format" }, "--fail-on": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--no-config": { "none": "file" } } },
     "relink": { "tool": "relink", "flags": { "--prefix": "prefix", "--json": { "none": "format" }, "--write": { "none": "file" }, "--map": { "none": "gap" } } },
     "rename": { "tool": "rename_doc", "flags": { "--root": { "none": "file" }, "--dry-run": { "none": "file" }, "--json": { "none": "format" } } },
     "replace": { "tool": "replace", "flags": {
