@@ -26,6 +26,17 @@ const OPS = [
 
 const json = (value) => ['```json', JSON.stringify(value, null, 2), '```'].join('\n');
 
+// The tools the steps below call. Step 0 lists only these, in tools/list order, so a new tool
+// file leaves TRANSCRIPT.md as it is.
+const CALLED = ['validate', 'explain', 'apply_ops', 'render', 'blocks'];
+
+/** Step 0's lines for the names tools/list gives: the tools the steps call, in that order. Throws when tools/list lacks one. */
+export function stepZero(names) {
+  const missing = CALLED.filter((name) => !names.includes(name));
+  if (missing.length) throw new Error(`tools/list has no ${missing.join(', ')}, which the transcript calls`);
+  return ['', '## 0. tools/list, the tools these steps call', '', json(names.filter((name) => CALLED.includes(name)))];
+}
+
 const FAKE_HEAD = [
   '# Transcript',
   '',
@@ -63,6 +74,7 @@ export async function transcript(live) {
   const transport = new StdioClientTransport({ command: process.execPath, args: [BIN], env, stderr: 'pipe' });
   const lines = live ? liveHead(new URL(live.BARKPARK_URL).host, new Date().toISOString()) : [...FAKE_HEAD];
   const call = async (step, name, args) => {
+    if (!CALLED.includes(name)) throw new Error(`transcript: add ${name} to CALLED, so step 0 lists it`);
     const started = performance.now();
     const result = await client.callTool({ name, arguments: args });
     const took = live && name === 'render' ? [`${Math.round(performance.now() - started)} ms`, ''] : [];
@@ -74,7 +86,7 @@ export async function transcript(live) {
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    lines.push('', '## 0. tools/list', '', json(tools.map((t) => t.name)));
+    lines.push(...stepZero(tools.map((t) => t.name)));
     const checked = await call('1. Validate the sample', 'validate', { doc: SAMPLE });
     await call('2. Explain what is wrong', 'explain', { errors: checked.errors, doc: SAMPLE });
     const applied = await call('3. Apply ops that fix it', 'apply_ops', { doc: SAMPLE, ops: OPS });
