@@ -36,6 +36,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/text aliasTable': 'lists the old field names with their current names and reasons; writes no text',
   '@portable-doc/text currentNames': 'rewrites old field names in a doc to their current names; returns a doc, writes no text',
   '@portable-doc/text fromHtml': 'reads an HTML page into blocks',
+  '@portable-doc/text fromLatex': 'reads a LaTeX article into blocks and notices',
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
   '@portable-doc/text fromOrg': 'reads an Org file into blocks and notices',
   '@portable-doc/text readHtml': 'reads an HTML page into blocks and notices',

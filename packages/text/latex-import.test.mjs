@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { goldenBlocks } from './golden-reads.mjs';
+import { fromLatex, toLatex } from './index.js';
+
+const t = (value) => ({ type: 'text', value });
+const at = (notices) => notices.map(({ code, path, line }) => ({ code, path, line }));
+
+const ARTICLE = String.raw`\documentclass{article}
+\usepackage{listings}
+% a comment line
+\title{Field notes}
+\author{A. Writer \and B. Writer}
+\date{2026}
+\begin{document}
+\maketitle
+
+\section{Intro}\label{sec:intro}
+Soil is \textbf{alive}\footnote{Mostly microbes.} and $x^2$ grows. % a trailing comment
+
+\section*{Method}
+See \ref{sec:intro} and \href{https://example.com/a\_b}{the site}.
+\begin{enumerate}
+  \item Dig
+  \begin{itemize}
+    \item Deep
+  \end{itemize}
+  \item Plant\footnote{In spring.}
+\end{enumerate}
+
+\begin{align}
+a &= b \\
+c &= d
+\end{align}
+
+\begin{tabular}{lr}
+\hline
+Name & Rows \\
+\hline
+Bean & 4 \\
+\hline
+\end{tabular}
+
+\begin{lstlisting}[language=Python]
+print("hi")
+\end{lstlisting}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.5\linewidth]{beans.png}
+\caption{Bean rows}
+\label{fig:beans}
+\end{figure}
+\end{document}
+`;
+
+test('a LaTeX article reads as a valid doc: title and meta, labelled sections, a ref, nested lists, align, inline math, a tabular, a listing, a figure and footnotes', () => {
+  const { doc, notices } = fromLatex(ARTICLE);
+  assert.equal(doc.title, 'Field notes');
+  assert.deepEqual(doc.meta, { author: 'A. Writer, B. Writer', date: '2026' });
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 1, content: [t('Intro')], id: 'sec:intro' },
+    { type: 'paragraph', content: [t('Soil is '), { type: 'strong', children: [t('alive')] }, t('[1] and '), { type: 'code', value: 'x^2' }, t(' grows.')] },
+    { type: 'heading', level: 1, content: [t('Method')] },
+    {
+      type: 'paragraph',
+      content: [t('See '), { type: 'link', href: '#sec:intro', children: [t('Intro')] }, t(' and '), { type: 'link', href: 'https://example.com/a_b', children: [t('the site')] }, t('.')],
+    },
+    {
+      type: 'list',
+      ordered: true,
+      items: [{ content: [t('Dig')], children: [{ type: 'list', ordered: false, items: [[t('Deep')]] }] }, [t('Plant[2]')]],
+    },
+    { type: 'equation', tex: ['\\begin{aligned}', 'a &= b \\\\', 'c &= d', '\\end{aligned}'].join('\n'), display: true },
+    { type: 'table', head: [[t('Name')], [t('Rows')]], rows: [[[t('Bean')], [t('4')]]] },
+    { type: 'code', value: 'print("hi")', lang: 'python' },
+    { type: 'figure', child: { type: 'image', src: 'beans.png', alt: 'Bean rows' }, caption: 'Bean rows', id: 'fig:beans' },
+    { type: 'footnote', notes: [{ text: 'Mostly microbes.' }, { text: 'In spring.' }] },
+  ]);
+  assert.deepEqual(notices, []);
+  const r = validate(doc);
+  assert.ok(r.ok, JSON.stringify(r.errors));
+});
+
+test('a description list, \\[ \\] with a label, a paragraph of one \\( \\) and verbatim keeping its %', () => {
+  const { doc } = fromLatex(String.raw`\begin{description}
+\item[Loam] Rich soil.
+\end{description}
+\[ E = mc^2 \label{eq:e} \]
+
+\(a+b\)
+
+\begin{verbatim}
+x % y
+\end{verbatim}`);
+  assert.deepEqual(doc.blocks, [
+    { type: 'list', ordered: false, items: [[{ type: 'strong', children: [t('Loam')] }, t(' Rich soil.')]] },
+    { type: 'equation', tex: 'E = mc^2', display: true, id: 'eq:e' },
+    { type: 'equation', tex: 'a+b' },
+    { type: 'code', value: 'x % y' },
+  ]);
+  assert.equal(validate(doc).ok, true);
+});
+
+test('an unknown command keeps its words with one notice for its name; \\input is not followed and gets its notice', () => {
+  const { doc, notices } = fromLatex(['Before \\cite{knuth} and \\cite{lamport}.', '\\input{chapter}', '', 'After.'].join('\n'));
+  assert.deepEqual(doc, { blocks: [{ type: 'paragraph', content: [t('Before knuth and lamport.')] }, { type: 'paragraph', content: [t('After.')] }] });
+  assert.deepEqual(at(notices), [
+    { code: 'latex_command_kept_as_text', path: '/blocks/0', line: 1 },
+    { code: 'latex_input_not_followed', path: '/blocks/1', line: 2 },
+  ]);
+});
+
+// The block types toLatex writes in a LaTeX form of their own (an image of a web address is a link, a lone footnote block a list).
+const TYPES = new Set(['heading', 'paragraph', 'list', 'table', 'code', 'equation', 'figure', 'blockquote', 'callout', 'divider']);
+
+test('every golden block toLatex writes in its own form reads back as the same block type, alone and all in one article', () => {
+  const golden = goldenBlocks(TYPES);
+  assert.equal(new Set(golden.map((g) => g.block.type)).size, TYPES.size);
+  for (const { file, block } of golden) {
+    const { doc } = fromLatex(toLatex([block], { body: true }));
+    assert.deepEqual(doc.blocks.map((b) => b.type), [block.type], file);
+    assert.ok(validate(doc).ok, file);
+  }
+  const blocks = golden.map((g) => g.block);
+  const { doc, notices } = fromLatex(toLatex({ title: 'Round trip', blocks }));
+  assert.equal(doc.title, 'Round trip');
+  assert.deepEqual(doc.blocks.map((b) => b.type), blocks.map((b) => b.type));
+  assert.deepEqual(notices, []);
+});

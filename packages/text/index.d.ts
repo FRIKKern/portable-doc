@@ -299,6 +299,26 @@ export function fromOrg(org: string): {
   notices: OrgNotice[];
 };
 
+/** What fromLatex kept as words or did not follow: a command or environment with no doc form (one per name), \input, deep nesting. */
+export interface LatexNotice {
+  code: 'latex_command_kept_as_text' | 'latex_environment_unwrapped' | 'latex_input_not_followed' | 'latex_nesting_kept_as_text';
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * A LaTeX article as a doc: \title the title, \author and \date its meta; \section to
+ * \subparagraph headings (a \label after one its id), paragraphs, marks, \href, \url and \ref
+ * links, itemize/enumerate/description lists, equation/align/\[ \] display equations with their
+ * TeX, tabular tables, verbatim and lstlisting code, figures with \includegraphics and \caption,
+ * and \footnote as [n] with one footnote block at the end. Never throws.
+ */
+export function fromLatex(latex: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: LatexNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
