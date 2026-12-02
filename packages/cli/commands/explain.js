@@ -9,7 +9,9 @@ export const synopsis = '[file...]';
 export const summary = 'the same, with each error explained in full';
 export const usage = `Usage: portable-doc explain [file...] [--json | --github | --markdown] [--summary] [--quiet] [--max-errors <n>]
 
-Like validate (a folder checks every .json file under it), with where each error is, what is wrong and the rule it breaks.
+Like validate (a folder checks every .json file under it), with where each error is, what is wrong and the rule it breaks,
+in MCP explain's words: the block, slot or table cell and the heading above it, a guess at what was meant,
+the block that first holds a duplicate id, and the fix. --json gives them as where, under, guess, first and fix.
 Past 1,000 errors in a doc the rest are counted, not listed: "file: N more errors, not listed".
   --json     print the results as JSON
   --github   print each error, explained, as a GitHub Actions annotation

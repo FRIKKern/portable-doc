@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CODES } from '@portable-doc/validate';
+import { where } from './explain-words.js';
 
 let refused = null;
 
@@ -68,13 +69,19 @@ export function blockAt(path, doc, show = shown) {
 }
 
 /** The full explanation of one error, as lines. `show` makes doc text
- * printable: `shown` for a terminal, `String` for JSON, which escapes it itself. */
-export function explainError(error, doc, show = shown) {
+ * printable: `shown` for a terminal, `String` for JSON, which escapes it itself.
+ * `told`, explain-text.js's explainAll for this error, adds what MCP explain says:
+ * where it is in words and the heading it sits under, the guess, the first duplicate and the fix. */
+export function explainError(error, doc, show = shown, told = undefined) {
   const why = refusedWhen(error.code);
   const block = blockAt(error.path, doc, show);
   return [
     `${error.code} at ${show(error.path) || '(root)'}${block ? `, in ${block}` : ''}`,
+    told ? `At ${show(told.where)}${told.under ? `, under the heading "${show(told.under)}"` : ''}.` : '',
     error.message ? show(`${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}.`) : '',
+    told?.guess ? show(told.guess) : '',
     why ? `Refused when ${why}.` : '',
+    told?.first ? `The first block with this id is at ${show(where(told.first, doc))}.` : '',
+    told?.fix ? `Fix: ${show(told.fix)}` : '',
   ].filter(Boolean);
 }

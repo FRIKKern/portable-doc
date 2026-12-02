@@ -2,6 +2,7 @@
 // The Markdown output of `portable-doc explain --markdown`: a folder's errors as one report to post on a pull request.
 
 import { summaryLines } from './check-summary.js';
+import { explainAll } from './explain-text.js';
 import { explainError, shown } from './words.js';
 
 // Inline text: one line, every character Markdown could read as markup escaped; an _ inside a word,
@@ -25,7 +26,8 @@ export function markdownReport(results, sum) {
   if (!bad.length) return `Every doc is valid.\n${tail}`;
   const sections = bad.map((r) => {
     if (r.failure) return `## ${md(shown(r.file))}\n\n${md(r.failure.message)}\n`;
-    const list = r.errors.map((e, i) => `${i + 1}. ${explainError(e, r.doc).map(md).join('  \n   ')}`).join('\n');
+    const told = explainAll(r.errors, r.doc);
+    const list = r.errors.map((e, i) => `${i + 1}. ${explainError(e, r.doc, shown, told[i]).map(md).join('  \n   ')}`).join('\n');
     return `## ${md(shown(r.file))}\n\n${list}\n${r.more ? `\n${count(r.more, 'more error', 'more errors')}, not listed.\n` : ''}`;
   });
   const valid = results.length - bad.length;
