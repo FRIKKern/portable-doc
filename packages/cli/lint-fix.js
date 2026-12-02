@@ -2,7 +2,7 @@
 // `portable-doc lint --fix`: the lint problems fixable without guessing words. A heading
 // that jumps a level becomes the level after the one before it, and the headings under it
 // move with it; an empty paragraph is removed from the list that holds it; a word the team's
-// terms list replaces gets the team's word.
+// terms list replaces gets the team's word; a word twice in a row loses one.
 
 import fs from 'node:fs';
 import { anchors } from './anchors.js';
@@ -10,6 +10,7 @@ import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { outline } from './commands/outline.js';
 import { lossyAt } from './json.js';
 import { isEmptyParagraph } from './lint-core.js';
+import { fixRepeats } from './lint-repeat.js';
 import { fixTerms } from './lint-terms.js';
 import { UsageError, isRenderable, jsonText, parseDoc, read, sameFile, writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -52,8 +53,9 @@ function keepAnchors(blocks, before) {
 export function fixDoc(blocks, skip = new Set(), terms = undefined) {
   const fixes = [];
   // Before empty paragraphs go, so each path is the doc's as given.
-  const before = skip.has('terms') ? [] : anchors(outline(blocks));
-  const words = skip.has('terms') ? [] : fixTerms(blocks, terms);
+  const wording = !skip.has('terms') || !skip.has('repeated-word');
+  const before = wording ? anchors(outline(blocks)) : [];
+  const words = [...(skip.has('terms') ? [] : fixTerms(blocks, terms)), ...(skip.has('repeated-word') ? [] : fixRepeats(blocks))];
   if (words.length) keepAnchors(blocks, before);
   const headings = [];
   const empty = [];

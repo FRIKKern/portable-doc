@@ -18,7 +18,7 @@ import { fillIds } from '../cli/commands/ids.js';
 import { getBlock } from '../cli/commands/get.js';
 import { anchorKeys, byAnchor } from '../cli/anchor-key.js';
 import { closest } from '../cli/shared.js';
-import { MAX_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintProblems } from './lint-options.js';
+import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintProblems } from './lint-options.js';
 import { outline } from '../cli/commands/outline.js';
 import { byAddress } from '../cli/commands/links.js';
 import { allLinks } from '../cli/wikilinks.js';
@@ -54,11 +54,11 @@ export const TOOLS = [
     name: 'lint',
     annotations: LOCAL,
     description:
-      `List what a valid PortableDoc does that readers suffer from, nested blocks too, as portable-doc lint --json does for one doc: a heading level that skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph, two headings with the same anchor, a link whose words are its address, a paragraph of more than max_words words (default ${MAX_WORDS}), alt text that is a file name (IMG_1234.jpg), a link whose words say nothing of where it goes (click here, read more, les mer), a table of more than one row with no head row, alt text of more than 150 characters, and with terms (the team's words, { "e-mail": "email" }, as portable-doc.json lint.terms) each whole-word, case-sensitive use of a key outside code, maths and addresses (terms). ` +
+      `List what a valid PortableDoc does that readers suffer from, nested blocks too, as portable-doc lint --json does for one doc: a heading level that skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph, two headings with the same anchor, a link whose words are its address, a paragraph of more than max_words words (default ${MAX_WORDS}), alt text that is a file name (IMG_1234.jpg), a link whose words say nothing of where it goes (click here, read more, les mer), a table of more than one row with no head row, a sentence of prose of more than max_sentence_words words (long-sentence, default ${MAX_SENTENCE_WORDS}; headings, code and tables left out), a word twice in a row such as "the the" (repeated-word), alt text of more than 150 characters, and with terms (the team's words, { "e-mail": "email" }, as portable-doc.json lint.terms) each whole-word, case-sensitive use of a key outside code, maths and addresses (terms). ` +
       `Gives { problems: [{ rule, path, message }] }: rule one of ${RULES.join(', ')}, path the JSON pointer of the block, message the fix. ` +
       'ignore leaves the rules it names out and only keeps just the rules it names, as portable-doc lint --ignore and --only do; give one, not both. A clean doc gives { problems: [] }. Fix each with one apply_ops edit to the block at its path. ' +
-      'fix: true fixes what needs no new words, as portable-doc lint --fix does, on a copy: a heading that jumps a level is lowered with the headings under it, an empty paragraph is removed, and each key of terms gets its word, marks kept, except for the rules left out. ' +
-      "It gives { doc, fixed: [{ rule, path, before, after }], problems, valid }: doc the fixed doc, one fixed row per fix (heading-jump: before h4, after h3; terms: before e-mail, after email; empty-paragraph: before 'empty paragraph', after null), path in the doc as sent, problems those left in the fixed doc, valid true. " +
+      'fix: true fixes what needs no new words, as portable-doc lint --fix does, on a copy: a heading that jumps a level is lowered with the headings under it, an empty paragraph is removed, each key of terms gets its word, marks kept, and of a word twice in a row one is taken out, marks kept, except for the rules left out. ' +
+      "It gives { doc, fixed: [{ rule, path, before, after }], problems, valid }: doc the fixed doc, one fixed row per fix (heading-jump: before h4, after h3; terms: before e-mail, after email; repeated-word: before 'the the', after 'the'; empty-paragraph: before 'empty paragraph', after null), path in the doc as sent, problems those left in the fixed doc, valid true. " +
       'A fixed doc the validator would refuse is not given: the doc comes back as sent with fixed [], valid false, a reason and the errors.',
     inputSchema: {
       type: 'object',
@@ -67,8 +67,9 @@ export const TOOLS = [
         ignore: { type: 'array', items: { type: 'string', enum: RULES }, description: 'rules to leave out, as portable-doc lint --ignore' },
         only: { type: 'array', items: { type: 'string', enum: RULES }, description: 'just these rules, as portable-doc lint --only; not with ignore' },
         max_words: { type: 'integer', minimum: MIN_WORDS, default: MAX_WORDS, description: `the most words a paragraph may hold before long-paragraph flags it, a whole number from ${MIN_WORDS}, as portable-doc lint --max-words` },
+        max_sentence_words: { type: 'integer', minimum: MIN_SENTENCE_WORDS, default: MAX_SENTENCE_WORDS, description: `the most words a sentence of prose may hold before long-sentence flags it, a whole number from ${MIN_SENTENCE_WORDS}, as portable-doc lint --max-sentence-words` },
         terms: { type: 'object', additionalProperties: { type: 'string', minLength: 1 }, description: 'the team\'s words, each word to flag to the word to use instead, such as { "e-mail": "email", "Github": "GitHub" }, as portable-doc.json lint.terms' },
-        fix: { type: 'boolean', default: false, description: 'true gives the doc with heading jumps, empty paragraphs and terms fixed, as portable-doc lint --fix, with each fix' },
+        fix: { type: 'boolean', default: false, description: 'true gives the doc with heading jumps, empty paragraphs, terms and repeated words fixed, as portable-doc lint --fix, with each fix' },
       },
       required: ['doc'],
       additionalProperties: false,

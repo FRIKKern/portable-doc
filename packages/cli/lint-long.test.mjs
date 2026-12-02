@@ -13,7 +13,8 @@ async function call(args, input) {
   return r;
 }
 
-const words = (n) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
+// Sentences of ten words, so long-sentence leaves the long paragraph alone.
+const words = (n) => Array.from({ length: n }, (_, i) => `word${i}${i % 10 === 9 ? '.' : ''}`).join(' ');
 const image = (alt) => ({ type: 'image', src: '/img/harbour.jpg', alt });
 const doc = {
   blocks: [

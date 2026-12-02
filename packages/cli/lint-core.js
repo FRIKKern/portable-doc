@@ -7,13 +7,20 @@ import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { wordCount } from './doc-stats.js';
 import { links } from './link-list.js';
+import { proseSentences } from './readability.js';
+import { repeatProblems } from './lint-repeat.js';
 import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
+
+/** How many words a sentence may hold before long-sentence flags it, unless told otherwise. */
+export const MAX_SENTENCE_WORDS = 35;
+/** The fewest words a sentence limit may be. */
+export const MIN_SENTENCE_WORDS = 10;
 
 const ADDRESS = ['href', 'src', 'poster', 'url'];
 const blank = (v) => typeof v !== 'string' || v.trim() === '';
@@ -63,10 +70,11 @@ function headings(blocks) {
 /**
  * A doc's problems, in rule order, each in document order: { rule, path, message }. `show` makes
  * an address, anchor or path from the doc safe to put in a message (the CLI escapes control and
- * bidi characters). `maxWords` is the most words a paragraph may hold (long-paragraph); `terms`
- * the team's words, { "e-mail": "email" }, each key flagged where the doc uses it (terms).
+ * bidi characters). `maxWords` is the most words a paragraph may hold (long-paragraph);
+ * `maxSentenceWords` the most a sentence of prose may (long-sentence); `terms` the team's words,
+ * { "e-mail": "email" }, each key flagged where the doc uses it (terms).
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, terms } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms } = {}) {
   const out = [];
   let previous = null;
   for (const h of headings(blocks)) {
@@ -116,6 +124,12 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, terms } = {}
   for (const [path, b] of byPath) {
     if (b.type === 'table' && Array.isArray(b.rows) && b.rows.length > 1 && !hasHeadRow(b)) out.push({ rule: 'table-head', path, message: `the table has ${b.rows.length} rows and no head row, so screen readers name no columns; give it a head` });
   }
+  for (const s of proseSentences(blocks)) {
+    const n = s.words.length;
+    const start = s.words.slice(0, 6).join(' ');
+    if (n > maxSentenceWords) out.push({ rule: 'long-sentence', path: s.path, message: `the sentence "${show(start)}…" has ${n} words, more than ${maxSentenceWords}; split it` });
+  }
+  for (const p of repeatProblems(blocks, show)) out.push(p);
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
