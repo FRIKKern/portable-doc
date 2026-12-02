@@ -1944,7 +1944,14 @@ it names, in the other file when it is open or on disk. References list every
 link in the doc to that block. Rename on a block's `"id"` value or on a
 `#link` to it changes the id and every `#link` to it in the doc, as
 `ids --rename` does, and refuses an id that is already used or not a valid
-one. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+one. Formatting replaces the doc with what `portable-doc format` writes
+(`--canonical` when `portable-doc.json` has `"format": { "canonical": true }`),
+and range formatting lays out a selection that is one whole block; JSON that
+does not parse, or a doc a rewrite would change a value of, gets no edit.
+Folding gives a range per block over more than one line, nested ones too, and
+per top-level heading's section, from the heading to the block before the next
+heading of its level or higher. Selection ranges grow from a value to its field,
+its block, the parent block and the heading's section. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
@@ -2218,7 +2225,9 @@ the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. A flag wins over the file: `--ignore`
 or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` their numbers, and
-`--no-config` on `lint`, `check` or `validate` leaves the file out. The file is checked strictly: bad JSON, an
+`--no-config` on `lint`, `check` or `validate` leaves the file out.
+`"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`
+does. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
 ## In a pre-commit hook or CI

@@ -3,8 +3,9 @@
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
-// Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js) and
-// definition, references and rename of anchors (lsp-navigate.js) each live in their own module;
+// Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
+// definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
+// folding (lsp-fold.js) and selection ranges (lsp-select.js) each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -18,7 +19,10 @@ import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
 import { completion } from './lsp-complete.js';
+import { foldingRanges } from './lsp-fold.js';
+import { canonicalFor, formatting, rangeFormatting } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
+import { selectionRanges } from './lsp-select.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { documentSymbols } from './lsp-symbols.js';
 
@@ -151,7 +155,7 @@ export function server(send, version) {
     switch (m.method) {
       case 'initialize':
         return reply(m.id, {
-          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true } },
+          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'shutdown':
@@ -202,6 +206,22 @@ export function server(send, version) {
       case 'textDocument/rename': {
         const text = docs.get(p.textDocument?.uri);
         return answer(m.id, text === undefined ? null : rename(text, p.textDocument.uri, p.position, p.newName));
+      }
+      case 'textDocument/formatting': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? null : formatting(text, canonicalFor(fileOf(p.textDocument.uri))));
+      }
+      case 'textDocument/rangeFormatting': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? null : rangeFormatting(text, p.range, canonicalFor(fileOf(p.textDocument.uri))));
+      }
+      case 'textDocument/foldingRange': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? null : foldingRanges(text));
+      }
+      case 'textDocument/selectionRange': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
       }
       default:
         if (m.id !== undefined && m.method !== undefined) send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `${m.method} is not handled` } }));
