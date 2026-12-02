@@ -2,7 +2,8 @@
 // `portable-doc lsp`: a language server over stdio, so any editor with an LSP client shows
 // validate errors and lint warnings at their blocks as a doc is typed, fixes them, completes
 // block types and fields, outlines the headings, follows and renames #anchors, formats as format does,
-// folds and selects by block and section, and makes links clickable with dead ones warned (see ../lsp-core.js).
+// folds and selects by block and section, makes links clickable with dead ones warned, and hints at
+// each #link's target and each block id's incoming links (see ../lsp-core.js).
 
 import fs from 'node:fs';
 import { server } from '../lsp-core.js';
@@ -34,8 +35,10 @@ block over more than one line and per heading's section; selection grows from a 
 field, its block, the parent block and the heading's section. Each link mark, link node and
 block href is a document link (a #anchor to its block's line, a relative .json path to that file,
 http and https as they are); each #anchor naming no heading or block id and each relative .json path
-not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. A doc over
-32 MiB gets no link work; at most 5,000 links are checked per change, and at most 10,000
+not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. Inlay
+hints follow each #anchor with the text of the heading it names ("→ nothing" when none) and each
+block id with how many #links in the doc point at it, inside the range asked for. A doc over
+32 MiB gets no link work and no hints; at most 5,000 links are checked per change, and at most 10,000
 positions per request get a selection range (the rest an empty one). Renaming or moving a doc or
 a folder in the editor rewrites, in every doc under the workspace folder, each relative link to it
 (#anchor kept) and each [[wikilink]] naming it by file name, as rename does; at most 5,000 docs
