@@ -6,6 +6,9 @@ const FIGURE_CHILD = 'figure must contain exactly one child';
 
 const has = (op, ...keys) => keys.every((k) => Object.hasOwn(op, k));
 
+// A lowered op that already holds the doc's new top-level blocks (ops/markdown.js). A symbol, so no op sent as JSON has it.
+export const SPLICED = Symbol('spliced');
+
 export function applyPatch(docOrBlocks, op, batchStart = null) {
   if (isMap(docOrBlocks) && Array.isArray(docOrBlocks.blocks)) {
     const r = applyPatch(docOrBlocks.blocks, op, batchStart);
@@ -47,6 +50,7 @@ const invalid = (op) => ({ ok: false, error: { code: 'invalid_op', op } });
 
 function applyToBlocks(blocks, op) {
   if (!isMap(op)) return invalid(op);
+  if (Array.isArray(op[SPLICED])) return ok(op[SPLICED]);
   switch (op.op) {
     case 'append-block':
       if (!has(op, 'block')) break;

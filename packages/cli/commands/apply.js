@@ -15,8 +15,10 @@ export const usage = `Usage: portable-doc apply <file> [--ops <ops.json>] [-o fi
 
 Applies each op in the list to the doc, in order, as the MCP apply_ops tool does: append-block,
 insert-after, patch-block, replace-block, remove-block, move-block, patch-card-body, set-text,
-set-link, add-item, check-item, remove-item, move-item, patch-table-cells and
-patch-table-structure. The ops are a JSON array of op objects, or an object with an ops array.
+set-link, add-item, check-item, remove-item, move-item, patch-table-cells,
+patch-table-structure, insert-markdown and replace-section. The ops are a JSON array of op
+objects, or an object with an ops array. Each import notice of a Markdown op is one line on
+stderr: "op N (insert-markdown): code at path".
 One refused op refuses the whole batch, naming the op's index (from 0) and why; so does a
 result that would not validate, with its errors. Nothing is written then. Without -o or
 --write it prints the changed doc.
@@ -24,7 +26,8 @@ result that would not validate, with its errors. Nothing is written then. Withou
   -o, --output <file>   write the doc to this file, not stdout; never the input
   --write               rewrite the file itself, laid out as format lays it out
   --dry-run             print one line per op with what it changed, and write nothing
-  --json                print { ok, doc, changes } (after writing, with -o or --write), or
+  --json                print { ok, doc, changes } (after writing, with -o or --write), with
+                        imported for Markdown ops as apply_ops gives it, or
                         { ok: false, op, error } for a refused op
                         and { ok: false, errors } for a result that would not validate
 Exit: 0 applied, 1 an op refused or the result does not validate, 2 usage error, unreadable
@@ -93,7 +96,9 @@ export async function run(args, io) {
     io.stderr(check.errors.map((e) => `${errorLine(input.name, e)}\n`).join('') + moreLine(input.name, check.more));
     return io.stderr(`${input.name}: not changed, the doc would not validate\n`), 1;
   }
-  const printJson = () => io.stdout(jsonText({ ok: true, doc, changes: diffDocs(asDoc(input.doc), asDoc(doc)).changes }));
+  const imported = applied.imported ? { imported: applied.imported } : {};
+  const printJson = () => io.stdout(jsonText({ ok: true, doc, changes: diffDocs(asDoc(input.doc), asDoc(doc)).changes, ...imported }));
+  for (const { index, op, notices } of applied.imported ?? []) for (const n of notices) io.stderr(`${opsInput.name}: op ${index} (${op}): ${shown(`${n.code} at ${n.path}`)}\n`);
   // With -o or --write, --json writes the doc first, then prints { ok, doc, changes }.
   if (opts.json && output === null) return printJson(), 0;
   if (opts.dryRun) {
