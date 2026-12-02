@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc check --fix`: before the checks run, each doc is rewritten in place the way
 // `upgrade --write` (old field names to current) and `lint --fix` (heading jumps, empty
-// paragraphs) rewrite it, so what check lists after is what needs a person.
+// paragraphs, the team's terms) rewrite it, so what check lists after is what needs a person.
 
 import fs from 'node:fs';
 import { upgraded } from './commands/upgrade.js';
@@ -15,16 +15,16 @@ import { shown } from './words.js';
  * (`file: fixed 3 (upgrade 1, lint 2)`). A file that cannot be read, is not JSON or is not a
  * doc is left for the checks to report. A file whose repeated key or inexact number a rewrite
  * would change is left as it is and named on stderr. Returns true when a fixed file could not
- * be written. `skip` holds lint rules not to fix (--ignore).
+ * be written. `skip` holds lint rules not to fix (--ignore); `terms` the team's words.
  */
-export async function fixFiles(files, io, say, skip = new Set()) {
+export async function fixFiles(files, io, say, skip = new Set(), terms = undefined) {
   let failed = false;
   for (const file of files) {
     const input = await read(file, io);
     const parsed = input.failure ? input : parseDoc(input.name, input.text);
     if (parsed.failure || !isRenderable(parsed.doc)) continue;
     const { doc, changed } = upgraded(parsed.doc);
-    const { fixes } = fixDoc(Array.isArray(doc) ? doc : doc.blocks, skip);
+    const { fixes } = fixDoc(Array.isArray(doc) ? doc : doc.blocks, skip, terms);
     const total = changed.length + fixes.length;
     if (!total) continue;
     const lossy = lossyAt(input.text);

@@ -5,12 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { RULES } from './lint-core.js';
+import { termsWrong } from './lint-terms.js';
 import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
 const KEYS = ['lint', 'exclude'];
-const LINT_KEYS = ['ignore', 'only', 'maxWords'];
+const LINT_KEYS = ['ignore', 'only', 'maxWords', 'terms'];
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -40,8 +41,9 @@ function globRegex(glob) {
 }
 
 /**
- * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords? }, exclude: [glob] }, or null when
- * there is no file. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, terms? }, exclude: [glob] }, or null
+ * when there is no file. lint.terms is the team's words, given as { "e-mail": "email" } or as the path, from the
+ * file's folder, of a JSON file holding them; it comes back as the words. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
 export function readConfig(from = process.cwd()) {
   const file = findConfig(from);
@@ -66,14 +68,28 @@ export function readConfig(from = process.cwd()) {
   }
   if (lint.ignore !== undefined && lint.only !== undefined) throw bad('give lint.ignore or lint.only, not both');
   if (lint.maxWords !== undefined && !(Number.isInteger(lint.maxWords) && lint.maxWords >= 20)) throw bad('"lint.maxWords" must be a whole number from 20');
+  if (lint.terms !== undefined) {
+    let terms = lint.terms;
+    if (typeof terms === 'string') {
+      try {
+        terms = JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), terms), 'utf8'));
+      } catch (error) {
+        throw bad(`lint.terms file ${shown(lint.terms)} cannot be read as JSON (${error.message})`);
+      }
+    }
+    const wrong = termsWrong(terms);
+    if (wrong) throw bad(shown(`"lint.terms" ${wrong}`));
+    data.lint = { ...lint, terms };
+  }
   const exclude = data.exclude ?? [];
   if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]');
-  return { file, dir: fs.realpathSync(path.dirname(file)), lint, exclude };
+  return { file, dir: fs.realpathSync(path.dirname(file)), lint: data.lint ?? lint, exclude };
 }
 
 /**
  * `opts` with the config's lint choices filled in where no flag gave one: --ignore or --only
- * on the command line replaces both of the file's rule lists, and --max-words its maxWords.
+ * on the command line replaces both of the file's rule lists, and --max-words its maxWords. Its terms
+ * are taken as they are, as no flag gives them.
  */
 export function withLint(opts, config) {
   if (!config) return opts;
@@ -83,6 +99,7 @@ export function withLint(opts, config) {
     if (config.lint.only) out.only = config.lint.only.join(',');
   }
   if (opts.maxWords === undefined && config.lint.maxWords !== undefined) out.maxWords = String(config.lint.maxWords);
+  if (config.lint.terms) out.terms = config.lint.terms;
   return out;
 }
 
