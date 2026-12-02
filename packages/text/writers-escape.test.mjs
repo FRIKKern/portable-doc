@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, the small LaTeX, roff and XML readers below for those), gives each
+// Markdown, fromHtml for HTML, the small LaTeX, roff, wikitext and XML readers below for those), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -103,6 +103,25 @@ function roffWords(roff) {
     .replace(/\t/g, ' ');
 }
 
+/**
+ * Wikitext's words: a <nowiki> run as written; outside one, the markup toWikitext writes read away
+ * (links and File: links as their words, tags, '' and ''' quotes, list, heading and table marks).
+ * Markup a doc's words made would be read away too, and those words not found.
+ */
+function wikitextWords(wiki) {
+  const kept = [];
+  const held = wiki.replace(/<nowiki>([\s\S]*?)<\/nowiki>/g, (_, s) => `\u0000${kept.push(s) - 1}\u0000`);
+  const text = held
+    .replace(/\[\[File:[^|\]]*((?:\|[^\]]*)?)\]\]/g, (_, opts) => ` ${opts.split('|').filter((o) => o && o !== 'thumb').map((o) => o.replace(/^alt=/, '')).join(' ')} `)
+    .replace(/\[\[[^|\]]*\|([^\]]*)\]\]|\[\[([^\]]*)\]\]|\[\S+ ([^\]]*)\]|\[(\S+)\]/g, (...m) => ` ${m.slice(1, 5).find((x) => x !== undefined)} `)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/'{2,}/g, '')
+    .split('\n')
+    .map((l) => l.replace(/^(?:\{\|.*|\|[-}])$/, '').replace(/^(?:[!|](?: style="[^"]*" \|)?|[*#:;]+|=+(?= )|-{4,})/, '').replace(/ =+$/, ''))
+    .join('\n');
+  return decode(text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]));
+}
+
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const TEX_ARGS = { href: 1, begin: 1, end: 1, includegraphics: 1, setcounter: 2 };
@@ -157,6 +176,7 @@ const READERS = {
   latex: latexWords,
   xml: xmlWords,
   roff: roffWords,
+  wikitext: wikitextWords,
   html: (output) => blocksText(fromHtml(output)),
 };
 

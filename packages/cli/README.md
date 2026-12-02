@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence or a man page, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page or wikitext, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -369,6 +369,15 @@ $ cat notes.json | npx portable-doc render --format text
   as subsections; lists, nested; code as examples; tables through tbl. Text is
   escaped, a line opening with . or ' too. Install it as `tool.1` in a
   `man1` folder. `-o` and `--section` work as for html.
+- `--format wikitext` prints the doc as MediaWiki markup to paste in a
+  company wiki's editor: the title as a bold lead line (none when the first
+  heading says it), `= headings =` by level, `''italic''` and
+  `'''bold'''`, web links, `[[#anchor|words]]`, a relative .json link as
+  `[[Page|words]]`, `*` and `#` lists, wikitable tables, code in
+  `<syntaxhighlight>`, callouts as a div with a bold label, images as
+  `[[File:…|thumb]]`, footnotes as `<ref>`, `<math>` and `----`. Text the
+  wiki would read as markup is wrapped in `<nowiki>`. `-o` and `--section`
+  work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

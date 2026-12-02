@@ -305,6 +305,26 @@ escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
 lists, `.EX` code (code tabs and diffs too) and tbl tables, every line escaped so man shows it as
 written. `portable-doc render --format man` prints it.
 
+## Wikitext
+
+`toWikitext(doc, { title, pagePrefix, calloutTemplate })` writes the doc as
+MediaWiki wikitext for a company wiki: the title as a bold lead line (`title:
+false` leaves it to the page's own title; a doc whose first block is a heading
+saying it gets none), `= headings =` with one `=` a level, `''italic''`,
+`'''bold'''`, `<s>` and `<code>`; `[https://… words]` for web links,
+`[[#Section|words]]` for anchors and `[[Page|words]]` for a wikilink or a
+relative `.json` link (the page its file name, after `pagePrefix`); `*` and `#`
+lists, nested, checklists as ☐ and ☑; `{| class="wikitable"` tables with `!`
+head cells and a number column right-aligned; `<syntaxhighlight lang="…">`
+code (a language it does not know written with none); callouts as a
+`<div class="pd-callout pd-callout-warning">` with a bold label, or as the
+`calloutTemplate` named; `[[File:x.png|thumb|alt=…|caption]]` images (a web
+address is a link); a `[n]` footnote marker as a `<ref>` and `<references />`
+where the notes were; `<math>` equations; `----` dividers. Text wikitext would
+read as markup (`''`, `[[`, `{{`, `|`, `<`, `~~~`, a line opening with `*`,
+`#`, `:`, `;`, `=` or `----`) gets `<nowiki>` around the smallest run.
+`portable-doc render --format wikitext` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
