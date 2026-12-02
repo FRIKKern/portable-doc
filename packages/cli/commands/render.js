@@ -231,7 +231,7 @@ $ cat notes.json | npx portable-doc render --format text
   **Building a doc you did not write:** run \`pdflatex -no-shell-escape\` (never
   lualatex, whose Lua reads any file) with \`openin_any=p\` and \`openout_any=p\`
   set in the environment (TeX Live's default is \`openin_any=a\`, any file; \`p\`
-  only keeps reads and writes inside the build folder), in an empty folder
+  only refuses absolute and parent paths), in an empty folder
   holding only the .tex and its images. \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and

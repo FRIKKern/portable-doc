@@ -246,7 +246,7 @@ doc's folder only; `/etc/…`, `~/…`, `../…` or `|cmd` gives its alt text.
 **Building a doc you did not write.** Run `pdflatex -no-shell-escape` (never
 lualatex, whose Lua reads any file), with `openin_any=p` and `openout_any=p`
 set in the environment: TeX Live's default is `openin_any=a`, any file, and
-`p` only keeps reads and writes inside the build folder, so build in an empty
+`p` only refuses absolute and parent paths and dot files, so build in an empty
 folder holding only the .tex and its images, as a user who can read nothing
 else. A web image is written as a link, since pdflatex cannot fetch it.
 

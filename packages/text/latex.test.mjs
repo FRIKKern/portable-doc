@@ -173,6 +173,7 @@ const ATTACKS = [
   '\\end{aligned}',
   '\\left( x',
   'x \\right)',
+  '\\text{a\n\nb}',
 ];
 
 test('an equation is math only when every command in it is a math command: real attack strings are text', () => {
