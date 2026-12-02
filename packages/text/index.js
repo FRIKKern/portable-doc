@@ -11,6 +11,8 @@ import { frontMatterOf, roundTrip } from './round-trip.js';
 import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
 import { sectionOf } from './section.js';
 import { TABS_IMPORT } from './callout-flavors.js';
+import { hugoBlock, hugoFrontMatter, hugoOf } from './hugo.js';
+import { refOf } from './hugo-ref.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -34,6 +36,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const embeds = md && isMap(options) && options.mode === 'round-trip';
   // The resolveWikilink option: a wikilink it gives an address is a Markdown link (inline.js).
   const wikilink = state.wikilink ?? null;
+  // flavor 'hugo': a relative .json link is written as {{< ref "x.md" >}} (hugo-ref.js).
+  const hugo = Boolean(md && state.hugo);
   const ctx = {
     md,
     options,
@@ -42,10 +46,10 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, hugo }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, hugo }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, hugo }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -61,7 +65,7 @@ function makeCtx(md, options, depth, state, width = 0) {
     // `label` is already rendered for the mode; `url` already passed safeUrl.
     link: (label, href) => {
       const url = fullUrl(href, base);
-      if (md) return `[${label || escInline(url)}]${ref ? `[${ref(url)}]` : `(${mdUrl(url)})`}`;
+      if (md) return `[${label || escInline(url)}]${ref ? `[${ref(url)}]` : `(${(hugo && refOf(url)) || mdUrl(url)})`}`;
       if (bare) return label || url;
       if (label === '' || label === url) return url;
       // As inline links: a mailto or tel address equal to the label is not repeated.
@@ -82,7 +86,8 @@ function renderBlock(b, ctx) {
   if (ctx.state.excerpt && EXCERPT_SKIP.has(type)) return '';
   const handler = Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : unknown;
   try {
-    const out = handler(b, ctx);
+    // flavor 'hugo': a figure, player, callout or code block as its shortcode, when it has one (hugo.js).
+    const out = (ctx.md && ctx.state.hugo ? hugoBlock(b, ctx, ctx.state.hugo) : undefined) ?? handler(b, ctx);
     return typeof out === 'string' ? out : '';
   } catch {
     return '';
@@ -226,7 +231,8 @@ function render(doc, md, options, width = 0, references = false) {
   // A section's headings keep the anchors the whole doc gives them: the blocks before it take theirs first, unwritten.
   if (anchors && from > 0) renderBlocks(all.slice(0, from), makeCtx(md, opts, 0, { open: [], expanded: 0, refs: null, anchors, omit }, width));
   const wikilink = md && typeof opts.resolveWikilink === 'function' ? opts.resolveWikilink : null;
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink };
+  const hugo = md ? hugoOf(opts) : null;
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, hugo };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -301,6 +307,14 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * With `{ resolveWikilink: (target) => address or null }` each [[target]] it gives an address is
  * written [words](address), so a site follows it; one it gives none stays [[target]]. Not a
  * function is a TypeError; round-trip mode refuses it.
+ * With `{ flavor: 'hugo' }` the page is a Hugo site's content: the doc's title and meta open it as
+ * +++ TOML front matter (`hugo: { frontMatter: 'yaml' }`: a --- block); a captioned figure is
+ * {{< figure src alt caption width height >}}; a YouTube or Vimeo embed or video is
+ * {{< youtube id >}} or {{< vimeo id >}}; a callout is {{< notice type "Title" >}} ... {{< /notice >}},
+ * `hugo: { callouts }` naming 'alert', 'hint' or 'admonition' instead; a code block with a filename
+ * is {{< highlight lang "title=…" >}} when `hugo: { highlight: true }` asks, else a fence; and a link
+ * to ./x.json is {{< ref "x.md" >}}. Import reads each back (a video as an embed); the `callouts`
+ * option does not apply. Any other flavor, or a bad `hugo`, is a TypeError; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -310,12 +324,14 @@ export const toMarkdown = (doc, options) => {
   const images = imagesOf(options, 'toMarkdown');
   const withFront = frontMatterFlagOf(options);
   const callouts = calloutsOf(options);
+  const hugo = hugoOf(options);
   omitTypesOf(options, 'toMarkdown');
   const base = baseUrlOf(options, 'toMarkdown');
   const wiki = isMap(options) ? options.resolveWikilink : undefined;
   if (wiki !== undefined && typeof wiki !== 'function') throw new TypeError('toMarkdown: resolveWikilink must be a function');
   if (!isMap(options) || options.mode !== 'round-trip') {
     const out = render(doc, true, options, width, references);
+    if (hugo) return hugoFrontMatter(doc, hugo.frontMatter) + out;
     return withFront ? frontMatterOf(doc).text + out : out;
   }
   // Deeper headings would not read back as the same levels.
@@ -330,6 +346,8 @@ export const toMarkdown = (doc, options) => {
   if (images !== 'inline') throw new TypeError(`toMarkdown: round-trip mode cannot take images: '${images}'`);
   // Round-trip Markdown keeps its own > [!tone] callouts, which import reads back.
   if (callouts !== 'label') throw new TypeError(`toMarkdown: round-trip mode cannot take callouts: '${callouts}'`);
+  // Round-trip Markdown keeps its own forms.
+  if (hugo) throw new TypeError("toMarkdown: round-trip mode cannot take flavor: 'hugo'");
   // Part of the doc would not read back as the doc.
   if (options.section !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take a section');
   if (options.omitTypes !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take omitTypes');

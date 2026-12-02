@@ -86,6 +86,12 @@ function tagsOf(s) {
 
 /** A YouTube or Vimeo address as the Hugo shortcode the import reads as an embed, else null. */
 function player(url) {
+  const p = playerOf(url);
+  return p ? `{{< ${p.name} ${p.id} >}}` : null;
+}
+
+/** A YouTube or Vimeo address as { name: 'youtube' or 'vimeo', id }, its Hugo shortcode's parts, else null. */
+export function playerOf(url) {
   let u;
   try {
     u = new URL(url);
@@ -95,9 +101,9 @@ function player(url) {
   const host = u.hostname.replace(/^(?:www|m)\./, '');
   const path = u.pathname;
   const yt = host === 'youtu.be' ? path.slice(1) : host === 'youtube.com' ? (path === '/watch' ? u.searchParams.get('v') : /^\/(?:embed|shorts)\/([\w-]+)\/?$/.exec(path)?.[1]) : null;
-  if (yt && /^[\w-]{1,64}$/.test(yt)) return `{{< youtube ${yt} >}}`;
+  if (yt && /^[\w-]{1,64}$/.test(yt)) return { name: 'youtube', id: yt };
   const vimeo = host === 'vimeo.com' ? /^\/(\d{1,20})\/?$/.exec(path)?.[1] : host === 'player.vimeo.com' ? /^\/video\/(\d{1,20})\/?$/.exec(path)?.[1] : null;
-  return vimeo ? `{{< vimeo ${vimeo} >}}` : null;
+  return vimeo ? { name: 'vimeo', id: vimeo } : null;
 }
 
 /**

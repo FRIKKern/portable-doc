@@ -42,6 +42,19 @@ export interface TextOptions {
    */
   callouts?: 'label' | 'github' | 'mkdocs' | 'docusaurus';
   /**
+   * toMarkdown only: 'hugo' writes a Hugo site's content page. The doc's title and meta open it as
+   * +++ TOML front matter (--- YAML with `hugo.frontMatter: 'yaml'`); a captioned figure is
+   * {{< figure src alt caption width height >}}; a YouTube or Vimeo embed or video is
+   * {{< youtube id >}} or {{< vimeo id >}}; a callout is {{< notice type "Title" >}} ... {{< /notice >}}
+   * (`hugo.callouts` names 'alert', 'hint' or 'admonition' instead); a code block with a filename is
+   * {{< highlight lang "title=…" >}} when `hugo.highlight` is true, else a fence; a link to ./x.json is
+   * {{< ref "x.md" >}}. fromMarkdown reads each back (a video as an embed). Any other value is a
+   * TypeError; round-trip mode refuses it.
+   */
+  flavor?: 'hugo';
+  /** toMarkdown with flavor 'hugo' only (else a TypeError): its callout shortcode, front matter form and highlight. */
+  hugo?: { callouts?: 'notice' | 'alert' | 'hint' | 'admonition'; frontMatter?: 'toml' | 'yaml'; highlight?: boolean };
+  /**
    * toMarkdown only: open readable Markdown with the doc's title and string meta as front
    * matter, the same --- block round-trip mode writes; a value it cannot write is left out.
    * A boolean (else a TypeError); default false. Round-trip mode always writes it.

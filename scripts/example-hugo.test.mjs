@@ -8,7 +8,7 @@ import { buildContent, readDocs, toHugo } from '../examples/hugo/src/build.mjs';
 
 const docsDir = new URL('../examples/hugo/docs/', import.meta.url);
 
-test('a doc with a title and two headings opens with front matter and ends each heading in its anchor', () => {
+test('a doc with a title and two headings opens with +++ front matter and ends each heading in its anchor', () => {
   const md = toHugo({
     title: 'Guide',
     blocks: [
@@ -17,7 +17,7 @@ test('a doc with a title and two headings opens with front matter and ends each 
       { type: 'heading', level: 2, id: 'setup', text: 'Set it up' },
     ],
   });
-  assert.ok(md.startsWith('---\ntitle: Guide\n---\n'), md);
+  assert.ok(md.startsWith('+++\ntitle = "Guide"\n+++\n'), md);
   assert.match(md, /^## Install \{#install\}$/m);
   assert.match(md, /^## Set it up \{#setup\}$/m);
 });
@@ -31,11 +31,19 @@ test('the two sample docs become content/a.md and content/b.md, and their links 
   const files = buildContent(readDocs(docsDir));
   assert.deepEqual(files.map((f) => f.file), ['content/a.md', 'content/b.md']);
   const [a, b] = files.map((f) => f.text);
-  for (const text of [a, b]) assert.match(text, /^---\ntitle: /);
+  for (const text of [a, b]) assert.match(text, /^\+\+\+\ntitle = "/);
   assert.match(a, /\(\.\.\/b\/#options\)/);
   assert.match(b, /^## Options \{#options\}$/m);
   assert.match(b, /\(\.\.\/a\/#first-doc\)/);
   assert.match(a, /^## Write a first doc \{#first-doc\}$/m);
+});
+
+test('a callout and a captioned figure in a doc are written as the Hugo shortcodes', () => {
+  const md = toHugo([
+    { type: 'callout', tone: 'warning', content: [{ type: 'text', value: 'Back up first.' }] },
+    { type: 'figure', caption: 'The board', child: { type: 'image', src: './board.png', alt: 'Board' } },
+  ]);
+  assert.equal(md, '{{< notice warning >}}\nBack up first.\n\n{{< /notice >}}\n\n{{< figure src="./board.png" alt="Board" caption="The board" >}}\n');
 });
 
 test('importing the module writes nothing', async () => {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// render's --links, --images, --front-matter and --callouts: the options @portable-doc/text's writers take.
+// render's --links, --images, --front-matter, --callouts and --flavor: the options @portable-doc/text's writers take.
 
 import { shown } from './words.js';
 
@@ -32,6 +32,11 @@ export function textOptions(opts, format) {
     if (writer !== 'markdown') return { error: '--callouts is for --format markdown, without --round-trip' };
     if (!CALLOUTS.includes(opts.callouts)) return { error: `--callouts must be github, mkdocs or docusaurus, not "${shown(opts.callouts)}"` };
     options.callouts = opts.callouts;
+  }
+  if (opts.flavor !== undefined) {
+    if (writer !== 'markdown') return { error: '--flavor is for --format markdown, without --round-trip' };
+    if (opts.flavor !== 'hugo') return { error: `--flavor must be hugo, not "${shown(opts.flavor)}"` };
+    options.flavor = opts.flavor;
   }
   return { options };
 }

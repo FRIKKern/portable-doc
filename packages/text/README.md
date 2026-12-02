@@ -116,6 +116,15 @@ its target instead.
   page opening with their two imports. Info, neutral and peace are `note`,
   success `tip`, warning `warning`, danger and loss `danger`; `fromMarkdown`
   reads the MkDocs form back as the same callouts and tabs.
+  `toMarkdown(doc, { flavor: 'hugo' })` writes a Hugo site's content page: the
+  title and meta as `+++` TOML front matter (`hugo: { frontMatter: 'yaml' }`
+  for `---`), a captioned figure as `{{< figure src="…" caption="…" >}}`, a
+  YouTube or Vimeo embed or video as `{{< youtube id >}}` or `{{< vimeo id >}}`,
+  a callout as `{{< notice warning >}}` ... `{{< /notice >}}` (`hugo: { callouts }`
+  names `alert`, `hint` or `admonition` instead, as themes differ), a code block
+  with a filename as `{{< highlight >}}` only under `hugo: { highlight: true }`,
+  and a link to `./x.json` as `{{< ref "x.md" >}}`; `fromMarkdown` reads each
+  back as the same blocks (a video as an embed).
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up

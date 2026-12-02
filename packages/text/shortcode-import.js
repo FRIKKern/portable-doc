@@ -6,9 +6,12 @@
 //   {{< highlight lang "opts" >}} … {{< /highlight >}}             a code block of the lines between
 //   {{< notice type >}} … {{< /notice >}}                          a callout of the Markdown between
 // (notice, alert, hint, callout and admonition alike). A paragraph that is any other one shortcode
-// stays as written, and the import names it. In a fence or indented code nothing changes.
+// stays as written, and the import names it. A link to {{< ref "x.md" >}} (or relref) links to
+// ./x.json, the doc toMarkdown's flavor 'hugo' wrote it from (hugo-ref.js). In a fence or indented
+// code nothing changes.
 
 import { toneOf } from './admonition-import.js';
+import { refDestination } from './hugo-ref.js';
 import { safeUrl, str } from './util.js';
 
 /** The code of the notice that a paragraph of one shortcode the import does not read is kept as written. */
@@ -142,9 +145,11 @@ function highlight(state, startLine, endLine, silent) {
   return true;
 }
 
-/** The highlight rule, as a markdown-it plugin. It interrupts no paragraph: it starts after a blank line. */
+/** The highlight rule and {{< ref >}} link destinations, as a markdown-it plugin. The rule interrupts no paragraph: it starts after a blank line. */
 export function shortcodes(md) {
   md.block.ruler.before('lheading', 'hugo_highlight', highlight);
+  const destination = md.helpers.parseLinkDestination;
+  md.helpers.parseLinkDestination = (src, pos, max) => refDestination(src, pos, max) ?? destination(src, pos, max);
 }
 
 /** The notices of a fence read from a highlight shortcode (empty for any other fence). */

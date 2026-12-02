@@ -7,6 +7,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
+import { refOf } from './hugo-ref.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
@@ -158,14 +159,14 @@ function escapeBang(out) {
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, hugo) {
   let out = '';
   let pending = '';
   const stack = [];
   const close = (m) => {
     if (m.url === undefined) return void (out += OPEN[m.key]);
     const url = fullUrl(m.url, base);
-    if (md) return void (out += ref ? `][${ref(url)}]` : `](${mdUrl(url)})`);
+    if (md) return void (out += ref ? `][${ref(url)}]` : `](${(hugo && refOf(url)) || mdUrl(url)})`);
     // `bare` (an excerpt) keeps a link's words and leaves its address out.
     if (bare) return;
     const label = out.slice(m.start).trim();
@@ -216,11 +217,12 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink) {
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
  * With `embeds` (round-trip mode), Markdown writes a note embed as ![[target]], else as [[target]].
  * With `wikilink` ((target) => address or null), Markdown writes a wikilink it gives an address as a link.
+ * With `hugo` (toMarkdown's flavor 'hugo'), a Markdown link to a relative .json is {{< ref "x.md" >}}.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, hugo = false } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, hugo).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;
