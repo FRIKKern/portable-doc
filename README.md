@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 5 changes · The playground's Changes tab compares the doc with any other doc: open or paste a second one and see the changes block by block, as diff --html shows them ([#1279](https://github.com/FRIKKern/portable-doc/pull/1279))
+- **Today** · 10 changes · portable-doc lsp offers a quick fix on each dead link with one clear match, and a Fix all dead links action ([#1291](https://github.com/FRIKKern/portable-doc/pull/1291))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change

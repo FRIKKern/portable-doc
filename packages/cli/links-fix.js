@@ -27,6 +27,9 @@ export function unique(word, names) {
   return best.length === 1 ? best[0] : undefined;
 }
 
+/** Whether a fix `to` for a dead link of `file` is there: a #name, or a .json file (with its #name) that is. */
+export const hrefThere = (file, to, cache, root) => to.startsWith('#') || (/\.json$/i.test(target(to)) && found(file, to, cache, root));
+
 // Each wikilink whose target `moves` holds gets the new target.
 function retarget(v, moves, depth = 0) {
   if (depth >= MAX_VALUE_DEPTH) return;
@@ -60,9 +63,8 @@ export async function fixLinks(inputs, io, { root, dryRun = false } = {}) {
     const writable = /\.json$/i.test(file) && isRenderable(doc);
     // A wikilink fix must be there too: its kept #heading may not be in the doc it now names.
     const wikiThere = (to) => !missingWikilinks(file, [{ type: 'paragraph', content: [{ type: 'wikilink', target: inner(to), children: [] }] }], pages, nearby).missing.length;
-    const hrefThere = (to) => to.startsWith('#') || (/\.json$/i.test(target(to)) && found(file, to, cache, root));
     const [hrefs, targets, mine] = [new Map(), new Map(), []];
-    for (const [list, sure, there, moves, key] of [[own[0], own[1], hrefThere, hrefs, (h) => h], [wiki[0], wiki[1], wikiThere, targets, inner]]) {
+    for (const [list, sure, there, moves, key] of [[own[0], own[1], (to) => hrefThere(file, to, cache, root), hrefs, (h) => h], [wiki[0], wiki[1], wikiThere, targets, inner]]) {
       list.forEach((l, i) => {
         const to = sure[i].near;
         const row = { file: name, href: l.href, path: l.path, near: l.near ?? null };
