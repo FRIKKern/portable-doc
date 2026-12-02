@@ -181,7 +181,7 @@ const resolves = (specifier) => {
 
 // Why html cannot load, or null when it can: react or the renderer not
 // installed, or the renderer installed but not built.
-function htmlMissing() {
+export function htmlMissing() {
   if (!resolves('react/jsx-runtime') || !resolves('@portable-doc/react/package.json')) return 'html needs react and @portable-doc/react installed; run "npm ci" in the repo';
   if (!resolves('@portable-doc/react') || !resolves('@portable-doc/react/field-blocks') || !resolves('@portable-doc/react/embed')) return 'html needs @portable-doc/react built; run "npm run react:build" in the repo';
   return null;
