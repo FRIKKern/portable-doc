@@ -13,15 +13,22 @@ import { EDITOR_LOSSES, lossKind } from '../../scripts/lib/editor-losses.mjs';
 import { fixtureCases, json } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
-import { toMarkdown, toPlainText } from './index.js';
+import { toMarkdown, toPlainText, toSlackBlocks } from './index.js';
 
 const writerCases = json('writers');
+
+/** Every string a Block Kit value holds but a block's type: its texts, alts and image addresses. */
+const kitText = (x) =>
+  typeof x === 'string' ? x : Array.isArray(x) ? x.map(kitText).join('\n') : x && typeof x === 'object' ? Object.entries(x).filter(([k]) => k !== 'type').map(([, v]) => kitText(v)).join('\n') : '';
+// Slack Block Kit is no registry writer (NOT_A_WRITER: mrkdwn has no escape for * _ ~ or `, so the
+// escape test cannot hold it), but it keeps every word, read as toConfluence reads each field.
+const SLACK_KIT = { name: 'Slack Block Kit', writes: 'slack', write: (blocks) => ({ output: kitText(toSlackBlocks(blocks)) }) };
 
 const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
 
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
-// LaTeX, Confluence and the man page read each of these fields as plain text does, so they lose them where plain text does.
-const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', ...HTML, 'editor export'];
+// LaTeX, Confluence, Slack Block Kit and the man page read each of these fields as plain text does, so they lose them where plain text does.
+const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', SLACK_KIT.name, ...HTML, 'editor export'];
 const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
 // This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases). Each row must excuse a word in this run, so a stale row turns the test red.
@@ -145,7 +152,7 @@ test('every writer keeps every word of every shared case, or lists where it lost
   const namedInBody = [];
   for (const [name, blocks, words = textWords(blocks)] of await cases()) {
     seen++;
-    for (const writer of WRITERS) {
+    for (const writer of [...WRITERS, SLACK_KIT]) {
       if (big(blocks) && SLOW.includes(writer.name)) {
         bigSeen++;
         continue;

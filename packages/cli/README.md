@@ -354,6 +354,14 @@ $ cat notes.json | npx portable-doc render --format text
   with their title, expandables as the expand macro, and images by address. A
   block with no storage form is its plain text. Paste it in the storage format
   editor or send it as a page body. `-o` and `--section` work as for html.
+- `--format slack-blocks` prints the doc as Slack Block Kit messages, the JSON
+  `{ "messages": [{ "blocks": [...] }] }` for a Slack app or bot to send:
+  h1 and h2 as header blocks, paragraphs, lists, quotes, code and tables as
+  mrkdwn sections, dividers, http and https images as image blocks with their
+  alt, callouts as a context block of the tone's emoji and title over a
+  section, footnotes as a context block at the end. Each message holds at most
+  50 blocks and each section 3000 characters, split between lines and never
+  inside a code fence. Nothing is sent. `-o` and `--section` work as for html.
 - `--format man` prints the doc as a roff man page for `man`: a `.TH` header
   with `--name` (else the title) upper-cased, `--man-section` (1 unless
   given), meta.date and meta.version; NAME from the first h1 (else the title)

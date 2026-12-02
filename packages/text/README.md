@@ -314,6 +314,17 @@ an image its alt and address. The messages are split between blocks under the
 platform's limit (`CHAT_LIMITS`: Slack 4000, Discord 2000); a code fence is
 never cut, a long one is closed and opened again.
 
+`toSlackBlocks(doc)` writes the doc as Slack Block Kit messages,
+`{ messages: [{ blocks }] }`, for an app or bot to send: h1 and h2 as header
+blocks, deeper headings bold; paragraphs, lists, quotes, code and tables as
+sections of mrkdwn, with the escaping and links `toChatMessages` writes;
+dividers as divider blocks; an http or https image as an image block with its
+alt; a callout as a context block of its tone's emoji and title over a
+section; footnotes as a context block at the end. Each message holds at most
+50 blocks and each section at most 3000 characters (`SLACK_BLOCK_LIMITS`),
+split between lines and never inside a fence. Any other block is its plain
+text. Nothing is sent: `portable-doc render --format slack-blocks` prints it.
+
 ## From Markdown
 
 ```js

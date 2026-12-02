@@ -191,6 +191,28 @@ export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
  */
 export function toChatMessages(doc: Doc | unknown, options: { flavor: 'slack' | 'discord' }): string[];
 
+/** Slack's Block Kit caps: 50 blocks in a message, 3000 characters in a section's text, 150 in a header, 2000 in an image's alt. */
+export const SLACK_BLOCK_LIMITS: Readonly<{ blocks: 50; section: 3000; header: 150; alt: 2000 }>;
+
+/** One Slack Block Kit block, as toSlackBlocks writes it. */
+export type SlackBlock =
+  | { type: 'header'; text: { type: 'plain_text'; text: string; emoji: true } }
+  | { type: 'section'; text: { type: 'mrkdwn'; text: string } }
+  | { type: 'context'; elements: { type: 'mrkdwn'; text: string }[] }
+  | { type: 'image'; image_url: string; alt_text: string }
+  | { type: 'divider' };
+
+/**
+ * The document as Slack Block Kit messages, for an app or bot to send: h1 and h2 as header
+ * blocks, deeper headings bold; paragraphs, lists, quotes, code and tables (aligned text in a
+ * fence) as sections of mrkdwn with toChatMessages' escaping and links; dividers as divider
+ * blocks; an http or https image as an image block with its alt; a callout as a context block of
+ * its tone's emoji and title over a section; footnotes as a context block at the end. Each message
+ * holds at most 50 blocks and each section at most 3000 characters, split between lines, never
+ * inside a fence. Any other block is its plain text. `{ messages: [] }` when the doc has nothing to say.
+ */
+export function toSlackBlocks(doc: Doc | unknown): { messages: { blocks: SlackBlock[] }[] };
+
 /**
  * The first `words` words of the document's readable text as one line, ending in "…" when it
  * cut: for a link preview, a search result or a page's meta description. With `chars`, the line,
