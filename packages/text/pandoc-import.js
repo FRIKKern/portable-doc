@@ -32,11 +32,9 @@ export const MAX_DIV_DEPTH = 32;
 const NESTING_KEPT_AS_TEXT = 'nesting_kept_as_text';
 
 const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
-const BRACE_OPEN = /^([ ]{0,3})(:{3,})[ \t]*\{([^{}]*)\}[ \t]*:*[ \t]*$/;
 const WORD_OPEN = /^([ ]{0,3})(:{3,})[ \t]*([A-Za-z][\w-]*)[ \t]+:+[ \t]*$/;
 const COLON_LINE = /^[ ]{0,3}:{3,}/;
 const TONE_CLASS = /^(?:note|tip|warning|important|caution)$/i;
-const HEADING = /^[ ]{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 const RULE = /^[ ]*-{2,}(?:[ ]+-{2,})+[ ]*$/;
 const GRID_TOP = /^\+(?::?-+:?\+)+[ \t]*$/;
 const GRID_SEP = /^\+(?::?[-=]+:?\+)+[ \t]*$/;
@@ -51,6 +49,73 @@ const CITE = /(?<![!\\\]])\[([^[\]\n]*)\](?![([:])/g;
 const KEY = /(?:^|[\s;])-?@([\p{L}\p{N}_](?:[\p{L}\p{N}_:.#$%&+?<>~/-]*[\p{L}\p{N}_])?)/gu;
 
 const blank = (s) => s.trim() === '';
+
+const SP = (ch) => ch === ' ' || ch === '\t';
+// The index after the spaces and tabs from i.
+const skipSpace = (l, i) => {
+  while (i < l.length && SP(l[i])) i++;
+  return i;
+};
+// The index at the start of the spaces and tabs that end at `end`.
+const backSpace = (l, end) => {
+  while (end > 0 && SP(l[end - 1])) end--;
+  return end;
+};
+const LINE_ENDS = /[\n\r\u2028\u2029]/;
+
+/**
+ * A brace div's opening line as /^([ ]{0,3})(:{3,})[ \t]*\{([^{}]*)\}[ \t]*:*[ \t]*$/ matches it
+ * ([line, indent, colons, attrs]), else null, in one pass: the regex split a long run of spaces
+ * after the } between its two [ \t]* in every way before it failed.
+ */
+function braceOpen(l) {
+  let i = 0;
+  while (i < 3 && l[i] === ' ') i++;
+  const pre = l.slice(0, i);
+  let k = i;
+  while (l[k] === ':') k++;
+  if (k - i < 3) return null;
+  const colons = l.slice(i, k);
+  k = skipSpace(l, k);
+  if (l[k] !== '{') return null;
+  let e = k + 1;
+  while (e < l.length && l[e] !== '{' && l[e] !== '}') e++;
+  if (l[e] !== '}') return null;
+  let t = skipSpace(l, e + 1);
+  while (l[t] === ':') t++;
+  return skipSpace(l, t) === l.length ? [l, pre, colons, l.slice(k + 1, e)] : null;
+}
+
+/**
+ * A heading line's words as /^[ ]{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/ finds them ([line,
+ * words]), else null, in one pass: its closing #s and the spaces around them off. (The regex,
+ * for each place its lazy words could end, read a long run of trailing spaces again.)
+ */
+function headingOf(l) {
+  let i = 0;
+  while (i < 3 && l[i] === ' ') i++;
+  let h = i;
+  while (l[h] === '#') h++;
+  if (h === i || h - i > 6 || !SP(l[h] ?? '')) return null;
+  const from = skipSpace(l, h);
+  let end = backSpace(l, l.length);
+  // A closing run of #s, with a space or tab before it, inside the words.
+  let hashes = end;
+  while (hashes > from && l[hashes - 1] === '#') hashes--;
+  if (hashes < end && hashes > from && SP(l[hashes - 1])) end = backSpace(l, hashes);
+  const words = l.slice(from, Math.max(from, end));
+  return LINE_ENDS.test(l) ? null : [l, words];
+}
+
+// A title without a trailing ` {…}` of attributes, as .replace(/[ \t]+\{[^{}]*\}$/, '') but in one pass.
+function withoutAttrs(t) {
+  if (!t.endsWith('}')) return t;
+  let k = t.length - 2;
+  while (k >= 0 && t[k] !== '{' && t[k] !== '}') k--;
+  if (k < 1 || t[k] !== '{' || !SP(t[k - 1])) return t;
+  return t.slice(0, backSpace(t, k));
+}
+
 const pipe = (cells) => `| ${cells.map((c) => c.replace(/(?<!\\)\|/g, '\\|')).join(' | ')} |`;
 const delim = (aligns) => `| ${aligns.map((a) => (a === 'right' ? '---:' : a === 'center' ? ':---:' : '---')).join(' | ')} |`;
 
@@ -87,7 +152,7 @@ function divs(out, code, notices, put) {
   let brace = false;
   for (let i = 0; i < out.length; i++) {
     if (code[i]) continue;
-    const b = BRACE_OPEN.exec(out[i]);
+    const b = braceOpen(out[i]);
     const w = b ? null : WORD_OPEN.exec(out[i]);
     const body = out[i].replace(/^[ ]{0,3}/, '');
     if (b || w || COLON_OPEN.test(body)) {
@@ -103,12 +168,17 @@ function divs(out, code, notices, put) {
       closed.push(node);
     }
   }
+  let nested = null;
   for (const node of closed) {
     const prefix = (l) => /^[ ]{0,3}/.exec(out[l])[0];
     if (brace && node.deep) {
       // Too deep: its fence lines are text, a backslash before the first colon; one notice for the outermost.
       for (const l of [node.open, node.close]) put(l, out[l].replace(/^([ ]{0,3})/, '$1\\'));
-      if (!(node.parent?.deep && node.parent.close !== undefined)) notices.push({ code: NESTING_KEPT_AS_TEXT, path: '/blocks', line: node.open + 1, lines: node.close - node.open + 1 });
+      // One notice for the text, at the first such div: as the budget's, not one per div.
+      if (!nested && !(node.parent?.deep && node.parent.close !== undefined)) {
+        nested = { code: NESTING_KEPT_AS_TEXT, path: '/blocks', line: node.open + 1, lines: node.close - node.open + 1 };
+        notices.push(nested);
+      }
       continue;
     }
     if (node.word !== null) put(node.open, `${prefix(node.open)}${/^[ ]{0,3}(:+)/.exec(out[node.open])[1]}${node.word}`);
@@ -129,9 +199,9 @@ function divs(out, code, notices, put) {
       if (title === null) {
         let k = node.open + 1;
         while (k < node.close && blank(out[k])) k++;
-        const h = k < node.close && !code[k] ? HEADING.exec(out[k]) : null;
+        const h = k < node.close && !code[k] ? headingOf(out[k]) : null;
         if (h) {
-          title = h[1].replace(/[ \t]+\{[^{}]*\}$/, '').trim();
+          title = withoutAttrs(h[1]).trim();
           put(k, '');
         }
       }
@@ -260,13 +330,12 @@ export function pandocToMarkdown(md, meter = null) {
     const groups = [...out[rule].matchAll(/-+/g)].map((m) => ({ s: m.index, e: m.index + m[0].length }));
     if (!fits((rows.length + 1) * groups.length, i)) return end;
     const span = (k) => [k ? groups[k].s : 0, k + 1 < groups.length ? groups[k + 1].s : undefined];
-    // A row's cells up to its last word: the columns past its end are not written, the reader pads
-    // them, so a short row under a wide rule line costs its own length, not the rule's.
-    const cells = (l, all = false) => {
+    // A row's cells: the columns past its end are empty, not sliced. The table's cells were charged
+    // before (fits), so a wide rule line under the budget writes no more than the budget holds.
+    const cells = (l) => {
       const row = [];
       for (let k = 0; k < groups.length && (k === 0 || groups[k].s < l.length); k++) row.push(l.slice(span(k)[0], span(k)[1]).trim());
-      while (row.length > 1 && row.at(-1) === '') row.pop();
-      while (all && row.length < groups.length) row.push('');
+      while (row.length < groups.length) row.push('');
       return row;
     };
     const edge = headless ? rows[0] : out[i];
@@ -275,20 +344,29 @@ export function pandocToMarkdown(md, meter = null) {
       const a = edgeAlign(edge, from, to ?? edge.length, g);
       return a === 'left' ? null : a;
     });
-    const written = [pipe(headless ? groups.map(() => '') : cells(out[i], true)), delim(aligns), ...rows.map((r) => pipe(cells(r)))];
+    const written = [pipe(headless ? groups.map(() => '') : cells(out[i])), delim(aligns), ...rows.map((r) => pipe(cells(r)))];
     for (let k = i; k < end; k++) put(k, written[k - i] ?? '');
     aligned.add(i);
     return end;
   };
 
+  // A line block that failed at line f fails the same way from any line after its start up to f
+  // (the lines it read are the same, and no line from there on has been written): those are not
+  // read again. Each line read is charged its bytes.
+  let failedTo = -1;
   const lineBlock = (i) => {
-    if (!LINE.test(out[i]) || /\|[ \t]*$/.test(out[i].slice(1))) return null;
+    if (!LINE.test(out[i]) || /\|[ \t]*$/.test(out[i].slice(1)) || i <= failedTo) return null;
     let j = i;
+    const failed = () => {
+      failedTo = j;
+      return null;
+    };
     while (j < n && !code[j] && (LINE.test(out[j]) || (j > i && /^ +\S/.test(out[j])))) {
-      if (DELIM.test(out[j])) return null;
+      meter?.spend(out[j].length + 1);
+      if (DELIM.test(out[j])) return failed();
       j++;
     }
-    if (j < n && !blank(out[j])) return null;
+    if (j < n && !blank(out[j])) return failed();
     for (let k = i; k < j; k++) {
       const lead = LINE.test(out[k]);
       const raw = lead ? out[k].slice(2) : out[k].trim();

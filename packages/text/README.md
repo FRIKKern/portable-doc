@@ -658,8 +658,8 @@ inline code (`pandoc-import.js`), each line kept where it was:
   with one `{ code: 'pandoc_div_unwrapped', path, line, lines, classes }`
   (`PANDOC_DIV_UNWRAPPED`) each. Divs nested deeper than `MAX_DIV_DEPTH`
   (32) keep their fence lines as text, a backslash before the colons, with
-  one `{ code: 'nesting_kept_as_text', path, line, lines }` for each
-  outermost one, so the colons each callout is given stay few.
+  one `{ code: 'nesting_kept_as_text', path, line, lines }` for the text,
+  at the first of them, so the colons each callout is given stay few.
 - A definition list, a term line and then `:` (or `~`) definitions, is a
   `list` whose items are the term in bold, then the definition's blocks.
 - A simple table (a dashed rule under the header, or around headerless rows)
@@ -668,14 +668,15 @@ inline code (`pandoc-import.js`), each line kept where it was:
   is right-aligned, one inside them on both sides centered; a grid table takes
   `:` in its rule. Each right or centered cell is `{ content, align }`. A grid
   cell of several lines is one: a paragraph's lines a space apart, paragraphs
-  and list items a hard break apart. A row is written with its own cells
-  only, up to its last word, and the reader pads it. Each table is charged
+  and list items a hard break apart. Each table is charged
   `CELL_WORK` (64) a cell (rows times columns) on the import's meter before
   it is written, so a table of more cells than the budget holds is not built: the
   import keeps it and the rest of the text as plain text with the budget
   notice.
 - A line block, lines that start with `| `, is a paragraph with a hard break
-  after each line; a line's leading spaces are kept as no-break spaces.
+  after each line; a line's leading spaces are kept as no-break spaces. Each
+  line it reads is charged on the meter, and one that is no line block is
+  not read again from a line inside it.
 - A citation, `[@smith2020, p. 4]` or `[-@doe2021]`, is inline code as
   written, with one `{ code: 'pandoc_citations_kept', path, line, lines, keys }`
   (`PANDOC_CITATIONS_KEPT`) listing every key.

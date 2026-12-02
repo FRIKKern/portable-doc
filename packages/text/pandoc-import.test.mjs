@@ -120,7 +120,7 @@ test('a pipe table, a GFM line of dashes and a mail address read as before', () 
   assert.deepEqual(notices, []);
 });
 
-test('a simple table with a wide rule line writes no padding and is charged its cells: 5 kB of 1,500 columns ends in the budget notice, fast and small', () => {
+test('a simple table with a wide rule line is charged its cells before it is written: 5 kB of 1,500 columns ends in the budget notice, fast and small', () => {
   const md = `h\n${'-- '.repeat(1500)}\n${'a\n'.repeat(300)}`;
   const heap = process.memoryUsage().heapUsed;
   const { blocks, notices } = underBudget(1000, () => readMarkdown(md));
@@ -130,7 +130,7 @@ test('a simple table with a wide rule line writes no padding and is charged its 
   assert.deepEqual(notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 302 }]);
   assert.equal(blocks.length, 1);
   assert.match(blocks[0].content[0].value, /^h -- -- .* -- a a .* a$/);
-  // The same width with a header of words and a few rows stays a table: each row only its own cells, padded by the reader.
+  // The same width with a header of words and a few rows stays a table, each row padded to its columns.
   const head = Array.from({ length: 1500 }, (_, k) => `c${k}`.padEnd(5)).join(' ');
   const rule = Array.from({ length: 1500 }, () => '-----').join(' ');
   const small = readMarkdown(`${head}\n${rule}\nx\n`);
@@ -154,4 +154,26 @@ test('fenced divs nested past MAX_DIV_DEPTH keep their fence lines as text, with
   // Shallow nesting is read as before: a note in a tip, each with its colons.
   const two = readMarkdown('::: {.tip}\n::: {.note}\ninner\n:::\n:::\n').blocks;
   assert.deepEqual([two[0].type, two[0].tone, two[0].slots?.body?.[0]?.type ?? two[0].content[0]?.type], ['callout', 'success', 'callout']);
+});
+
+test('a line block that fails is read once, not again from each line inside it, and its lines are charged: 22,000 candidates finish in under 1 s', () => {
+  const md = `${' :::\n| a\n'.repeat(22_000)}| --- |\n`;
+  const { blocks } = underBudget(1000, () => readMarkdown(md));
+  assert.equal(validate({ blocks }).ok, true);
+  underBudget(1000, () => readMarkdown(`${' :::\n| a\n'.repeat(22_000)}x\n`));
+  // A line block still reads as before.
+  assert.deepEqual(readMarkdown('| one\n| two\n').blocks, [{ type: 'paragraph', content: [{ type: 'text', value: 'one\ntwo' }] }]);
+});
+
+test('a callout heading or a brace div opener ending in a long run of spaces is read in one pass: under 1 s', () => {
+  underBudget(1000, () => readMarkdown(`::: {.note}\n# a${' '.repeat(100_000)}x\n:::\n`));
+  underBudget(1000, () => readMarkdown(`:::${' '.repeat(50_000)}{x}${' '.repeat(100_000)}y\n`));
+  // The title still loses its closing #s and its {attributes}.
+  assert.equal(readMarkdown('::: {.note}\n## Heads up ## {#h}\n\nbody\n:::\n').blocks[0].title, 'Heads up ##');
+  assert.equal(readMarkdown('::: {.note}\n## Heads up ##\n\nbody\n:::\n').blocks[0].title, 'Heads up');
+});
+
+test('divs past MAX_DIV_DEPTH give one nesting notice for the text, however many siblings are too deep', () => {
+  const { notices } = underBudget(1000, () => readMarkdown(`${'::: {.a}\n'.repeat(32)}${'::: {.b}\n:::\n'.repeat(15_000)}`));
+  assert.equal(notices.filter((n) => n.code === 'nesting_kept_as_text').length, 1);
 });
