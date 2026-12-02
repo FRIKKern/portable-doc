@@ -8,6 +8,7 @@ import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
+import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
@@ -48,6 +49,22 @@ parser.inline.ruler.before('link', 'wikilink', (state, silent) => {
     tok.content = (m[2] ?? m[1]).trim();
   }
   state.pos += m[0].length;
+  return true;
+});
+
+// An Obsidian embed, ![[photo.png|300]], ![[clip.mp4]] or ![[Note#Heading]] (obsidian-embed.js): a
+// wikilink token whose meta keeps the embed. Its content is its words: an image's alt, else the
+// link's. Read before images, so the ! never opens one; `\![[Note]]` is a ! and a wikilink.
+parser.inline.ruler.before('wikilink', 'wikiembed', (state, silent) => {
+  if (state.src.charCodeAt(state.pos) !== 0x21 || state.src.charCodeAt(state.pos + 1) !== 0x5b) return false;
+  const e = readEmbed(state.src.slice(state.pos, state.pos + 2048));
+  if (!e) return false;
+  if (!silent) {
+    const tok = state.push('wikilink', '', 0);
+    tok.meta = { target: e.target, embed: e };
+    tok.content = e.words;
+  }
+  state.pos += e.length;
   return true;
 });
 
@@ -449,7 +466,12 @@ function inlineNode(node, level, past) {
     case 'hardbreak': return [text('\n')];
     case 'link': return link(attr(node, 'href'), inner());
     // [[Target|words]]: its words are its children, and [[Target]] reads as its target.
-    case 'wikilink': return [{ type: 'wikilink', target: node.tok.meta.target, children: [text(str(node.tok.content))] }];
+    case 'wikilink': {
+      // An image or video embed among words is a link to it labelled by its words, as an inline image is.
+      const e = node.tok.meta.embed;
+      if (e && e.kind !== 'note') return link(srcOfEmbed(e), [text(str(node.tok.content))]);
+      return [{ type: 'wikilink', target: node.tok.meta.target, ...(e ? { embed: true } : {}), children: [text(str(node.tok.content))] }];
+    }
     case 'image': {
       // An image is a link to it, labelled by its alt text (Barkpark's chat rule), or by its
       // address when that is safe. An unsafe address never shows, not even as text.

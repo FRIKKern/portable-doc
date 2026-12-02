@@ -5,6 +5,7 @@
 import { anchor } from './heading-anchors.js';
 import { flavorOf, flavoredCallout } from './callout-flavors.js';
 import { inlineText } from './inline.js';
+import { embedImage, embedVideo } from './obsidian-embed.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
 import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
 
@@ -175,6 +176,9 @@ export function linked(ctx, label, href) {
   return url === null ? label : ctx.link(label, url);
 }
 
+/** Whether the render is toMarkdown's round-trip mode. */
+const roundTripMode = (ctx) => isMap(ctx.options) && ctx.options.mode === 'round-trip';
+
 function image(b, ctx) {
   const src = str(b.src).trim();
   if (src === '') return '';
@@ -184,6 +188,9 @@ function image(b, ctx) {
   const images = ctx.options?.images;
   if (images === 'none') return '';
   if (images === 'alt') return ctx.md ? ctx.start(alt) : alt;
+  // Round-trip Markdown writes a vault image as an Obsidian embed, ![[name|300]], which keeps its name and size.
+  const embed = ctx.md && roundTripMode(ctx) ? embedImage(b) : null;
+  if (embed) return embed;
   if (ctx.md) return url === null ? ctx.start(alt) : `![${alt}](${ctx.url(url)})`;
   // Like a link, an address already shown as the alt is not written twice.
   const shown = url && ctx.url(url);
@@ -214,6 +221,9 @@ function asciicast(b, ctx) {
 }
 
 function video(b, ctx) {
+  // Round-trip Markdown writes a vault video as ![[clip.mp4]], which import reads back as the block.
+  const embed = ctx.md && roundTripMode(ctx) ? embedVideo(b) : null;
+  if (embed) return embed;
   // A blank or refused address (javascript:, //host) renders no video, so write none.
   const url = safeUrl(str(b.src).trim());
   return url === null ? '' : ctx.link('Video', url);
