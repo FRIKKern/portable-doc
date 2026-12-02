@@ -2,6 +2,12 @@
 // `links --check --external`: each distinct http(s) address asked once, so a link to a page that is gone fails.
 // The fetch is passed in, so tests need no network.
 
+// What every web request sends and allows: links --check --external and import of a web address.
+export const USER_AGENT = 'portable-doc';
+export const TIMEOUT = 10; // seconds
+export const REDIRECTS = 5;
+export const MAX_BYTES = 5 * 1024 * 1024; // the most of a body read
+
 // An address a browser would fetch over the web: http:// or https:// with a host.
 export const isWeb = (href) => /^https?:\/\/[^/]/i.test(href);
 
@@ -17,7 +23,7 @@ const WARNED = new Set([403, 429]);
 export const verdict = (status) => (typeof status === 'string' || status >= 400 ? (WARNED.has(status) ? 'warning' : 'dead') : 'ok');
 
 async function request(fetch, url, method, signal) {
-  const res = await fetch(url, { method, redirect: 'manual', signal });
+  const res = await fetch(url, { method, redirect: 'manual', signal, headers: { 'user-agent': USER_AGENT } });
   await res.body?.cancel().catch(() => {});
   return res;
 }
@@ -26,7 +32,7 @@ async function request(fetch, url, method, signal) {
  * The answer to one address: its HTTP status after up to `redirects` redirects, else 'timeout' (no answer
  * within `timeout` seconds), 'dns' (the host does not resolve), 'redirects' (too many), 'invalid' or 'unreachable'.
  */
-export async function ask(href, { fetch = globalThis.fetch, timeout = 10, redirects = 5 } = {}) {
+export async function ask(href, { fetch = globalThis.fetch, timeout = TIMEOUT, redirects = REDIRECTS } = {}) {
   let url;
   try {
     url = new URL(href).href;
