@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, the small LaTeX, roff and XML readers below for those), gives each
+// Markdown, fromHtml for HTML, the small LaTeX, roff, rst and XML readers below for those), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -103,6 +103,9 @@ function roffWords(roff) {
     .replace(/\t/g, ' ');
 }
 
+/** reStructuredText's words: each backslash escape as the character it escapes, an escaped space as nothing. */
+const rstWords = (rst) => rst.replace(/\\([\s\S])/g, (_, ch) => (/\s/.test(ch) ? '' : ch));
+
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const TEX_ARGS = { href: 1, begin: 1, end: 1, includegraphics: 1, setcounter: 2 };
@@ -157,6 +160,7 @@ const READERS = {
   latex: latexWords,
   xml: xmlWords,
   roff: roffWords,
+  rst: rstWords,
   html: (output) => blocksText(fromHtml(output)),
 };
 

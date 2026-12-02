@@ -2,7 +2,8 @@
 // has a place for one. Each code, code-tabs and diff block in the shared cases (fixtures/), the
 // goldens and the hard cases below (a terminal's code blocks too) is written alone by every writer
 // in the registry (scripts/lib/writers.mjs); the code is read back out of the output (a fence's
-// body, a <pre>'s text, a verbatim or lstlisting body, a CDATA section, a roff .nf run) and must
+// body, a <pre>'s text, a verbatim or lstlisting body, a CDATA section, a roff .nf run, an rst
+// code-block's body) and must
 // equal the source. The word test (writers-keep-words.test.mjs) passes a writer that turns tabs
 // into spaces, trims a trailing space or breaks a fence on a line of three backticks; this one
 // does not. Only the line ends a source closes with may go: every format ends code at a line end.
@@ -130,10 +131,31 @@ function readRoff(output) {
   }));
 }
 
+/**
+ * reStructuredText: each code-block directive's body, its lines set in three spaces past the
+ * directive, up to the first line that holds anything and is set in less. Lines part at every line
+ * end docutils reads (Python's splitlines), each kept as written.
+ */
+function readRst(output) {
+  const parts = output.split(/(\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029])/);
+  const out = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const m = /^( *)\.\. code-block::(.*)$/.exec(parts[i]);
+    if (!m || parts[i + 2] !== '') continue;
+    const set = `${m[1]}   `;
+    let body = '';
+    let j = i + 4;
+    for (; j < parts.length && (parts[j] === '' || parts[j].startsWith(set)); j += 2) body += parts[j].slice(set.length) + (parts[j + 1] ?? '');
+    out.push({ source: body.replace(/\n+$/, ''), lang: m[2].trim() || null });
+    i = j - 2;
+  }
+  return out;
+}
+
 /** Read-back blocks: each code, code-tabs and diff block's code, as unitOf reads it. */
 const readBlocks = (blocks) => codeIn(blocks).flatMap(([, b]) => unitOf(b)?.code ?? []);
 
-const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, roff: readRoff };
+const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, roff: readRoff, rst: readRst };
 
 /** What a writer loses of a unit's code: a Set of 'source' and 'language'. */
 function losses(writer, unit) {

@@ -178,6 +178,16 @@ export function toConfluence(doc: Doc | unknown): string;
  */
 export function toMan(doc: Doc | unknown, options?: { name?: string; section?: string }): string;
 
+/**
+ * The document as reStructuredText for Sphinx: the title over- and underlined, headings underlined
+ * = - ~ ^ " by how many are open above them, a `.. _id:` label before one with an id (a #id link to
+ * it is a :ref:); lists (#. numbered from 1), code-block, list-table, admonitions for callouts,
+ * image and figure, math, [#]_ footnotes and ---- transitions. Text rst reads as markup is escaped;
+ * a block with no rst form is its plain text. Each place written short (a mark inside a link, which
+ * rst cannot nest) is pushed to `lost`.
+ */
+export function toRst(doc: Doc | unknown, options?: { lost?: { path: string; reason: string }[] }): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

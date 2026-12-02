@@ -1,6 +1,7 @@
 // Every writer keeps every equation: as its TeX where the format has math or code (Markdown's
 // $`…`$ and ```math, LaTeX's $…$ and equation*, Confluence's latex code macro, a man page's
-// example), as the symbols plain text writes (E = mc², one path: tex-text.js) where it has neither
+// example, reStructuredText's math directive and :math: role), as the symbols plain text writes
+// (E = mc², one path: tex-text.js) where it has neither
 // (plain text, email, chat), or as MathML whose text reads as those symbols (HTML). An inline
 // equation stays inline where the format has an inline form, and a display one is its own block
 // everywhere. Each equation of the goldens and of the hard cases below is written by each writer
@@ -116,6 +117,16 @@ function roffHolds(output, { tex, display }) {
   return !display && [...output.matchAll(/\\f\[B\]([\s\S]*?)\\f\[R\]/g)].some(([, inner]) => unroff(inner) === tex);
 }
 
+/** reStructuredText: a math directive of the TeX, set in three spaces past it, its own block; inline, a :math: role too. */
+function rstHolds(output, { tex, display }) {
+  const lines = output.split('\n').map((l) => l.trimEnd());
+  const directive = lines.some((l, i) => {
+    const m = /^( *)\.\. math::$/.exec(l);
+    return Boolean(m) && lines[i + 1] === '' && tex.split('\n').every((x, j) => lines[i + 2 + j] === `${m[1]}   ${x}`.trimEnd());
+  });
+  return directive || (!display && output.includes(`:math:\`${tex}\``));
+}
+
 // The symbols as MathML's text reads them: a script as its letter, no spaces, no brackets or
 // marks plain text adds (x² is <msup>x 2</msup>, (a+b)/2 an <mfrac> of a+b and 2).
 const charMap = (from, to) => Object.fromEntries([...from].map((c, i) => [c, [...to][i]]));
@@ -140,6 +151,7 @@ const HOLDS = {
   latex: latexHolds,
   xml: xmlHolds,
   roff: roffHolds,
+  rst: rstHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -154,7 +166,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, rst: /\.\. math::|:math:`/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

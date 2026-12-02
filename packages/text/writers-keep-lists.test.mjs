@@ -227,7 +227,40 @@ function manRuns(shapes) {
   return out;
 }
 
-const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, latex: readLatex, roff: readMan };
+/**
+ * reStructuredText: `-` items (a task item's box after it), `#.` and `n.` items, a nested list set
+ * in to its item's text. A list ends at a line set in no further than its markers that is not one
+ * of its items: words, an empty comment (..) between two lists, or a marker of the other kind.
+ */
+function readRst(output) {
+  const top = [];
+  const open = []; // { indent, col, kind, list }
+  for (const line of output.split('\n')) {
+    if (line.trim() === '') continue;
+    const indent = line.length - line.trimStart().length;
+    const m = /^ *(?:(-)|(\d+|#)\.)(?: (.*))?$/.exec(line);
+    const kind = m ? (m[1] ?? 'n') : null;
+    while (open.length && (indent < open.at(-1).indent || (indent === open.at(-1).indent && kind !== open.at(-1).kind))) open.pop();
+    if (!m) continue;
+    const at = open.at(-1);
+    const number = m[2] === undefined || m[2] === '#' ? null : Number(m[2]);
+    const box = m[1] ? /^\[([ xX])\](?: |$)/.exec(m[3] ?? '') : null;
+    const item = readItem(number, box ? box[1] !== ' ' : null);
+    const col = indent + (m[1] ?? `${m[2]}.`).length + 1;
+    if (at && at.indent === indent) {
+      at.list.items.push(item);
+      at.col = col;
+    } else if (!at || indent >= at.col) {
+      const list = reading(kind === 'n' ? 1 : null);
+      list.items.push(item);
+      (at ? at.list.items.at(-1).lists : top).push(list);
+      open.push({ indent, col, kind, list });
+    }
+  }
+  return top.map(done);
+}
+
+const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, latex: readLatex, roff: readMan, rst: readRst };
 
 /** The shapes of the top-level lists a writer's output reads back as: from its read-back blocks, where it has them. */
 function writtenShapes(writer, blocks) {
@@ -320,7 +353,7 @@ test('an ordered list from 4 with a checklist of one checked and one open item r
   const want = [shapeOf(FROM_FOUR)];
   assert.deepEqual(want, [{ start: 4, checked: null, items: [[{ start: null, checked: [true, false], items: [[], []] }], []] }]);
   const by = (name) => writtenShapes(WRITERS.find((w) => w.name === name), [FROM_FOUR]);
-  for (const name of ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'round-trip Markdown']) assert.deepEqual(by(name), want, name);
+  for (const name of ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'reStructuredText', 'round-trip Markdown']) assert.deepEqual(by(name), want, name);
   // The HTML keeps the start and nesting; its missing box is the excused row above.
   for (const name of HTML) assert.deepEqual(by(name), [{ ...want[0], items: [[{ ...want[0].items[0][0], checked: null }], []] }], name);
 });

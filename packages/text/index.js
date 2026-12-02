@@ -241,6 +241,7 @@ export { toEmailHtml } from './email-html.js';
 export { toLatex } from './latex.js';
 export { toConfluence } from './confluence.js';
 export { toMan } from './man.js';
+export { toRst } from './rst.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';
 export { aliasTable } from './read-aliases.js';
 export { BLOCK_ID_USED, COMMENTS_DROPPED, FENCE_KEPT_AS_CODE, HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED, LIST_ITEM_SPLIT, MAX_LINE_NOTICES, NESTING_KEPT_AS_TEXT, OLD_NAME_DROPPED, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED } from './from-markdown.js';

@@ -304,6 +304,17 @@ escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
 lists, `.EX` code (code tabs and diffs too) and tbl tables, every line escaped so man shows it as
 written. `portable-doc render --format man` prints it.
 
+## reStructuredText
+
+`toRst(doc, { lost })` writes the doc as reStructuredText for Sphinx: the title
+over- and underlined, headings underlined `=` `-` `~` `^` `"` by level, each id a
+`.. _id:` label that a `#id` link reaches as `:ref:`; bold, italic, ``literal``
+and anonymous links; bullet and `#.` lists, `code-block`, `list-table`, `note`,
+`tip`, `warning`, `danger` and `important` for callouts, `image` and `figure`,
+`math`, `[#f1]_` footnotes and `----` transitions. Text rst reads as markup is
+escaped. A mark rst cannot nest (bold in a link) is written as its words and
+pushed to `lost`. `portable-doc render --format rst` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

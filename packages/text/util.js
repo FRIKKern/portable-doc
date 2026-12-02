@@ -205,7 +205,8 @@ const cells = (g) => {
   const cp = g.codePointAt(0);
   return WIDE.some(([lo, hi]) => cp >= lo && cp <= hi) || EMOJI.test(g) || g.includes('\ufe0f') ? 2 : 1;
 };
-const width = (s) => {
+/** A text's width in terminal cells: each user-perceived character one cell, or two when wide. */
+export const width = (s) => {
   let n = 0;
   for (const { segment } of graphemes.segment(s)) n += cells(segment);
   return n;
