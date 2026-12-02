@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -106,6 +107,14 @@ export function codesBody(markdown, codes, broken = []) {
     return `<section class="code" id="${anchor}"><h2><a href="#${anchor}"><code>${escapeHtml(code)}</code></a></h2><p>Refused when ${md.renderInline(refused)}.</p><p>From: ${md.renderInline(from)}.</p>${tryIt}${example}</section>`;
   }).join('');
   return `<h1>Reason codes</h1><p class="lede">Every error the check gives names one of these codes. Each has its own anchor, so a message can link straight to it: <code>codes.html#unknown_block_type</code>.</p>${codesFinder()}${sections}`;
+}
+
+// The MCP page's tool examples, one real call and reply per tool (scripts/lib/docs-mcp-examples.mjs).
+// Three tools answer with a promise and the build is synchronous, so the examples run in a child.
+function mcpExamples() {
+  const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'docs-mcp-examples.mjs')], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (run.status !== 0) throw new Error(`MCP examples: ${(run.stderr || run.error?.message || `exited ${run.status}`).trim().split('\n')[0]}`);
+  return run.stdout;
 }
 
 function brokenFixtures() {
@@ -466,7 +475,7 @@ export function generateDocsSite(output = defaultOutput) {
     const readmes = [['cli', 'Command line', 'packages/cli'], ['mcp', 'MCP server', 'packages/mcp']].map(([name, title, folder]) => {
       const file = `${folder}/README.md`;
       const html = renderSpec(fs.readFileSync(path.join(root, file), 'utf8'), folder);
-      fs.writeFileSync(path.join(staging, `${name}.html`), page(title, stamp, `<h1>${escapeHtml(title)}</h1><article class="spec">${html}</article>`));
+      fs.writeFileSync(path.join(staging, `${name}.html`), page(title, stamp, `<h1>${escapeHtml(title)}</h1><article class="spec">${html}</article>${name === 'mcp' ? mcpExamples() : ''}`));
       return { page: `${name}.html`, file, sha256: sha256(path.join(root, file)) };
     });
     const codesFile = path.join(root, 'packages', 'validate', 'CODES.md');
