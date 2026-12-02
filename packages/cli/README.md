@@ -434,6 +434,12 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   `--force` makes it anyway. It loads the built renderer, so run `npm run
   react:build` once first; without it the command exits 2 and says what to run.
+- `book --check book.epub` checks an EPUB's structure: the mimetype first,
+  stored and exact, every manifest file there, unique ids, the spine, one nav
+  whose links and fragments are found, the metadata, and each XHTML page as
+  XML. Each problem is named with its file inside the book and the exit is 1.
+  `--verify` runs the same check on the book just written. It is a structural
+  check, not epubcheck.
 
 ## Post
 
