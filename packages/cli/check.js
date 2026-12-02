@@ -9,6 +9,7 @@ import { UsageError, errorLine, jsonText, load, moreLine } from './shared.js';
 import { summary, summaryLines } from './check-summary.js';
 import { markdownReport } from './check-markdown.js';
 import { CONFIG_FILE, excluder, readConfig } from './config.js';
+import { explainAll } from './explain-text.js';
 import { explainError, refusedWhen, shown } from './words.js';
 
 export const isFolder = (file) => {
@@ -67,6 +68,16 @@ export function githubError(props, message, kind = 'error') {
   return `::${kind} ${set.map(([k, v]) => `${k}=${ghProp(v)}`).join(',')}::${ghData(message)}`;
 }
 
+// explain --json: each error with its explanation and rule, and the fields MCP explain gives:
+// where, under, guess, first and fix.
+function explainedJson(errors, doc) {
+  const told = explainAll(errors, doc);
+  return errors.map((e, i) => {
+    const { where, under, guess, first, fix } = told[i];
+    return { ...e, explanation: explainError(e, doc, String, told[i]).join(' '), refusedWhen: refusedWhen(e.code), where, under, guess, first, fix };
+  });
+}
+
 /**
  * Check each file (stdin when none) and print the results. `command` is 'validate' or 'explain'.
  * `loaded`, when given, is the inputs already loaded ({ name, doc } or { name, failure }), and `files` is not read.
@@ -100,7 +111,7 @@ export async function check(command, files, opts, io, loaded) {
   if (opts.json) {
     const files = shownResults.map(({ file, ok, failure, errors, more, doc }) => {
       if (failure) return { file, ok, error: failure };
-      const list = command === 'explain' ? errors.map((e) => ({ ...e, explanation: explainError(e, doc, String).join(' '), refusedWhen: refusedWhen(e.code) })) : errors;
+      const list = command === 'explain' ? explainedJson(errors, doc) : errors;
       return more ? { file, ok, errors: list, more } : { file, ok, errors: list };
     });
     io.stdout(jsonText(sum ? { ok: code === 0, files, summary: sum } : { ok: code === 0, files }));
@@ -115,7 +126,8 @@ export async function check(command, files, opts, io, loaded) {
       if (r.failure) io.stdout(`${githubError({ file: r.file, title: r.failure.kind, line: r.failure.line, col: r.failure.column }, r.failure.message)}\n`);
       else if (r.ok) io.stdout(`${r.file}: ok\n`);
       else {
-        const lines = r.errors.map((e) => githubError({ file: r.file, title: e.code }, command === 'explain' ? explainError(e, r.doc, String).join('\n') : `${e.path || '(root)'}: ${e.message}`));
+        const told = command === 'explain' ? explainAll(r.errors, r.doc) : [];
+        const lines = r.errors.map((e, i) => githubError({ file: r.file, title: e.code }, command === 'explain' ? explainError(e, r.doc, String, told[i]).join('\n') : `${e.path || '(root)'}: ${e.message}`));
         if (r.more) lines.push(githubError({ file: r.file }, `${r.more} more ${r.more === 1 ? 'error' : 'errors'}, not listed`));
         io.stdout(lines.map((l) => `${l}\n`).join(''));
       }
@@ -129,7 +141,8 @@ export async function check(command, files, opts, io, loaded) {
     else if (r.ok) io.stdout(`${r.file}: ok, nothing to explain\n`);
     else {
       const n = r.errors.length + r.more;
-      const body = r.errors.map((e, i) => explainError(e, r.doc).map((l, j) => `${j ? '   ' : `${i + 1}. `}${l}`).join('\n')).join('\n\n');
+      const told = explainAll(r.errors, r.doc);
+      const body = r.errors.map((e, i) => explainError(e, r.doc, shown, told[i]).map((l, j) => `${j ? '   ' : `${i + 1}. `}${l}`).join('\n')).join('\n\n');
       io.stdout(`${r.file}: ${n} ${n === 1 ? 'error' : 'errors'}\n\n${body}\n\n${moreLine(r.file, r.more)}`);
     }
   }
