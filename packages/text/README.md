@@ -350,6 +350,27 @@ array. Text rst would read as markup gets a backslash: `*`, `` ` ``, `_` and
 `..` comment or ending in `::`. Other blocks keep their words as plain text
 does. `portable-doc render --format rst` prints it.
 
+## Org
+
+`toOrg(doc)` writes the doc as an Emacs Org file, so it can go back to an Emacs
+user: `#+TITLE`, `#+LANGUAGE`, `#+AUTHOR` and `#+DATE` from the doc; `*` to
+`******` headings with a `:CUSTOM_ID:` property for an id; `*bold*`,
+`/italic/`, `_underline_`, `+strike+` and `~code~` (`=code=` when it holds a
+`~`); `[[url][words]]` links and `[[#id][words]]` anchors; `-` and `1.` lists,
+nested by indent, with `[ ]` and `[X]` boxes and a start as `[@n]`;
+`#+BEGIN_SRC lang` code (`#+BEGIN_EXAMPLE` with none) with a `,` before a line
+opening with `*` or `#+`; `| tables |` with a `|---+---|` rule under the head;
+`#+BEGIN_QUOTE`; callouts as `#+BEGIN_NOTE`, `TIP`, `WARNING`, `IMPORTANT` or
+`CAUTION` with a `#+CAPTION` title; `[[file:x.png]]` images with `#+CAPTION`
+and `#+ATTR_HTML: :alt … :width …`; a `[n]` footnote marker as `[fn:n]`, the
+notes defined at the end; `\[…\]` and `\(…\)` equations; `-----` dividers.
+Org has no escape character, so text it would read as markup (an emphasis
+marker that could open, `[[`, `]]`, `[fn:`, `{{{`, `<<`, `@@`, `\`, `$`, a
+line opening with `*`, `#`, `|`, `:`, `-`, `+`, `1.` or `-----`) gets a
+zero-width space that breaks it, never inside a word; `#+OPTIONS: ^:{}` keeps
+a `_` or `^` from reading as a sub- or superscript. `fromOrg` reads it back.
+`portable-doc render --format org` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

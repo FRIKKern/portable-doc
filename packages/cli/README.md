@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext or rst, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst or Org, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -386,6 +386,14 @@ $ cat notes.json | npx portable-doc render --format text
   admonitions for callouts, `.. image::` and `.. figure::`, auto-numbered
   footnotes at the end, `.. math::` and `:math:`, and `----`. Text rst would
   read as markup gets a backslash. `-o` and `--section` work as for html.
+- `--format org` prints the doc as an Emacs Org file: `#+TITLE`,
+  `#+LANGUAGE`, `#+AUTHOR` and `#+DATE`, `*` headings with a
+  `:CUSTOM_ID:` for an id, `[[url][words]]` links, `-` and `1.` lists with
+  `[ ]` and `[X]` boxes, `#+BEGIN_SRC` code with Org's comma escapes,
+  tables with a rule under the head, callouts as `#+BEGIN_NOTE`, `TIP` or
+  `WARNING`, `[[file:x.png]]` images with a caption, `[fn:n]` notes and
+  `\[…\]` equations. Text Org would read as markup gets a zero-width space.
+  `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
