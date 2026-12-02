@@ -1,11 +1,12 @@
 import { validate } from '@portable-doc/validate';
-import { toChatMessages, toConfluence, toEmailHtml, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
+import { toEmailHtml, toMarkdown, toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../cli/block-walk.js';
-import { toDocx } from '../cli/docx.js';
+import { OUTPUT_FORMATS, formatRow } from '../cli/formats.js';
 import { standalonePage, stylesheet } from '../cli/shared.js';
 import { pageLang } from '../cli/page-lang.js';
 
-export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email', 'latex', 'confluence', 'docx'];
+// The formats render takes: every row of the CLI's format table that may run here (formats.js).
+export const FORMATS = OUTPUT_FORMATS.filter((f) => f.mcp).map((f) => f.name);
 export const MODES = ['readable', 'round-trip'];
 // Plain text's wrap width, the range toPlainText accepts.
 export const MIN_WIDTH = 20;
@@ -86,19 +87,19 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
   }
   // options: render's links and headingOffset, already checked for this format (render-options.js).
   if (format === 'markdown') return { ok: true, value: { markdown: toMarkdown(doc, options) } };
-  if (format === 'slack' || format === 'discord') return { ok: true, value: { messages: toChatMessages(doc, { flavor: format }) } };
   // An email ready to send: the body styled inline for mail apps, the text part wrapped at 72 with its links as notes.
   if (format === 'email') return { ok: true, value: { html: toEmailHtml(doc), text: toPlainText(doc, { width: 72, links: 'notes' }), subject: subjectOf(doc) } };
-  // LaTeX and Confluence storage format, as portable-doc render --format latex and confluence print them; body: true gives the article's body alone.
-  if (format === 'latex') return { ok: true, value: { latex: toLatex(withoutTypes(doc, options.omitTypes), { body: options.body === true }) } };
-  if (format === 'confluence') return { ok: true, value: { confluence: toConfluence(withoutTypes(doc, options.omitTypes)) } };
-  // The Word file portable-doc render --format docx writes, as base64; no file is read and nothing is fetched,
-  // so a local image is its alt text, named in notices, and a web image its alt text linked to its address.
-  if (format === 'docx') {
-    const { data, notes } = toDocx(withoutTypes(doc, options.omitTypes), { files: false });
-    return { ok: true, value: { docx: data.toString('base64'), bytes: data.length, ...(notes.length ? { notices: notes } : {}) } };
-  }
   if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? options : { ...options, width }) } };
+  // Every other format but html is its row's writer in the CLI's format table, as portable-doc render --format runs it:
+  // body: true gives LaTeX's body alone; no file is read and nothing is fetched, so a docx's local image is its alt text,
+  // named in notices, and a web image its alt text linked to its address. Bytes come as base64, with their size.
+  const row = formatRow(format);
+  if (row?.write) {
+    const notices = [];
+    const out = row.write(withoutTypes(doc, options.omitTypes), { ...options, files: false, notice: (note) => notices.push(note) });
+    const value = row.binary ? { [row.key]: out.toString('base64'), bytes: out.length } : { [row.key]: out };
+    return { ok: true, value: { ...value, ...(notices.length ? { notices } : {}) } };
+  }
   let renderer;
   try {
     renderer = await loadReact();
