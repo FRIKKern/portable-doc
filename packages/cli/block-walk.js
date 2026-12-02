@@ -82,3 +82,16 @@ export function markHref(n) {
   const href = isMap(m) ? ((isMap(m.attrs) ? m.attrs.href : undefined) ?? m.href) : '';
   return typeof href === 'string' ? href : '';
 }
+
+// Each block type's own fields, and the fields every type has (id, role…), which say nothing about which it is.
+const TYPE_FIELDS = blockSchema.properties.type.enum.filter((name) => blockSchema.definitions.blocks[name]).map((name) => [name, new Set(Object.keys(blockSchema.definitions.blocks[name].properties ?? {}))]);
+const SHARED = [...TYPE_FIELDS[0][1]].filter((key) => TYPE_FIELDS.every(([, fields]) => fields.has(key)));
+
+/** The one block type whose fields hold every key of `block` with the fewest extra fields; undefined on none or a tie. */
+export function guessType(block) {
+  if (!isMap(block)) return undefined;
+  const keys = Object.keys(block).filter((key) => key !== 'type' && !SHARED.includes(key));
+  if (!keys.length) return undefined;
+  const fits = TYPE_FIELDS.filter(([, fields]) => keys.every((key) => fields.has(key))).sort((a, b) => a[1].size - b[1].size);
+  return fits.length === 1 || (fits.length > 1 && fits[0][1].size < fits[1][1].size) ? fits[0][0] : undefined;
+}
