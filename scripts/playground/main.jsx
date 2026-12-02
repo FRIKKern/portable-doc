@@ -1,7 +1,7 @@
 // The docs-site playground: a JSON editor, a live render with @portable-doc/react
 // beside its HTML, Markdown and text, live checks with @portable-doc/validate,
 // and Markdown pasted in as a new doc or edited in place (markdown-mode.js). Bundled into one file by build.mjs.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { validate } from '@portable-doc/validate';
 import { renderPortableDocument } from '../../packages/react/src/index.ts';
@@ -26,6 +26,9 @@ import { ACCEPT, OPEN_LABEL } from './file-types.js';
 import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
+import { budgetOf, lintOptionsOf, readSettings, readStoredSettings, saveSettings, settingsIn, withSettings } from './settings.js';
+import { BudgetRows, SettingsPane } from './settings-pane.jsx';
+import { pageStorage } from './draft.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
@@ -182,9 +185,16 @@ function Links({ links, onJump }) {
   );
 }
 
-function App({ examples, initial }) {
+function App({ examples, initial, linkedSettings }) {
   const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial);
   const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [], links: { list: [], more: 0 } }));
+  // The Settings: a portable-doc.json from the link, else the one kept from last time; '' is the defaults.
+  const [settings, setSettings] = useState(() => linkedSettings ?? readStoredSettings(pageStorage()));
+  const settingsRead = useMemo(() => readSettings(settings), [settings]);
+  const lintOptions = useMemo(() => lintOptionsOf(settingsRead.config), [settingsRead]);
+  const budgetRows = useMemo(() => budgetOf(view.doc, settingsRead.config), [view.doc, settingsRead]);
+  useEffect(() => saveSettings(pageStorage(), settings), [settings]);
+  const changeSettings = (next, refused) => (refused ? setStatus(`${refused}.`) : setSettings(next));
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
@@ -221,12 +231,15 @@ function App({ examples, initial }) {
 
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
-    const onHash = () =>
-      take('link', location.hash).then((entered) => {
+    const onHash = () => {
+      const linked = settingsIn(location.hash).settings;
+      if (linked !== null) setSettings(linked);
+      return take('link', location.hash).then((entered) => {
         if (!entered) return;
         setExampleId('');
         setLink((shown) => (shown === location.href ? shown : ''));
       });
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -293,7 +306,7 @@ function App({ examples, initial }) {
     const parsed = parseJson(text);
     let hash;
     try {
-      hash = await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId));
+      hash = withSettings(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), settings);
     } catch (error) {
       return setStatus(`${error.message}.`);
     }
@@ -424,7 +437,7 @@ function App({ examples, initial }) {
     if (!area) return null;
     const parsed = parseJson(area.value);
     if (!parsed.ok) return { text: area.value, error: 'the JSON in the editor does not parse' };
-    const fixed = lintFixOf(parsed.value);
+    const fixed = lintFixOf(parsed.value, lintOptions);
     if (fixed.error || !fixed.fixes.length) return { text: area.value, error: fixed.error ?? 'lint --fix finds nothing to repair in it' };
     const next = pretty(fixed.doc);
     replaceRange(area, 0, area.value.length, next);
@@ -581,7 +594,12 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
             <Checks view={view} onJump={jump} onJumpTo={jumpTo} />
+            <BudgetRows rows={budgetRows} onJump={jump} />
             <Size view={view} />
+          </section>
+          <section className="pg-pane pg-settings-pane" aria-labelledby="pg-settings">
+            <h2 id="pg-settings">Settings</h2>
+            <SettingsPane text={settings} read={settingsRead} onChange={changeSettings} />
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
@@ -600,7 +618,7 @@ function App({ examples, initial }) {
             <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} onChange={changeBlock} onJump={jump} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} headingPrefix={ID_PREFIX} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} lintOptions={lintOptions} downloadRef={download} headingPrefix={ID_PREFIX} />
       </div>
     </>
   );
@@ -618,9 +636,10 @@ function followTheme() {
 async function start() {
   followTheme();
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
+  const { settings } = settingsIn(location.hash);
   const initial = await opening(examples, location.hash);
   if (initial.broken) dropHash(); // a reload then opens the page, not the same broken link
-  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} />);
+  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} linkedSettings={settings} />);
 }
 
 start();

@@ -9,6 +9,7 @@ import { docFromMarkdown } from './outputs.js';
 import { fileTypeOf, useCli } from './file-types.js';
 import { docFromHtml } from './paste-html.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
+import { settingsIn } from './settings.js';
 import { draftAge, pageStorage, readDraft, readDraftAt, replaced, saveDraft, saveReplaced } from './draft.js';
 
 const MB = MAX_DOC_BYTES / 1_000_000;
@@ -75,7 +76,7 @@ export const WAYS_IN = Object.freeze({
   link: async (hash) => {
     let shared;
     try {
-      shared = await decodeShare(hash);
+      shared = await decodeShare(settingsIn(hash).hash);
     } catch (error) {
       return { error: error.message };
     }
@@ -167,7 +168,8 @@ const EXAMPLE = '#example=';
  * else the first example; an unknown id opens the closest example instead (near.js), saying so.
  * { text, exampleId, status, broken, draft }: `broken` when the link could not be opened as it is, `draft` when the text is the saved draft (its status says when it last changed, from `now`).
  */
-export async function opening(examples, hash, storage = pageStorage(), now = Date.now()) {
+export async function opening(examples, linkHash, storage = pageStorage(), now = Date.now()) {
+  const { hash } = settingsIn(linkHash); // the settings field is the App's
   const first = examples[0];
   const start = enter('example', first, '');
   if (hash.startsWith(EXAMPLE)) {

@@ -12,10 +12,11 @@ export const MAX_PROBLEMS = 1000;
 /**
  * The problems in `doc` (a blocks array or { blocks }): { list: [{ rule, path, message }], more },
  * list capped at `cap`, more the count past it. Paths point into the doc as written: /blocks/0,
- * or /0 for a bare array. `options` are lint's: { terms, headingCase } as portable-doc.json sets them.
+ * or /0 for a bare array. `options` are lint's: { maxWords, maxSentenceWords, terms, headingCase } as
+ * portable-doc.json sets them, and `skip`, the rules its ignore or only leave out.
  */
-export function lintOf(doc, cap = MAX_PROBLEMS, options = {}) {
-  const all = lint(blocksOf(doc), String, options);
+export function lintOf(doc, cap = MAX_PROBLEMS, { skip, ...options } = {}) {
+  const all = lint(blocksOf(doc), String, options).filter((p) => !skip?.has(p.rule));
   const root = Array.isArray(doc) ? '' : '/blocks';
   const list = all.slice(0, cap).map((p) => ({ ...p, path: root + p.path.slice('/blocks'.length) }));
   return { list, more: all.length - list.length };

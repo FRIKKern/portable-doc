@@ -51,6 +51,7 @@ export const style = `<style>
   .pg-bar button:disabled { opacity: .5; cursor: default; }
   .pg-render { border: 1px solid var(--pg-line); border-radius: 12px; overflow: auto; max-height: 82vh; }
   .pg-render > .bp-paper-surface { padding: 20px 24px; min-height: 200px; }
+  .pg-settings { display: block; width: 100%; box-sizing: border-box; resize: vertical; padding: 8px 10px; border: 1px solid var(--pg-line); border-radius: 8px; background: var(--pg-field); color: var(--pg-ink); font: .8rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
   @media (max-width: 880px) { .pg-editor { height: 46vh; } .pg-render { max-height: none; } .pg-render > .bp-paper-surface { padding: 16px; } }${PRINT_CSS}</style>`;
 
 const json = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
