@@ -6,7 +6,7 @@
 
 import { MAX_DEPTH, MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/validate';
 import { everyBlockAllowed } from './fence-blocks.js';
-import { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, normalize, planText } from './import-work.js';
+import { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, isWorkMeter, normalize, planText, workMeter } from './import-work.js';
 import { attr, flattenText, inline, langOf, merge, parser, text, tree, visibleText, WORDS_ONLY } from './from-markdown-inline.js';
 import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
@@ -704,22 +704,43 @@ export function readMarkdown(markdown, given) {
   if (!front.lines) return readBody(text, given);
   if (!front.keys) return { ...readBody(text, given), front: { lines: front.lines, keys: null } };
   // Front matter of plain keys is the doc's title and meta, not blocks; notices keep the text's own lines.
+  // A meter handed on stops at a line of the text: of the body, that is front.lines fewer.
+  if (isWorkMeter(given) && given.stop !== Infinity) given.stop = Math.max(0, given.stop - front.lines);
   const read = readBody(front.body, given);
   return { ...read, notices: read.notices.map((n) => ({ ...n, line: n.line + front.lines })), front: { lines: front.lines, keys: front.keys } };
 }
 
+// The import's one meter (import-work.js), from the caller's limits or the meter handed on, or
+// null when reading the limits throws: then the read below throws inside its catch, and falls back.
+function meterOf(given) {
+  try {
+    return workMeter(given);
+  } catch {
+    return null;
+  }
+}
+
 // Liquid tags and kramdown callout attributes first (liquid-import.js): its notices, then the
-// import's, each line a line of `md`. One that falls back reads `md` as it is.
+// import's, each line a line of `md`. One that falls back reads `md` as it is, its spend undone.
 function readBody(md, given) {
+  const meter = meterOf(given);
+  if (!meter) return readPlain(md, given);
+  const mark = meter.mark();
   let pass = null;
   try {
-    pass = liquidToMarkdown(md);
+    pass = liquidToMarkdown(md, meter);
   } catch {
     // read `md` as it is
   }
-  if (!pass) return readText(md, given);
-  const read = readText(pass.markdown, given);
-  if (read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return readText(md, given);
+  if (!pass) {
+    meter.undo(mark);
+    return readText(md, meter);
+  }
+  const read = readText(pass.markdown, meter);
+  if (read.notices.some((n) => n.code === IMPORT_FELL_BACK)) {
+    meter.undo(mark);
+    return readText(md, meter);
+  }
   const { from } = pass;
   const back = (n) => {
     if (typeof n.line !== 'number' || !from[n.line - 1]) return n;
@@ -731,36 +752,35 @@ function readBody(md, given) {
 }
 
 // Pandoc's extras first (pandoc-import.js): its notices, then the import's, its lines the same.
-// One that falls back reads `md` as it is.
-function readText(md, given) {
+// One that falls back reads `md` as it is, its spend undone.
+function readText(md, meter) {
+  const mark = meter.mark();
   let pass = null;
   try {
-    pass = pandocToMarkdown(md);
+    pass = pandocToMarkdown(md, meter);
   } catch {
     // read `md` as it is
   }
   if (pass) {
-    const read = readPlain(pass.markdown, given, pass.aligned);
+    const read = readPlain(pass.markdown, meter, pass.aligned);
     if (!read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return { ...read, notices: [...pass.notices, ...read.notices] };
   }
-  return readPlain(md, given);
+  meter.undo(mark);
+  return readPlain(md, meter);
 }
 
+// The parse, its budget what the passes before it left on the meter, cut where a pass stopped.
 function readPlain(md, given, aligned = undefined) {
   let plan = { work: 0, parts: [], notices: [] };
   try {
-    // What the caller leaves out comes from IMPORT_WORK: a missing budget would never cut, and a missing notice code would name nothing.
-    // A limit given as undefined counts as left out, so an options object built from an unset variable keeps the default.
-    // So does a budget that is not a number or is NaN (Number() of an unset variable): 'work > NaN' is never true, so it would never cut.
     // Filled in here, inside the try: reading a given limit may throw, and the import never does.
-    const limits = { ...IMPORT_WORK };
-    for (const [key, value] of Object.entries(given ?? {})) {
-      if (value === undefined || (key === 'budget' && (typeof value !== 'number' || Number.isNaN(value)))) continue;
-      limits[key] = value;
-    }
-    plan = planText(md, limits);
+    const meter = workMeter(given);
+    const before = meter.spent;
+    const limits = { ...meter.limits, budget: meter.limits.budget - before };
+    plan = planText(md, limits, meter.stop);
+    meter.spend(plan.work);
     const read = readPlan(plan, limits, aligned);
-    if (read) return { blocks: read.blocks, notices: read.notices, work: plan.work };
+    if (read) return { blocks: read.blocks, notices: read.notices, work: before + plan.work };
   } catch {
     // fall through: the text as one code block
   }
