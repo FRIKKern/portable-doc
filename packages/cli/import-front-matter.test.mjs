@@ -12,12 +12,12 @@ async function call(args, input) {
 // Lines 1-4 are front matter; the split item `c` is line 4 of the rest, so line 8 of the note.
 const note = '---\ntitle: My note\ntags: draft, ideas\n---\n- a\n  - b\n\n  c\n';
 
-test('a note\'s front matter title becomes the doc\'s title, other keys go under meta, and no divider is left for it', async () => {
+test('a note\'s front matter title becomes the doc\'s title, other keys go under meta (tags as a list), and no divider is left for it', async () => {
   const r = await call(['import'], note);
   assert.equal(r.status, 0, r.stderr);
   const doc = JSON.parse(r.stdout);
   assert.equal(doc.title, 'My note');
-  assert.deepEqual(doc.meta, { tags: 'draft, ideas' });
+  assert.deepEqual(doc.meta, { tags: ['draft', 'ideas'] });
   assert.deepEqual(doc.blocks.map((b) => b.type), ['list']);
   assert.equal(JSON.stringify(doc).includes('divider'), false);
   assert.equal((await call(['validate'], r.stdout)).status, 0);

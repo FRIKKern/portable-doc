@@ -954,6 +954,27 @@ is an image, and with `ri:attachment` one at `./<file>`, with a notice to copy i
 doc. Any other macro keeps its body's words, one notice per macro name. What `toConfluence`
 writes reads back to the same block types.
 
+## Import meta
+
+Every importer gives a source's title and metadata the same doc fields, whatever the
+format calls them. `importMeta(doc)` (`import-meta.js`) is that mapping, and each importer
+ends with it:
+
+| Field | What it holds | From |
+|---|---|---|
+| `title` | the title, trimmed | front matter `title:`, `<title>`, `#+TITLE`, `\title`, `= Title`, a lone first rST title, a notebook's metadata title, `dc:title` |
+| `meta.lang` | a BCP 47 tag: `Norwegian`, `norsk` and `NB` as `nb`, `en_us` as `en-US`; a name it does not know as written | `lang:` or `language:`, `<html lang>`, `#+LANGUAGE`, babel's main option, `:lang:`, `dc:language` |
+| `meta.author` | a string, or a list when the source names more than one | `author:` or `authors:`, `<meta name="author">`, `#+AUTHOR`, `\author`, the AsciiDoc author line, `dc:creator`, a notebook's `authors` |
+| `meta.date` | ISO 8601 when it reads as a date (`2 December 2026`, `December 2, 2026`, `02.12.2026`, `<2026-12-02 Wed>`), else as written | `date:`, a date meta tag, `#+DATE`, `\date`, `:revdate:`, `dc:date`, Word's created date |
+| `meta.tags` | a list; `docs, guide` as `[docs, guide]` | `tags:` or `keywords:`, a keywords meta tag, `#+FILETAGS`, Evernote tags |
+| `meta.source` | where it came from | a web address `import` fetched, Evernote's source URL |
+
+`language`, `locale` and `dc:language` are read as `lang`; `authors` and `creator` as
+`author`; `keywords` and `tag` as `tags`; `revdate` as `date`, unless the source has that
+key too. Any other key stays under `meta` as the source wrote it. `htmlMeta(html)` reads an
+HTML page's head (`<html lang>`, and `author`, `date` and `keywords` meta tags) for it.
+Confluence storage format and CSV hold no title or metadata of their own.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { readHtml } from '@portable-doc/text';
+import { importMeta, readHtml } from '@portable-doc/text';
 import { slug } from './anchors.js';
 import { isFolder } from './check.js';
 import { writeDataImages } from './data-images.js';
@@ -157,12 +157,13 @@ function readNote(note, taken, maxResource) {
   const attributes = child(note, 'note-attributes');
   const tags = note.children.filter((c) => c.name === 'tag').map(said).filter(Boolean);
   const meta = Object.fromEntries([
+    ['author', said(child(attributes, 'author')) || undefined],
     ['tags', tags.length ? tags : undefined],
     ['date', iso(said(child(note, 'created'))) || undefined],
     ['updated', iso(said(child(note, 'updated'))) || undefined],
     ['source', said(child(attributes, 'source-url')) || undefined],
   ].filter(([, v]) => v !== undefined));
-  const doc = { ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: read.blocks };
+  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: read.blocks });
   return { name, title, doc, notices, links, files };
 }
 

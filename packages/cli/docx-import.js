@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { importMeta } from '@portable-doc/text';
 import { writeDataImages } from './data-images.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
@@ -28,6 +29,18 @@ const attr = (node, name) => (node ? Object.entries(node.attrs).find(([k]) => lo
 const on = (node) => !!node && !/^(?:0|false|off|none)$/i.test(attr(node, 'val') ?? '');
 const safeHref = (href) => (/^(?:https?:|mailto:)/i.test(href ?? '') ? href.trim() : null);
 const find = (node, name) => [...elements(node)].filter((e) => localName(e.name) === name);
+
+// The file's own properties (docProps/core.xml): title, creator, language, created and keywords; none when it has none or cannot be read.
+function readCore(xml) {
+  let root;
+  try {
+    root = parseXml(xml ?? '');
+  } catch {
+    return {};
+  }
+  const said = (name) => decode(find(root, name)[0]?.text ?? '').trim() || undefined;
+  return Object.fromEntries(Object.entries({ title: said('title'), lang: said('language'), author: said('creator'), date: said('created'), tags: said('keywords') }).filter(([, v]) => v));
+}
 
 function readStyles(xml) {
   const styles = new Map();
@@ -267,7 +280,9 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     return { error: `${part}: ${error.message}` };
   }
   const notices = [...dropped].map(([what, count]) => ({ code: 'docx_left_out', path: '/blocks', count, fix: `${count} × ${what} left out` }));
-  const doc = { ...(ctx.title ? { title: ctx.title } : {}), blocks: ctx.blocks };
+  const { title, ...meta } = readCore(text('docProps/core.xml'));
+  const named = ctx.title ?? title;
+  const doc = importMeta({ ...(named ? { title: named } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: ctx.blocks });
   return { doc, notices, pictures: [...ctx.images.values()] };
 }
 
