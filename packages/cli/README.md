@@ -805,6 +805,19 @@ CI can keep Markdown notes the source of the docs beside them. `--json` prints
 `{ ok, files: [{ file, output, state }] }`, `state` `"same"`, `"missing"` or
 `"differs"`; with `--ids` (or `--keep-links`) it compares the docs that import would write.
 
+`import notes.md --report` says what a note would not survive: it imports as
+usual, writes the doc back as readable Markdown (front matter kept) and compares
+the two by lines, counting Markdown spellings of the same thing as the same:
+`*`, `+` or `-` bullets, list numbers, setext or `#` headings, `_` or `*`
+emphasis, escapes, line wraps inside a paragraph, indents and trailing spaces.
+Each change left is printed by its source line, `-` as written and `+` as
+written back, under the notice that explains it (`html_table_kept_as_text`)
+or under `other`. A folder (`import notes/ -o docs/ --report`) prints one
+row per Markdown note, `notes/a.md: same` or `notes/b.md: 3 changes`, and
+the changes too with `--verbose`. `--json` prints `{ file, same, hunks:
+[{ line, before, after, notice }] }` (`notice` null for other), a folder's as
+`{ ok, files: [...] }`. The exit is 0, or 1 with `--strict` when a note is not the same.
+
 ## Outline
 
 ```console

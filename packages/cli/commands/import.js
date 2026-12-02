@@ -7,6 +7,7 @@ import { readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
+import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { relinkDoc } from '../import-links.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
@@ -15,8 +16,8 @@ import { shown } from '../words.js';
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids]
-       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--report [--strict]]
+       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
@@ -35,6 +36,14 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --check               with a folder: write nothing; name each note whose doc is missing or differs from what
                         import would write, with the first differing line (--json: each file's state)
   --keep-links          with a folder: leave links to other notes as written, not renamed to their .json docs
+  --report              after importing, write each Markdown note's doc back as readable Markdown (front matter kept)
+                        and print, by source line, each part it changes or drops, under the notice that explains
+                        it, else other; Markdown spellings of the same thing (* or - bullets, setext or # headings,
+                        _ or * emphasis, wraps, list numbers, trailing spaces) count as the same. Prints no doc.
+                        A folder: one row per note, file: same or file: n changes. --json: { file, same, hunks:
+                        [{ line, before, after, notice }] } (a folder's as { ok, files: [...] })
+  --strict              with --report: exit 1 when any note is not the same
+  --verbose             with --report and a folder: each note's changes under its row
 Each notice (text cut by the work budget or a line limit, the cut runs past the cap counted as one,
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
@@ -44,10 +53,11 @@ to a .json doc at the same relative path under the -o folder, which is created i
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
 link_to_doc notice each; URLs and links to other files stay as written.
-Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs,
-2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
+Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
+(with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose' };
+const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
 
 /** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
 export function convert(text, ids = false) {
@@ -99,6 +109,7 @@ async function runFolder(folder, outFolder, opts, io) {
   };
   if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
   const files = [];
+  const reports = [];
   for (const note of notes) {
     const input = await read(note, io);
     const output = shown(target(note));
@@ -108,15 +119,18 @@ async function runFolder(folder, outFolder, opts, io) {
       const { doc, notices, images, failure } = relinked(input.text, opts.ids, note);
       const error = failure ?? write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note)));
       entry = error ? { ok: false, file: input.name, ...(failure ? {} : { output }), error } : { ok: true, file: input.name, output, notices };
+      if (!error && opts.report && isMarkdown(note)) reports.push({ file: input.name, ...noteReport(input.text, doc, notices) });
     }
     files.push(entry);
-    if (opts.json) continue;
+    if (opts.report && !entry.ok) reports.push(entry);
+    if (opts.json || (opts.report && entry.ok)) continue;
     if (!entry.ok) io.stderr(`${entry.output ?? entry.file}: ${entry.error.message}\n`);
     else {
       io.stdout(`${entry.file} -> ${output}\n`);
       if (entry.notices.length) io.stderr(entry.notices.map((n) => noticeLine(entry.file, n)).join(''));
     }
   }
+  if (opts.report) return printReport(reports, opts, io);
   const ok = files.every((f) => f.ok);
   if (opts.json) io.stdout(jsonText({ ok, files }));
   return ok ? 0 : 2;
@@ -127,8 +141,11 @@ export async function run(args, io) {
   if (files.length > 1) throw new UsageError('import takes one file or folder');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe Markdown to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
+  if (!opts.report && (opts.strict || opts.verbose)) throw new UsageError(`${opts.strict ? '--strict' : '--verbose'} goes with --report`);
+  if (opts.report && opts.check) throw new UsageError('--report and --check do not go together');
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
+  if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
   const input = await read(files[0] ?? '-', io);
   const fail = (said, error, extra = {}) => {
@@ -144,6 +161,7 @@ export async function run(args, io) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output));
     if (error) return fail(shown(output), error, { output: shown(output) });
   }
+  if (opts.report) return printReport([{ file: input.name, ...noteReport(input.text, doc, notices) }], { ...opts, verbose: true }, io, true);
   if (opts.json) io.stdout(jsonText({ ok: true, file: input.name, ...(output === undefined ? { doc } : { output: shown(output) }), notices }));
   else {
     if (notices.length) io.stderr(notices.map((n) => noticeLine(input.name, n)).join(''));
@@ -214,4 +232,17 @@ missing or is not what import would write now, \`notes/a.md: docs/a.json differs
 and the first differing line, and exits 1 when any does, 0 when all match, so
 CI can keep Markdown notes the source of the docs beside them. \`--json\` prints
 \`{ ok, files: [{ file, output, state }] }\`, \`state\` \`"same"\`, \`"missing"\` or
-\`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.`;
+\`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.
+
+\`import notes.md --report\` says what a note would not survive: it imports as
+usual, writes the doc back as readable Markdown (front matter kept) and compares
+the two by lines, counting Markdown spellings of the same thing as the same:
+\`*\`, \`+\` or \`-\` bullets, list numbers, setext or \`#\` headings, \`_\` or \`*\`
+emphasis, escapes, line wraps inside a paragraph, indents and trailing spaces.
+Each change left is printed by its source line, \`-\` as written and \`+\` as
+written back, under the notice that explains it (\`html_table_kept_as_text\`)
+or under \`other\`. A folder (\`import notes/ -o docs/ --report\`) prints one
+row per Markdown note, \`notes/a.md: same\` or \`notes/b.md: 3 changes\`, and
+the changes too with \`--verbose\`. \`--json\` prints \`{ file, same, hunks:
+[{ line, before, after, notice }] }\` (\`notice\` null for other), a folder's as
+\`{ ok, files: [...] }\`. The exit is 0, or 1 with \`--strict\` when a note is not the same.`;
