@@ -698,6 +698,30 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+## From wikitext
+
+```js
+import { fromWikitext } from '@portable-doc/text';
+
+fromWikitext("== Setup ==\nSee '''[[Install|the install page]]'''.\n[[Category:Docs]]");
+// { doc: { meta: { tags: ['Docs'] }, blocks: [heading, paragraph] }, notices: [] }
+```
+
+A page exported from MediaWiki, Fandom or a company wiki reads as a doc
+(`portable-doc import page.wiki`). `=` to `======` headings take their level
+from the `=` count, and a page's one level-1 heading is its title too;
+`''italic''`, `'''bold'''` and `'''''both'''''`; `[[Page]]` and
+`[[Page|words]]` are wikilinks, so `links --check` and `graph` read an imported
+wiki; `[[File:x.png|thumb|caption]]` on its own line is a figure (an image when
+not framed); `[https://x words]` and bare addresses are links. `*`, `#`, `*#`
+and `;` `:` lines are lists, nested by their markers, a definition its term in
+bold then its text; `{| … |}` tables, `!` cells a head row; `<ref>` notes are
+`[n]` markers and one footnote block at `<references/>` (else at the end);
+`<syntaxhighlight lang>`, `<source lang>`, `<pre>` and leading-space lines are
+code; `<nowiki>` is kept as typed; `----` is a divider and `__TOC__` a toc
+block. A template `{{…}}` keeps its name and plain arguments as text, with one
+`template_kept_as_text` notice per name; `[[Category:…]]` names are `meta.tags`.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

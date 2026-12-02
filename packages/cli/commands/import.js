@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml, readMarkdown } from '@portable-doc/text';
+import { fromWikitext, readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -39,6 +39,9 @@ An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, c
 figures, tables, <details> as expandables and alert boxes as callouts, with their marks and links, as fromHtml
 reads them; its <title> is the doc's title. Only the page's article is read: navigation, header, footer,
 sidebars, cookie banners, share buttons and hidden parts are left out, counted in one page_parts_left_out notice.
+A MediaWiki page (.wiki or .mediawiki) imports too, as fromWikitext reads it: headings, marks, [[wikilinks]], File:
+images, tables, lists, <ref> footnotes and code as their blocks, categories as meta.tags, and each template kept
+as its name and arguments in text with one template_kept_as_text notice per name.
 An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.com blob page through its raw
 form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
 and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
@@ -89,7 +92,7 @@ Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is 
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--split': 'split' };
-const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file);
+const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isWiki(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
@@ -104,6 +107,13 @@ export function convert(text, ids = false) {
 }
 
 export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(file);
+const isWiki = (file) => typeof file === 'string' && /\.(?:wiki|mediawiki)$/i.test(file);
+
+/** A MediaWiki page's wikitext as { doc, notices }: fromWikitext; with `ids`, withIds. */
+function convertWiki(text, ids = false) {
+  const { doc, notices } = fromWikitext(text);
+  return ids ? withIds(doc, notices) : { doc, notices };
+}
 
 /** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title; with `ids`, withIds; with `wholePage`, all of the page. */
 export function convertHtml(text, ids = false, wholePage = false) {
@@ -217,7 +227,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)), allCells: opts.allCells }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isWiki(files[0]) ? convertWiki(input.text, opts.ids) : convert(input.text, opts.ids));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));

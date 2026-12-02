@@ -277,6 +277,29 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
   title?: string;
 };
 
+/** A template kept as its name and plain arguments in text; `path` is the block that first holds it. */
+export interface TemplateKeptAsTextNotice {
+  code: 'template_kept_as_text';
+  path: string;
+  name: string;
+  fix: string;
+}
+
+export const TEMPLATE_KEPT_AS_TEXT: 'template_kept_as_text';
+
+/**
+ * MediaWiki wikitext as a doc: = headings =, '' and ''' marks, [[Page|words]] wikilinks,
+ * [[File:…]] images and figures, [url words] and bare links, * # ; : lists, {| tables |},
+ * <ref> footnotes in one footnote block at <references/> (else at the end), <syntaxhighlight lang>,
+ * <source>, <pre> and leading-space lines as code, <nowiki> as typed, ---- dividers and __TOC__.
+ * The title is the one level-1 heading, when there is just one; [[Category:…]] names are meta.tags.
+ * A template keeps its name and plain arguments as text, noticed once per name. Never throws.
+ */
+export function fromWikitext(wikitext: string): {
+  doc: { title?: string; meta?: { tags: string[] }; blocks: Block[] };
+  notices: TemplateKeptAsTextNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
