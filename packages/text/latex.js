@@ -241,14 +241,15 @@ const HELD = /\uE010(\d+)\uE011/g;
 function hold(x, math, depth = 0) {
   if (depth >= MAX_VALUE_DEPTH || !x || typeof x !== 'object') return x;
   if (Array.isArray(x)) return x.map((y) => hold(y, math, depth + 1));
-  if (x.type === 'equation' && str(x.tex).trim() !== '') return { type: 'paragraph', text: `\uE010${math.push(x) - 1}\uE011` };
+  if (math && x.type === 'equation' && str(x.tex).trim() !== '') return { type: 'paragraph', text: `\uE010${math.push(x) - 1}\uE011` };
   return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, hold(v, math, depth + 1)]));
 }
 function fallback(b, c) {
-  const math = [];
-  const text = toPlainText([hold(b, math)]);
+  // An omitted equation stays an equation, so toPlainText's omitTypes leaves it out.
+  const math = c.omit?.has('equation') ? null : [];
+  const text = toPlainText([hold(b, math)], c.omit ? { omitTypes: [...c.omit] } : undefined);
   const tex = (m) => str(m.tex).trim();
-  return lines(words(text, c)).replace(HELD, (held, i) => (!math[i] ? held : math[i].display === true ? `\\[${tex(math[i])}\\]` : `$${tex(math[i])}$`));
+  return lines(words(text, c)).replace(HELD, (held, i) => (!math?.[i] ? held : math[i].display === true ? `\\[${tex(math[i])}\\]` : `$${tex(math[i])}$`));
 }
 
 const HANDLERS = {
@@ -275,7 +276,7 @@ const HANDLERS = {
 };
 
 function block(b, c) {
-  if (!isMap(b)) return '';
+  if (!isMap(b) || c.omit?.has(b.type)) return '';
   if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
   const type = str(b.type);
   try {
@@ -306,17 +307,21 @@ const PREAMBLE = [
 
 /**
  * The document as a LaTeX article: a preamble, the doc's title (when it has one) and its blocks.
- * With `{ body: true }`, the blocks alone, to place in a document of your own. Throws a TypeError
- * when `body` is not true or false.
+ * With `{ body: true }`, the blocks alone, to place in a document of your own. With
+ * `{ omitTypes: ['code'] }`, blocks of those types are left out at any depth, as toPlainText does.
+ * Throws a TypeError when `body` is not true or false, or `omitTypes` not an array of strings.
  */
 export function toLatex(doc, options) {
   const bodyOnly = isMap(options) ? options.body : undefined;
   if (bodyOnly !== undefined && typeof bodyOnly !== 'boolean') throw new TypeError('toLatex: body must be true or false');
+  const types = isMap(options) ? options.omitTypes : undefined;
+  if (types !== undefined && (!Array.isArray(types) || !types.every((t) => typeof t === 'string'))) throw new TypeError('toLatex: omitTypes must be an array of strings');
+  const omit = types?.length ? new Set(types) : null;
   const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
-  // The first footnote block at the top: each [n] in the text is its nth note.
-  const noteBlock = all.find((b) => isMap(b) && b.type === 'footnote') ?? null;
+  // The first footnote block at the top: each [n] in the text is its nth note. An omitted one leaves [n] as text.
+  const noteBlock = omit?.has('footnote') ? null : all.find((b) => isMap(b) && b.type === 'footnote') ?? null;
   const notes = noteBlock ? asList(noteBlock.notes).map((n) => (isMap(n) ? str(n.text) : '')) : null;
-  const c = { depth: 0, enums: 0, notes, noteBlock, placed: new Set() };
+  const c = { depth: 0, enums: 0, notes, noteBlock, placed: new Set(), omit };
   const out = parasOf(all.map((b) => block(b, c)));
   if (bodyOnly) return out === '' ? '' : `${out}\n`;
   const title = isMap(doc) ? oneLine(esc(doc.title)) : '';

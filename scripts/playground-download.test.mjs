@@ -1,7 +1,8 @@
 // The playground's Download button: what it saves for each output tab.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { downloadOf } from './playground/outputs.js';
+import { toLatex } from '@portable-doc/text';
+import { copyOf, downloadOf, latexOf } from './playground/outputs.js';
 
 const view = { html: '<p>Hi</p>', markdown: '# Hi\n', text: 'Hi\n' };
 
@@ -54,4 +55,14 @@ test('a doc with no title or heading keeps doc.*', () => {
     assert.equal(page.name, 'doc.html');
     assert.ok(page.text.includes('<title>doc</title>'));
   }
+});
+
+test('the LaTeX tab shows the whole article, copies it as LaTeX and downloads it as a .tex file', () => {
+  const doc = { title: 'Costs & rates', blocks: [{ type: 'paragraph', text: '50% of #3' }] };
+  const latex = latexOf(doc);
+  assert.equal(latex, toLatex(doc));
+  assert.ok(latex.startsWith('\\documentclass{article}\n') && latex.includes('50\\% of \\#3'), latex);
+  assert.deepEqual(downloadOf('latex', { latex }, '{}', undefined, doc), { name: 'costs-rates.tex', type: 'text/x-tex;charset=utf-8', text: latex });
+  assert.deepEqual(copyOf('latex', { latex }, '{}'), { label: 'LaTeX', text: latex });
+  assert.equal(downloadOf('latex', { latex: '' }, '{}'), null);
 });

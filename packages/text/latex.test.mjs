@@ -105,3 +105,11 @@ test('a block with no LaTeX form is its plain text, escaped, with an equation in
   const out = toLatex([{ type: 'columns', columns: [[{ type: 'paragraph', text: '100% sure' }, { type: 'equation', tex: 'a^2 + b_1' }]] }], { body: true });
   assert.equal(out, '100\\% sure\n\n$a^2 + b_1$\n');
 });
+
+test('omitTypes leaves blocks of those types out at any depth, inside a plain-text block too', () => {
+  assert.equal(toLatex([{ type: 'columns', columns: [[{ type: 'paragraph', text: '100% sure' }, { type: 'equation', tex: 'a^2' }]] }], { body: true, omitTypes: ['equation'] }), '100\\% sure\n');
+  const noted = [{ type: 'paragraph', text: 'See [1]' }, { type: 'footnote', notes: [{ text: 'Note' }] }];
+  assert.equal(toLatex(noted, { body: true, omitTypes: ['footnote'] }), 'See [1]\n');
+  assert.equal(toLatex([{ type: 'callout', text: 'Hi', slots: { body: [{ type: 'code', code: 'x' }] } }], { body: true, omitTypes: ['code'] }), '\\begin{framed}\n\\textbf{Info:} Hi\n\\end{framed}\n');
+  assert.throws(() => toLatex([], { omitTypes: 'code' }), TypeError);
+});
