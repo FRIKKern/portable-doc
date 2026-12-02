@@ -29,6 +29,7 @@ import { relinkReply, relinkTool } from './relink.js';
 import { splitReply, splitTool } from './split.js';
 import { searchReply, searchTool } from './search.js';
 import { stringsReply, stringsTool } from './strings.js';
+import { importNotebookReply, importNotebookTool } from './import-notebook.js';
 
 export const MAX_OPS = 100;
 
@@ -332,6 +333,7 @@ export const TOOLS = [
   splitTool(DOC, LOCAL),
   searchTool(DOC, LOCAL),
   stringsTool(DOC, LOCAL),
+  importNotebookTool(LOCAL),
 ];
 
 const catalog = loadCatalog();
@@ -551,6 +553,7 @@ export function handlers(config) {
       const reply = stringsReply(args);
       return result(reply.value, !reply.ok, 'strings');
     },
+    import_notebook: (args) => result(importNotebookReply(args), false, 'import_notebook'),
   };
 }
 
