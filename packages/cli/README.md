@@ -66,7 +66,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
-| [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion and an outline in any editor |
+| [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
@@ -1775,7 +1775,14 @@ every block type and alias with its tier inside a `"type"` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as `portable-doc types <type>` lists them. The document outline is the doc's
 headings, each nested under the heading above it, as `portable-doc outline`
-lists them, each with its block's range. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+lists them, each with its block's range. Go to definition on a `#link` (a
+link mark or node, an action, card or toc `href`, a `./other.json#anchor`
+or a `[[page#heading]]` wikilink) opens the block whose id or heading anchor
+it names, in the other file when it is open or on disk. References list every
+link in the doc to that block. Rename on a block's `"id"` value or on a
+`#link` to it changes the id and every `#link` to it in the doc, as
+`ids --rename` does, and refuses an id that is already used or not a valid
+one. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade

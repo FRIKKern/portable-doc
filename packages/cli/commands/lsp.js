@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc lsp`: a language server over stdio, so any editor with an LSP client shows
 // validate errors and lint warnings at their blocks as a doc is typed, fixes them, completes
-// block types and fields and outlines the headings (see ../lsp-core.js).
+// block types and fields, outlines the headings and follows and renames #anchors (see ../lsp-core.js).
 
 import fs from 'node:fs';
 import { server } from '../lsp-core.js';
@@ -9,7 +9,7 @@ import { UsageError, parseArgs } from '../shared.js';
 
 export const order = 8.9;
 export const synopsis = '[--stdio]';
-export const summary = 'a language server: validate and lint problems, quick fixes, completion and an outline in any editor';
+export const summary = 'a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor';
 export const usage = `Usage: portable-doc lsp [--stdio]
 
 A Language Server Protocol server on stdin and stdout, for an editor's LSP client.
@@ -23,6 +23,10 @@ time, laid out as format writes it, give a block with no type the type its field
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
 "type" value, and at a block's key the fields its type has and it lacks, required ones first.
 The outline lists the headings, each under the heading above it, as portable-doc outline does.
+Go to definition on a #link (or ./other.json#anchor, or a [[page#heading]]) opens the block
+whose id or heading anchor it names; references list every link in the doc to a block; rename
+on a block's "id" value or a #link to it changes the id and each #link to it, as ids --rename
+does, and refuses an id already used or not a valid one.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
@@ -71,5 +75,12 @@ every block type and alias with its tier inside a \`"type"\` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as \`portable-doc types <type>\` lists them. The document outline is the doc's
 headings, each nested under the heading above it, as \`portable-doc outline\`
-lists them, each with its block's range. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+lists them, each with its block's range. Go to definition on a \`#link\` (a
+link mark or node, an action, card or toc \`href\`, a \`./other.json#anchor\`
+or a \`[[page#heading]]\` wikilink) opens the block whose id or heading anchor
+it names, in the other file when it is open or on disk. References list every
+link in the doc to that block. Rename on a block's \`"id"\` value or on a
+\`#link\` to it changes the id and every \`#link\` to it in the doc, as
+\`ids --rename\` does, and refuses an id that is already used or not a valid
+one. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;
