@@ -909,6 +909,16 @@ chapter as `./02-tides.json#anchor`. The zip is read with the same limits as
 any other (64 MB an entry, 256 MB in all), and a DRM-protected book (one with
 `META-INF/encryption.xml`) is refused, exit 2.
 
+A CSV or TSV file imports as one table, `import data.csv -o data.json`: RFC 4180
+as a spreadsheet writes it (quoted fields holding commas, `""` quotes and line
+breaks, a BOM, CRLF), tabs for a `.tsv`. The first row is the table's head and
+the file's name its `title`. A column whose every filled cell is a plain number is
+typed `num` in `cols`, so it right-aligns, and its cells keep their text as
+written. Rows shorter than the widest are padded with empty cells, with one
+`csv_rows_padded` notice; past 10000 rows or 100000 cells the import stops there,
+keeping what it read, with one `csv_rows_left_out` notice. `get <doc> <table>
+--format csv` writes the table back out.
+
 ## Outline
 
 ```console
@@ -1259,6 +1269,9 @@ chains it into `set` or `tree` without parsing JSON; with `--format` it is a usa
 Several keys (`get guide.json intro '#setup' /blocks/4`) print each block in key order, the doc read once:
 JSON as a list, `--path` a line each, other formats apart by a blank line; a key that names nothing
 is named on stderr with its nearest, the rest still print, and the exit is 1.
+`--format csv` prints a table or sheet block as CSV (`get report.json sales --format csv > sales.csv`):
+its head, then each row, CRLF line ends, a text cell starting with `=`, `+`, `-` or `@` given a
+leading `'` so a spreadsheet shows it, not runs it; any other block is a usage error, exit 2.
 
 ## Section
 

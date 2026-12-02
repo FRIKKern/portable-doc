@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
+import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { isEpub, runEpub } from '../epub-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
@@ -42,6 +43,9 @@ An EPUB book (.epub) imports too, -o required: its spine's chapters in order, ea
 (the nav and a cover-only page left out), its dc:title the doc's title and dc:language, dc:creator and dc:date
 its meta lang, author and date; its images written beside the doc as <doc>-images/<file>, and a link to another
 chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is refused, exit 2.
+A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
+a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
+10000 rows or 100000 cells left out (one csv_rows_left_out notice).
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -81,7 +85,7 @@ Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is 
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--split': 'split' };
-const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
+const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
@@ -209,7 +213,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
@@ -337,4 +341,14 @@ its \`#anchor\`. \`--split -o chapters/\` writes one doc per chapter instead,
 \`01-<slug of its title>.json\` as \`split\` names parts, with a link to another
 chapter as \`./02-tides.json#anchor\`. The zip is read with the same limits as
 any other (64 MB an entry, 256 MB in all), and a DRM-protected book (one with
-\`META-INF/encryption.xml\`) is refused, exit 2.`;
+\`META-INF/encryption.xml\`) is refused, exit 2.
+
+A CSV or TSV file imports as one table, \`import data.csv -o data.json\`: RFC 4180
+as a spreadsheet writes it (quoted fields holding commas, \`""\` quotes and line
+breaks, a BOM, CRLF), tabs for a \`.tsv\`. The first row is the table's head and
+the file's name its \`title\`. A column whose every filled cell is a plain number is
+typed \`num\` in \`cols\`, so it right-aligns, and its cells keep their text as
+written. Rows shorter than the widest are padded with empty cells, with one
+\`csv_rows_padded\` notice; past 10000 rows or 100000 cells the import stops there,
+keeping what it read, with one \`csv_rows_left_out\` notice. \`get <doc> <table>
+--format csv\` writes the table back out.`;
