@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc watch`: run check over a folder once, then recheck each doc as it is saved and print
+// only what changed, so a writer need not rerun check by hand.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { isFolder, jsonFiles } from '../check.js';
+import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
+import { UsageError, load, parseArgs } from '../shared.js';
+import { shown } from '../words.js';
+import { CHECKS, RUN, line, skipped } from './check.js';
+import { ignored, maxWords, only } from './lint.js';
+
+export const order = 8.85;
+export const synopsis = '[folder]';
+export const summary = 'run check over a folder, then recheck each doc as it is saved';
+export const usage = `Usage: portable-doc watch [folder] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config]
+
+Runs check over every .json doc under the folder (default: the working folder), printing each
+problem as check does and a total, then watches it. Each time a doc is saved (a burst of saves
+within 150 ms counts once) it checks that doc again and prints only what changed: its problems
+when they differ from before, file: clean now when they went away, and the new total. A save that
+changes nothing prints nothing. Dot folders, node_modules and editor temp files are left out.
+  --skip, --ignore, --max-words and --no-config work as for check, portable-doc.json included.
+Runs until Ctrl-C. Not for stdin.
+Exit: 0 stopped, 2 usage error or a folder that cannot be watched.`;
+
+const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig' };
+export const DEBOUNCE_MS = 150;
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Whether a changed path under the watched folder, relative to it, is a doc to recheck. */
+function isDoc(rel) {
+  const parts = rel.split(/[\\/]/);
+  const base = parts.at(-1);
+  if (!base.endsWith('.json') || base === CONFIG_FILE) return false;
+  // Dot folders and node_modules, as check skips them; editor lock and temp names (.#a.json, #a.json, ~a.json).
+  return !parts.some((p) => p.startsWith('.') || p === 'node_modules') && !/^[#~]/.test(base);
+}
+
+/**
+ * Check `folder`, then recheck each saved doc until `stopped` resolves; resolves to the exit code.
+ * `watch` is fs.watch, `clock` holds setTimeout and clearTimeout: both replaceable in tests.
+ */
+export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = globalThis, stopped }) {
+  const skip = skipped(opts.skip);
+  if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
+  const config = opts.noConfig ? null : readConfig();
+  const o = withLint(opts, config);
+  const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords) };
+  const checks = CHECKS.filter((c) => !skip.has(c));
+  const excluded = excluder(config);
+
+  /** One doc's problems, as the lines check prints; a file it cannot read or parse is one line. */
+  async function linesOf(file) {
+    const input = await load(file, io);
+    if (input.failure) return [`${input.name}: ${input.failure.message}\n`];
+    return checks.flatMap((check) => RUN[check](file, input.doc, lintOptions).map((p) => line({ file: input.name, check, ...p })));
+  }
+
+  const seen = new Map(); // file -> its problem lines
+  const total = () => {
+    const lists = [...seen.values()];
+    const problems = lists.reduce((n, l) => n + l.length, 0);
+    return `total: ${plural(problems, 'problem')} in ${lists.filter((l) => l.length).length} of ${plural(lists.length, 'doc')}\n`;
+  };
+
+  let files = [];
+  try {
+    files = jsonFiles(folder, config);
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error; // none there yet: watch for the first
+  }
+  for (const file of files) seen.set(file, await linesOf(file));
+  io.stdout([...seen.values()].flat().join('') + total());
+
+  async function recheck(file) {
+    const before = seen.get(file);
+    let gone = !fs.existsSync(file) || isFolder(file);
+    try {
+      gone ||= excluded(file);
+    } catch {
+      gone = true; // its folder went away
+    }
+    if (gone) {
+      seen.delete(file);
+      if (before?.length) io.stdout(`${shown(file)}: gone\n${total()}`);
+      return;
+    }
+    const now = await linesOf(file);
+    seen.set(file, now);
+    if (before === undefined ? !now.length : now.join('') === before.join('')) return;
+    io.stdout((now.length ? now.join('') : `${shown(file)}: clean now\n`) + total());
+  }
+
+  let queue = Promise.resolve(); // one recheck at a time, in save order
+  const pending = new Map(); // file -> its debounce timer
+  const saved = (_event, name) => {
+    if (name == null || !isDoc(String(name))) return;
+    const file = path.join(folder, String(name));
+    clock.clearTimeout(pending.get(file));
+    pending.set(
+      file,
+      clock.setTimeout(() => {
+        pending.delete(file);
+        return (queue = queue.then(() => recheck(file)).catch((error) => io.stderr(`${shown(file)}: ${shown(error?.message ?? error)}\n`)));
+      }, DEBOUNCE_MS),
+    );
+  };
+
+  let watcher;
+  try {
+    watcher = watch(folder, { recursive: true }, saved);
+  } catch (error) {
+    io.stderr(`portable-doc watch: cannot watch ${shown(folder)} for changes: ${shown(error?.message ?? error)}\n`);
+    return 2;
+  }
+  io.stderr(`Watching ${shown(folder)} (Ctrl-C stops)\n`);
+  const failed = new Promise((resolve) =>
+    watcher.on?.('error', (error) => {
+      io.stderr(`portable-doc watch: ${shown(folder)} can no longer be watched: ${shown(error?.message ?? error)}\n`);
+      resolve(2);
+    }),
+  );
+  const code = await Promise.race([stopped.then(() => 0), failed]);
+  watcher.close();
+  for (const timer of pending.values()) clock.clearTimeout(timer);
+  await queue;
+  return code;
+}
+
+export async function run(args, io) {
+  const { files, opts } = parseArgs(flags, args);
+  if (files.includes('-')) throw new UsageError('give a folder; watch does not read stdin');
+  if (files.length > 1) throw new UsageError('give one folder to watch');
+  const folder = files[0] ?? '.';
+  if (!isFolder(folder)) throw new UsageError(`${shown(folder)} is not a folder; watch takes a folder of docs`);
+  let stop;
+  const stopped = new Promise((resolve) => (stop = resolve));
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  try {
+    return await watchFolder(folder, opts, io, { stopped });
+  } finally {
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+  }
+}
+
+export const readme = `## Watch
+
+\`\`\`console
+$ npx portable-doc watch docs/
+docs/notes.json: lint image-alt at /blocks/5: the image has no alt text; say what it shows in alt
+total: 1 problem in 1 of 4 docs
+docs/notes.json: clean now
+total: 0 problems in 0 of 4 docs
+\`\`\`
+
+\`check\` while writing: it checks every \`.json\` doc under the folder (the
+working folder when none is given) once, printing each problem as \`check\`
+does and a total, then watches the folder. Each time a doc is saved, it checks
+that doc again and prints only what changed: the doc's problems when they
+differ from before, \`file: clean now\` when they went away, and the new total.
+A save that changes nothing prints nothing, and saves within 150 ms count as
+one. Dot folders, \`node_modules\`, \`portable-doc.json\` and editor temp files
+are left out. \`--skip\`, \`--ignore\`, \`--max-words\`, \`--no-config\` and
+\`portable-doc.json\` work as for \`check\`. Ctrl-C stops it with exit 0.`;
