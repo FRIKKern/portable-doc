@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
 import { anchorsOf } from '../doc-anchors.js';
-import { links } from '../link-list.js';
+import { decoded, fragment, links } from '../link-list.js';
 import { checkJson, missingRows } from '../links-check-json.js';
 import { externalLinks, isWeb } from '../links-external.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
@@ -59,8 +59,8 @@ Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative ad
 
 export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=' };
 
-// addresses and links live in link-list.js, so the playground can bundle them.
-export { addresses, links } from '../link-list.js';
+// addresses, links and fragment live in link-list.js, so the playground can bundle them.
+export { addresses, fragment, links } from '../link-list.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -70,13 +70,6 @@ const listed = (d) => (d.links.length ? `${d.file}:\n${d.links.map(line('  ')).j
 // A relative address: no scheme (https:, mailto:, data:), not from the root (/ or //), not only a #fragment.
 export const isRelative = (href) => href !== '' && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('/') && !href.startsWith('#');
 
-const decoded = (text) => {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-};
 
 // The file a relative address names: its ?query and #fragment dropped, %-escapes decoded.
 export const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
@@ -84,8 +77,6 @@ export const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
 // Where an address points on disk: a /path from `root` (never above it), else from the folder of `file`.
 const resolved = (file, href, root) => (href.startsWith('/') ? path.join(path.resolve(root), path.posix.normalize(target(href))) : path.resolve(path.dirname(file), target(href)));
 
-// The #name an address ends in, %-escapes decoded; '' when it has none.
-export const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');
 
 // Whether a #name link names one of a doc's anchors and ids (`names`, as anchorsOf reads them); a bare # names the doc.
 export const ownFound = (names, href) => fragment(href) === '' || names.has(fragment(href));

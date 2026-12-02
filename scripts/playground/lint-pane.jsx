@@ -24,9 +24,11 @@ function Fixed({ done, json }) {
   );
 }
 
-export function Lint({ view, json, onJump, onFix }) {
-  const found = useMemo(() => lintOf(view.doc), [view.doc]);
-  // Fix shows when lint --fix would repair something, or would but the fixed doc does not validate (a click then says why).
+/**
+ * The Fix button and what its last click did, for the Lint and Check tabs: shows when lint --fix would repair
+ * something, or would but the fixed doc does not validate (a click then says why); `button` false hides it.
+ */
+export function FixLint({ view, json, onFix, button = true }) {
   const fixable = useMemo(() => {
     const preview = view.stale ? null : lintFixOf(view.doc);
     return preview !== null && (preview.fixes.length !== 0 || preview.error !== undefined);
@@ -34,19 +36,27 @@ export function Lint({ view, json, onJump, onFix }) {
   // What the last Fix did: { text, fixes } with the editor text it left, or { text, error } with the text it refused.
   const [done, setDone] = useState(null);
   const fix = () => setDone(onFix?.() ?? null);
+  return (
+    <>
+      <Fixed done={done} json={json} />
+      {button && fixable && onFix ? (
+        <p>
+          <button type="button" title="Repair what portable-doc lint --fix repairs, as one change Undo takes back" onClick={fix}>Fix</button>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function Lint({ view, json, onJump, onFix }) {
+  const found = useMemo(() => lintOf(view.doc), [view.doc]);
   const stale = view.stale ? <p className="pg-round-trip" data-state="stale">These are the problems in the last good render: the JSON in the editor now does not parse or draw.</p> : null;
-  const button = fixable && onFix ? (
-    <p>
-      <button type="button" title="Repair what portable-doc lint --fix repairs, as one change Undo takes back" onClick={fix}>Fix</button>
-    </p>
-  ) : null;
-  const fixed = <Fixed done={done} json={json} />;
+  const fixed = <FixLint view={view} json={json} onFix={onFix} button={found.list.length !== 0} />;
   if (found.list.length === 0) return <>{stale}{fixed}<p className="pg-hint" data-state="no-problems">No problems: lint finds nothing to fix.</p></>;
   return (
     <>
       {stale}
       {fixed}
-      {button}
       <ul className="pg-outline pg-lint" aria-label="Problems">
         {found.list.map((problem, index) => (
           <li key={`${index}:${problem.path}`}>

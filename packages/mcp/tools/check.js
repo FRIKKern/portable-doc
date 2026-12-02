@@ -3,17 +3,11 @@
 // portable-doc check --json does for one file. tools.js lists this file as the tool check, at its
 // order; the bin's --help and the README's tool table are built from help, flow and readme.
 
-import { validate } from '@portable-doc/validate';
 import { BUDGET_KEYS, budgetWrong, overBudget } from '../../cli/budget.js';
-import { CHECKS, RUN } from '../../cli/commands/check.js';
-import { fragment } from '../../cli/commands/links.js';
-import { anchorsOf } from '../../cli/doc-anchors.js';
-import { eachBlock } from '../../cli/block-walk.js';
+import { CHECKS } from '../../cli/commands/check.js';
 import { closest } from '../../cli/shared.js';
-import { shown } from '../../cli/words.js';
-import { missingWikilinks, wikiPages } from '../../cli/wikilinks.js';
-import { links } from '../../cli/link-list.js';
-import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
+import { checkRows } from '../check-rows.js';
+import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions } from '../lint-options.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 280;
@@ -26,7 +20,6 @@ export const readme =
   'a doc that does not validate skips lint, links and budget, named in `skipped` with why; `skip` leaves checks out, and `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` or `fix` with `skip` `lint` is `InvalidParams`; `fix: true` gives the fixed `doc` and its `fixed` rows first, as `lint` `fix` does, then the checks of the fixed doc; a `doc` that is not a doc is `InvalidParams` |';
 
 const LINT_KEYS = ['ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'fix'];
-const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 
 export const schema = {
   annotations: LOCAL,
@@ -73,20 +66,9 @@ function skipped(args) {
   return new Set(args.skip);
 }
 
-/** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
-export function ownLinks(doc) {
-  const blocks = blocksOf(doc);
-  const names = anchorsOf(doc);
-  const anchorsMissing = links(blocks).filter((l) => l.href.startsWith('#') && fragment(l.href) !== '' && !names.has(fragment(l.href)));
-  // [[Title]] and [[#anchor]] resolve against this doc alone; a [[target]] that is itself one of its anchors or ids counts too.
-  const lower = new Set([...names].map((n) => n.toLowerCase()));
-  const wikiMissing = missingWikilinks('-', doc, wikiPages([{ file: '-', doc }])).missing.filter((w) => !lower.has(w.href.slice(2, -2).trim().replace(/^#/, '').toLowerCase()));
-  const rank = new Map();
-  eachBlock(blocks, (_, at) => rank.set(at, rank.size));
-  return [...anchorsMissing, ...wikiMissing]
-    .sort((a, b) => (rank.get(a.path) ?? 0) - (rank.get(b.path) ?? 0))
-    .map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` }));
-}
+// ownLinks lives in check-rows.js with the rows below, so the playground's Check tab bundles them.
+export { ownLinks } from '../check-rows.js';
+
 
 export function handler(args, size) {
   checkDoc(args.doc, size);
@@ -101,7 +83,7 @@ export function handler(args, size) {
   const lintArgs = { ...args };
   delete lintArgs.skip;
   // lint's options are refused when wrong even if lint does not run, as on a doc that does not validate.
-  lintOptions(lintArgs);
+  const options = lintOptions(lintArgs);
   // With fix, lint fix's copy is what the checks see; its problems are those left in it.
   const fixedBy = fix ? lintFix(lintArgs) : null;
   const doc = fixedBy ? fixedBy.doc : args.doc;
@@ -109,26 +91,8 @@ export function handler(args, size) {
   const run = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || budget !== undefined));
   const why = {};
   for (const c of CHECKS) if (skip.has(c)) why[c] = 'left out by skip';
-  const problems = [];
-  const counts = {};
-  const add = (check, rows) => {
-    counts[check] = rows.length;
-    for (const p of rows) problems.push({ check, rule: p.rule, path: p.path, message: p.message });
-  };
-  let valid = true;
-  if (run.includes('validate')) {
-    const rows = RUN.validate('-', doc);
-    valid = rows.length === 0;
-    add('validate', rows);
-  } else valid = validate(doc).ok;
-  for (const check of ['lint', 'links', 'budget']) {
-    if (!run.includes(check)) continue;
-    if (!valid) {
-      why[check] = 'the doc does not validate; fix the validate rows first';
-      continue;
-    }
-    add(check, check === 'lint' ? (fixedBy ? fixedBy.problems : lintProblems(lintArgs)) : check === 'links' ? ownLinks(doc) : overBudget(doc, budget));
-  }
+  const { valid, problems, counts, skipped: unchecked } = checkRows(doc, { run, lint: options, rows: { budget: (d) => overBudget(d, budget) } });
+  Object.assign(why, unchecked);
   const reply = {
     ...(fixedBy ? { doc, fixed: fixedBy.fixed } : {}),
     ok: problems.length === 0 && valid,

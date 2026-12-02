@@ -5,6 +5,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
 import { findIn } from './find.js';
+import { Check } from './check-pane.jsx';
 import { Lint } from './lint-pane.jsx';
 import { Readability } from './readability-pane.jsx';
 import { copyText } from './editing.js';
@@ -22,13 +23,14 @@ const TABS = [
   ...textTabsOf(),
   ['changes', 'Changes'],
   ['blocks', 'Blocks'],
+  ['check', 'Check'],
   ['lint', 'Lint'],
   ['readability', 'Readability'],
 ];
 
 const LABELS = Object.fromEntries(TABS);
 // The tabs that list rather than write the doc: nothing to copy or download from them.
-const LISTS = ['changes', 'blocks', 'lint', 'readability'];
+const LISTS = ['changes', 'blocks', 'check', 'lint', 'readability'];
 // The tabs Copy takes from, as "Render, HTML, ... or AsciiDoc".
 const copyable = TABS.filter(([id]) => !LISTS.includes(id)).map(([, label]) => label);
 const COPYABLE = `${copyable.slice(0, -1).join(', ')} or ${copyable.at(-1)}`;
@@ -98,8 +100,8 @@ function Blocks({ view, onJump }) {
  * each. Arrow keys, Home and End move between tabs. Download saves the open tab: the doc's
  * `json` on Render, else the tab's output (with its row's extension: .tex for LaTeX, .adoc for AsciiDoc), named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
- * Blocks lists every block, Lint each problem lint finds and Readability each section's score; a click hands its path to `onJump`;
- * Lint's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }.
+ * Blocks lists every block, Check what validate, lint and the doc's own links find (its title counting them), Lint each problem lint finds and Readability each section's score; a click hands its path to `onJump`;
+ * Lint's and Check's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
@@ -141,6 +143,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   const download = () => {
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
     if (tab === 'blocks') return say?.('Nothing to download from the Blocks tab: it lists the blocks and their paths.');
+    if (tab === 'check') return say?.('Nothing to download from the Check tab: it lists the problems validate, lint and the links check find.');
     if (tab === 'lint') return say?.('Nothing to download from the Lint tab: it lists the problems lint finds and their fixes.');
     if (tab === 'readability') return say?.('Nothing to download from the Readability tab: it lists each section\'s readability score.');
     const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href, view.doc);
@@ -182,7 +185,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
               tabIndex={tab === id ? 0 : -1}
               onClick={() => setTab(id)}
             >
-              {label}
+              {id === 'check' && view.check ? `${label} (${view.check.rows.length})` : label}
             </button>
           ))}
         </div>
@@ -232,6 +235,9 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-blocks" aria-labelledby="pg-tab-blocks" hidden={tab !== 'blocks'} tabIndex={0}>
         {tab === 'blocks' ? <Blocks view={view} onJump={onJump} /> : null}
+      </div>
+      <div className="pg-source" role="tabpanel" id="pg-panel-check" aria-labelledby="pg-tab-check" hidden={tab !== 'check'} tabIndex={0}>
+        {tab === 'check' ? <Check view={view} json={json} onJump={onJump} onFix={onFix} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-lint" aria-labelledby="pg-tab-lint" hidden={tab !== 'lint'} tabIndex={0}>
         {tab === 'lint' ? <Lint view={view} json={json} onJump={onJump} onFix={onFix} /> : null}

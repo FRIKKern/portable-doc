@@ -20,6 +20,7 @@ import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
 import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
 import { sizeOf } from './size.js';
+import { checkOf } from './check.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
@@ -55,10 +56,12 @@ function viewOf(text, previous) {
   const outline = headingsOf(parsed.value);
   const links = linksOf(parsed.value);
   const size = sizeOf(parsed.value);
+  // The Check tab's rows, once per pause, as the rest of the view; none past the size limit.
+  const check = checkOf(parsed.value, size.bytes);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, size, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, size, check, parseError: null, renderError: null, stale: false };
   } catch (error) {
-    return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
+    return { ...previous, checks, more, outline, links, size, check, parseError: null, renderError: plainWords(error), stale: true };
   }
 }
 

@@ -6,8 +6,8 @@ import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES } from '../cli
 import { fixDoc } from '../cli/lint-fix.js';
 import { HEADING_CASES } from '../cli/lint-case.js';
 import { termsWrong } from '../cli/lint-terms.js';
-import { lint } from '../cli/commands/lint.js';
 import { closest } from '../cli/shared.js';
+import { lintRows } from './check-rows.js';
 
 export { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES };
 export const MIN_WORDS = 20;
@@ -56,7 +56,8 @@ function options(args) {
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
 export const lintOptions = options;
 
-const problems = (doc, { skip, maxWords, maxSentenceWords, terms, headingCase }) => lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords, maxSentenceWords, terms, headingCase }).filter((p) => !skip.has(p.rule));
+// lint's rows, as the check tool's check-rows.js gives them.
+const problems = lintRows;
 
 /** The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at `max_sentence_words`. */
 export function lintProblems(args) {

@@ -34,6 +34,7 @@ export const style = `<style>
   .pg-show { margin-left: 4px; padding: 2px 10px; border: 1px solid currentColor; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
   .pg-errors { margin: 10px 0 0; padding-left: 22px; line-height: 1.45; } .pg-errors li + li { margin-top: 10px; } .pg-error-text { display: block; margin: 4px 0 0; overflow-wrap: anywhere; }
   .pg-jump { display: block; width: 100%; margin: -4px 0 0 -6px; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .pg-jump:hover { border-color: var(--pg-line); }
+  .pg-chips { display: flex; flex-wrap: wrap; gap: 4px; } .pg-chips button { border: 1px solid var(--pg-line); border-radius: 999px; padding: 2px 10px; background: none; color: inherit; font: inherit; cursor: pointer; } .pg-chips button[aria-pressed=true] { background: var(--pg-chip); font-weight: 700; }
   .pg-outline { margin: 0; padding: 0; list-style: none; line-height: 1.45; } .pg-outline li + li { margin-top: 4px; } .pg-outline .pg-jump { overflow-wrap: anywhere; }
   .pg-find { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; }
   .pg-grid { margin: 0 0 10px; overflow-x: auto; } .pg-grid-table { border-collapse: collapse; } .pg-grid-table td, .pg-grid-table th { padding: 2px; vertical-align: top; white-space: nowrap; } .pg-grid-head .pg-cell { font-weight: 600; } .pg-grid .pg-cell { margin: 0; min-width: 6em; } .pg-cell-json { font-style: italic; }
