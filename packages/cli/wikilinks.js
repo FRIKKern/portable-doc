@@ -9,6 +9,7 @@ import { eachBlock } from './block-walk.js';
 import { anchorsOf } from './doc-anchors.js';
 import { links } from './link-list.js';
 import { closest } from './shared.js';
+import { shown } from './words.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
@@ -88,3 +89,41 @@ export function missingWikilinks(file, doc, pages, nearby = () => []) {
   }
   return { missing, checked: list.length };
 }
+
+const sameDoc = (a, b) => a === b || (a !== '-' && b !== '-' && path.resolve(a) === path.resolve(b));
+
+/**
+ * A wikilink resolver for render --wikilinks and book: target => address, or null when no page in `pages`
+ * (wikiPages) matches it as links --check matches, case ignored. `hrefOf(pageFile)` is the address of that
+ * doc's output (guide.html, chapter-2.xhtml); #heading adds the anchor as the doc has it, and [[#install]] is #install.
+ */
+export function wikiResolver(file, pages, hrefOf) {
+  return (target) => {
+    if (typeof target !== 'string') return null;
+    const cut = target.indexOf('#');
+    const key = (cut < 0 ? target : target.slice(0, cut)).trim().toLowerCase();
+    const heading = cut < 0 ? '' : target.slice(cut + 1).trim();
+    const page = key === '' ? pages.find((p) => sameDoc(p.file, file)) : pages.find((p) => p.keys.has(key));
+    if (page === undefined) return null;
+    let anchor = '';
+    if (heading !== '') {
+      anchor = page.anchors.find((a) => a.toLowerCase() === heading.toLowerCase()) ?? page.anchors.find((a) => a.toLowerCase() === slug(heading));
+      if (anchor === undefined) return null;
+    }
+    const to = key === '' && anchor !== '' ? '' : hrefOf(page.file);
+    return `${to}${anchor === '' ? '' : `#${encodeURIComponent(anchor)}`}` || null;
+  };
+}
+
+/** The address of `to`'s output from `from`'s folder, with `ext` for .json: ../notes/guide.html, each part encoded. */
+export const outputHref = (from, to, ext) =>
+  path
+    .relative(from === '-' ? '.' : path.dirname(path.resolve(from)), path.resolve(to))
+    .replace(/\.json$/i, ext)
+    .split(path.sep)
+    .map(encodeURIComponent)
+    .join('/');
+
+/** Each wikilink of `doc` the resolver will leave as written, as a stderr line naming the nearest page. */
+export const unresolvedLines = (name, file, doc, pages) =>
+  missingWikilinks(file, doc, pages).missing.map((l) => `${name}: wikilink ${shown(l.href)} at ${shown(l.path)} matches no doc${l.near === undefined ? '' : `; did you mean ${shown(l.near)}?`}; left as written\n`);

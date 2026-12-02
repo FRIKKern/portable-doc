@@ -255,6 +255,9 @@ sits in inline code or follows a backslash (`\[[Setup]]`) stays text. Both
 Markdown modes write a wikilink back as `[[target]]`, or `[[target|words]]`
 when its words (its `alias`, else its children) differ; plain text and
 excerpts write its words.
+With `{ resolveWikilink: (target) => address | null }`, readable Markdown
+and plain text write each wikilink given an address as a link with its words
+(`[Setup](setup.md#install)`); null keeps it as above.
 
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;

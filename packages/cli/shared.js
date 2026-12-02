@@ -177,14 +177,25 @@ function htmlMissing() {
 }
 
 /** { html } or { missing }: why the React renderer cannot load. `headingIds` gives headings their anchors. */
-export async function renderHtml(doc, { headingIds = false } = {}) {
+export async function renderHtml(doc, { headingIds = false, resolveWikilink = null } = {}) {
   const missing = htmlMissing();
   if (missing) return { missing };
   const [react, fields, embeds] = await Promise.all([import('@portable-doc/react'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
   const blocks = Array.isArray(doc) ? doc : doc.blocks;
-  const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, ...(headingIds ? { headingIds: true } : {}) });
+  const wikilink = resolveWikilink ? { wikilink: wikiAnchor(resolveWikilink) } : {};
+  const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, ...(headingIds ? { headingIds: true } : {}), ...wikilink });
   return { html: `<div class="bp-paper-surface">${html}</div>\n` };
 }
+
+// The renderer's wikilink option from a resolver (target => address or null): the unresolved span it writes
+// becomes <a href> with the same words when the node's or mark's target resolves; else the span stays.
+const UNRESOLVED = /^<span data-wikilink="([^"]*)" class="bp-wikilink bp-wikilink--unresolved">([\s\S]*)<\/span>$/;
+const wikiAnchor = (resolve) => (node, html) => {
+  const target = typeof node.target === 'string' ? node.target : typeof node.attrs?.target === 'string' ? node.attrs.target : '';
+  const m = UNRESOLVED.exec(html);
+  const href = m ? resolve(target.trim()) : null;
+  return href ? `<a href="${escHtml(href)}" data-wikilink="${m[1]}" class="bp-wikilink">${m[2]}</a>` : html;
+};
 
 /** The stylesheet the built renderer ships: @portable-doc/react/paper-surface.css, i.e. its dist/paper-surface.css; null when it is not there. */
 export function stylesheet() {
