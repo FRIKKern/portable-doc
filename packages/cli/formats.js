@@ -25,6 +25,11 @@ export const FORMATS = [
     write: null, print: (html) => `<div class="bp-paper-surface">${html}</div>\n`,
   },
   {
+    // Written in commands/render.js, where the built renderer is loaded; the MCP server has no row for it yet.
+    name: 'slides', writer: '@portable-doc/cli deck', about: 'one offline HTML deck, a slide per top-level heading, keys to move, a slide per printed page',
+    key: 'html', mcp: false, options: [], flags: ['--heading-level'], write: null,
+  },
+  {
     name: 'markdown', writer: '@portable-doc/text toMarkdown', about: 'Markdown', key: 'markdown', mcp: true, options: ['mode', 'links', 'heading_offset', 'omit_types', 'callouts'],
     flags: ['--links', '--images', '--front-matter', '--callouts', '--flavor', '--round-trip', '--wikilinks'], write: (doc) => toMarkdown(doc),
   },

@@ -403,6 +403,16 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. `-o` is needed (exit 2
   without it), and `--section` works as for html.
+- `--format slides -o talk.html` writes one offline HTML deck to present: each
+  top-level heading starts a slide holding it and the blocks under it, and
+  blocks before the first heading make a title slide under the doc's title.
+  `--heading-level n` starts a slide at every heading of level n or above.
+  The CSS and a small script are inline, the script allowed by its hash in the
+  page's Content-Security-Policy. Arrow keys, space and Page Up/Down move,
+  Home and End jump, and the slide number is the address's hash
+  (`talk.html#3`), so a link opens that slide. Printing gives a slide per
+  page. A slide over 120 words is kept whole and named on stderr with its
+  word count. `lang` and `dir` come from meta as for `--standalone`.
 - `--format ipynb` prints the doc as a Jupyter notebook (nbformat 4.5) that
   opens and runs: each run of prose is a Markdown cell, a heading opening a
   new one; each top-level code block in the notebook's language is a code cell

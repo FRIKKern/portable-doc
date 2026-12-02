@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, MediaWiki wikitext, reStructuredText, an Emacs Org file, a Jupyter notebook or Slack Block Kit JSON, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, MediaWiki wikitext, reStructuredText, an Emacs Org file, a Jupyter notebook or Slack Block Kit JSON, or write it as a Word file or an HTML slide deck.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
+import { UsageError, closest, errorLine, htmlMissing, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf, outline } from './outline.js';
@@ -41,7 +41,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--heading-level n] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -53,6 +53,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
                         under, for og:url and to make a relative first image a whole address
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
+  --heading-level <n>   with --format slides: each heading at level n or above starts a slide, 1 to
+                        6; else the top level the doc has
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
   --links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
   --images <i>          inline (the default), alt (its alt text alone) or none, for markdown or text
@@ -79,7 +81,7 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--heading-level': 'headingLevel=', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -94,6 +96,8 @@ export async function run(args, io) {
   if (opts.baseUrl !== undefined && !opts.standalone && opts.template === undefined) throw new UsageError('--base-url is for --standalone or --template');
   if (opts.baseUrl !== undefined && !baseUrl(opts.baseUrl)) throw new UsageError(`--base-url must be a whole http or https address, not "${shown(opts.baseUrl)}"`);
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
+  if (opts.headingLevel !== undefined && format !== 'slides') throw new UsageError('--heading-level is for --format slides');
+  if (opts.headingLevel !== undefined && !/^[1-6]$/.test(opts.headingLevel)) throw new UsageError(`--heading-level must be 1 to 6, not "${shown(opts.headingLevel)}"`);
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
   const width = opts.width === undefined ? undefined : Number(opts.width);
   if (width !== undefined && (!/^\d+$/.test(opts.width) || width < 20 || width > 1000)) throw new UsageError(`--width must be a whole number from 20 to 1000, not "${shown(opts.width)}"`);
@@ -173,6 +177,15 @@ export async function run(args, io) {
       const title = titleOf(doc, files[0]);
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: socialTags(doc, { title, base: opts.baseUrl, output }) });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output });
+  } else if (format === 'slides') {
+    const missing = htmlMissing();
+    const css = missing ? null : stylesheet();
+    if (css === null) return io.stderr(`portable-doc render: ${missing ?? 'slides need @portable-doc/react built; run "npm run react:build" in the repo'}\n`), 2;
+    const [{ deck, longSlides }, fields, embeds] = await Promise.all([import('../slides.js'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
+    const level = opts.headingLevel === undefined ? undefined : Number(opts.headingLevel);
+    const made = deck(isRenderable(doc) ? doc : [], { css: String(css), level, blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() } });
+    for (const line of longSlides(input.name, made.slides)) io.stderr(line);
+    out = made.html;
   } else if (format !== 'markdown' && format !== 'text') {
     // Every other format is its row's writer (formats.js), printed as the row says.
     const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
@@ -340,6 +353,16 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. \`-o\` is needed (exit 2
   without it), and \`--section\` works as for html.
+- \`--format slides -o talk.html\` writes one offline HTML deck to present: each
+  top-level heading starts a slide holding it and the blocks under it, and
+  blocks before the first heading make a title slide under the doc's title.
+  \`--heading-level n\` starts a slide at every heading of level n or above.
+  The CSS and a small script are inline, the script allowed by its hash in the
+  page's Content-Security-Policy. Arrow keys, space and Page Up/Down move,
+  Home and End jump, and the slide number is the address's hash
+  (\`talk.html#3\`), so a link opens that slide. Printing gives a slide per
+  page. A slide over 120 words is kept whole and named on stderr with its
+  word count. \`lang\` and \`dir\` come from meta as for \`--standalone\`.
 - \`--format ipynb\` prints the doc as a Jupyter notebook (nbformat 4.5) that
   opens and runs: each run of prose is a Markdown cell, a heading opening a
   new one; each top-level code block in the notebook's language is a code cell
