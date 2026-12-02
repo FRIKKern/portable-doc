@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url';
 
-const HELP = `portable-doc-mcp: a Model Context Protocol server for PortableDoc, over stdio.
+// The Tools: lines are built from tools/*.js (their help), so a new tool file shows here by itself.
+const help = (TOOL_LINES) => `portable-doc-mcp: a Model Context Protocol server for PortableDoc, over stdio.
 
 Usage: portable-doc-mcp [-h | --help | -v | --version | --config claude|cursor|vscode]
 
@@ -9,30 +10,7 @@ Run with no arguments from an MCP client; it reads JSON-RPC on stdin and answers
 --config prints the JSON to paste into that client's config to add this server.
 
 Tools:
-  validate         check a doc against the spec
-  lint             list what readers suffer from: heading jumps, missing alt text, wordless links, ...
-  explain          turn validate errors into plain words
-  apply_ops        apply a batch of edit ops, all or nothing
-  ids              give every block without an id a stable one
-  render           render a doc as html, markdown or text
-  diff             compare two docs block by block
-  blocks           list the block types, or describe one
-  outline          list the headings with their levels and block paths
-  import_markdown  turn Markdown into a doc, with notices
-  upgrade          move fields under old names to their current names
-  find             list the blocks whose text holds some words
-  section          read one heading and the blocks under it
-  get              read one block by its JSON pointer, id or heading anchor
-  links            list every link with its words and block path
-  stats            count a doc's blocks, words, headings, links and reading time
-  concat           join docs into one, renaming ids that would repeat
-  images           list every image with its alt, size and what a reader would miss
-  toc              write or refresh the toc block from the headings
-  relink           move one address to another across the doc
-  split            cut a doc into one doc per top-level heading, links pointed at their part
-  search           rank the heading sections of docs by a query, with snippet and #anchor
-  strings          export a doc's words as XLIFF or PO, and put a translated file back
-  graph            map which docs link to which, with backlinks, orphans and missing links
+${TOOL_LINES}
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
@@ -42,7 +20,8 @@ Environment:
 
 const args = process.argv.slice(2);
 if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
-  process.stdout.write(HELP);
+  const { helpLines } = await import('../tools.js');
+  process.stdout.write(help(helpLines().join('\n')));
   process.exit(0);
 }
 if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {

@@ -1,4 +1,4 @@
-# Keeps README's timeline, the roadmap picture and the conformance heatmap current.
+# Keeps README's timeline, the roadmap picture, the conformance heatmap and the MCP README's tool table current.
 # Why and how: docs/decisions/0001-one-home.md, docs/decisions/0005-conformance-heatmap.md
 name: housekeeping
 on:
@@ -20,6 +20,9 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
+      # The MCP tool table is built by importing packages/mcp/tools/*.js, which needs the workspace packages.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        continue-on-error: true
       # Each try starts from origin/main as it is now, regenerates, and pushes;
       # a push rejected because main moved starts over, at most 3 times.
       - name: Regenerate and push
@@ -34,7 +37,8 @@ jobs:
             node scripts/generate-roadmap.mjs
             node scripts/generate-heatmap.mjs
             node scripts/check-docs.mjs --timeline-from-job
-            git add README.md docs/images/roadmap.svg docs/images/conformance.svg
+            node packages/mcp/readme.mjs || echo '::warning::packages/mcp/readme.mjs failed; the MCP tool table is left as it was'
+            git add README.md docs/images/roadmap.svg docs/images/conformance.svg packages/mcp/README.md
             git diff --cached --quiet && { echo "no change"; exit 0; }
             git commit -q -m 'chore: refresh README timeline, roadmap and heatmap [skip ci]'
             git push origin HEAD:main && exit 0
