@@ -221,7 +221,7 @@ test('every playground size rule counts UTF-8 bytes through overCap, and any oth
 
 test('the bundle carries the HTML, Markdown and text views, and pasted Markdown becomes a valid doc', () => {
   const text = bundlePlayground().toString('utf8');
-  for (const label of ['Render', 'HTML', 'Markdown', 'Text', 'Paste Markdown', 'Make a doc']) assert.ok(text.includes(`"${label}"`), `bundle has no "${label}"`);
+  for (const label of ['Render', 'HTML', 'Markdown', 'Text', 'LaTeX', 'Paste Markdown', 'Make a doc']) assert.ok(text.includes(`"${label}"`), `bundle has no "${label}"`);
   const [starter] = playgroundExamples();
   const out = outputsOf(starter.doc);
   assert.deepEqual([out.markdown, out.text], [toMarkdown(starter.doc), toPlainText(starter.doc)]);
