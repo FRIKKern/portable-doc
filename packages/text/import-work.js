@@ -16,8 +16,12 @@
 //             to the next tab stop of 4, as markdown-it counts them;
 //   depth D = m + floor(w / 2). A blank line takes the depth before it, and a line right
 //             after a non-blank line takes at least that line's depth (it may be lazy);
-//   cost    = (D + 1) × (2 + its UTF-8 bytes): one scan of the line and its line end for
-//             each container it may sit in, and one at the top.
+//   colons  = the `:::` admonitions open around it (admonition-import.js), each one more
+//             read of its lines: a line whose text after its prefix opens one (`:::type`)
+//             opens it for the lines after, and a line of only as many colons or more, with
+//             no markers before it, closes the last one open;
+//   cost    = (D + colons + 1) × (2 + its UTF-8 bytes): one scan of the line and its line
+//             end for each container it may sit in, and one at the top.
 // The work is the sum. It is never below what markdown-it does to parse the same lines
 // (the import-work test shows it), so an import within IMPORT_WORK.budget is bounded.
 //
@@ -33,6 +37,8 @@
 // The line rule gives one per run of cut lines (cut lines with consecutive numbers; any line not
 // cut ends a run, and a fence opened again after a cut line does not): its first line and how many,
 // up to MAX_LINE_NOTICES runs. One more notice stands for every run after those.
+
+import { COLON_CLOSE, COLON_OPEN } from './admonition-import.js';
 
 /**
  * The import's limits and the notice it gives past them. lineBytes is the pack's value; null
@@ -208,6 +214,7 @@ export function planText(markdown, limits = IMPORT_WORK) {
   let before = 0;
   let afterBlank = true;
   let fence = null; // { containers, char, len, line }
+  const colons = []; // the colons of each ::: admonition open, innermost last
   for (let n = 0; n < lines.length; n++) {
     const line = lines[n];
     const blank = isBlank(line);
@@ -219,12 +226,18 @@ export function planText(markdown, limits = IMPORT_WORK) {
       cost = bytes(line);
       before = 0;
       afterBlank = true;
+      colons.length = 0; // the text after it is read afresh
     } else {
       const p = prefix(line);
       const D = blank ? before : afterBlank ? p.m + Math.floor(p.w / 2) : Math.max(p.m + Math.floor(p.w / 2), before);
-      cost = (D + 1) * (2 + bytes(line));
+      cost = (D + colons.length + 1) * (2 + bytes(line));
       before = D;
       afterBlank = blank;
+      const rest = line.slice(p.at);
+      const open = COLON_OPEN.exec(rest);
+      const close = !open && p.m === 0 && COLON_CLOSE.exec(rest);
+      if (open) colons.push(open[1].length);
+      else if (close && colons.length && close[1].length >= colons.at(-1)) colons.pop();
       if (fence) {
         if (closes(line, at, fence)) fence = null;
       } else {
