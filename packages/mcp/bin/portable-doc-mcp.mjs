@@ -32,6 +32,8 @@ Tools:
   split            cut a doc into one doc per top-level heading, links pointed at their part
   search           rank the heading sections of docs by a query, with snippet and #anchor
   strings          export a doc's words as XLIFF or PO, and put a translated file back
+  new              start a doc from the plain starter or the guide, changelog or meeting template
+  set_doc          set or remove a doc's title and meta keys
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
