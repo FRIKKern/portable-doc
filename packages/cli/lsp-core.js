@@ -3,8 +3,9 @@
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
-// Code actions (lsp-actions.js), completion (lsp-complete.js) and the outline (lsp-symbols.js)
-// each live in their own module; the server only routes to them.
+// Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js) and
+// definition, references and rename of anchors (lsp-navigate.js) each live in their own module;
+// the server only routes to them.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,7 @@ import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
 import { completion } from './lsp-complete.js';
+import { definition, prepareRename, references, rename } from './lsp-navigate.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { documentSymbols } from './lsp-symbols.js';
 
@@ -136,6 +138,9 @@ export function server(send, version) {
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
+  // A request refused with a reason the editor shows, as LSP's RequestFailed.
+  const refuse = (id, message) => send(frame({ jsonrpc: '2.0', id, error: { code: -32803, message } }));
+  const answer = (id, result) => (result?.refused ? refuse(id, result.refused) : reply(id, result));
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
@@ -146,7 +151,7 @@ export function server(send, version) {
     switch (m.method) {
       case 'initialize':
         return reply(m.id, {
-          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true },
+          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'shutdown':
@@ -181,6 +186,22 @@ export function server(send, version) {
       case 'textDocument/documentSymbol': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? [] : documentSymbols(text));
+      }
+      case 'textDocument/definition': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? null : definition(text, p.textDocument.uri, p.position, (uri) => docs.get(uri)));
+      }
+      case 'textDocument/references': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? [] : references(text, p.textDocument.uri, p.position, p.context?.includeDeclaration === true));
+      }
+      case 'textDocument/prepareRename': {
+        const text = docs.get(p.textDocument?.uri);
+        return answer(m.id, text === undefined ? null : prepareRename(text, p.position));
+      }
+      case 'textDocument/rename': {
+        const text = docs.get(p.textDocument?.uri);
+        return answer(m.id, text === undefined ? null : rename(text, p.textDocument.uri, p.position, p.newName));
       }
       default:
         if (m.id !== undefined && m.method !== undefined) send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `${m.method} is not handled` } }));
