@@ -544,6 +544,19 @@ after or before it is a callout of that tone. `{% raw %}` and `{% endraw %}`
 go and the words between stay as written; any other tag stays as written,
 with one `{ code: 'liquid_tag_kept_as_text', path, line, lines, name }`
 (`LIQUID_TAG_KEPT_AS_TEXT`) per tag name.
+A Logseq or Roam page (`key:: value` lines lead it, or every unindented line
+is a `- ` bullet and one is a `- # heading`, a `key::` property, a `((ref))`
+or a `#[[tag]]`; `{ outliner: true }` forces it, `{ outliner: false }` never)
+reads as its outline, not one deep list: a top-level bullet is a paragraph,
+its nested bullets a list under it; a `- # words` bullet, or one with
+`heading:: true`, a heading, its nested bullets read as top-level ones; `TODO`
+and `DONE` bullets checklist items; a fence in a bullet a `code` block. The
+leading `key::` lines are `front.keys`: `title::` the title, `tags::` and
+`alias::` lists as `tags` and `aliases`. `id:: uuid` gives a paragraph or
+heading that id, and `((uuid))` becomes a `#uuid` link showing that block's
+first words; `#[[Long page]]` is a `[[Long page]]` wikilink, and `[[Page]]`
+and `#Page` read as above. `collapsed::` lines go; other block properties stay
+as text.
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Three fences do more:

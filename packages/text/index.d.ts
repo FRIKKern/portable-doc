@@ -695,7 +695,7 @@ export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItem
  */
 export function readMarkdown(
   markdown: string,
-  limits?: Partial<ImportLimits>,
+  limits?: Partial<ImportLimits> & { outliner?: boolean },
 ): { blocks: Block[]; notices: ImportNotice[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
 
 /** What readMdx left out or kept as text: import and export lines, a component's tags, an {expression}. */

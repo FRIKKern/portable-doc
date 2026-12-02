@@ -20,6 +20,7 @@ import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './t
 import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
+import { isOutliner, outlinerToMarkdown } from './outliner-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
@@ -681,16 +682,45 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, 
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
  * notice and no other. Text that opens with front matter (`---` lines, or Hugo's +++ TOML or JSON) also gives
  * `front: { lines, keys }`: with keys (each key: plain text, a list of it, true, false or a
- * plain decimal, wider than index.d.ts's string type) it is left out of the blocks and `keys` holds them; else `keys` is null and it reads as Markdown. Never throws.
+ * plain decimal, wider than index.d.ts's string type) it is left out of the blocks and `keys` holds them; else `keys` is null and it reads as Markdown.
+ * A Logseq or Roam page with no front matter (outliner-import.js: key:: lines lead it, or it is all
+ * bullets with an outliner's mark), or any text with `{ outliner: true }`, reads as the Markdown its
+ * outline writes, its leading key:: lines as `front`; `{ outliner: false }` never so. Never throws.
  */
 export function readMarkdown(markdown, given) {
   const text = typeof markdown === 'string' ? markdown : '';
   const front = frontMatter(text);
-  if (!front.lines) return readBody(text, given);
-  if (!front.keys) return { ...readBody(text, given), front: { lines: front.lines, keys: null } };
+  const { outliner, ...limits } = given ?? {};
+  if (!front.lines && outliner !== false && (outliner === true || isOutliner(text))) return readOutliner(text, limits);
+  if (!front.lines) return readBody(text, limits);
+  if (!front.keys) return { ...readBody(text, limits), front: { lines: front.lines, keys: null } };
   // Front matter of plain keys is the doc's title and meta, not blocks; notices keep the text's own lines.
-  const read = readBody(front.body, given);
+  const read = readBody(front.body, limits);
   return { ...read, notices: read.notices.map((n) => ({ ...n, line: n.line + front.lines })), front: { lines: front.lines, keys: front.keys } };
+}
+
+// A notice of a pass's Markdown, its line and lines in the text the pass read: from[k] is the source line of line k + 1.
+const backTo = (from) => (n) => {
+  if (typeof n.line !== 'number' || !from[n.line - 1]) return n;
+  const line = from[n.line - 1];
+  const last = typeof n.lines === 'number' ? from[Math.min(n.line + n.lines - 2, from.length - 1)] : undefined;
+  return last >= line ? { ...n, line, lines: last - line + 1 } : { ...n, line };
+};
+
+// A Logseq or Roam page (outliner-import.js) read as the Markdown it writes, its page properties as
+// front keys. One whose pass throws or falls back reads as Markdown.
+function readOutliner(text, given) {
+  let pass = null;
+  try {
+    pass = outlinerToMarkdown(text);
+  } catch {
+    // read `text` as it is
+  }
+  if (!pass) return readBody(text, given);
+  const read = readBody(pass.markdown, given);
+  if (read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return readBody(text, given);
+  const out = { ...read, notices: read.notices.map(backTo(pass.from)) };
+  return pass.keys ? { ...out, front: { lines: pass.lines, keys: pass.keys } } : out;
 }
 
 // Liquid tags and kramdown callout attributes first (liquid-import.js): its notices, then the
@@ -705,14 +735,7 @@ function readBody(md, given) {
   if (!pass) return readText(md, given);
   const read = readText(pass.markdown, given);
   if (read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return readText(md, given);
-  const { from } = pass;
-  const back = (n) => {
-    if (typeof n.line !== 'number' || !from[n.line - 1]) return n;
-    const line = from[n.line - 1];
-    const last = typeof n.lines === 'number' ? from[Math.min(n.line + n.lines - 2, from.length - 1)] : undefined;
-    return last >= line ? { ...n, line, lines: last - line + 1 } : { ...n, line };
-  };
-  return { ...read, notices: [...pass.notices, ...read.notices.map(back)] };
+  return { ...read, notices: [...pass.notices, ...read.notices.map(backTo(pass.from))] };
 }
 
 function readText(md, given) {
