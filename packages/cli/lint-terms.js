@@ -31,11 +31,13 @@ export function termsPattern(terms) {
 export function spots(blocks) {
   const paths = new Set();
   eachBlock(blocks, (_, path) => paths.add(path));
-  const left = [];
+  let left = null;
   const out = [];
   eachBlock(blocks, (block, path) => {
-    if (left.some((p) => path.startsWith(`${p}/`))) return;
-    if (NOT_WORDS.includes(block.type)) return void left.push(path);
+    // eachBlock visits a block's nested blocks right after it, so only the last block left out can hold this one.
+    if (left !== null && path.startsWith(`${left}/`)) return;
+    left = NOT_WORDS.includes(block.type) ? path : null;
+    if (left !== null) return;
     // A nested block is skipped here: eachBlock visits it with its own path.
     const walk = (v, at, depth) => {
       if (depth >= MAX_VALUE_DEPTH) return;

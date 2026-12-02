@@ -11,7 +11,7 @@ import { LOCAL, bad, result } from '../tool-kit.js';
 export const order = 80;
 export const help = 'list the block types, or describe one';
 export const flow = 'spec/blocks.schema.json + goldens/blocks/ (read at startup)';
-export const readme = '| `blocks` | optional `type` (a block type or alias) | no `type`: `{ blocks: [{ type, description }], aliases: [{ type, aliasOf, sets }] }`, the description being the tier and the type\'s own fields (the spec has no prose); with one: `{ type, aliasOf?, sets?, tier, fields: [{ name, type, required, enum?, minimum?, maximum?, description? }], example }`, `aliasOf` and `sets` only for an alias (`h2` gives `aliasOf: \'heading\'`, `sets: { level: 2 }`), `example` the golden input or `null` |';
+export const readme = '| `blocks` | optional `type` (a block type or alias) or optional `field` (a field name: every block type that has it) | no `type`: `{ blocks: [{ type, description }], aliases: [{ type, aliasOf, sets }] }`, the description being the tier and the type\'s own fields (the spec has no prose); with one: `{ type, aliasOf?, sets?, tier, fields: [{ name, type, required, enum?, minimum?, maximum?, description? }], example }`, `aliasOf` and `sets` only for an alias (`h2` gives `aliasOf: \'heading\'`, `sets: { level: 2 }`), `example` the golden input or `null` |';
 
 const catalog = loadCatalog();
 
