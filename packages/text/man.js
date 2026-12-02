@@ -169,6 +169,8 @@ const HANDLERS = {
   terminal: (b, c) => join([nonblank(b.title) && para(font('B', oneLine(esc(str(b.title))))), blocks(asList(fieldOf(b, 'children')), c), paras(esc(str(b.footer)))]),
   equation: (b) => example(str(b.tex).trim()),
   expandable: (b, c) => join([nonblank(b.summary) && para(font('B', oneLine(esc(str(b.summary))))), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  // Each tab its label in bold over its blocks, so a heading in a tab stays a heading.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && para(font('B', oneLine(esc(str(t.label))))), blocks(asList(t.blocks), c)]))),
   image,
   figure: (b, c) => join([isMap(b.child) ? blocks([b.child], c) : '', para(font('I', oneLine(esc(str(b.caption)))))]),
   table,

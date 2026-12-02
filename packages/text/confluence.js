@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // toConfluence: a PortableDoc document as Confluence storage format, the XHTML a Confluence page
 // is saved as. Headings, paragraphs, lists, task lists, tables, code, equations, quotes, callouts,
-// expandables, images, figures and footnotes have a storage form; any other block is its plain
+// expandables, tabs, images, figures and footnotes have a storage form; any other block is its plain
 // text (toPlainText), escaped, with an equation inside it kept as its TeX. Each field is read as
 // the plain-text writer reads it, as toLatex does, so the word test (writers-keep-words.test.mjs)
 // holds this writer to the same words.
@@ -273,6 +273,8 @@ const HANDLERS = {
   diff: (b) => join([lines(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code({ type: 'code', value: str(b.diff), lang: 'diff' })]),
   terminal: (b, c) => join([nonblank(b.title) && `<p><strong>${oneLine(esc(str(b.title)))}</strong></p>`, blocks(asList(fieldOf(b, 'children')), c), lines(esc(str(b.footer)))]),
   equation,
+  // Each tab its label in bold over its blocks, so a heading in a tab stays a heading.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && `<p><strong>${oneLine(esc(str(t.label)))}</strong></p>`, blocks(asList(t.blocks), c)]))),
   expandable,
   image,
   figure,
