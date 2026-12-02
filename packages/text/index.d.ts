@@ -417,9 +417,9 @@ export interface OrgNotice {
  * |---+---| rule under the head row), *b* /i/ _u_ +s+ =v= ~c~ marks, [[url][words]] links
  * ([[file:x.org]] as ./x.org), and [fn:n] footnotes as [n] and one footnote block at the end.
  */
-export function fromOrg(org: string): {
+export function fromOrg(org: string, limits?: Partial<ImportLimits>): {
   doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
-  notices: OrgNotice[];
+  notices: (OrgNotice | ImportWorkNotice)[];
 };
 
 /** What fromLatex kept as words or did not follow: a command or environment with no doc form (one per name), \input, deep nesting. */

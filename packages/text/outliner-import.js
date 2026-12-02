@@ -181,6 +181,12 @@ export function fromOutliner(text, limits) {
   };
   visit(bullets, true);
 
+  // A target's first words, read once however many refs name it (its line may be long).
+  const firstWords = new Map();
+  const wordsFor = (node) => {
+    if (!firstWords.has(node)) firstWords.set(node, wordsOf(node));
+    return firstWords.get(node);
+  };
   // One line's text: ((ref)) as a #link or words, #[[Long page]] as [[Long page]]; code spans as written.
   const inline = (line, at) =>
     line
@@ -192,7 +198,7 @@ export function fromOutliner(text, limits) {
               .replace(/#\[\[([^[\]\n]+)\]\]/g, '[[$1]]')
               .replace(REF, (ref, id) => {
                 const target = placed.get(id);
-                const words = all.has(id) ? wordsOf(all.get(id)) : '';
+                const words = all.has(id) ? wordsFor(all.get(id)) : '';
                 if (target) return `[${(words || id).replace(/[[\]\\]/g, '\\$&')}](#${id})`;
                 notices.push({ code: OUTLINER_REF_KEPT_AS_TEXT, path: '/blocks', line: at, id, fix: all.has(id) ? 'the block has no id here; link a paragraph or heading at the page level' : 'no block of this page has that id' });
                 return words || ref;

@@ -109,3 +109,17 @@ test('a file of 100 000 #+BEGIN or drawer lines that never close reads in linear
     assert.ok(doc.blocks.every((b) => b.type === 'paragraph' && b.content.length === 1 && b.content[0].value === line), line);
   }
 });
+
+test('mark and link openers find their closers without walking the rest of the run: 200 kB of each finishes in under 1 s', () => {
+  for (const unit of ['*a ', '/a ', '_a ', '+a ', '=a ', '~a ', '[[a', '[[file:', '[[a][b', '[[a]x']) {
+    const { doc } = underBudget(1000, () => fromOrg(unit.repeat(Math.ceil(200_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+  // Marks nested past MAX_DEPTH are their text; marks and links still pair as before.
+  assert.equal(validate(underBudget(1000, () => fromOrg(`${'*/'.repeat(20_000)}a${'/*'.repeat(20_000)}`)).doc).ok, true);
+  assert.deepEqual(fromOrg('a *b* /c/ [[https://d.example][e]] [[https://f.example]] =g=').doc.blocks[0].content.map((n) => n.type), ['text', 'strong', 'text', 'em', 'text', 'link', 'text', 'link', 'text', 'code']);
+  // Past the budget the rest is plain text, with the notice.
+  const cut = fromOrg('* A\n\npara one\n\npara *two*\n\nthree', { budget: 20 });
+  assert.deepEqual(cut.notices.map((n) => [n.code, n.rule]), [['import_work_spent', 'budget']]);
+  assert.deepEqual(cut.doc.blocks.at(-1), { type: 'paragraph', content: [{ type: 'text', value: 'para *two* three' }] });
+});

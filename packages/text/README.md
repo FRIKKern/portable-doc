@@ -848,8 +848,8 @@ Where it differs from Barkpark, on purpose:
   colons), and the parse's budget is what they left. A pass that runs out
   stops where it is: the lines from there on stay as written, and the parse
   keeps them as one plain paragraph with the same `budget` notice.
-  `fromAsciiDoc`, `fromRst`, `fromLatex` and `fromWikitext` take the same
-  `limits` as a second argument, `readHtml` as `options.limits` and
+  `fromAsciiDoc`, `fromRst`, `fromLatex`, `fromWikitext` and `fromOrg` take
+  the same `limits` as a second argument, `readHtml` as `options.limits` and
   `fromOutliner` and `readMdx` hand theirs to `readMarkdown`; each charges
   the bytes it reads and each run of inline text it parses (an attribute's
   expansion, a page's styles and each anchor tried too). Where the work
@@ -1001,7 +1001,10 @@ A `|---+---|` rule under a table's first row makes it the head. `*bold*`, `/ital
 and `[[url]]` links, `[[file:other.org]]` as `./other.org`. `[fn:1]` markers read
 as `[1]`, their definitions one footnote block at the end. A drawer
 (`:PROPERTIES:` … `:END:`) and any other `#+KEYWORD` line are dropped, and
-`#+INCLUDE` kept as text, each with a notice.
+`#+INCLUDE` kept as text, each with a notice. A mark's closer and a link's `]`
+are found from lists made in one pass over each run of text, and marks nested
+past validate's `MAX_DEPTH` are their text. `fromOrg(org, limits)` takes the
+same limits as `readMarkdown`, with the same budget notice past them.
 
 ## From LaTeX
 

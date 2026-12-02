@@ -11,8 +11,10 @@
 // A drawer (:PROPERTIES: … :END:) is dropped, #+INCLUDE kept as text, and any other #+KEYWORD
 // line dropped, each with a notice; a `# ` comment line is dropped as Org drops it.
 
+import { MAX_DEPTH } from '@portable-doc/validate';
 import { toneOf } from './admonition-import.js';
 import { importMeta } from './import-meta.js';
+import { budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
 
 const HEADING = /^(\*+)[ \t]+(.*)$/;
@@ -83,28 +85,70 @@ function merge(nodes) {
   return out;
 }
 
-/** One run of Org text as inline nodes; [fn:name] becomes [n] when `numbers` holds the name. */
-export function orgInline(s, numbers = new Map()) {
+const LINK = /\[\[([^\]]+)\](?:\[([^\]]*)\])?\]/y;
+const FN = /\[fn:([\w-]+)\]/y;
+
+/**
+ * One run of Org text as inline nodes; [fn:name] becomes [n] when `numbers` holds the name. A mark's
+ * closer and a link's ] are found from what one pass over the run lists, never by a walk over the
+ * rest of the run from each opener. `meter` is the import's (import-work.js): each run is charged
+ * its length, and past the budget a run is its text as written; marks nested past validate's
+ * MAX_DEPTH are their text.
+ */
+export function orgInline(s, numbers = new Map(), meter = null, depth = 0) {
+  if ((meter && !meter.spend(s.length + 1)) || depth >= MAX_DEPTH) return s ? [text(s)] : [];
   const out = [];
   let plain = '';
   const flush = () => {
     if (plain) out.push(text(plain));
     plain = '';
   };
+  // A mark's closer: its character with no space before it and the run's end or a POST character after it, the same for any opener.
+  const lists = new Map();
+  const at = new Map();
+  const closer = (c, from) => {
+    if (!lists.has(c)) {
+      const list = [];
+      for (let j = s.indexOf(c); j !== -1; j = s.indexOf(c, j + 1)) if (j > 0 && !/\s/.test(s[j - 1]) && (j + 1 >= s.length || POST.test(s[j + 1]))) list.push(j);
+      lists.set(c, list);
+      at.set(c, 0);
+    }
+    const list = lists.get(c);
+    let k = at.get(c);
+    while (k < list.length && list[k] < from) k++;
+    at.set(c, k);
+    return k < list.length ? list[k] : -1;
+  };
+  // The first ] at `from` or after: two pointers, for a link's first ] and for its words' ].
+  const next = [0, 0].map(() => {
+    let found = -2;
+    let since = 0;
+    return (from) => {
+      if (found === -2 || (found !== -1 && found < from) || since > from) found = s.indexOf(']', from);
+      since = from;
+      return found;
+    };
+  });
+  const sticky = (re, i) => ((re.lastIndex = i), re.exec(s));
   for (let i = 0; i < s.length;) {
-    const rest = s.slice(i);
-    const link = /^\[\[([^\]]+)\](?:\[([^\]]*)\])?\]/.exec(rest);
+    // [[target]] or [[target][words]]: its target runs to the first ], then ] or [words] and ].
+    let link = null;
+    if (s[i] === '[' && s[i + 1] === '[') {
+      const q = next[0](i + 2);
+      const r = q > i + 2 && s[q + 1] === '[' ? next[1](q + 2) : -1;
+      if (q > i + 2 && (s[q + 1] === ']' || (r !== -1 && s[r + 1] === ']'))) link = sticky(LINK, i);
+    }
     if (link) {
       flush();
       const href = safeUrl(address(link[1]));
-      const label = link[2] ? orgInline(link[2], numbers) : [];
+      const label = link[2] ? orgInline(link[2], numbers, meter, depth + 1) : [];
       const words = label.length ? label : [text(link[1])];
       if (href === null) for (const w of words) out.push(w);
       else out.push({ type: 'link', href, children: words });
       i += link[0].length;
       continue;
     }
-    const fn = /^\[fn:([\w-]+)\]/.exec(rest);
+    const fn = s[i] === '[' ? sticky(FN, i) : null;
     if (fn && numbers.has(fn[1])) {
       plain += `[${numbers.get(fn[1])}]`;
       i += fn[0].length;
@@ -112,13 +156,12 @@ export function orgInline(s, numbers = new Map()) {
     }
     const c = s[i];
     if (Object.hasOwn(MARKS, c) && (i === 0 || PRE.test(s[i - 1])) && s[i + 1] && !/\s/.test(s[i + 1])) {
-      let j = s.indexOf(c, i + 2);
-      while (j !== -1 && (/\s/.test(s[j - 1]) || (j + 1 < s.length && !POST.test(s[j + 1])))) j = s.indexOf(c, j + 1);
+      const j = closer(c, i + 2);
       if (j !== -1) {
         flush();
         const inner = s.slice(i + 1, j);
         if (MARKS[c] === 'code') out.push({ type: 'code', value: inner });
-        else out.push({ type: MARKS[c], children: orgInline(inner, numbers) });
+        else out.push({ type: MARKS[c], children: orgInline(inner, numbers, meter, depth + 1) });
         i = j + 1;
         continue;
       }
@@ -136,7 +179,7 @@ export function orgInline(s, numbers = new Map()) {
 const opens = (line) =>
   blank(line) || HEADING.test(line) || ITEM.test(line) || /^[ \t]*(?:#\+|# |#$|\|)/.test(line) || DRAWER.test(line) || /^[ \t]*-{5,}[ \t]*$/.test(line);
 
-function heading(stars, rest, numbers) {
+function heading(stars, rest, ctx) {
   const level = Math.min(stars.length, 6);
   let words = rest;
   const meta = {};
@@ -146,20 +189,38 @@ function heading(stars, rest, numbers) {
   if (pri) [meta.priority, words] = [pri[1], pri[2]];
   const tags = /^(.*?)[ \t]+(:(?:[\w@#%]+:)+)[ \t]*$/.exec(words) ?? /^()(:(?:[\w@#%]+:)+)[ \t]*$/.exec(words);
   if (tags) [words, meta.tags] = [tags[1], tagsOf(tags[2])];
-  const block = { type: 'heading', level, content: orgInline(words.trim(), numbers) };
+  const block = { type: 'heading', level, content: orgInline(words.trim(), ctx.numbers, ctx.meter) };
   return Object.keys(meta).length ? { ...block, meta } : block;
 }
 
 /**
  * Org lines as blocks. `at(i)` is the path of the i-th block read here; `first` the 1-based line
- * of lines[0], for notices; `numbers` the footnote names' numbers; notices are pushed to `notices`.
+ * of lines[0], for notices; `ctx.numbers` the footnote names' numbers and `ctx.meter` the
+ * import's meter; notices are pushed to `notices`. Each line read is charged its bytes; past the
+ * budget the rest of the lines are one paragraph of plain text, with the one budget notice at the
+ * block where the work passed it.
  */
-function readBlocks(lines, first, at, numbers, notices) {
+function readBlocks(lines, first, at, ctx, notices) {
   const blocks = [];
   const closeAfter = closers(lines);
   const notice = (code, i, extra = {}) => notices.push({ code, path: at(Math.max(blocks.length - 1, 0)), line: first + i, ...extra });
+  const passed = (k, path) => {
+    if (ctx.cut || first + k > ctx.counted) return;
+    notices.push((ctx.cut = budgetNotice(ctx.meter, path, first + k, ctx.counted - (first + k) + 1)));
+  };
+  let last = null;
+  let charged = 0;
   let i = 0;
   while (i < lines.length) {
+    for (; charged < i; charged++) ctx.meter.spend(lines[charged].length + 1);
+    if (ctx.meter.over) {
+      const words = lines.slice(i).join(' ').replace(/\s+/g, ' ').trim();
+      if (last) passed(last.i, last.before < blocks.length ? at(last.before) : '/blocks');
+      passed(i, words ? at(blocks.length) : '/blocks');
+      if (words) blocks.push({ type: 'paragraph', content: [text(words)] });
+      return blocks;
+    }
+    last = { i, before: blocks.length };
     const line = lines[i];
     if (blank(line) || /^[ \t]*#(?: |$)/.test(line)) {
       i++;
@@ -167,7 +228,7 @@ function readBlocks(lines, first, at, numbers, notices) {
     }
     const h = HEADING.exec(line);
     if (h) {
-      blocks.push(heading(h[1], h[2], numbers));
+      blocks.push(heading(h[1], h[2], ctx));
       i++;
       continue;
     }
@@ -186,13 +247,13 @@ function readBlocks(lines, first, at, numbers, notices) {
         } else if (kind === 'quote') {
           // A blockquote holds words only: its paragraphs one run, any list or table in it after it.
           const n = blocks.length;
-          const inner = readBlocks(body, first + i + 1, (k) => at(n + k), numbers, notices);
+          const inner = readBlocks(body, first + i + 1, (k) => at(n + k), ctx, notices);
           const words = inner.filter((b) => b.type === 'paragraph').map((b) => b.content);
           if (words.length) blocks.push({ type: 'blockquote', content: merge(words.flatMap((w, k) => (k ? [text(' '), ...w] : w))) });
           for (const b of inner) if (b.type !== 'paragraph') blocks.push(b);
         } else if (CALLOUTS.has(kind)) {
           const n = blocks.length;
-          const inner = readBlocks(body, first + i + 1, (k) => `${at(n)}/slots/body/${k}`, numbers, notices);
+          const inner = readBlocks(body, first + i + 1, (k) => `${at(n)}/slots/body/${k}`, ctx, notices);
           const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
           blocks.push({ type: 'callout', tone: toneOf(kind), content: lead, ...(inner.length ? { slots: { body: inner } } : {}) });
         } else {
@@ -223,7 +284,7 @@ function readBlocks(lines, first, at, numbers, notices) {
     if (/^[ \t]*\|/.test(line)) {
       const rows = [];
       while (i < lines.length && /^[ \t]*\|/.test(lines[i])) rows.push(lines[i++]);
-      const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => orgInline(c.trim(), numbers));
+      const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => orgInline(c.trim(), ctx.numbers, ctx.meter));
       // The first data row is the head when a rule follows it with data rows after.
       const top = rows.findIndex((l) => !RULE.test(l));
       const rule = rows.findIndex((l, k) => k > top && RULE.test(l));
@@ -239,7 +300,7 @@ function readBlocks(lines, first, at, numbers, notices) {
     }
     if (ITEM.test(line)) {
       const partial = [];
-      const { block, next } = readList(lines, i, numbers, (k) => partial.push(k));
+      const { block, next } = readList(lines, i, ctx, (k) => partial.push(k));
       blocks.push(block);
       for (const k of partial) notice('org_checkbox_partial', k, { fix: '[-] is read as not checked' });
       i = next;
@@ -247,13 +308,15 @@ function readBlocks(lines, first, at, numbers, notices) {
     }
     const words = [line.trim()];
     for (i++; i < lines.length && !opens(lines[i]); i++) words.push(lines[i].trim());
-    blocks.push({ type: 'paragraph', content: orgInline(words.join(' '), numbers) });
+    blocks.push({ type: 'paragraph', content: orgInline(words.join(' '), ctx.numbers, ctx.meter) });
   }
+  for (; charged < lines.length; charged++) ctx.meter.spend(lines[charged].length + 1);
+  if (ctx.meter.over && last) passed(last.i, last.before < blocks.length ? at(last.before) : '/blocks');
   return blocks;
 }
 
 /** The list that starts at lines[i]: { block, next }, next the first line after it. */
-function readList(lines, i, numbers, partial) {
+function readList(lines, i, ctx, partial) {
   const top = ITEM.exec(lines[i]);
   const indent = indentOf(lines[i]);
   const ordered = /\d/.test(top[2]);
@@ -277,7 +340,7 @@ function readList(lines, i, numbers, partial) {
       }
       if (indentOf(lines[i]) <= indent || HEADING.test(lines[i])) break;
       if (ITEM.test(lines[i])) {
-        const sub = readList(lines, i, numbers, partial);
+        const sub = readList(lines, i, ctx, partial);
         children.push(sub.block);
         i = sub.next;
         continue;
@@ -287,7 +350,7 @@ function readList(lines, i, numbers, partial) {
     const all = words.join(' ').trim();
     const box = CHECKBOX.exec(all);
     if (box?.[1] === '-') partial(at);
-    const content = orgInline(box ? all.slice(box[0].length) : all, numbers);
+    const content = orgInline(box ? all.slice(box[0].length) : all, ctx.numbers, ctx.meter);
     items.push({ content, children, checked: box ? box[1] !== ' ' && box[1] !== '-' : undefined });
   }
   const kids = (it) => (it.children.length ? { children: it.children } : {});
@@ -299,9 +362,12 @@ function readList(lines, i, numbers, partial) {
 
 /**
  * An Org file's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice
- * { code, path, line, fix? } for each thing it dropped or kept as text.
+ * { code, path, line, fix? } for each thing it dropped or kept as text. `limits` are readMarkdown's
+ * (merged over IMPORT_WORK): the import's work is counted on one meter (import-work.js), and from
+ * the block where it passes the budget the rest of the text is one paragraph of plain text with one
+ * { code: 'import_work_spent', rule: 'budget', path, line, lines } notice.
  */
-export function fromOrg(org) {
+export function fromOrg(org, limits) {
   const lines = (typeof org === 'string' ? org : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
   const notices = [];
   let title;
@@ -337,7 +403,8 @@ export function fromOrg(org) {
     notes.push(words.join(' '));
     if (!numbers.has(fn[1])) numbers.set(fn[1], notes.length);
   }
-  const blocks = readBlocks(lines, 1, (k) => `/blocks/${k}`, numbers, notices);
+  const counted = lines.at(-1) === '' ? lines.length - 1 : lines.length;
+  const blocks = readBlocks(lines, 1, (k) => `/blocks/${k}`, { numbers, meter: meterFor(limits), cut: null, counted }, notices);
   if (notes.length) blocks.push({ type: 'footnote', notes: notes.map((t) => ({ text: t })) });
   const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks });
   return { doc, notices };
