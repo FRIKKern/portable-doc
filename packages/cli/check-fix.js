@@ -17,10 +17,11 @@ import { shown } from './words.js';
  * (`file: fixed 3 (upgrade 1, lint 2)`). A file that cannot be read, is not JSON or is not a
  * doc is left for the checks to report. A file whose repeated key or inexact number a rewrite
  * would change is left as it is and named on stderr. Returns true when a fixed file could not
- * be written. `skip` holds lint rules not to fix (--ignore); `terms` the team's words. Then each dead
- * link with one clear match is rewritten as links --check --fix does, one line each.
+ * be written. `skip` holds lint rules not to fix (--ignore); `terms` the team's words. Then, unless
+ * `links` is false (check --skip links), each dead link with one clear match is rewritten as
+ * links --check --fix does, one line each.
  */
-export async function fixFiles(files, io, say, skip = new Set(), terms = undefined) {
+export async function fixFiles(files, io, say, skip = new Set(), terms = undefined, links = true) {
   let failed = false;
   for (const file of files) {
     const input = await read(file, io);
@@ -44,7 +45,8 @@ export async function fixFiles(files, io, say, skip = new Set(), terms = undefin
     }
     say(`${input.name}: fixed ${total} (upgrade ${changed.length}, lint ${fixes.length})\n`);
   }
-  const links = await fixLinks(files, io);
-  for (const f of links.fixed) say(fixedLine(f));
-  return failed || links.failed;
+  if (!links) return failed;
+  const mended = await fixLinks(files, io);
+  for (const f of mended.fixed) say(fixedLine(f));
+  return failed || mended.failed;
 }
