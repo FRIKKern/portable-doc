@@ -62,12 +62,26 @@ test('the article holds a preamble, the title and the body, in one document', ()
   assert.throws(() => toLatex(DOC, { body: 'yes' }), TypeError);
 });
 
-test('every special character is escaped outside math and verbatim; an unknown language is verbatim', () => {
-  const out = toLatex([{ type: 'paragraph', text: '# $ % & _ { } ~ ^ \\' }, { type: 'code', lang: 'nolang', value: 'a & b \\end{verbatim}' }], { body: true });
+test('every special character is escaped outside math and verbatim; an unknown language is verbatim, a source holding its end a listing', () => {
+  const out = toLatex([{ type: 'paragraph', text: '# $ % & _ { } ~ ^ \\' }, { type: 'code', lang: 'nolang', value: 'a & b' }, { type: 'code', lang: 'nolang', value: 'a & b \\end{verbatim}' }], { body: true });
   assert.equal(out, String.raw`\# \$ \% \& \_ \{ \} \textasciitilde{} \textasciicircum{} \textbackslash{}
 
 \begin{verbatim}
-a & b \end {verbatim}
+a & b
+\end{verbatim}
+
+\begin{lstlisting}
+a & b \end{verbatim}
+\end{lstlisting}
+`);
+  // A known language whose source holds a listing's end is verbatim; only a source holding both ends takes a space.
+  const both = toLatex([{ type: 'code', lang: 'python', value: "s = '\\end{lstlisting}'" }, { type: 'code', value: '\\end{verbatim} \\end{lstlisting}' }], { body: true });
+  assert.equal(both, String.raw`\begin{verbatim}
+s = '\end{lstlisting}'
+\end{verbatim}
+
+\begin{verbatim}
+\end {verbatim} \end{lstlisting}
 \end{verbatim}
 `);
 });

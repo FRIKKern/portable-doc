@@ -113,13 +113,18 @@ function separateList(prev, cur) {
     .join('\n');
 }
 
+// The blocks whose lines plain text writes as they are.
+const AS_WRITTEN = new Set(['code', 'code-tabs', 'diff']);
+
 function renderBlocks(list, ctx) {
   if (!Array.isArray(list)) return '';
   const chunks = [];
   for (const b of list) {
     // omitTypes: a block of a type the options name is skipped, at any depth.
     if (ctx.state.omit && isMap(b) && ctx.state.omit.has(b.type)) continue;
-    const out = renderBlock(b, ctx).trimEnd().replace(/^\n+/, '');
+    const raw = renderBlock(b, ctx);
+    // Plain text writes code as it is, so only the line ends after it go, never its last line's spaces or its first blank lines.
+    const out = !ctx.md && isMap(b) && AS_WRITTEN.has(b.type) ? raw.replace(/\n+$/, '') : raw.trimEnd().replace(/^\n+/, '');
     if (out === '') continue;
     chunks.push(ctx.md && chunks.length ? separateList(chunks.at(-1), out) : out);
   }

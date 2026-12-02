@@ -227,7 +227,8 @@ body: true })` writes the blocks alone, to place in a document of your own.
 Headings are `\section`, `\subsection`, `\subsubsection` and `\paragraph` by
 level; lists itemize and enumerate (the start kept, a checklist with boxes);
 tables tabular with booktabs rules and each column's align; code lstlisting in
-a language listings knows, else verbatim, as terminal blocks' code is; an
+a language listings knows, else verbatim, as terminal blocks' code is, code
+tabs and diffs too, a source holding one form's `\end` written in the other; an
 equation `equation*` (display) or `$…$` with its TeX as written; links
 `\href`; images `\includegraphics` with the alt as a comment; figure captions
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
@@ -263,7 +264,7 @@ em, s, u, code and `<a href>`; lists `<ul>` and `<ol start>`; a checklist an
 `ac:task-list` with each task `complete` or `incomplete`; tables a `<th>` head
 row; code the `code` macro with its language as Confluence names it (`py` is
 `python`, an unknown one `none`) and the source in CDATA, each `]]>` in it split
-across two sections; an equation the `code` macro in `latex`; a callout the
+across two sections, a code tab's or diff's under its label or file; an equation the `code` macro in `latex`; a callout the
 `info` (info, neutral), `tip` (success), `note` (warning, Confluence's yellow
 panel) or `warning` (danger, loss, its red one) macro with its title and its
 content and body as rich text; an expandable the `expand` macro with its summary
@@ -277,7 +278,7 @@ escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
 `toMan(doc, { name, section })` writes the doc as a roff man page: `.TH` from
 `name` (else the title), `section` (default `1`), `meta.date` and
 `meta.version`; NAME from the first h1 and first paragraph; `.SH`, `.SS`, `.IP`
-lists, `.EX` code and tbl tables, every line escaped so man shows it as
+lists, `.EX` code (code tabs and diffs too) and tbl tables, every line escaped so man shows it as
 written. `portable-doc render --format man` prints it.
 
 ## Chat

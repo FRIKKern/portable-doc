@@ -8,7 +8,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
-import { fieldOf } from './read-aliases.js';
+import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
@@ -163,6 +163,9 @@ const HANDLERS = {
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
   code: (b) => example(codeSource(b)),
+  // Each code tab its label in bold over its lines as written; a diff its file and language over its lines.
+  'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && para(font('B', oneLine(esc(str(t.label))))), example(codeSource({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value') }))]))),
+  diff: (b) => join([para(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), example(str(b.diff))]),
   terminal: (b, c) => join([nonblank(b.title) && para(font('B', oneLine(esc(str(b.title))))), blocks(asList(fieldOf(b, 'children')), c), paras(esc(str(b.footer)))]),
   equation: (b) => example(str(b.tex).trim()),
   expandable: (b, c) => join([nonblank(b.summary) && para(font('B', oneLine(esc(str(b.summary))))), blocks(asList(fieldOf(b, 'blocks')), c)]),
