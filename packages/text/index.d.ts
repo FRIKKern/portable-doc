@@ -436,6 +436,28 @@ export function fromAsciiDoc(adoc: string): {
   notices: AsciiDocNotice[];
 };
 
+/** A template fromWikitext kept as words: one per template name, at the block it stands in. */
+export interface WikitextNotice {
+  code: 'wikitext_template_kept_as_text';
+  name: string;
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * A MediaWiki page's wikitext as a doc: `=` to `======` headings (a lone level-1 heading the
+ * title), '' '' ''' ''' marks, [[Page|words]] wikilinks, [[File:x.png|thumb|caption]] images and
+ * figures, [url words] and bare links, * # ; : lists nested by marker, {| |} tables (a first row of
+ * ! cells the head), <ref> footnotes at <references/>, <syntaxhighlight lang>, <source>, <pre>
+ * and leading-space code, <nowiki>, ---- and __TOC__. A {{template}} keeps its name and arguments
+ * as words, noticed; [[Category:X]] goes to meta.tags. Never throws.
+ */
+export function fromWikitext(wikitext: string): {
+  doc: { title?: string; meta?: { tags: string[] }; blocks: Block[] };
+  notices: WikitextNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared

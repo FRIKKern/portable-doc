@@ -902,6 +902,20 @@ callouts in the tones `> [!type]` uses, a `.Title` their title, and `'''` is a d
 directive (`ifdef::`, `include::`) and a description list as a paragraph, an example, sidebar,
 quote or passthrough block its blocks, one `asciidoc_kept_as_text` notice per kind.
 
+## From wikitext
+
+`fromWikitext(wikitext)` reads a MediaWiki page (also Fandom and other MediaWiki wikis) into
+`{ doc, notices }`, the reverse of `toWikitext`. `=` to `======` are headings by their count, a
+lone level-1 heading the title; `''italic''`, `'''bold'''` and `'''''both'''''` are marks;
+`[[Page]]` and `[[Page|words]]` wikilinks; `[[File:x.png|thumb|caption]]` an image (a figure when
+framed with a caption); `[https://x words]` and bare URLs links. `*`, `#` and `*#` are lists nested
+by marker count, `; term : text` a bold term then its text; `{| |}` a table, a first row of `!`
+cells its head. `<ref>` is a `[n]` marker and one footnote block stands at `<references/>`;
+`<syntaxhighlight lang>`, `<source>`, `<pre>` and leading-space lines are code; `<nowiki>` stays
+literal, `----` is a divider and `__TOC__` a toc block. A `{{template}}` keeps its name and
+arguments as words, one `wikitext_template_kept_as_text` notice per name; `[[Category:X]]` goes to
+`meta.tags`.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
