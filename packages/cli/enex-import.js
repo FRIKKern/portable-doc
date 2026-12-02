@@ -98,28 +98,72 @@ export function* enexNotes(file, { max = MAX_NOTE, chunk = 1 << 20 } = {}) {
   }
 }
 
+/**
+ * `html` with each element `open` starts replaced by `swap(match, inner)`: the element runs from the match
+ * to the first </name> after it (name the match's group 1, any case), inner the text between; with
+ * `selfClosing`, a match ending in /> is the whole element, inner null. An opener with no close after it is
+ * left as it is. Each close is looked for once, from where the last one was found, so a page of openers
+ * with no close costs one pass, not one pass each.
+ */
+function swapElements(html, open, swap, { selfClosing = false } = {}) {
+  const closes = new Map();
+  const closeAfter = (name, from) => {
+    let close = closes.get(name);
+    if (!close || (close.at !== -1 && close.at < from)) {
+      const find = new RegExp(`</${name}>`, 'gi');
+      find.lastIndex = from;
+      const hit = find.exec(html);
+      close = hit ? { at: hit.index, end: hit.index + hit[0].length } : { at: -1 };
+      closes.set(name, close);
+    }
+    return close;
+  };
+  let out = '';
+  let done = 0;
+  open.lastIndex = 0;
+  for (let m; (m = open.exec(html)); ) {
+    if (selfClosing && m[0].endsWith('/>')) {
+      out += html.slice(done, m.index) + swap(m, null);
+      done = open.lastIndex;
+      continue;
+    }
+    const close = closeAfter(m[1].toLowerCase(), open.lastIndex);
+    if (close.at === -1) continue;
+    out += html.slice(done, m.index) + swap(m, html.slice(open.lastIndex, close.at));
+    done = open.lastIndex = close.end;
+  }
+  return out + html.slice(done);
+}
+
+// ENML is XML, so a tag holds no < or >: every tag pattern here stops at the next <, and so never reads past
+// the next tag, however many openers are left unclosed.
+const CRYPT = /<(en-crypt)\b[^<>]*>/gi;
+const TODO_LINE = /<(div|p)\b[^<>]*>\s*<en-todo\b([^<>]*?)\/?>(?:<\/en-todo>)?/gi;
+
 /** A <note>'s ENML as HTML readHtml reads: en-todo as checkboxes, en-media as `media` names them, en-crypt counted and left out, evernote: links as #enex-note-N into `links`. */
 function enmlHtml(enml, media, links) {
   let crypts = 0;
   let missing = 0;
   const box = (attrs) => `<input type="checkbox"${/checked\s*=\s*["']true["']/i.test(attrs) ? ' checked' : ''}>`;
-  const html = enml
-    .replace(/<\?xml[^>]*\?>|<!DOCTYPE[^>]*>/gi, '')
-    .replace(/<en-crypt\b[^>]*\/>|<en-crypt\b[^>]*>[\s\S]*?<\/en-crypt>/gi, () => (crypts++, ''))
-    // A line that opens with a box is a checklist item; neighbouring ones join into one list.
-    .replace(/<(div|p)\b[^>]*>\s*<en-todo\b([^>]*?)\/?>(?:<\/en-todo>)?([\s\S]*?)<\/\1>/gi, (_, tag, attrs, rest) => `<ul data-enex-todo><li>${box(attrs)}${rest}</li></ul><!--enex-todo-->`)
+  let html = swapElements(enml.replace(/<\?xml[^<>]*\?>|<!DOCTYPE[^<>]*>/gi, ''), CRYPT, () => (crypts++, ''), { selfClosing: true });
+  // A line that opens with a box is a checklist item; neighbouring ones join into one list.
+  html = swapElements(html, TODO_LINE, (m, rest) => `<ul data-enex-todo><li>${box(m[2])}${rest}</li></ul><!--enex-todo-->`)
     .replace(/<\/ul><!--enex-todo-->\s*<ul data-enex-todo>/g, '')
     .replace(/<!--enex-todo-->/g, '')
-    .replace(/<en-todo\b([^>]*?)\/?>(?:<\/en-todo>)?/gi, (_, attrs) => box(attrs))
-    // Evernote's newer checklists: <ul style="--en-todo:true"><li style="--en-checked:true">.
-    .replace(/<li\b[^>]*--en-checked:\s*(true|false)[^>]*>/gi, (m, checked) => `${m}<input type="checkbox"${checked === 'true' ? ' checked' : ''}>`)
-    .replace(/<en-media\b([^>]*?)\/?>(?:\s*<\/en-media>)?/gi, (_, attrs) => {
+    .replace(/<en-todo\b([^<>]*?)\/?>(?:<\/en-todo>)?/gi, (_, attrs) => box(attrs))
+    // Evernote's newer checklists: <ul style="--en-todo:true"><li style="--en-checked:true">; the last --en-checked in the tag counts.
+    .replace(/<li\b[^<>]*>/gi, (m) => {
+      const checked = [...m.matchAll(/--en-checked:\s*(true|false)/gi)].at(-1)?.[1];
+      return checked === undefined ? m : `${m}<input type="checkbox"${checked === 'true' ? ' checked' : ''}>`;
+    })
+    .replace(/<en-media\b([^<>]*?)\/?>(?:\s*<\/en-media>)?/gi, (_, attrs) => {
       const r = media.get(/hash\s*=\s*["']([0-9a-f]+)["']/i.exec(attrs)?.[1]?.toLowerCase());
       if (!r) return (missing++, '');
       if (r.tooLarge) return attr(r.name);
       return r.image ? `<img src="${attr(r.src)}" alt="${attr(r.name)}">` : `<a href="${attr(r.src)}">${attr(r.name)}</a>`;
     })
-    .replace(/(<a\b[^>]*?\shref\s*=\s*)(["'])(evernote:[^"']*)\2/gi, (_, before, q, href) => `${before}${q}#enex-note-${links.push(decode(href)) - 1}${q}`)
+    // An a tag's first evernote: href; within the tag, as the quote that closes it is.
+    .replace(/<a\b[^<>]*/gi, (tag) => tag.replace(/(\shref\s*=\s*)(["'])(evernote:[^"'<>]*)\2/i, (_, before, q, href) => `${before}${q}#enex-note-${links.push(decode(href)) - 1}${q}`))
     .replace(/<(\/?)en-note\b/gi, '<$1div');
   return { html, crypts, missing };
 }
