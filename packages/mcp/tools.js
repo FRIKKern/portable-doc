@@ -13,6 +13,7 @@ import { blockDetail, hasType, listBlocks, loadCatalog } from './catalog.js';
 import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from './local.js';
 import { CALLOUTS, MAX_HEADING_OFFSET, docOf, textOptions } from './render-options.js';
 import { diffReply } from './diff-ids.js';
+import { VIEWS, diffView } from './diff-views.js';
 import { changes as renamed } from '../cli/commands/upgrade.js';
 import { fillIds } from '../cli/commands/ids.js';
 import { getBlock } from '../cli/commands/get.js';
@@ -101,7 +102,7 @@ export const TOOLS = [
     name: 'apply_ops',
     annotations: LOCAL,
     description:
-      'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics. Gives { ok: true, doc, check }, check being validate of the edited doc ({ ok: true } or its errors), so a doc an edit broke is seen before it is saved; a refused op is a tool error { ok: false, index, error }. With diff: true, the reply also has changes and summary, what the diff tool gives between the doc sent and the doc returned, to show a person what the batch did. Each op is an object with op and these fields: ' +
+      'Apply a batch of edit ops to a PortableDoc, all or nothing, with Barkpark Patch semantics. Gives { ok: true, doc, check }, check being validate of the edited doc ({ ok: true } or its errors), so a doc an edit broke is seen before it is saved; a refused op is a tool error { ok: false, index, error }. With diff: true, the reply also has changes and summary, what the diff tool gives between the doc sent and the doc returned, to show a person what the batch did; view text, markdown or html gives { same, text | markdown | html } instead, as the diff tool view does, the sides named before and after. Each op is an object with op and these fields: ' +
       'append-block { block }; insert-after { afterId, block }; patch-block { id, patch } (patch: an object of fields to set; locked and role are dropped from it, so a block keeps its own, and a locked block may be patched); ' +
       'replace-block { id, block }; remove-block { id }; move-block { id, after } (after: a top-level block id, or null for the top); ' +
       'patch-card-body { id, content } (content: the card body inline nodes); ' +
@@ -117,6 +118,7 @@ export const TOOLS = [
         doc: DOC,
         ops: { type: 'array', maxItems: MAX_OPS, items: { type: 'object' } },
         diff: { type: 'boolean', default: false, description: 'true adds changes and summary, the diff tool reply between the doc sent and the doc returned' },
+        view: { type: 'string', enum: VIEWS, default: 'rows', description: 'with diff: true, rows (changes and summary), text, markdown or html, as the diff tool gives them' },
       },
       required: ['doc', 'ops'],
       additionalProperties: false,
@@ -163,10 +165,11 @@ export const TOOLS = [
     description:
       'Compare two PortableDocs block by block, as portable-doc diff --json does: match the blocks, then name what was added, removed, moved and changed. ' +
       'Gives { same, summary: { added, removed, moved, changed, doc }, changes: [{ kind, type, id, from, to, fields }] }: kind is doc, added, removed, moved or changed; from and to are block indexes in a and b; ' +
-      'fields are [{ path, from?, to? } | { path, words: [{ op, text }] }]. Same docs give { same: true, changes: [] }. Show a person what an edit did before saving it. With ignore_ids: true, blocks match and compare with every block id left out, nested ones too, as portable-doc diff --ignore-ids does, so a doc whose ids were filled again gives same: true; each change still names its block id, from a for a removed block and from b for the rest.',
+      'fields are [{ path, from?, to? } | { path, words: [{ op, text }] }]. Same docs give { same: true, changes: [] }. Show a person what an edit did before saving it. With ignore_ids: true, blocks match and compare with every block id left out, nested ones too, as portable-doc diff --ignore-ids does, so a doc whose ids were filled again gives same: true; each change still names its block id, from a for a removed block and from b for the rest. ' +
+      'view rows (the default) gives that reply; view text gives { same, text }, the unified line diff of the two docs\' plain text that portable-doc diff --text prints, \'\' and same: true when the text is the same; view markdown gives { same, markdown }, the list diff --markdown prints for a review comment, \'\' for same docs; view html gives { same, html }, the one page diff --html writes, changed words marked. The sides are named a and b.',
     inputSchema: {
       type: 'object',
-      properties: { a: { ...DOC, description: 'The doc before: an object with a blocks array, or a blocks array' }, b: { ...DOC, description: 'The doc after, the same shape' }, ignore_ids: { type: 'boolean', default: false, description: 'true matches and compares blocks without their ids, nested ones too' } },
+      properties: { a: { ...DOC, description: 'The doc before: an object with a blocks array, or a blocks array' }, b: { ...DOC, description: 'The doc after, the same shape' }, ignore_ids: { type: 'boolean', default: false, description: 'true matches and compares blocks without their ids, nested ones too' }, view: { type: 'string', enum: VIEWS, default: 'rows', description: 'rows, text, markdown or html' } },
       required: ['a', 'b'],
       additionalProperties: false,
     },
@@ -347,6 +350,13 @@ function checkArgs(tool, args) {
 const show = (v) => (isMap(v) ? 'an object' : typeof v === 'string' ? JSON.stringify(clip(v)) : JSON.stringify(v));
 const held = (doc) => (!isMap(doc) ? show(doc) : Object.hasOwn(doc, 'blocks') ? `blocks ${show(doc.blocks)}` : 'no blocks');
 
+/** The diff view an argument names, rows when it names none; any other is InvalidParams naming the four. */
+function viewOf(args) {
+  if (!Object.hasOwn(args, 'view')) return 'rows';
+  if (!VIEWS.includes(args.view)) throw bad(`view must be one of ${VIEWS.join(', ')}`);
+  return args.view;
+}
+
 function checkDoc(doc, size, name = 'doc') {
   if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) throw bad(`${name} must be an object with a blocks array, or a blocks array, got ${held(doc)}`);
   if (size.over === 'depth') throw bad(`the doc or ops nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`);
@@ -410,6 +420,8 @@ export function handlers(config) {
       checkDoc(args.doc, size);
       if (!Array.isArray(args.ops)) throw bad('ops must be an array');
       if (Object.hasOwn(args, 'diff') && typeof args.diff !== 'boolean') throw bad('diff must be true or false');
+      const view = viewOf(args);
+      if (Object.hasOwn(args, 'view') && args.diff !== true) throw bad('view goes with diff: true');
       if (args.ops.length > MAX_OPS) throw bad(`ops holds more than ${MAX_OPS} ops`);
       if (args.ops.some((op) => TABLE_OPS.includes(op?.op))) checkDecoded(args);
       const applied = applyOps(args.doc, args.ops);
@@ -417,8 +429,12 @@ export function handlers(config) {
       // The edit stands as Barkpark Patch makes it; check says whether the doc it gives still validates.
       const reply = { ok: true, doc: applied.value, check: validate(applied.value) };
       if (args.diff !== true) return result(reply, false, 'apply_ops');
-      const { summary, changes } = diffReply(args.doc, applied.value);
-      return result({ ...reply, changes, summary }, false, 'apply_ops');
+      if (view === 'rows') {
+        const { summary, changes } = diffReply(args.doc, applied.value);
+        return result({ ...reply, changes, summary }, false, 'apply_ops');
+      }
+      const shown = diffView(args.doc, applied.value, { view, names: ['before', 'after'] });
+      return shown.error ? result(shown, true, 'apply_ops') : result({ ...reply, ...shown }, false, 'apply_ops');
     },
     ids(args, size) {
       checkDoc(args.doc, size);
@@ -459,7 +475,8 @@ export function handlers(config) {
       checkDoc(args.a, size, 'a');
       checkDoc(args.b, size, 'b');
       if (Object.hasOwn(args, 'ignore_ids') && typeof args.ignore_ids !== 'boolean') throw bad('ignore_ids must be true or false');
-      return result(diffReply(args.a, args.b, args.ignore_ids === true), false, 'diff');
+      const reply = diffView(args.a, args.b, { view: viewOf(args), ignoreIds: args.ignore_ids === true });
+      return result(reply, Boolean(reply.error), 'diff');
     },
     blocks(args) {
       if (Object.hasOwn(args, 'type') && typeof args.type !== 'string') throw bad('type must be a string');
