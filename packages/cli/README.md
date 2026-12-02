@@ -933,6 +933,16 @@ CI can keep Markdown notes the source of the docs beside them. `--json` prints
 `{ ok, files: [{ file, output, state }] }`, `state` `"same"`, `"missing"` or
 `"differs"`; with `--ids` (or `--keep-links`) it compares the docs that import would write.
 
+`import notes/ -o docs/ --watch` imports the folder, then watches it as
+[`watch`](#watch) does (saves within 150 ms count as one, so an editor that
+saves by rename reads as one change) and imports each saved note again, one
+line each, `notes/a.md -> docs/a.json: 2 notices, written`, or `unchanged`
+when the doc would be byte-identical: then it is not written, so its mtime and
+git stay quiet. A renamed note moves its doc and rewrites the links to it in
+the other docs; a deleted note leaves its doc, named orphaned, and `--prune`
+removes it. Ctrl-C stops it with exit 0. `--watch` with stdout, a single file,
+`--check`, `--report` or `--json` is a usage error.
+
 `import notes.md --report` says what a note would not survive: it imports as
 usual, writes the doc back as readable Markdown (front matter kept) and compares
 the two by lines, counting Markdown spellings of the same thing as the same:

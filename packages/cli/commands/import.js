@@ -15,6 +15,7 @@ import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { relinkDoc } from '../import-links.js';
+import { watchNotes } from '../import-watch.js';
 import { dotRelative, fetchText, fullAddresses } from '../import-url.js';
 import { isWeb } from '../links-external.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
@@ -29,6 +30,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <file.docx> -o <file> [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
+       portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
@@ -82,6 +84,11 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --check               with a folder: write nothing; name each note whose doc is missing or differs from what
                         import would write, with the first differing line (--json: each file's state)
   --keep-links          with a folder: leave links to other notes as written, not renamed to their .json docs
+  --watch               with a folder: after importing, watch it and re-import each note as it is saved (a burst
+                        within 150 ms once), one line each, file -> doc: n notices, written or unchanged; a doc
+                        whose output is byte-identical is not written. A renamed note moves its doc and the links
+                        to it in the other docs; a deleted note leaves its doc, named orphaned. Ctrl-C stops, exit 0
+  --prune               with --watch: a deleted note's doc is removed too
   --report              after importing, write each Markdown note's doc back as readable Markdown (front matter kept)
                         and print, by source line, each part it changes or drops, under the notice that explains
                         it, else other; Markdown spellings of the same thing (* or - bullets, setext or # headings,
@@ -112,7 +119,7 @@ link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--split': 'split' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--split': 'split', '--watch': 'watch', '--prune': 'prune' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -205,14 +212,18 @@ async function runUrl(href, output, opts, io) {
   return 0;
 }
 
-/** Every Markdown note under `folder` to a doc at the same relative path under `outFolder`. */
-async function runFolder(folder, outFolder, opts, io) {
+/**
+ * Every Markdown note under `folder` to a doc at the same relative path under `outFolder`; with opts.watch, then
+ * kept in step until Ctrl-C (or `hooks.stopped`; `hooks.watch` and `hooks.clock` replace fs.watch and the timers in tests).
+ */
+export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   if (outFolder === undefined) throw new UsageError('importing a folder needs -o naming a folder');
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
+  const endings = /\.(?:md|markdown|ipynb|html?|org)$/i;
   const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?|org)$/i, '.json'));
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(endings, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
@@ -223,6 +234,8 @@ async function runFolder(folder, outFolder, opts, io) {
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
   };
+  // A note's doc and its images written beside it; a failure as { kind, message }.
+  const save = (note, { doc, images, pictures }) => write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note))) ?? writeDataImages(pictures, path.dirname(target(note)));
   if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
   const files = [];
   const reports = [];
@@ -232,8 +245,9 @@ async function runFolder(folder, outFolder, opts, io) {
     let entry;
     if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
     else {
-      const { doc, notices, images, pictures, failure } = relinked(input.text, opts.ids, note);
-      const error = failure ?? write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note))) ?? writeDataImages(pictures, path.dirname(target(note)));
+      const out = relinked(input.text, opts.ids, note);
+      const { doc, notices, failure } = out;
+      const error = failure ?? save(note, out);
       entry = error ? { ok: false, file: input.name, ...(failure ? {} : { output }), error } : { ok: true, file: input.name, output, notices };
       if (!error && opts.report && isMarkdown(note)) reports.push({ file: input.name, ...noteReport(input.text, doc, notices) });
     }
@@ -248,8 +262,24 @@ async function runFolder(folder, outFolder, opts, io) {
   }
   if (opts.report) return printReport(reports, opts, io);
   const ok = files.every((f) => f.ok);
+  if (opts.watch) return watchFolder({ folder, notes, endings, target, importNote: (text, note) => relinked(text, opts.ids, note), save, prune: opts.prune, io, ...hooks });
   if (opts.json) io.stdout(jsonText({ ok, files }));
   return ok ? 0 : 2;
+}
+
+/** watchNotes until `stopped`, else until Ctrl-C (SIGINT) or SIGTERM. */
+async function watchFolder({ stopped, ...rest }) {
+  if (stopped) return watchNotes({ ...rest, stopped });
+  let stop;
+  const signal = new Promise((resolve) => (stop = resolve));
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  try {
+    return await watchNotes({ ...rest, stopped: signal });
+  } finally {
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+  }
 }
 
 export async function run(args, io) {
@@ -259,6 +289,13 @@ export async function run(args, io) {
   const output = opts.output === '-' ? undefined : opts.output;
   if (!opts.report && (opts.strict || opts.verbose)) throw new UsageError(`${opts.strict ? '--strict' : '--verbose'} goes with --report`);
   if (opts.report && opts.check) throw new UsageError('--report and --check do not go together');
+  if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
+  if (opts.watch) {
+    if (files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0])) throw new UsageError('--watch watches a folder of notes; give a folder, not a file or stdin');
+    if (output === undefined) throw new UsageError('--watch writes docs, so it needs -o naming a folder, not stdout');
+    const other = ['check', 'report', 'json'].find((k) => opts[k]);
+    if (other) throw new UsageError(`--watch and --${other} do not go together`);
+  }
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
   if (isEpub(files[0])) return runEpub(files[0], output, opts, io);
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
@@ -369,6 +406,16 @@ and the first differing line, and exits 1 when any does, 0 when all match, so
 CI can keep Markdown notes the source of the docs beside them. \`--json\` prints
 \`{ ok, files: [{ file, output, state }] }\`, \`state\` \`"same"\`, \`"missing"\` or
 \`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.
+
+\`import notes/ -o docs/ --watch\` imports the folder, then watches it as
+[\`watch\`](#watch) does (saves within 150 ms count as one, so an editor that
+saves by rename reads as one change) and imports each saved note again, one
+line each, \`notes/a.md -> docs/a.json: 2 notices, written\`, or \`unchanged\`
+when the doc would be byte-identical: then it is not written, so its mtime and
+git stay quiet. A renamed note moves its doc and rewrites the links to it in
+the other docs; a deleted note leaves its doc, named orphaned, and \`--prune\`
+removes it. Ctrl-C stops it with exit 0. \`--watch\` with stdout, a single file,
+\`--check\`, \`--report\` or \`--json\` is a usage error.
 
 \`import notes.md --report\` says what a note would not survive: it imports as
 usual, writes the doc back as readable Markdown (front matter kept) and compares
