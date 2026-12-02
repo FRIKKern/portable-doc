@@ -467,8 +467,11 @@ $ cat notes.json | npx portable-doc render --format text
   page: the title and meta as `+++` TOML, a figure as `{{< figure >}}`, a
   YouTube or Vimeo video as `{{< youtube id >}}`, a callout as
   `{{< notice warning >}}` ... `{{< /notice >}}` and a link to `./x.json`
-  as `{{< ref "x.md" >}}`, which `import` reads back. Each is a usage error
-  where it does not apply (exit 2).
+  as `{{< ref "x.md" >}}`, which `import` reads back. `--flavor obsidian`
+  writes an Obsidian note: callouts as `> [!tip]- Title`, links to `./x.json`
+  as `[[x]]`, vault images as `![[img.png|300]]`, maths as `$$`, footnotes as
+  `[^1]` and a linked paragraph's id as `^id`, so an imported vault is
+  written back as one. Each is a usage error where it does not apply (exit 2).
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on

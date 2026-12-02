@@ -41,7 +41,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -59,8 +59,9 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --front-matter        with --format markdown: open with the title and meta as a --- block
   --callouts <c>        with --format markdown: callouts and tabs as GitHub alerts (github), or
                         as MkDocs Material or Docusaurus admonitions and content tabs
-  --flavor hugo         with --format markdown: a Hugo page, +++ TOML front matter, and figures,
-                        videos, callouts and links to .json docs as Hugo shortcodes
+  --flavor <f>          with --format markdown: a Hugo page, +++ TOML front matter, and figures,
+                        videos, callouts and links to .json docs as Hugo shortcodes (hugo), or an
+                        Obsidian note with callouts, [[wikilinks]], ![[embeds]], ^ids and $$ maths
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
@@ -404,8 +405,11 @@ $ cat notes.json | npx portable-doc render --format text
   page: the title and meta as \`+++\` TOML, a figure as \`{{< figure >}}\`, a
   YouTube or Vimeo video as \`{{< youtube id >}}\`, a callout as
   \`{{< notice warning >}}\` ... \`{{< /notice >}}\` and a link to \`./x.json\`
-  as \`{{< ref "x.md" >}}\`, which \`import\` reads back. Each is a usage error
-  where it does not apply (exit 2).
+  as \`{{< ref "x.md" >}}\`, which \`import\` reads back. \`--flavor obsidian\`
+  writes an Obsidian note: callouts as \`> [!tip]- Title\`, links to \`./x.json\`
+  as \`[[x]]\`, vault images as \`![[img.png|300]]\`, maths as \`$$\`, footnotes as
+  \`[^1]\` and a linked paragraph's id as \`^id\`, so an imported vault is
+  written back as one. Each is a usage error where it does not apply (exit 2).
 - \`--round-trip\` writes Markdown that \`import\` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on

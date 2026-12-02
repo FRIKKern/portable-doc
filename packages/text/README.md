@@ -127,6 +127,16 @@ its target instead.
   `./x.json` as `{{< ref "x.md" >}}`. `fromMarkdown` reads it back as the same
   blocks, a video as its player's embed. It takes no `callouts`, and
   round-trip mode refuses it.
+  `toMarkdown(doc, { flavor: 'obsidian' })` writes an Obsidian note, so a vault
+  imported and written back is a vault again: a callout as `> [!tip]- Title`
+  (`-` folded, `+` foldable), a link to `./x.json#a` as `[[x#a]]` or
+  `[[x|words]]`, a vault image or video as `![[img.png|300]]`, a note embed as
+  `![[Note]]`, an equation as `$$ … $$` or `$tex$`, footnotes as `[^1]` and
+  `[^1]: text`, and the id of a paragraph or list item as a trailing `^id`
+  when a link in the doc names it, or `linkedIds` (the ids other notes link
+  to) does; `blockIds: 'all'` writes every id. `fromMarkdown` reads each back,
+  `$$ … $$` as a display equation. It takes no `callouts`, and round-trip mode
+  refuses it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up
