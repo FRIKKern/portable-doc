@@ -414,6 +414,7 @@ $ cat notes.json | npx portable-doc render --format text
 ```console
 $ npx portable-doc book guide.json -o guide.epub
 $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
+$ npx portable-doc book docs/ -o handbook.epub --cover cover.png --author "Kari Nordmann" --lang nb
 ```
 
 - Writes an EPUB 3 e-book that reads offline on a phone or an e-reader: one
@@ -422,8 +423,16 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
   from the headings, each linked to its place in its chapter.
 - A folder stands for every `.json` doc under it, in file-name order.
 - The book's title is `--title`, else the doc's `title` (for a folder, the
-  folder's name); each chapter's is its doc's `title`, else its file name. The
-  language is the first doc's `meta.lang`, else `en`.
+  folder's name); each chapter's is its doc's `title`, else its file name.
+- The book's language is `--lang`, else the first doc's `meta.lang`, else
+  `en`; its direction is the first doc's `meta.dir`. Each `--author` (it
+  repeats) is a creator, else the first doc's `meta.author` or
+  `meta.authors`; none is fine. `--date` is its date, else `meta.date`.
+- `--cover`, else the first doc's `meta.cover` (read from that doc's folder),
+  is a png or jpeg shown as the cover: the cover image in the package and a
+  cover page first. A cover that cannot be read, or is not a png or jpeg, is a
+  usage error (exit 2).
+- So a folder of docs whose first doc carries this meta needs no flags.
 - Local images (`./img/map.png`) are packed into the book; web images stay
   links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
   named on stderr and left as it was.
