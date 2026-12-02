@@ -948,6 +948,14 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   (at most 20, none for a blank query or only common words such as `the`).
   Its script is `/preview-search.js`, so the page's Content-Security-Policy
   stays as it is. A save re-reads only the doc that changed.
+- In a folder, each doc in the list shows check's counts as small badges:
+  `validate`, `lint` and `links` problems, and `budget` with the share of the
+  budget used when `portable-doc.json` sets one (a clean doc says `clean`).
+  A badge opens the doc at its first problem of that kind. Needs work
+  (`/?only=needs-work`) hides the clean docs, and `/?sort=problems` lists the
+  most problems first. The counts run in batches once the page is up, at most
+  5000 docs, each up to 32 MiB; a save counts its doc again, and a doc added or
+  gone counts them all again.
 - If the file's folder cannot be watched at start, it says `cannot watch
   <folder> for changes` and exits 2.
 - If the file can no longer be watched, the page says so above the last
