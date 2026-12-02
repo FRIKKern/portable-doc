@@ -49,17 +49,67 @@ const CONTAINER = `<?xml version="1.0" encoding="utf-8"?>
 </container>
 `;
 
+// Where a marker [n] is plain text: outside these elements a note link may go.
+const NO_MARKER = /^<(\/?)(a|code|pre|kbd|samp|svg|math|script|style)\b[^>]*?(\/?)>$/i;
+
 /**
- * Each chapter as its XHTML page: chapters [{ title, html, heads: [{ level, text, id }], lang, dir }], `html`
- * the renderer's output with heading ids and `heads` its headings with those ids. Gives [{ name, data, toc, svg }].
+ * `html` with the renderer's first footnote list as EPUB pop-up notes, `notes` the texts of the doc's footnote
+ * block in order: each [n] marker whose note has text a noteref link to it, each note so marked an aside with a
+ * link back, a note no marker names a plain line. Without the list or notes, `html` as it was.
+ */
+function popupNotes(html, notes) {
+  const texts = Array.isArray(notes) ? notes.map((t) => (typeof t === 'string' ? t.trim() : '')) : [];
+  const list = html.match(/<ol class="bp-footnote">[\s\S]*?<\/ol>/);
+  if (!list || !texts.some(Boolean)) return html;
+  const marked = new Map();
+  let shut = 0;
+  const text = (part) =>
+    part.replace(/\[(\d{1,6})\]/g, (m, d) => {
+      const n = Number(d);
+      if (!texts[n - 1]) return m;
+      const k = (marked.get(n) ?? 0) + 1;
+      marked.set(n, k);
+      return `<a epub:type="noteref" role="doc-noteref" id="fnref-${n}${k > 1 ? `-${k}` : ''}" href="#fn-${n}">[${n}]</a>`;
+    });
+  const marks = (part) =>
+    part
+      .split(/(<[^>]*>)/)
+      .map((t, i) => {
+        if (i % 2 === 0) return shut ? t : text(t);
+        const m = t.match(NO_MARKER);
+        if (m && !m[3]) shut = Math.max(0, shut + (m[1] ? -1 : 1));
+        return t;
+      })
+      .join('');
+  const before = marks(html.slice(0, list.index));
+  const after = marks(html.slice(list.index + list[0].length));
+  const rows = texts.map((t, i) => {
+    const n = i + 1;
+    if (!t) return '';
+    if (!marked.has(n)) return `<p class="bp-footnote__note">${n}. ${esc(t)}</p>`;
+    return `<aside epub:type="footnote" role="doc-footnote" id="fn-${n}" class="bp-footnote__note"><p><a href="#fnref-${n}" role="doc-backlink">${n}.</a> ${esc(t)}</p></aside>`;
+  });
+  return `${before}<div class="bp-footnote">${rows.join('')}</div>${after}`;
+}
+
+/**
+ * Each chapter as its XHTML page: chapters [{ title, html, heads: [{ level, text, id }], lang, dir, notes }], `html`
+ * the renderer's output with heading ids, `heads` its headings with those ids and `notes` the texts of its doc's
+ * footnote block, written as pop-up notes. Each page is one section, its role and label the chapter's.
+ * Gives [{ name, data, toc, svg, marks, images, described }]: `marks` the chapter's start and each heading as
+ * links, `images` its <img> count and `described` how many of them have alt text.
  */
 export function chapterPages(chapters) {
   return chapters.map((c, i) => {
     const name = `chapter-${i + 1}.xhtml`;
-    const body = xhtml(c.html);
-    const toc = nested(c.heads.map((h) => ({ level: h.level, html: `<a href="${name}#${esc(encodeURIComponent(h.id))}">${esc(h.text || h.id)}</a>` })));
+    const html = popupNotes(c.html, c.notes);
+    const imgs = html.match(/<img\b[^>]*>/gi) ?? [];
+    const described = imgs.filter((tag) => /\salt\s*=\s*(?:"\s*[^"\s][^"]*"|'\s*[^'\s][^']*')/i.test(tag)).length;
+    const body = `<section epub:type="chapter" role="doc-chapter" aria-label="${esc(c.title)}">\n${xhtml(html)}\n</section>\n`;
+    const hrefs = c.heads.map((h) => `${name}#${esc(encodeURIComponent(h.id))}`);
+    const toc = nested(c.heads.map((h, j) => ({ level: h.level, html: `<a href="${hrefs[j]}">${esc(h.text || h.id)}</a>` })));
     const data = page({ title: c.title, lang: c.lang ?? 'en', dir: c.dir, body, head: '<link rel="stylesheet" type="text/css" href="style.css"/>\n' });
-    return { name, data, toc: `<a href="${name}">${esc(c.title)}</a>${toc}`, svg: /<svg\b/.test(body) };
+    return { name, data, toc: `<a href="${name}">${esc(c.title)}</a>${toc}`, svg: /<svg\b/.test(body), marks: [name, ...hrefs], images: imgs.length, described };
   });
 }
 
@@ -92,10 +142,37 @@ export function bookModified(docs, sourceDateEpoch) {
 /**
  * The book's zip entries, in order, [{ name, data, store }]: the mimetype first and stored, as EPUB needs,
  * then container, package.opf, nav, style.css, the chapterPages `pages` and the `images` [{ name, data, media }].
- * `uuid` names the book; `modified` is its time as an ISO string.
+ * `uuid` names the book; `modified` is its time as an ISO string; `cover`, when the book has one, its page's href.
+ * The nav holds the contents, the landmarks and, past one chapter, a page list; the package the schema.org
+ * accessibility metadata, alternativeText only when every image has alt text.
  */
-export function epubEntries({ title, lang = 'en', uuid, modified, css = '', pages, images = [] }) {
-  const nav = page({ title, lang, body: `<nav epub:type="toc" id="toc">\n<h1>${esc(title)}</h1>\n<ol>${pages.map((c) => `<li>${c.toc}</li>`).join('')}</ol>\n</nav>\n` });
+export function epubEntries({ title, lang = 'en', uuid, modified, css = '', pages, images = [], cover }) {
+  const toc = `<nav epub:type="toc" id="toc">\n<h1>${esc(title)}</h1>\n<ol>${pages.map((c) => `<li>${c.toc}</li>`).join('')}</ol>\n</nav>\n`;
+  const landmarks = `<nav epub:type="landmarks" id="landmarks" hidden="hidden">\n<h2>Landmarks</h2>\n<ol>${[
+    ...(cover ? [`<li><a epub:type="cover" href="${esc(cover)}">Cover</a></li>`] : []),
+    '<li><a epub:type="toc" href="nav.xhtml#toc">Contents</a></li>',
+    ...(pages.length ? [`<li><a epub:type="bodymatter" href="${pages[0].name}">Start</a></li>`] : []),
+  ].join('')}</ol>\n</nav>\n`;
+  // More than one chapter: a page list, each chapter's start and each heading a page, numbered in reading order.
+  const marks = pages.length > 1 ? pages.flatMap((c) => c.marks ?? [c.name]) : [];
+  const pageList = marks.length ? `<nav epub:type="page-list" id="page-list" hidden="hidden">\n<h2>Pages</h2>\n<ol>${marks.map((href, i) => `<li><a href="${href}">${i + 1}</a></li>`).join('')}</ol>\n</nav>\n` : '';
+  const nav = page({ title, lang, body: toc + landmarks + pageList });
+  const imageCount = pages.reduce((sum, c) => sum + (c.images ?? 0), 0);
+  const described = imageCount > 0 && pages.every((c) => (c.described ?? 0) === (c.images ?? 0));
+  const access = [
+    ['accessMode', 'textual'],
+    ...(imageCount ? [['accessMode', 'visual']] : []),
+    ['accessModeSufficient', imageCount && !described ? 'textual,visual' : 'textual'],
+    ['accessibilityFeature', 'structuralNavigation'],
+    ['accessibilityFeature', 'tableOfContents'],
+    ...(described ? [['accessibilityFeature', 'alternativeText']] : []),
+    ['accessibilityFeature', 'readingOrder'],
+    ['accessibilityHazard', 'none'],
+    [
+      'accessibilitySummary',
+      `Reflowable text in reading order, with a contents list from the headings and landmarks${marks.length ? ' and a page list' : ''}; footnotes open as pop-up notes${imageCount ? (described ? '; every image has alt text' : '; some images have no alt text') : ''}. No known hazards.`,
+    ],
+  ].map(([property, value]) => `<meta property="schema:${property}">${esc(value)}</meta>`);
   const items = [
     '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
     '<item id="style" href="style.css" media-type="text/css"/>',
@@ -109,6 +186,7 @@ export function epubEntries({ title, lang = 'en', uuid, modified, css = '', page
 <dc:title>${esc(title)}</dc:title>
 <dc:language>${esc(lang)}</dc:language>
 <meta property="dcterms:modified">${modified.replace(/\.\d+Z$/, 'Z')}</meta>
+${access.join('\n')}
 </metadata>
 <manifest>
 ${items.join('\n')}

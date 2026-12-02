@@ -33,11 +33,14 @@ A folder stands for every .json doc under it, in file-name order, one chapter ea
   --verify              check the book just written, as --check does
   --check               check an EPUB instead of writing one: mimetype first, stored and exact; the
                         container's package; each manifest file there and each XHTML page listed;
-                        unique ids; the spine; one nav, its links and fragments found; the metadata;
-                        each XHTML page well-formed XML. A structural check, not epubcheck.
+                        unique ids; the spine; one nav, its links and fragments found, each landmark
+                        typed; each noteref's note found and marked a footnote; the metadata; each
+                        XHTML page well-formed XML. A structural check, not epubcheck.
 Each problem is named on stderr with the file inside the book.
 Local images are packed in; web images stay links. A [[Target]] wikilink naming a chapter's doc (title,
 file name, Target#heading) links to that chapter; an unmatched one stays as written and is listed on stderr.
+Footnote markers [n] become pop-up notes; the nav holds landmarks and, past one chapter, a page list; the
+package carries accessibility metadata.
 Exit: 0 written (or checked sound), 1 a doc is invalid (without --force) or the check found a problem,
 2 usage error, unreadable file, bad JSON, html asked for before @portable-doc/react is built,
 or an output that cannot be written.`;
@@ -67,6 +70,11 @@ function check(files, opts, io) {
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
+// The texts of the doc's first footnote block, the note an [n] marker names at n - 1.
+function notesOf(doc) {
+  const notes = blocksOf(doc).find((b) => isMap(b) && b.type === 'footnote')?.notes;
+  return Array.isArray(notes) ? notes.map((n) => (isMap(n) && typeof n.text === 'string' ? n.text : '')) : [];
+}
 const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.json$/i, '');
 
 const MEDIA = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
@@ -138,7 +146,7 @@ export async function run(args, io) {
     const heads = outline(blocksOf(doc));
     const ids = anchors(heads);
     const { lang = 'en', dir } = pageLang(doc);
-    chapters.push({ title: titleOf(doc, file), html: r.html, heads: heads.map((h, j) => ({ level: h.level, text: h.text, id: ids[j] })), lang, dir });
+    chapters.push({ title: titleOf(doc, file), html: r.html, heads: heads.map((h, j) => ({ level: h.level, text: h.text, id: ids[j] })), lang, dir, notes: notesOf(doc) });
   }
   const pages = chapterPages(chapters);
   const title = opts.title?.trim() || (folder ? path.basename(path.resolve(files[0])) : titleOf(docs[0].doc, files[0]));

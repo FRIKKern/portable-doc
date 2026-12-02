@@ -90,7 +90,9 @@ export function epubEntriesOf(doc, html, { css = '', prefix = '', uuid = randomU
   const heads = headingsOf(doc);
   const ids = anchors(heads);
   const { lang = 'en', dir } = pageLang(doc);
-  const pages = chapterPages([{ title, html, lang, dir, heads: heads.map((h, i) => ({ level: h.level, text: h.text, id: `${prefix}${ids[i]}` })) }]);
+  const notes = (Array.isArray(doc?.blocks) ? doc.blocks : []).find((b) => b?.type === 'footnote')?.notes;
+  const texts = Array.isArray(notes) ? notes.map((n) => (typeof n?.text === 'string' ? n.text : '')) : [];
+  const pages = chapterPages([{ title, html, lang, dir, notes: texts, heads: heads.map((h, i) => ({ level: h.level, text: h.text, id: `${prefix}${ids[i]}` })) }]);
   return epubEntries({ title, lang, uuid, modified, css, pages });
 }
 

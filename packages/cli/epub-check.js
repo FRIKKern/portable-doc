@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // A structural check of an EPUB 3 file, as `portable-doc book --check` runs it: the zip, the mimetype, the
-// container, the package's metadata, manifest and spine, the nav's links, and each XHTML page as XML.
+// container, the package's metadata, manifest and spine, the nav's links and landmarks, each XHTML page as
+// XML and each noteref's note.
 // Not epubcheck: no schemas, CSS, media or accessibility checks.
 
 import path from 'node:path';
@@ -10,6 +11,7 @@ import { elements, localName, parseXml } from './xml-read.js';
 const MIMETYPE = 'application/epub+zip';
 const XHTML_NAME = /\.(?:xhtml|html?)$/i;
 const EXTERNAL = /^[a-z][a-z0-9+.-]*:/i;
+const NOTE_TYPES = new Set(['footnote', 'endnote', 'rearnote', 'note']);
 const words = (value) => (value ?? '').split(/\s+/).filter(Boolean);
 
 const decoded = (s) => {
@@ -125,8 +127,36 @@ export function checkEpub(bytes) {
       else if (!files.has(file)) say(navName, `link ${a.attrs.href}: ${file} is not in the book`);
       else if (fragment && XHTML_NAME.test(file) && xml(file) && !idsOf(file).has(fragment)) say(navName, `link ${a.attrs.href}: ${file} has no id "${fragment}"`);
     }
+    // Each landmark is a typed link; where it points is checked with the nav's other links above.
+    for (const landmarks of navElements.filter((e) => localName(e.name) === 'nav' && words(e.attrs['epub:type']).includes('landmarks'))) {
+      const links = [...elements(landmarks)].filter((e) => localName(e.name) === 'a');
+      if (!links.length) say(navName, 'the landmarks nav names no landmark');
+      for (const a of links) {
+        if (!words(a.attrs['epub:type']).length) say(navName, `landmark ${a.attrs.href ?? 'with no href'} has no epub:type`);
+        if (a.attrs.href === undefined) say(navName, `landmark ${a.attrs['epub:type'] ?? ''} has no href`);
+      }
+    }
   })();
 
-  for (const e of entries) if (XHTML_NAME.test(e.name)) xml(e.name);
+  for (const e of entries) if (XHTML_NAME.test(e.name) && xml(e.name)) checkNoterefs(e.name);
   return problems;
+
+  // Each <a epub:type="noteref"> in page `name` names an element in the book marked as a note.
+  function checkNoterefs(name) {
+    for (const a of [...elements(xml(name))].filter((e) => localName(e.name) === 'a' && words(e.attrs['epub:type']).includes('noteref'))) {
+      const href = a.attrs.href;
+      if (!href || EXTERNAL.test(href)) {
+        say(name, href ? `noteref ${href} points outside the book` : 'a noteref has no href');
+        continue;
+      }
+      const { file, fragment } = resolve(name, href);
+      if (file === null || !files.has(file)) say(name, `noteref ${href}: ${file ?? 'its file'} is not in the book`);
+      else if (!fragment) say(name, `noteref ${href} names no note`);
+      else if (XHTML_NAME.test(file) && xml(file)) {
+        const note = [...elements(xml(file))].find((e) => (e.attrs.id ?? e.attrs['xml:id']) === fragment);
+        if (!note) say(name, `noteref ${href}: ${file} has no id "${fragment}"`);
+        else if (!words(note.attrs['epub:type']).some((t) => NOTE_TYPES.has(t))) say(name, `noteref ${href}: the element it names is not marked epub:type="footnote"`);
+      }
+    }
+  }
 }
