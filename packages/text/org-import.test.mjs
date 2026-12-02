@@ -99,3 +99,14 @@ test('a quote, a tip, an #+INCLUDE and another keyword: a blockquote, a callout,
   ]);
   assert.equal(validate(doc).ok, true);
 });
+
+test('a file of 100 000 #+BEGIN or drawer lines that never close reads in linear time, each line kept as text', () => {
+  for (const line of ['#+begin_x', ':x:']) {
+    const started = performance.now();
+    const { doc } = fromOrg(Array.from({ length: 100_000 }, () => line).join('\n'));
+    const took = performance.now() - started;
+    assert.ok(took < 2000, `${line} x 100 000 took ${Math.round(took)} ms`);
+    assert.equal(doc.blocks.length, 100_000);
+    assert.ok(doc.blocks.every((b) => b.type === 'paragraph' && b.content.length === 1 && b.content[0].value === line), line);
+  }
+});
