@@ -533,7 +533,7 @@ function App({ examples, initial }) {
             <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} headingPrefix={ID_PREFIX} />
       </div>
     </>
   );

@@ -70,7 +70,7 @@ export function writePlayground(staging, { page, stamp }) {
   fs.writeFileSync(path.join(staging, 'playground', 'playground.js'), bundle);
   fs.writeFileSync(path.join(staging, 'playground', 'paper-surface.css'), css);
   const head = `<link rel="stylesheet" href="playground/paper-surface.css">${style}<script src="playground/playground.js" defer></script>`;
-  const body = `<h1>Playground</h1><p class="lede">Write a PortableDoc document as JSON, or paste Markdown to start one. It renders with <code>@portable-doc/react</code>, shows as HTML, Markdown and text, and is checked with <code>@portable-doc/validate</code> as you type. Nothing leaves this page.</p><div id="playground">${fallbackHtml(examples)}</div><noscript><p>Above is the tour doc the playground opens on; editing it needs JavaScript.</p></noscript><script type="application/json" id="pd-examples">${json(examples)}</script>`;
+  const body = `<h1>Playground</h1><p class="lede">Write a PortableDoc document as JSON, or paste Markdown to start one. It renders with <code>@portable-doc/react</code>, shows as HTML, email HTML, Markdown and text, downloads as an EPUB book, and is checked with <code>@portable-doc/validate</code> as you type. Nothing leaves this page.</p><div id="playground">${fallbackHtml(examples)}</div><noscript><p>Above is the tour doc the playground opens on; editing it needs JavaScript.</p></noscript><script type="application/json" id="pd-examples">${json(examples)}</script>`;
   const html = page('Playground', stamp, body, { head });
   fs.writeFileSync(path.join(staging, 'playground.html'), html);
   return {
