@@ -29,8 +29,9 @@ the kernel's language, stream, text and error outputs as terminal blocks without
 outputs written beside the -o doc as image blocks named for it (-o out/a.json gives a-cell-N.png; left out
 on stdout, one notice); HTML outputs are left out with a notice. Its title is the notebook's metadata title,
 else the first # heading.
-An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, code, dividers, images and
-figures with their marks and links, as fromHtml reads them; its <title> is the doc's title.
+An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, code, dividers, images,
+figures, tables, <details> as expandables and alert boxes as callouts, with their marks and links, as fromHtml
+reads them; its <title> is the doc's title.
 An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.com blob page through its raw
 form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
 and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
@@ -232,9 +233,10 @@ naming the status or error.
 Reads GFM Markdown and writes a doc, \`{ "blocks": [...] }\`, as pretty JSON
 that \`validate\` accepts. An HTML page, \`import page.html -o page.json\` (\`.html\`
 or \`.htm\`), reads as [\`fromHtml\`](../text/README.md#from-html) reads it:
-headings, paragraphs, lists and checklists, quotes, code, dividers, images and
-figures, with bold, italic, strikethrough, code and links; its \`<title>\` is
-the doc's \`title\`. A note's front matter (\`---\` lines at the top) is
+headings, paragraphs, lists and checklists, quotes, code, dividers, images,
+figures, tables, \`<details>\` as expandables and GitHub, Docusaurus and MkDocs
+alert boxes as callouts, with bold, italic, strikethrough, code and links; its
+\`<title>\` is the doc's \`title\`. A note's front matter (\`---\` lines at the top) is
 left out of the blocks: its \`title:\` becomes the doc's \`title\`, \`{ "title":
 "...", "blocks": [...] }\`, and its other keys go under \`meta\`, when each is
 \`key: plain text\` (or a list of it, \`true\`, \`false\` or a plain number such
