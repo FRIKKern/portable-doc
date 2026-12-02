@@ -83,6 +83,7 @@ export const EXAMPLES = {
   stats: { doc: TIDES },
   strings: { action: 'export', doc: MOORINGS, to: 'nb', format: 'po' },
   tasks: { doc: TIDES, all: true },
+  terms: { docs: [{ name: 'tides.json', doc: { blocks: [para('ask', 'Ask the harbour office by email or e-mail.')] } }, { name: 'moorings.json', doc: { blocks: [para('book', 'Book a berth by email.')] } }] },
   toc: { doc: TIDES, insert: true },
   tree: { doc: TIDES },
   upgrade: { doc: MOORINGS },
