@@ -15,6 +15,7 @@ import { htmlImage, loneImage } from './image-import.js';
 import { loneEmbed } from './obsidian-embed.js';
 import { loneMath } from './math-import.js';
 import { details } from './details-import.js';
+import { aside } from './aside-import.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { alertTitle } from './alert-title.js';
@@ -598,7 +599,8 @@ function convert(nodes, state, out = [], net = undefined) {
     // A <details> takes the nodes up to its </details> as its body (details-import.js); a <table> is a
     // table; a <figure>, <video> or player <iframe> a figure, video or embed (media-import.js). A Hugo
     // notice shortcode takes the nodes up to its closing one as a callout (shortcode-import.js).
-    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) ?? mediaBlock(node, i, state)
+    // With `asides`, Notion's <aside> takes the nodes up to its </aside> as a callout (aside-import.js).
+    const folded = node.type === 'html_block' ? (state.asides ? aside(nodes, i, state, convert) : null) ?? details(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) ?? mediaBlock(node, i, state)
       : node.type === 'paragraph' ? shortcodeCalloutBlock(nodes, i, state) : null;
     const blocks = folded ? folded.blocks : block(node, state);
     if (folded) i = folded.end;
@@ -693,6 +695,7 @@ function readBody(md, given) {
  */
 export function readPlan(plan, limits) {
   const state = readState();
+  state.asides = limits.asides === true;
   const net = { work: 0, budget: limits.budget };
   const blocks = [];
   // The paths of the paragraphs notices start at, and only those: a text can cut a great many lines.

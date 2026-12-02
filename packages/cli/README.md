@@ -884,6 +884,21 @@ does not decode or is over 10 MB stays as written, each with a
 `data_image_kept` notice. Without `-o`, or with `--keep-data-images`, they
 all stay in the doc, with one `data_images_inline` notice of their bytes.
 
+A Notion export, *Export* as *Markdown & CSV*, names every page and folder
+with Notion's 32-character id (`Setup 0123…cdef.md`). A folder import finds
+one by those names (`--notion` forces it, `--no-notion` turns it off) and
+writes each doc named without the id, as a slug (`setup.json`, a clash
+`setup-2.json`, folders the same); links between pages, percent-encoded as
+Notion writes them (`Setup%200123…cdef.md`), are renamed to those docs
+(`./setup.json`); each doc's `title` is its `#` title without the id. An
+`<aside>` is a callout: its first emoji is the tone (💡 info, ⚠️ warning, ❗ or
+🚨 danger, ✅ success, 📌 neutral, any other info) and is left out of its words,
+the rest of its first line is the content and the blocks before `</aside>` its
+body. Empty property lines after the title (`Tags:`) are dropped with a
+`notion_properties_dropped` notice, and each database `.csv` gets one
+`notion_database_left` notice, as a folder import reads notes only. `--json`
+adds `notion: { renamed: [{ file, output }], notices }`.
+
 ## Outline
 
 ```console

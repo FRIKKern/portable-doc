@@ -264,6 +264,8 @@ export interface ImportLimits {
   readonly budget: number;
   readonly lineBytes: number | null;
   readonly notice: 'import_work_spent';
+  /** Read Notion's <aside> callouts (an emoji, then the words) as callout blocks. Off unless true. */
+  readonly asides?: boolean;
 }
 export const IMPORT_WORK: ImportLimits;
 
