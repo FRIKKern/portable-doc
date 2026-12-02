@@ -18,6 +18,7 @@ import { writeExamples } from './lib/docs-examples.mjs';
 import { writeLintRules } from './lib/docs-lint-rules.mjs';
 import { writeFormats } from './lib/docs-formats.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
+import { insertRuns } from './lib/docs-cli-examples.mjs';
 import { searchBox, searchCss, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -116,6 +117,14 @@ function mcpExamples() {
   const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'docs-mcp-examples.mjs')], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (run.status !== 0) throw new Error(`MCP examples: ${(run.stderr || run.error?.message || `exited ${run.status}`).trim().split('\n')[0]}`);
   return run.stdout;
+}
+
+// The Command line page's example runs, one per command (scripts/lib/docs-cli-examples.mjs): main()
+// answers with a promise and the build is synchronous, so they run in a child, as the MCP examples do.
+function cliRuns() {
+  const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'docs-cli-examples.mjs')], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (run.status !== 0) throw new Error(`CLI examples: ${(run.stderr || run.error?.message || `exited ${run.status}`).trim().split('\n')[0]}`);
+  return JSON.parse(run.stdout);
 }
 
 function brokenFixtures() {
@@ -475,8 +484,9 @@ export function generateDocsSite(output = defaultOutput) {
     fs.writeFileSync(path.join(staging, 'spec.html'), page('Specification', stamp, `<h1>PortableDoc specification</h1><p class="stamp">Pack stamp <code>${stamp}</code></p><article class="spec">${spec}</article>`));
     const readmes = [['cli', 'Command line', 'packages/cli'], ['mcp', 'MCP server', 'packages/mcp']].map(([name, title, folder]) => {
       const file = `${folder}/README.md`;
-      const html = renderSpec(fs.readFileSync(path.join(root, file), 'utf8'), folder);
-      fs.writeFileSync(path.join(staging, `${name}.html`), page(title, stamp, `<h1>${escapeHtml(title)}</h1>${name === 'cli' ? '<p class="lede"><a href="formats.html">Formats</a>: every format render writes and import reads, with a sample of each.</p>' : ''}<article class="spec">${html}</article>${name === 'mcp' ? mcpExamples() : ''}`));
+      const rendered = renderSpec(fs.readFileSync(path.join(root, file), 'utf8'), folder);
+      const html = name === 'cli' ? insertRuns(rendered, cliRuns()) : rendered;
+      fs.writeFileSync(path.join(staging, `${name}.html`), page(title, stamp, `<h1>${escapeHtml(title)}</h1>${name === 'cli' ? '<p class="lede"><a href="formats.html">Formats</a>: every format render writes and import reads, with a sample of each.</p><p class="lede">Under each command, its first example as it ran when this site was built, in a small sample folder, with what it printed.</p>' : ''}<article class="spec">${html}</article>${name === 'mcp' ? mcpExamples() : ''}`));
       return { page: `${name}.html`, file, sha256: sha256(path.join(root, file)) };
     });
     const codesFile = path.join(root, 'packages', 'validate', 'CODES.md');
