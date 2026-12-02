@@ -84,7 +84,7 @@ test("section 'nope' is InvalidParams worded as the section tool's", async () =>
 test('section with round-trip, and omit_types with round-trip or html, are InvalidParams naming the option', async () => {
   await assert.rejects(callTool({}, 'render', { doc: DOC, format: 'markdown', mode: 'round-trip', section: '#install' }), invalid(/section applies only to mode readable, not round-trip/));
   await assert.rejects(callTool({}, 'render', { doc: DOC, format: 'markdown', mode: 'round-trip', omit_types: ['code'] }), invalid(/omit_types applies only to mode readable, not round-trip/));
-  await assert.rejects(callTool({}, 'render', { doc: DOC, omit_types: ['code'] }), invalid(/omit_types applies only to format markdown or text, not html/));
+  await assert.rejects(callTool({}, 'render', { doc: DOC, omit_types: ['code'] }), invalid(/omit_types applies only to format markdown, text or latex, not html/));
 });
 
 test('an omit_types entry that is not a block type is InvalidParams naming the closest one', async () => {

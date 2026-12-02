@@ -219,9 +219,9 @@ test('every playground size rule counts UTF-8 bytes through overCap, and any oth
   assert.equal(overCap(new Uint8Array(7), 6), true);
 });
 
-test('the bundle carries the HTML, Markdown and text views, and pasted Markdown becomes a valid doc', () => {
+test('the bundle carries the HTML, Markdown, text and LaTeX views, and pasted Markdown becomes a valid doc', () => {
   const text = bundlePlayground().toString('utf8');
-  for (const label of ['Render', 'HTML', 'Markdown', 'Text', 'Paste Markdown', 'Make a doc']) assert.ok(text.includes(`"${label}"`), `bundle has no "${label}"`);
+  for (const label of ['Render', 'HTML', 'Markdown', 'Text', 'LaTeX', 'Paste Markdown', 'Make a doc']) assert.ok(text.includes(`"${label}"`), `bundle has no "${label}"`);
   const [starter] = playgroundExamples();
   const out = outputsOf(starter.doc);
   assert.deepEqual([out.markdown, out.text], [toMarkdown(starter.doc), toPlainText(starter.doc)]);
@@ -293,7 +293,7 @@ test('the "last good render" note sits outside the tablist, which holds only tab
   assert.deepEqual(tablist.replace(/<button[^>]*role="tab"[^>]*>[^<]*<\/button>/g, ''), '', 'nothing in the tablist but tabs');
   assert.ok(html.includes('last good render'), 'the note is still shown');
   const panels = html.match(/<div[^>]*role="tabpanel"[^>]*>/g) ?? [];
-  assert.equal(panels.length, 8, 'Render, HTML, Email, Markdown, Text, Changes, Blocks and Lint panels');
+  assert.equal(panels.length, 9, 'Render, HTML, Email, Markdown, Text, LaTeX, Changes, Blocks and Lint panels');
   for (const panel of panels) assert.match(panel, /tabindex="0"/, `every output panel takes keyboard focus: ${panel}`);
   assert.ok(!render({ html: '', markdown: '', text: '', stale: false }).includes('last good render'));
 });
