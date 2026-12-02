@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { PANDOC_CITATIONS_KEPT, PANDOC_DIV_UNWRAPPED, readMarkdown } from './index.js';
 
 const words = (nodes) => nodes.map((n) => n.value ?? words(n.children ?? [])).join('');
@@ -117,4 +118,40 @@ test('a pipe table, a GFM line of dashes and a mail address read as before', () 
   assert.deepEqual(blocks.map((b) => b.type), ['table', 'paragraph', 'divider', 'paragraph']);
   assert.ok(blocks[0].rows[0].every(Array.isArray), 'a GFM table keeps plain cells');
   assert.deepEqual(notices, []);
+});
+
+test('a simple table with a wide rule line writes no padding and is charged its cells: 5 kB of 1,500 columns ends in the budget notice, fast and small', () => {
+  const md = `h\n${'-- '.repeat(1500)}\n${'a\n'.repeat(300)}`;
+  const heap = process.memoryUsage().heapUsed;
+  const { blocks, notices } = underBudget(1000, () => readMarkdown(md));
+  const grew = process.memoryUsage().heapUsed - heap;
+  assert.ok(grew < 50e6, `${grew} bytes`);
+  // 301 rows of 1,500 cells pass the budget: the table and the rest are plain text, every word, with one notice.
+  assert.deepEqual(notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 302 }]);
+  assert.equal(blocks.length, 1);
+  assert.match(blocks[0].content[0].value, /^h -- -- .* -- a a .* a$/);
+  // The same width with a header of words and a few rows stays a table: each row only its own cells, padded by the reader.
+  const head = Array.from({ length: 1500 }, (_, k) => `c${k}`.padEnd(5)).join(' ');
+  const rule = Array.from({ length: 1500 }, () => '-----').join(' ');
+  const small = readMarkdown(`${head}\n${rule}\nx\n`);
+  assert.equal(small.blocks[0].type, 'table');
+  assert.equal(small.blocks[0].head.length, 1500);
+  assert.deepEqual(small.blocks[0].rows[0].slice(0, 2), [[{ type: 'text', value: 'x' }], []]);
+  assert.equal(small.blocks[0].rows[0].length, 1500);
+});
+
+test('fenced divs nested past MAX_DIV_DEPTH keep their fence lines as text, with one nesting notice, so the colons stay linear: 10,000 deep returns within 1 s', () => {
+  const d = 10_000;
+  const md = `::: {.note}\n${':::: x ::::\n'.repeat(d)}${'::::\n'.repeat(d)}:::\n`;
+  const { blocks, notices } = underBudget(1000, () => readMarkdown(md));
+  assert.equal(validate({ blocks }).ok, true);
+  // The div at depth 32 (line 33) is the first kept as text; its lines run to its close.
+  const nesting = notices.filter((n) => n.code === 'nesting_kept_as_text');
+  assert.deepEqual(nesting[0], { code: 'nesting_kept_as_text', path: '/blocks', line: 33, lines: 2 * (d - 31) });
+  assert.equal(nesting.filter((n) => n.path === '/blocks').length, 1);
+  // Its fence lines are words now, every one.
+  assert.equal(JSON.stringify(blocks).split(':::: x ::::').length - 1, d - 31);
+  // Shallow nesting is read as before: a note in a tip, each with its colons.
+  const two = readMarkdown('::: {.tip}\n::: {.note}\ninner\n:::\n:::\n').blocks;
+  assert.deepEqual([two[0].type, two[0].tone, two[0].slots?.body?.[0]?.type ?? two[0].content[0]?.type], ['callout', 'success', 'callout']);
 });

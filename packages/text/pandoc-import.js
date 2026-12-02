@@ -22,6 +22,13 @@ import { codeSpan, escLineStart } from './util.js';
 export const PANDOC_DIV_UNWRAPPED = 'pandoc_div_unwrapped';
 /** The code of the one notice that Pandoc citations are kept as inline code: `keys` lists them. */
 export const PANDOC_CITATIONS_KEPT = 'pandoc_citations_kept';
+/**
+ * Fenced divs nested deeper than this, among brace divs, keep their fence lines as text, with one
+ * NESTING_KEPT_AS_TEXT notice (from-markdown.js's code) per outermost one. Each div's colons are
+ * one more than the deepest kept div inside it, so the colons written stay within this many a line.
+ */
+export const MAX_DIV_DEPTH = 32;
+const NESTING_KEPT_AS_TEXT = 'nesting_kept_as_text';
 
 const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
 const BRACE_OPEN = /^([ ]{0,3})(:{3,})[ \t]*\{([^{}]*)\}[ \t]*:*[ \t]*$/;
@@ -43,6 +50,10 @@ const CITE = /(?<![!\\\]])\[([^[\]\n]*)\](?![([:])/g;
 const KEY = /(?:^|[\s;])-?@([\p{L}\p{N}_](?:[\p{L}\p{N}_:.#$%&+?<>~/-]*[\p{L}\p{N}_])?)/gu;
 
 const blank = (s) => s.trim() === '';
+// The work a table cell costs the import, charged on its meter before a table is written: the
+// reader makes each cell, empty or not, three tokens and a cell of the doc, about what 64 bytes
+// of text cost. So a table of more cells than the budget holds ends in the budget notice.
+const CELL_WORK = 64;
 const pipe = (cells) => `| ${cells.map((c) => c.replace(/(?<!\\)\|/g, '\\|')).join(' | ')} |`;
 const delim = (aligns) => `| ${aligns.map((a) => (a === 'right' ? '---:' : a === 'center' ? ':---:' : '---')).join(' | ')} |`;
 
@@ -84,21 +95,30 @@ function divs(out, code, notices, put) {
     const body = out[i].replace(/^[ ]{0,3}/, '');
     if (b || w || COLON_OPEN.test(body)) {
       if (b) brace = true;
-      stack.push({ open: i, attrs: b ? b[3] : null, word: w ? w[3] : null, children: [] });
+      stack.push({ open: i, attrs: b ? b[3] : null, word: w ? w[3] : null, children: [], deep: stack.length >= MAX_DIV_DEPTH });
     } else if (stack.length && COLON_CLOSE.test(body)) {
       const node = stack.pop();
       node.close = i;
-      if (stack.length) stack.at(-1).children.push(node);
+      if (stack.length) {
+        node.parent = stack.at(-1);
+        stack.at(-1).children.push(node);
+      }
       closed.push(node);
     }
   }
   for (const node of closed) {
     const prefix = (l) => /^[ ]{0,3}/.exec(out[l])[0];
+    if (brace && node.deep) {
+      // Too deep: its fence lines are text, a backslash before the first colon; one notice for the outermost.
+      for (const l of [node.open, node.close]) put(l, out[l].replace(/^([ ]{0,3})/, '$1\\'));
+      if (!(node.parent?.deep && node.parent.close !== undefined)) notices.push({ code: NESTING_KEPT_AS_TEXT, path: '/blocks', line: node.open + 1, lines: node.close - node.open + 1 });
+      continue;
+    }
     if (node.word !== null) put(node.open, `${prefix(node.open)}${/^[ ]{0,3}(:+)/.exec(out[node.open])[1]}${node.word}`);
     if (!brace) continue;
     const callout = node.attrs === null ? null : calloutOf(node.attrs);
     node.kept = node.attrs === null || callout.word !== null;
-    node.inner = node.children.reduce((most, c) => Math.max(most, c.kept ? c.colons : c.inner), 2);
+    node.inner = node.children.reduce((most, c) => (c.deep ? most : Math.max(most, c.kept ? c.colons : c.inner)), 2);
     node.colons = Math.max(3, node.inner + 1);
     const colons = ':'.repeat(node.colons);
     if (!node.kept) {
@@ -174,6 +194,12 @@ export function pandocToMarkdown(md, meter = null) {
     out[k] = s;
     if (meter && !meter.spend(s.length + 1)) stop = k;
   };
+  // Whether a table of `cells` at line `i` is within the budget, its cells charged; if not, the pass stops there.
+  const fits = (cells, i) => {
+    if (!meter || meter.spend(cells * CELL_WORK)) return true;
+    stop = Math.min(stop, i);
+    return false;
+  };
   divs(out, code, notices, put);
 
   const start = (i) => i === 0 || blank(out[i - 1]) || COLON_LINE.test(out[i - 1]);
@@ -207,6 +233,7 @@ export function pandocToMarkdown(md, meter = null) {
       else return null;
     }
     if (end < 0 || (end < n && !blank(out[end]))) return null;
+    if (!fits((rows.length + 1) * (bounds.length - 1), i)) return end;
     const cols = bounds.slice(0, -1).map((b, k) => [b + 1, bounds[k + 1]]);
     const aligns = cols.map(([a, b]) => {
       const seg = marks.slice(a, b);
@@ -234,15 +261,24 @@ export function pandocToMarkdown(md, meter = null) {
     const end = closing ? j + 1 : j;
     if (end < n && !blank(out[end])) return null;
     const groups = [...out[rule].matchAll(/-+/g)].map((m) => ({ s: m.index, e: m.index + m[0].length }));
+    if (!fits((rows.length + 1) * groups.length, i)) return end;
     const span = (k) => [k ? groups[k].s : 0, k + 1 < groups.length ? groups[k + 1].s : undefined];
-    const cells = (l) => groups.map((_, k) => l.slice(span(k)[0], span(k)[1]).trim());
+    // A row's cells up to its last word: the columns past its end are not written, the reader pads
+    // them, so a short row under a wide rule line costs its own length, not the rule's.
+    const cells = (l, all = false) => {
+      const row = [];
+      for (let k = 0; k < groups.length && (k === 0 || groups[k].s < l.length); k++) row.push(l.slice(span(k)[0], span(k)[1]).trim());
+      while (row.length > 1 && row.at(-1) === '') row.pop();
+      while (all && row.length < groups.length) row.push('');
+      return row;
+    };
     const edge = headless ? rows[0] : out[i];
     const aligns = groups.map((g, k) => {
       const [from, to] = span(k);
       const a = edgeAlign(edge, from, to ?? edge.length, g);
       return a === 'left' ? null : a;
     });
-    const written = [pipe(headless ? groups.map(() => '') : cells(out[i])), delim(aligns), ...rows.map(cells).map(pipe)];
+    const written = [pipe(headless ? groups.map(() => '') : cells(out[i], true)), delim(aligns), ...rows.map((r) => pipe(cells(r)))];
     for (let k = i; k < end; k++) put(k, written[k - i] ?? '');
     aligned.add(i);
     return end;
@@ -331,8 +367,10 @@ export function pandocToMarkdown(md, meter = null) {
   if (keys.length) notices.push({ code: PANDOC_CITATIONS_KEPT, path: '/blocks', line: first + 1, lines: last - first + 1, keys });
 
   for (let k = stop; k < n; k++) out[k] = lines[k];
+  // A pass that stopped says so, through meter.stop, even when it wrote nothing before it.
+  const stopped = meter !== null && stop < meter.stop;
   if (meter) meter.stop = stop;
-  if (out.every((l, i) => l === lines[i])) return null;
+  if (!stopped && out.every((l, i) => l === lines[i])) return null;
   notices.sort((a, b) => a.line - b.line);
   return { markdown: out.join('\n'), aligned, notices };
 }
