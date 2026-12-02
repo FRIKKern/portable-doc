@@ -36,6 +36,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email or LaTeX, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
+| [`feed <folder> --base-url <url>`](#feed) | write an Atom or JSON Feed of the dated docs in a folder, newest first, drafts left out |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -418,6 +419,29 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   `--force` makes it anyway. It loads the built renderer, so run `npm run
   react:build` once first; without it the command exits 2 and says what to run.
+
+## Feed
+
+```console
+$ npx portable-doc feed posts/ --base-url https://example.org/blog -o feed.xml
+$ npx portable-doc feed posts/ --base-url https://example.org/blog --format json -o feed.json
+```
+
+- Writes an Atom 1.0 feed (`--format json`: a JSON Feed 1.1) of a blog or
+  changelog kept as docs, so readers can follow it. Without `-o` it prints the feed.
+- Each `.json` doc under the folder with a `meta.date` or `meta.published`
+  (an ISO date, `2026-12-01` or a date-time) is one entry, newest first, then
+  by path. A doc with neither is left out and named on stderr; a doc with
+  `meta.draft: true` is left out.
+- An entry's title is the doc's `title`, else its first heading, else its
+  file name; its updated time is `meta.updated`, else its date; its summary
+  is a 200-character `toExcerpt`. It links to `--base-url` (http or https)
+  plus the doc's path with `.json` replaced by `--ext` (`.html` when not
+  given), and its id is a tag URI made from the base URL's host and that path,
+  so it stays the same however the doc changes.
+- `--title` names the feed (else the folder's name), `--limit N` keeps the
+  newest N, and `--content` adds each doc's rendered HTML as its content
+  (run `npm run react:build` once first).
 
 ## Post
 

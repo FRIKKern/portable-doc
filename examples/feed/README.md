@@ -2,6 +2,15 @@
 
 A blog or changelog kept as docs gets an Atom feed, so readers can follow it.
 
+For your own site, use the command rather than copying this script: it does the same, plus
+JSON Feed, drafts, `meta.published` and `meta.updated` ([`feed` in the CLI README](../../packages/cli/README.md#feed)):
+
+```sh
+npx portable-doc feed docs --base-url https://example.com/ -o feed.xml
+```
+
+This example shows how such a feed is put together in a few lines of your own code.
+
 ```sh
 npm start   # reads docs/*.json, writes feed.xml
 ```
