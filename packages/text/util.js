@@ -109,13 +109,34 @@ export function maxOf(list, floor = -Infinity) {
 
 /* ── Markdown escaping ── */
 
+// An Obsidian or Bear #tag's name, as import reads one (from-markdown-inline.js): letters,
+// digits, _, - and / (a nested tag), at least one not a digit (#2024 is text).
+const TAG_RUN = /[\p{L}\p{N}_/-]+/uy;
+/** The #tag name that starts at `at` in `s`, or '' when none does. */
+export function tagAt(s, at) {
+  TAG_RUN.lastIndex = at;
+  const name = TAG_RUN.exec(s)?.[0] ?? '';
+  return /\P{N}/u.test(name) ? name : '';
+}
+/** Whether `name` is a whole #tag name, as tagAt reads one. */
+export const isTagName = (name) => typeof name === 'string' && name !== '' && tagAt(name, 0) === name;
+// A trailing Obsidian block id, ` ^name`, as import reads one at the end of a paragraph, heading or list item.
+export const BLOCK_ID = /^[A-Za-z0-9-]+$/;
+const ID_TAIL = /[A-Za-z0-9-]+$/y;
+
 /** Escape the characters that start inline markup anywhere in a line. An
  * underscore inside a word cannot start emphasis, so it stays bare. A `//`
  * before a letter or digit, and not after one (nor after `_`, `:` or `/`), is
- * written `/\/`: a reader that links bare URLs would link it as an address. */
+ * written `/\/`: a reader that links bare URLs would link it as an address. A
+ * `#` that would open a #tag, a `%` before `%` (an Obsidian comment) and a `^`
+ * that would end the text as a ` ^id` are escaped, so import keeps them text. */
 export function escInline(s) {
   const word = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
-  return s.replace(/[\\`*[\]~_<&]|\/(?=\/)/g, (c, i) => {
+  const opens = (i) => i === 0 || /\s/.test(s[i - 1]);
+  return s.replace(/[\\`*[\]~_<&#%^]|\/(?=\/)/g, (c, i) => {
+    if (c === '#') return opens(i) && tagAt(s, i + 1) ? '\\#' : c;
+    if (c === '%') return s[i + 1] === '%' ? '\\%' : c;
+    if (c === '^') return opens(i) && ((ID_TAIL.lastIndex = i + 1), ID_TAIL.test(s)) ? '\\^' : c;
     if (c === '/') return word(s[i + 2]) && !word(s[i - 1]) && !/[_:/]/.test(s[i - 1] ?? '') ? '/\\' : c;
     if (c === '_') return word(s[i - 1]) && word(s[i + 1]) ? c : '\\_';
     if (c === '<') return /[A-Za-z/!?]/.test(s[i + 1] ?? '') ? '\\<' : c;
@@ -130,7 +151,8 @@ export function escLineStart(line) {
   const l = line.replace(/^\s+/, '');
   if (/^[=-]+\s*$/.test(l)) return '\\' + l;
   if (/\|/.test(l) && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l)) return '\\' + l; // a GFM table delimiter row
-  if (/^[#>]/.test(l)) return '\\' + l;
+  // A #tag at the head of a line opens no heading: it stays bare, as import reads it back.
+  if (/^>/.test(l) || (l.startsWith('#') && !tagAt(l, 1))) return '\\' + l;
   if (/^[-+](\s|$)/.test(l)) return '\\' + l;
   return l.replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
 }

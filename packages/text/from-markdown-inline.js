@@ -10,7 +10,7 @@ import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
-import { asList, isMap, safeUrl, str } from './util.js';
+import { asList, isMap, safeUrl, str, tagAt } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
 // (packages/validate/index.js:31): one Markdown level is one format level. A list in a list
@@ -66,6 +66,76 @@ parser.inline.ruler.before('wikilink', 'wikiembed', (state, silent) => {
   }
   state.pos += e.length;
   return true;
+});
+
+// Obsidian and Bear: a #tag after a space or at the line's start is a `tag` token (its name,
+// tagAt in util.js), never inside a link's label or a {…} attribute block (heading-attrs.js); a
+// heading's `# ` is read before it, and code spans, URLs and `\#` come first and keep it text.
+parser.inline.ruler.push('obsidian_tag', (state, silent) => {
+  const { src, pos } = state;
+  if (src.charCodeAt(pos) !== 0x23 || (pos > 0 && !/\s/.test(src[pos - 1])) || state.linkLevel > 0) return false;
+  const name = tagAt(src, pos + 1);
+  // An attribute block is short: only the text just before it is looked at, so the read stays linear.
+  const before = src.slice(Math.max(0, pos - 256), pos);
+  if (!name || before.lastIndexOf('{') > before.lastIndexOf('}')) return false;
+  if (!silent) Object.assign(state.push('tag', '', 0), { content: `#${name}`, meta: { name } });
+  state.pos += name.length + 1;
+  return true;
+});
+
+// An Obsidian block id: ` ^name` ending a paragraph, heading or list item's text, a `block_id`
+// token its read takes as the block's id (inline: `blockId`); anywhere else it is its text.
+const BLOCK_ID_END = /\^([A-Za-z0-9-]+)[ \t]*$/y;
+parser.inline.ruler.push('obsidian_block_id', (state, silent) => {
+  const { src, pos } = state;
+  if (src.charCodeAt(pos) !== 0x5e || pos === 0 || !/\s/.test(src[pos - 1]) || state.linkLevel > 0) return false;
+  BLOCK_ID_END.lastIndex = pos;
+  const m = state.posMax === src.length ? BLOCK_ID_END.exec(src) : null;
+  if (!m) return false;
+  if (!silent) Object.assign(state.push('block_id', '', 0), { content: `^${m[1]}`, meta: { id: m[1] } });
+  state.pos = state.posMax;
+  return true;
+});
+
+// An Obsidian comment, %%…%%, is dropped: inline up to the next %%, and as a block when a line
+// opens with %% and the comment's close ends a line. Each is an `obsidian_comment` token, counted
+// with its source lines on env.comments, for the import's one notice. Unclosed, it is text.
+parser.inline.ruler.push('obsidian_comment', (state, silent) => {
+  const { src, pos } = state;
+  if (src.charCodeAt(pos) !== 0x25 || src.charCodeAt(pos + 1) !== 0x25) return false;
+  const close = src.indexOf('%%', pos + 2);
+  if (close === -1 || close + 2 > state.posMax) return false;
+  if (!silent) state.push('obsidian_comment', '', 0);
+  state.pos = close + 2;
+  return true;
+});
+parser.block.ruler.before('paragraph', 'obsidian_comment', (state, startLine, endLine, silent) => {
+  const start = state.bMarks[startLine] + state.tShift[startLine];
+  if (state.sCount[startLine] - state.blkIndent >= 4 || !state.src.startsWith('%%', start)) return false;
+  for (let line = startLine; line < endLine; line++) {
+    const from = line === startLine ? start + 2 : state.bMarks[line] + state.tShift[line];
+    const at = state.src.slice(from, state.eMarks[line]).indexOf('%%');
+    if (at === -1) continue;
+    if (state.src.slice(from + at + 2, state.eMarks[line]).trim() !== '') return false;
+    if (silent) return true;
+    state.push('obsidian_comment', '', 0).map = [startLine, line + 1];
+    state.line = line + 1;
+    return true;
+  }
+  return false;
+});
+parser.core.ruler.after('inline', 'obsidian_comments', (state) => {
+  const { env } = state;
+  for (const tok of state.tokens) {
+    const found = tok.type === 'obsidian_comment' ? 1 : tok.type === 'inline' ? asList(tok.children).filter((c) => c.type === 'obsidian_comment').length : 0;
+    if (!found) continue;
+    const c = (env.comments ??= { count: 0 });
+    c.count += found;
+    if (!tok.map) continue;
+    const base = env.base ?? 0;
+    c.line = Math.min(c.line ?? Infinity, base + tok.map[0]);
+    c.end = Math.max(c.end ?? 0, base + tok.map[1]);
+  }
 });
 
 // What markdown-it re-scans, counted as it parses (env.work): each tokenize call adds the
@@ -465,6 +535,7 @@ function inlineNode(node, level, past) {
     case 'softbreak': return [text(' ')];
     case 'hardbreak': return [text('\n')];
     case 'link': return link(attr(node, 'href'), inner());
+    case 'tag': return [{ type: 'tag', name: node.tok.meta.name }];
     // [[Target|words]]: its words are its children, and [[Target]] reads as its target.
     case 'wikilink': {
       // An image or video embed among words is a link to it labelled by its words, as an inline image is.
@@ -488,16 +559,19 @@ function inlineNode(node, level, past) {
 /**
  * Inline nodes (the children of markdown-it `inline` nodes) as PortableDoc inline content, for a
  * list at value level `level` of the doc object ({ blocks }). Marks kept as text past
- * MAX_VALUE_DEPTH set `past.past`, when `past` is given.
+ * MAX_VALUE_DEPTH set `past.past`, when `past` is given. Content that ends in a ` ^name` block id
+ * keeps it as its last text and carries `blockId`, the name, for the block's read to take.
  */
 export function inline(nodes, level, past = undefined) {
   const out = [];
+  let id;
   let skipping = null;
   let gap = false; // a block tag (isGap) since the last node
   // The text a node starts or ends with; a node with no text of its own counts as a word.
   const edge = (node, end) => (typeof node.value === 'string' ? node.value : 'x').at(end ? -1 : 0) ?? '';
   // A paired <a>, <b>, <i>, <code>... is a node over the nodes it holds, as a Markdown mark is.
   for (const n of pairTags(asList(nodes), rawTag, parser.utils.unescapeAll)) {
+    id = undefined;
     if (n.type === 'html_inline') {
       if (!skipping && isBr(n)) out.push(text('\n'));
       else if (!skipping && isGap(n)) gap = true;
@@ -505,12 +579,16 @@ export function inline(nodes, level, past = undefined) {
       continue;
     }
     if (skipping) continue;
-    for (const node of n.type === 'inline' ? inline(n.children, level, past) : inlineNode(n, level, past)) {
+    const got = n.type === 'inline' ? inline(n.children, level, past) : inlineNode(n, level, past);
+    id = n.type === 'inline' ? got.blockId : n.type === 'block_id' ? n.tok.meta.id : undefined;
+    for (const node of got) {
       if (node.type === 'text' && node.value === '') continue;
       if (gap && out.length && apart(edge(out.at(-1), true), edge(node, false))) out.push(text(' '));
       gap = false;
       out.push(node);
     }
   }
-  return merge(out);
+  const content = merge(out);
+  if (id !== undefined) content.blockId = id;
+  return content;
 }

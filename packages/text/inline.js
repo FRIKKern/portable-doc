@@ -5,7 +5,7 @@
 // neighbouring leaves that share a mark share one `**…**` or one link.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, mdUrl, safeUrl, str } from './util.js';
+import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
 
 const STRONG = { key: 'strong' };
@@ -115,7 +115,8 @@ function flatten(nodes, marks, out, depth) {
       return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), embed: n.embed === true });
     }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
-    case 'tag': return leaf(`#${str(n.name)}`);
+    // A tag import reads back (isTagName) is written bare in Markdown, `#name`; any other is its text.
+    case 'tag': return void out.push({ text: `#${str(n.name)}`, marks, code: false, tag: isTagName(n.name) });
     case 'chip': return leaf([str(n.text), str(n.note)].filter(Boolean).join(' — '));
     case 'valueref': return leaf(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default:
@@ -187,7 +188,7 @@ function emit(leaves, md, ref, bare, base, embeds) {
     }
     // A note embed is ![[target]] in round-trip Markdown (`embeds`), and its link elsewhere.
     if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : escInline(core);
+    else out += !md || leaf.tag ? core : leaf.code ? codeSpan(core) : escInline(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());

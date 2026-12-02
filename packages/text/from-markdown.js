@@ -70,6 +70,29 @@ function keptAsText(path, tok, base) {
 // (whose map is the whole text's already).
 const lineOf = (tok, i, base) => (tok.map ? base + tok.map[i] : undefined);
 
+/** The code of the notice that a trailing ` ^name` block id was kept as text: an earlier block has that id. */
+export const BLOCK_ID_TAKEN = 'block_id_taken';
+/** The code of the one notice that counts the Obsidian %%comments%% the import dropped. */
+export const COMMENTS_DROPPED = 'comments_dropped';
+
+/**
+ * Content whose text ends in a ` ^name` block id (inline's `blockId`) as { content, id }: the id
+ * taken off the text and added to `ids` while no block has it, else kept as text with one
+ * BLOCK_ID_TAKEN notice on `notes` at `path`, the block's source lines from `tok`.
+ */
+function takeId(content, ids, notes, path, tok, base) {
+  const id = content.blockId;
+  if (id === undefined) return { content };
+  if (ids.has(id)) {
+    const line = lineOf(tok, 0, base) ?? base;
+    notes.push({ code: BLOCK_ID_TAKEN, path, line: line + 1, lines: (lineOf(tok, 1, base) ?? line + 1) - line, id });
+    return { content };
+  }
+  ids.add(id);
+  const value = content.at(-1).value.slice(0, -id.length - 1).trimEnd();
+  return { id, content: value === '' ? content.slice(0, -1) : [...content.slice(0, -1), text(value)] };
+}
+
 /**
  * A list item as one or more items: its blocks joined by a space as one inline run, and its
  * nested lists kept as lists. Text after a kept nested list starts a new item at the same
@@ -91,7 +114,7 @@ function listItem(item, depth, base, level, ids) {
   const parts = [];
   let part = { out: [], children: [], notes: [], past: false };
   let after; // the line after the last kept nested list, while the part has one
-  const close = () => parts.push({ content: merge(part.out), children: part.children, notes: part.notes, moved: part.moved, past: part.past });
+  const close = () => parts.push({ content: merge(part.out), children: part.children, notes: part.notes, moved: part.moved, past: part.past, id: part.id });
   for (const child of item.children) {
     let refused; // the notice of a portabledoc fence kept as inline code in the item
     if (langOf(child) === 'portabledoc') {
@@ -136,7 +159,10 @@ function listItem(item, depth, base, level, ids) {
     if (child.type === 'fence' || child.type === 'code_block') part.out.push({ type: 'code', value: fenceSource(child) });
     else {
       const fences = [];
-      for (const node of textOf(child, level + 3, undefined, part, fences)) part.out.push(node);
+      // A trailing ^name on the item's last text is the item's id (takeId).
+      const read = takeId(textOf(child, level + 3, undefined, part, fences), ids, part.notes, '', child.tok, base);
+      if (read.id !== undefined) part.id = read.id;
+      for (const node of read.content) part.out.push(node);
       for (const n of flatFences(fences, base, '', 'place')) part.notes.push(n);
     }
     if (refused) part.notes.push(refused);
@@ -154,7 +180,7 @@ function taskItem(content) {
   return { content: rest, checked: m[1] !== ' ' };
 }
 
-const withChildren = (item, children) => (children.length ? { ...item, children } : item);
+const withChildren = (item, children, id) => ({ ...item, ...(id !== undefined && { id }), ...(children.length && { children }) });
 
 /**
  * A list as [block], or [] when no item has text or a nested list left. Each item split off
@@ -183,13 +209,13 @@ function list(node, depth, notes, base, level, ids) {
       type: 'list',
       ordered: false,
       task: true,
-      items: items.map((it) => withChildren(it.task ?? { content: it.content, checked: false }, it.children)),
+      items: items.map((it) => withChildren(it.task ?? { content: it.content, checked: false }, it.children, it.id)),
     }];
   }
   const block = {
     type: 'list',
     ordered,
-    items: items.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)),
+    items: items.map((it) => (it.children.length || it.id !== undefined ? withChildren({ content: it.content }, it.children, it.id) : it.content)),
   };
   const start = Number(attr(node, 'start') || 1);
   if (ordered && Number.isSafeInteger(start) && start !== 1) block.start = start;
@@ -461,10 +487,15 @@ function block(node, state) {
   switch (node.type) {
     case 'heading': {
       // Inline content under the canonical name, marks and links kept, as a paragraph's.
-      const content = inline(node.children, state.level + 1, state.past);
-      return blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }];
+      const { content, id } = takeId(inline(node.children, state.level + 1, state.past), state.ids, state.splits, state.at, node.tok, state.base);
+      return blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content, ...(id !== undefined && { id }) }];
     }
-    case 'paragraph': return loneImage(node) ?? loneEmbed(node) ?? loneMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? paragraph(inline(node.children, state.level + 1, state.past));
+    case 'paragraph': {
+      const lone = loneImage(node) ?? loneEmbed(node) ?? loneMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state);
+      if (lone) return lone;
+      const { content, id } = takeId(inline(node.children, state.level + 1, state.past), state.ids, state.splits, state.at, node.tok, state.base);
+      return paragraph(content).map((p) => (id === undefined ? p : { ...p, id }));
+    }
     case 'bullet_list': case 'ordered_list': {
       const notes = [];
       const out = list(node, state.depth, notes, state.base, state.level, state.ids);
@@ -698,9 +729,10 @@ export function readPlan(plan, limits) {
   // The paths of the paragraphs notices start at, and only those: a text can cut a great many lines.
   const paths = {};
   const lineStarts = new Set(plan.notices.filter((n) => n.rule === 'line').map((n) => n.line));
+  const comments = { count: 0 }; // the %%comments%% markdown-it dropped (from-markdown-inline.js)
   for (const part of plan.parts) {
     state.base = part.line;
-    if (part.read !== undefined) convert(tree(parser.parse(part.read, { net, base: part.line }), state.count), state, blocks, net);
+    if (part.read !== undefined) convert(tree(parser.parse(part.read, { net, base: part.line, comments }), state.count), state, blocks, net);
     else {
       if (part.rule !== 'line' || lineStarts.has(part.line + 1)) paths[`${part.rule}:${part.line + 1}`] ??= `/blocks/${blocks.length}`;
       blocks.push({ type: 'paragraph', content: [text(part.plain)] });
@@ -712,6 +744,10 @@ export function readPlan(plan, limits) {
     return runs === undefined ? notice : { ...notice, runs, cut };
   });
   for (const split of state.splits) notices.push(split); // a loop: a spread of this many arguments overflows the stack
+  if (comments.count) {
+    const line = comments.line ?? 0;
+    notices.push({ code: COMMENTS_DROPPED, path: '/blocks', line: line + 1, lines: Math.max(1, (comments.end ?? line + 1) - line), count: comments.count });
+  }
   if (net.fired) notices.push({ code: limits.notice, rule: 'net', path: net.path ?? `/blocks/${Math.max(0, blocks.length - 1)}`, line: net.line, lines: net.lines });
   return { blocks, notices, parsed: net.work, count: state.count, pathKeys: Object.keys(paths).length };
 }

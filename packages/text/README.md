@@ -323,7 +323,20 @@ keeps `Setup#Install` as its target. One that spans lines, holds a bracket,
 sits in inline code or follows a backslash (`\[[Setup]]`) stays text. Both
 Markdown modes write a wikilink back as `[[target]]`, or `[[target|words]]`
 when its words (its `alias`, else its children) differ; plain text and
-excerpts write its words.
+excerpts write its words. `[[Note#^summary]]` keeps `Note#^summary`, the
+block id, as its target.
+
+Obsidian and Bear notes carry three more things. A `#tag` after a space or
+at a line's start (letters, digits, `_`, `-` and `/` for a nested tag, at
+least one not a digit) is `{ type: 'tag', name: 'project/alpha' }`; `#2024`,
+`\#tag`, a tag in a link, code or a `{#id}` block, and a `# Heading` stay
+as they are. A paragraph, heading or list item whose text ends in ` ^name`
+(letters, digits and `-`) takes `name` as its id, when no earlier block has
+it; else the ` ^name` stays text with one `block_id_taken` notice.
+`%% comments %%`, inline or as lines of their own, are dropped, with one
+`comments_dropped` notice counting them. Markdown writes a tag back as
+`#name`, round-trip mode a paragraph's id as ` ^id`, and text that would
+read as one of these is escaped (`\#`, `\%%`, `\^`).
 
 Obsidian embeds read the same way. A paragraph that is only an image embed,
 `![[name.png]]` (png, jpg, jpeg, gif, webp, svg or avif), is an `image` block

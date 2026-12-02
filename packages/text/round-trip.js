@@ -15,16 +15,16 @@ import { isMap } from './util.js';
 
 /** A copy of a callout that the writer writes in its `> [!tone]` form. */
 const quoted = (block) => ({ ...block, [QUOTED]: true });
-/** A copy of a heading with an id that the writer writes ending in ` {#id}`, as import reads ids. */
+/** A copy of a heading or paragraph with an id that the writer writes ending in ` {#id}` or ` ^id`, as import reads ids. */
 const named = (block) => ({ ...block, [NAMED]: true });
 /** Whether a plan entry is its block in its own Markdown: the block, a callout's quoted copy or a heading's named one. */
 const ownForm = (entry, block) => entry === block || entry[QUOTED] === true || entry[NAMED] === true || entry[FOOTNOTES] === true;
 /**
- * A block's entry in its own Markdown: a callout quoted, a heading with an id named, the doc's
+ * A block's entry in its own Markdown: a callout quoted, a heading or paragraph with an id named, the doc's
  * last top-level footnote as [^n]: lines (import reads those into a footnote at the end), else the block.
  */
 const ownEntry = (b, last) =>
-  b.type === 'callout' ? quoted(b) : b.type === 'heading' && typeof b.id === 'string' ? named(b) : b.type === 'footnote' && last ? { ...b, [FOOTNOTES]: true } : b;
+  b.type === 'callout' ? quoted(b) : (b.type === 'heading' || b.type === 'paragraph') && typeof b.id === 'string' ? named(b) : b.type === 'footnote' && last ? { ...b, [FOOTNOTES]: true } : b;
 
 const sortKeys = (_key, value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value;
