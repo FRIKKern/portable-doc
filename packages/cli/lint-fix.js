@@ -5,7 +5,9 @@
 // terms list replaces gets the team's word.
 
 import fs from 'node:fs';
+import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
+import { outline } from './commands/outline.js';
 import { lossyAt } from './json.js';
 import { isEmptyParagraph } from './lint-core.js';
 import { fixTerms } from './lint-terms.js';
@@ -29,6 +31,20 @@ function at(blocks, pointer) {
   return node;
 }
 
+// A heading the terms fix renamed keeps the anchor links reach it by: one with no id of its own
+// whose anchor moved gets its old anchor as its id; again until none moves, as one can shift a repeat's -2.
+function keepAnchors(blocks, before) {
+  const heads = [];
+  eachBlock(blocks, (b) => void (isHeading(b) && heads.push(b)));
+  for (let moved = true; moved; ) {
+    moved = false;
+    anchors(outline(blocks)).forEach((anchor, i) => {
+      const own = typeof heads[i].id === 'string' && heads[i].id.trim() !== '';
+      if (anchor !== before[i] && !own) [heads[i].id, moved] = [before[i], true];
+    });
+  }
+}
+
 /**
  * Fixes `blocks` in place: { blocks, fixes }, each fix { rule, path, message } with the path
  * in the doc as given. `skip` holds rules not to fix (lint's --ignore); `terms` the team's words.
@@ -36,7 +52,9 @@ function at(blocks, pointer) {
 export function fixDoc(blocks, skip = new Set(), terms = undefined) {
   const fixes = [];
   // Before empty paragraphs go, so each path is the doc's as given.
+  const before = skip.has('terms') ? [] : anchors(outline(blocks));
   const words = skip.has('terms') ? [] : fixTerms(blocks, terms);
+  if (words.length) keepAnchors(blocks, before);
   const headings = [];
   const empty = [];
   eachBlock(blocks, (b, path) => {
