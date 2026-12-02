@@ -920,6 +920,17 @@ is renamed to the doc import writes for it, `./setup.json` or
 notice, `{ code, path, href, to }`. URLs and links to files that are not among
 the notes stay as written, and `--keep-links` leaves every address as written.
 
+A Logseq or Roam page imports as its outline, not as one deep list: a note led
+by `key:: value` lines, or one of bullets with `key::` lines, `((refs))`,
+`#` heading bullets or `TODO`/`DONE` (`--outliner` for any note), reads
+as [`fromOutliner`](../text/README.md#from-logseq-or-roam) reads it: `title::`,
+`tags::` and `alias::` as the `title`, `meta.tags` and `meta.aliases`,
+`#` bullets as headings, top-level bullets as paragraphs with their children as
+nested lists, fenced bullets as code, `TODO` and `DONE` as checklists, `id::` as
+a block's id and `((uuid))` as a `#link` to it, and `[[Page]]`, `#Page` and
+`#[[Long page]]` as wikilinks and tags. A folder of Logseq `pages/` keeps its
+links between pages as wikilinks, as `.md` notes do.
+
 `--ids` gives every block of the new doc an id, nested ones too, as
 [`ids`](#ids) does (a heading a slug of its text, `setup`, `setup-2`; any
 other block its type and a number, `paragraph-1`), and lists each on stderr

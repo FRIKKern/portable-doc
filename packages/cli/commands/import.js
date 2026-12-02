@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, fromWikitext, htmlMeta, importMeta, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromOutliner, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -24,7 +24,7 @@ import { shown } from '../words.js';
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--report [--strict]]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--report [--strict]]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
@@ -72,6 +72,10 @@ A Confluence page in storage format (.xml or .confluence holding ac: or ri: elem
 callouts, code, expand, toc, task lists, tables, images and page links; other macros keep their words, noticed.
 A MediaWiki page (.wiki or .mediawiki) imports too: headings, marks, [[wikilinks]], files, tables, lists, <ref> notes
 and code; categories as meta.tags; each template keeps its name and plain arguments as text, noticed.
+A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
+or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
+as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
+block's id and ((uuid)) as a #link to it, [[Page]] and #[[Page]] as wikilinks; collapsed:: dropped.
 A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
 a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
@@ -103,6 +107,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --keep-data-images    leave data: images in the doc, with one data_images_inline notice of their bytes
   --whole-page          with an HTML page: read all of it, its navigation, header, footer and sidebars too
   --all-cells           with a notebook: read every cell as written, its remove-* and hide-* tags ignored
+  --outliner            read Markdown as a Logseq or Roam page's outline, though it does not look like one
   --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
                         names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
@@ -121,14 +126,18 @@ link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--split': 'split', '--watch': 'watch', '--prune': 'prune' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
 
-/** A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc; with `ids`, withIds. */
-export function convert(text, ids = false, mdx = false) {
+/**
+ * A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc; with `ids`, withIds.
+ * A Logseq or Roam page (isOutliner, or any with `outliner`) reads as fromOutliner reads it.
+ */
+export function convert(text, ids = false, mdx = false, outliner = false) {
+  if (!mdx && (outliner || isOutliner(text))) return convertOrg(text, ids, fromOutliner);
   const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
@@ -165,9 +174,9 @@ export const importsText = (file) => typeof file === 'string' && TEXT_ENDINGS.so
 /**
  * One file's text as import reads it, its format told by its name (`file`, undefined for stdin: Markdown):
  * { doc, notices } (a notebook's with `images` to write beside the doc), or { failure } for a notebook it cannot read.
- * `opts`: ids, wholePage, allCells, and `images`, the file name start for a notebook's images.
+ * `opts`: ids, wholePage, allCells, outliner, and `images`, the file name start for a notebook's images.
  */
-export function importText(file, text, { ids = false, wholePage = false, allCells = false, images } = {}) {
+export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images } = {}) {
   if (isNotebook(file)) return readNotebook(text, { ids, images, allCells });
   if (isCsv(file)) return readCsv(text, file, ids);
   if (isHtml(file)) return convertHtml(text, ids, wholePage);
@@ -177,7 +186,7 @@ export function importText(file, text, { ids = false, wholePage = false, allCell
   if (/\.(?:adoc|asciidoc)$/i.test(file ?? '')) return convertOrg(text, ids, fromAsciiDoc);
   if (/\.rst$/i.test(file ?? '')) return convertOrg(text, ids, fromRst);
   if (/\.(?:wiki|mediawiki)$/i.test(file ?? '')) return convertOrg(text, ids, fromWikitext);
-  return convert(text, ids, isMdx(file));
+  return convert(text, ids, isMdx(file), outliner);
 }
 
 export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : `${name}${[n.cell && `cell ${n.cell}`, n.line].filter(Boolean).map((x) => `:${x}`).join('')}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
@@ -232,7 +241,7 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   // convert, then each link to another note renamed to its doc (unless --keep-links).
   // A notebook's images are named for it (a.ipynb's as a-cell-3.png), so two notebooks in one folder do not share one.
   const relinked = (text, ids, note) => {
-    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)), allCells: opts.allCells }) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : isOrg(note) ? convertOrg(text, ids) : convert(text, ids);
+    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)), allCells: opts.allCells }) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : isOrg(note) ? convertOrg(text, ids) : convert(text, ids, false, opts.outliner);
     if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
@@ -396,6 +405,17 @@ is renamed to the doc import writes for it, \`./setup.json\` or
 \`links --check\` on the docs still finds it; each rename is a \`link_to_doc\`
 notice, \`{ code, path, href, to }\`. URLs and links to files that are not among
 the notes stay as written, and \`--keep-links\` leaves every address as written.
+
+A Logseq or Roam page imports as its outline, not as one deep list: a note led
+by \`key:: value\` lines, or one of bullets with \`key::\` lines, \`((refs))\`,
+\`#\` heading bullets or \`TODO\`/\`DONE\` (\`--outliner\` for any note), reads
+as [\`fromOutliner\`](../text/README.md#from-logseq-or-roam) reads it: \`title::\`,
+\`tags::\` and \`alias::\` as the \`title\`, \`meta.tags\` and \`meta.aliases\`,
+\`#\` bullets as headings, top-level bullets as paragraphs with their children as
+nested lists, fenced bullets as code, \`TODO\` and \`DONE\` as checklists, \`id::\` as
+a block's id and \`((uuid))\` as a \`#link\` to it, and \`[[Page]]\`, \`#Page\` and
+\`#[[Long page]]\` as wikilinks and tags. A folder of Logseq \`pages/\` keeps its
+links between pages as wikilinks, as \`.md\` notes do.
 
 \`--ids\` gives every block of the new doc an id, nested ones too, as
 [\`ids\`](#ids) does (a heading a slug of its text, \`setup\`, \`setup-2\`; any

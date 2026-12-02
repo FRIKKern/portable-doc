@@ -489,6 +489,29 @@ export function fromWikitext(wikitext: string): {
   notices: WikitextNotice[];
 };
 
+/** A ((uuid)) ref fromOutliner kept as text (`id` the ref's), or the block properties it left out (`keys`). */
+export type OutlinerNotice =
+  | { code: 'outliner_ref_kept_as_text'; path: string; line: number; id: string; fix: string }
+  | { code: 'outliner_properties_dropped'; path: string; line: number; keys: string[]; fix: string };
+export const OUTLINER_REF_KEPT_AS_TEXT: 'outliner_ref_kept_as_text';
+export const OUTLINER_PROPERTIES_DROPPED: 'outliner_properties_dropped';
+
+/**
+ * A Logseq or Roam page (Markdown written as one outline) as a doc: leading `key:: value` lines its
+ * title, meta.tags (tags::), meta.aliases (alias::) and other meta; a `# ` or `heading::` bullet a
+ * heading, its children its section; a top-level bullet a paragraph, its children a nested list;
+ * a fenced bullet code; TODO and DONE bullets a checklist; `id::` a paragraph's or heading's id and
+ * `((uuid))` a #link to it; `[[Page]]`, `#Page` and `#[[Long page]]` wikilinks and tags as readMarkdown
+ * reads them; collapsed:: dropped. Notices also carry readMarkdown's, at the page's lines. Never throws.
+ */
+export function fromOutliner(text: string): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] };
+  notices: (OutlinerNotice | ImportNotice)[];
+};
+
+/** True when Markdown reads as an outliner page: a key:: value line leads it, or it opens with a bullet, more than half its lines are bullets and it has a key:: line, a ((ref)), a # heading bullet or a TODO/DONE. */
+export function isOutliner(text: string): boolean;
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
