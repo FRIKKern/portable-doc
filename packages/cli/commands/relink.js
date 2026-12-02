@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc relink`: rewrite one address to another across docs, for a page or image that moved.
 
-import fs from 'node:fs';
 import { notThere } from '../address-there.js';
 import { isFolder, jsonFiles } from '../check.js';
-import { lossyAt } from '../json.js';
-import { readPairs } from '../relink-map.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
+import { readPairs } from '../relink-map.js';
+import { relinkFile } from '../relink-write.js';
+import { UsageError, jsonText, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 import { addresses } from './links.js';
 
@@ -119,21 +118,10 @@ export async function run(args, io) {
       io.stdout(places.map((a) => `${input.name}: ${shown(a.path)}: ${shown(a.href)} -> ${shown(a.to)}\n`).join(''));
       continue;
     }
-    // A file whose keys or numbers JSON.parse would not keep as written is left as it is, as format leaves it.
-    const lossy = lossyAt(readUtf8(file).replace(/^﻿/, ''));
-    if (lossy) {
-      const message = `left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`;
-      fail(input.name, message, shown(message));
-      continue;
-    }
-    for (const a of places) for (const set of a.sets) set(a.to);
-    try {
-      fs.writeFileSync(file, jsonText(doc));
-      if (opts.json) rows.push({ file: input.name, relinked: places.length });
-      else io.stdout(`${input.name}: relinked ${places.length}\n`);
-    } catch (error) {
-      fail(input.name, `cannot write: ${writeWords(error)}`);
-    }
+    const left = relinkFile(file, doc, places);
+    if (left) fail(input.name, left.message, left.text);
+    else if (opts.json) rows.push({ file: input.name, relinked: places.length });
+    else io.stdout(`${input.name}: relinked ${places.length}\n`);
   }
   if (opts.map) for (const [i, p] of pairs.entries()) if (!hits[i]) io.stderr(`${shown(opts.map)}:${p.line}: nothing links ${opts.prefix ? 'under' : 'to'} ${shown(p.from)}\n`);
   if (opts.json) {

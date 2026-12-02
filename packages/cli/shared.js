@@ -38,6 +38,17 @@ export function closest(word, names) {
   return best;
 }
 
+/** As closest, but undefined when another name (case ignored) is just as close: the one name `word` most likely meant. */
+export function closestOnly(word, names) {
+  let [best, bestDistance, tied] = [undefined, 3, false];
+  for (const name of names) {
+    const d = distance(word.toLowerCase(), name.toLowerCase());
+    if (d < bestDistance) [best, bestDistance, tied] = [name, d, false];
+    else if (d === bestDistance && name.toLowerCase() !== best.toLowerCase()) tied = true;
+  }
+  return tied ? undefined : best;
+}
+
 /**
  * Split a command's arguments into { files, opts }, or throw UsageError. `flags` maps each
  * flag to its option name, with a trailing "=" when the flag takes a value. A value option

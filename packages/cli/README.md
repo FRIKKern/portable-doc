@@ -1378,6 +1378,25 @@ instead, `near` the did-you-mean address or `null`, so a script or a bot can pos
 each dead link where it is; a file that cannot be read adds `errors: [{ file,
 message }]` and exits 2.
 
+```console
+$ npx portable-doc links --check --fix docs
+docs/guide.json: fixed ./setup.json#install -> ./install.json#install at /blocks/2
+docs/guide.json: fixed #instal -> #install at /blocks/6
+docs/notes.json: missing ./map.png at /blocks/1
+2 fixed, 1 left missing
+```
+
+After a page or heading is renamed, `--check --fix` rewrites each dead
+relative address, `#name` or `[[target]]` in a `.json` doc that has one sure
+address: the nearest file, heading anchor, block id or page within two edits
+with no other as near, or else the one `.json` doc in that folder whose title
+is the missing file's name (`setup.json` renamed `install.json`, its title
+kept), the `#name` part kept. It writes as `relink --write` does, names each
+change, lists the rest as `--check` does and exits 0 only when none is left;
+a doc that would no longer validate is left as it is. `--dry-run` prints
+`would fix` lines and writes nothing; `--json` prints `{ fixed: [{ file, path,
+from, to }], left }`, `left` as `--check --json` lists `missing`.
+
 ## Graph
 
 ```console
@@ -1659,7 +1678,9 @@ field names to current) and `lint --fix` (heading jumps, empty paragraphs)
 do, and names each file it changed with how many fixes of each, then runs the
 checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
-is and named on stderr. With `--json` the fixed files are named on stderr;
+is and named on stderr. Then, unless `--skip links`, each dead relative link
+or `#name` with one sure address is rewritten as `links --check --fix` does,
+one `fixed <from> -> <to>` line each. With `--json` the fixed files are named on stderr;
 with `--github` what is left is still annotated.
 
 ```console
