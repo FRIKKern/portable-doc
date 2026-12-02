@@ -21,16 +21,20 @@ function decoded(part) {
  * lists them) from `note`'s folder: its .md or .markdown ending becomes .json, any ?query and
  * #fragment kept. The out folder mirrors the notes, so the rest of the address stays as written.
  * URLs, rooted paths and links to files that are not among the notes are left. One link_to_doc
- * notice, { code, path, href, to }, per rewrite, added to `notices`.
+ * notice, { code, path, href, to }, per rewrite, added to `notices`. With `outOf` (a note to the
+ * doc import writes for it, as a Notion export's renamed pages are), the address is the path from
+ * this note's doc to that doc instead, ./ first, each name encoded once.
  */
-export function relinkDoc(doc, notices, note, notes) {
+export function relinkDoc(doc, notices, note, notes, outOf = undefined) {
   const known = new Set(notes.map((n) => path.resolve(n)));
   const from = path.dirname(path.resolve(note));
   for (const { href, path: at, sets } of addresses(doc.blocks)) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('/') || href.startsWith('\\')) continue;
     const [, file, rest] = href.match(/^([^?#]*)(.*)$/s);
-    if (!NOTE.test(file) || !known.has(path.resolve(from, decoded(file)))) continue;
-    const to = file.replace(NOTE, '.json') + rest;
+    const target = path.resolve(from, decoded(file));
+    if (!NOTE.test(file) || !known.has(target)) continue;
+    const rel = outOf && path.relative(path.dirname(outOf(note)), outOf(notes.find((n) => path.resolve(n) === target))).split(path.sep).map(encodeURIComponent).join('/');
+    const to = (rel ? (rel.startsWith('../') ? rel : `./${rel}`) : file.replace(NOTE, '.json')) + rest;
     for (const set of sets) set(to);
     notices.push({ code: 'link_to_doc', path: at, href, to });
   }

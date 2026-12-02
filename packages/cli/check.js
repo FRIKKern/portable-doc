@@ -21,9 +21,10 @@ export const isFolder = (file) => {
 
 /**
  * Every file under `folder` whose name ends in one of `endings`, sorted; dot folders, node_modules
- * and symlinked folders are skipped, and so is a file `skip(path)` holds. None found is a usage error naming `what`.
+ * and symlinked folders are skipped, and so is a file `skip(path)` holds. None found is a usage error naming `what`,
+ * unless `required` is false.
  */
-export function filesUnder(folder, endings, what, skip = () => false) {
+export function filesUnder(folder, endings, what, skip = () => false, required = true) {
   const found = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -34,7 +35,7 @@ export function filesUnder(folder, endings, what, skip = () => false) {
     }
   };
   walk(folder);
-  if (!found.length) throw new UsageError(`no ${what} file in ${shown(folder)}`);
+  if (!found.length && required) throw new UsageError(`no ${what} file in ${shown(folder)}`);
   return found.sort();
 }
 

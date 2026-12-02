@@ -11,6 +11,7 @@ import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { relinkDoc } from '../import-links.js';
+import { isNotionExport, notionDoc, notionNames } from '../notion-import.js';
 import { dotRelative, fetchText, fullAddresses } from '../import-url.js';
 import { isWeb } from '../links-external.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
@@ -21,7 +22,7 @@ export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--report [--strict]]
        portable-doc import <https address> -o <file> [--json] [--ids]
-       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
+       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--report [--strict] [--verbose]]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
@@ -44,6 +45,8 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --check               with a folder: write nothing; name each note whose doc is missing or differs from what
                         import would write, with the first differing line (--json: each file's state)
   --keep-links          with a folder: leave links to other notes as written, not renamed to their .json docs
+  --notion              with a folder: read it as a Notion export even when no name ends in a Notion id
+  --no-notion           with a folder: never read it as a Notion export; names stay as written
   --report              after importing, write each Markdown note's doc back as readable Markdown (front matter kept)
                         and print, by source line, each part it changes or drops, under the notice that explains
                         it, else other; Markdown spellings of the same thing (* or - bullets, setext or # headings,
@@ -67,10 +70,16 @@ to a .json doc at the same relative path under the -o folder, which is created i
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
 link_to_doc notice each; URLs and links to other files stay as written.
+A Notion export (a name ending in its 32-character hex id, Setup 0123….md) is found by those names: each doc and
+folder is named without the id, as a slug (setup.json, setup-2.json on a clash), each title too (the page name
+when the note has none), links to its pages point at those docs, an empty property table after the title is
+dropped (notion_properties_dropped) and a database .csv is not imported (one notion_csv_left notice). --json lists
+each renamed note under renamed: [{ from, to }]. An <aside> (Notion's callout) is a callout in any import, its
+first emoji the tone.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--notion': 'notion', '--no-notion': 'noNotion' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -136,7 +145,10 @@ async function runFolder(folder, outFolder, opts, io) {
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
   const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?)$/i, '.json'));
+  // A Notion export: its pages named without Notion's ids (notion-import.js).
+  const notion = opts.notion || (!opts.noNotion && isNotionExport(folder, notes)) ? notionNames(folder, notes) : undefined;
+  const plain = (note) => path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?)$/i, '.json');
+  const target = (note) => path.join(outFolder, notion?.get(note) ?? plain(note));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
@@ -144,7 +156,8 @@ async function runFolder(folder, outFolder, opts, io) {
   const relinked = (text, ids, note) => {
     const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : (isHtml(note) ? convertHtml : convert)(text, ids);
     if (out.failure) return { doc: null, ...out };
-    if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
+    if (notion) out.doc = notionDoc(out.doc, out.notices, note);
+    if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes, notion && target);
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
   };
   if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
@@ -172,7 +185,12 @@ async function runFolder(folder, outFolder, opts, io) {
   }
   if (opts.report) return printReport(reports, opts, io);
   const ok = files.every((f) => f.ok);
-  if (opts.json) io.stdout(jsonText({ ok, files }));
+  // A Notion database's .csv beside its pages is not a note: one notice names them.
+  const csv = notion ? filesUnder(folder, ['.csv'], '.csv', () => false, false) : [];
+  const left = csv.length ? [{ code: 'notion_csv_left', files: csv.map(shown), fix: 'import each database .csv as a table on its own' }] : [];
+  if (left.length && !opts.json) io.stderr(`${shown(folder)}: notion_csv_left: ${left[0].files.join(', ')}: ${left[0].fix}\n`);
+  const renamed = notion ? notes.filter((n) => notion.get(n) !== plain(n)).map((n) => ({ from: shown(n), to: shown(target(n)) })) : [];
+  if (opts.json) io.stdout(jsonText({ ok, files, ...(notion ? { renamed } : {}), ...(left.length ? { notices: left } : {}) }));
   return ok ? 0 : 2;
 }
 
@@ -181,6 +199,7 @@ export async function run(args, io) {
   if (files.length > 1) throw new UsageError('import takes one file or folder');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe Markdown to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
+  if (opts.notion && opts.noNotion) throw new UsageError('--notion and --no-notion do not go together');
   if (!opts.report && (opts.strict || opts.verbose)) throw new UsageError(`${opts.strict ? '--strict' : '--verbose'} goes with --report`);
   if (opts.report && opts.check) throw new UsageError('--report and --check do not go together');
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
@@ -273,6 +292,20 @@ is renamed to the doc import writes for it, \`./setup.json\` or
 \`links --check\` on the docs still finds it; each rename is a \`link_to_doc\`
 notice, \`{ code, path, href, to }\`. URLs and links to files that are not among
 the notes stay as written, and \`--keep-links\` leaves every address as written.
+
+A Notion export folder (*Export*, Markdown & CSV) names every page and folder
+with Notion's 32-character hex id, \`Setup 0123….md\` beside \`Setup 0123…/\`.
+Import finds it by those names (\`--notion\` forces it, \`--no-notion\` turns it
+off) and writes each doc and folder without the id, as a slug: \`setup.json\` and
+\`setup/\`, \`setup-2.json\` when a sibling has the name. The doc's \`title\` is
+the page name without the id, links between pages (\`Setup%200123….md\`) point
+at the new docs, decoded (\`./setup.json\`), and a table of empty properties
+right after the title is dropped with a \`notion_properties_dropped\` notice. A
+database's \`.csv\` is not imported: one \`notion_csv_left\` notice names them.
+\`--json\` adds \`renamed: [{ from, to }]\`, one per renamed note. Notion's
+callouts, \`<aside>\` with an emoji first, import as callout blocks in any
+Markdown: the emoji names the tone (⚠️ warning, ❗ or 🚨 danger, ✅ success,
+📝 neutral, else info) and is left out of the words.
 
 \`--ids\` gives every block of the new doc an id, nested ones too, as
 [\`ids\`](#ids) does (a heading a slug of its text, \`setup\`, \`setup-2\`; any

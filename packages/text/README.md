@@ -400,6 +400,11 @@ the `</details>` block that closes it (paired by depth), is an `expandable`:
 the summary's words its `summary`, `<details open>` gives `open: true`, and
 the Markdown between read as its `blocks`; one on one line keeps its inner
 words as one paragraph, and one never closed reads as other HTML.
+Notion's `<aside>`, up to the `</aside>` block that closes it, is a `callout`:
+its first emoji the tone (⚠️ warning, ❗ or 🚨 danger, ✅ success, 📝
+neutral, else info) and left out of the words, the words after it on the
+opening lines (else the first paragraph inside) its `content`, and the rest
+its body.
 MkDocs and Docusaurus admonitions are callouts, their type the tone as a
 marker's word is: `!!! warning "Careful"` with a body indented four columns
 is a warning callout with title `Careful`, `??? note` adds `collapsible:
