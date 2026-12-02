@@ -4,6 +4,7 @@
 import { isFolder, jsonFiles } from '../check.js';
 import { csvRow } from '../csv.js';
 import { byName, minutes, stats } from '../doc-stats.js';
+import { readability } from '../readability.js';
 import { sectionStats } from '../section-stats.js';
 import { statsTable } from '../stats-markdown.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
@@ -15,12 +16,15 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--top N] [--json | --csv | --markdown]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--json | --csv | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
 A folder stands for every .json file under it; more than one doc adds a total line.
   --sections   after each doc's line, one line per top-level section: words, minutes, blocks
+  --readability  add the prose's sentences, words a sentence on average, the longest sentence
+               (its words and block path) and a reading ease score: Flesch for English (meta.lang
+               absent or en), else LIX; code, terminal, tables and equations are left out
   --top N      only the N docs with the most words, most first (ties by file name):
                file, words, minutes and blocks, then the total line of every doc
   --json       print the same as JSON: one doc's object, or { docs, total }; with --top, { top, total }
@@ -30,7 +34,7 @@ A folder stands for every .json file under it; more than one doc adds a total li
                with --sections, each doc's sections as indented rows under it (not with --json or --csv)
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--sections': 'sections', '--top': 'top=' };
+const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -44,24 +48,34 @@ function total(list) {
 }
 
 const counted = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** A readability (from --readability) as words at the end of a line; '' without one. */
+const readable = (r) =>
+  !r
+    ? ''
+    : r.sentences === 0
+      ? `, 0 sentences, no ${r.measure} score`
+      : `, ${counted(r.sentences, 'sentence')}, ${r.averageWords} words a sentence, longest ${r.longestWords} at ${shown(r.longestPath)}, ${r.measure} ${r.score}`;
 const byType = (types) => {
   const list = Object.entries(types).map(([type, n]) => `${shown(type)} ${n}`);
   return list.length ? ` (${list.join(', ')})` : '';
 };
 const line = (name, s) =>
-  `${name}: ${s.docs === undefined ? '' : `${counted(s.docs, 'doc')}, `}${counted(s.blocks, 'block')}${byType(s.types)}, ${counted(s.words, 'word')}, ${counted(s.headings, 'heading')}, ${counted(s.links, 'link')}, ${counted(s.images, 'image')}, ${s.minutes} min read\n`;
+  `${name}: ${s.docs === undefined ? '' : `${counted(s.docs, 'doc')}, `}${counted(s.blocks, 'block')}${byType(s.types)}, ${counted(s.words, 'word')}, ${counted(s.headings, 'heading')}, ${counted(s.links, 'link')}, ${counted(s.images, 'image')}, ${s.minutes} min read${readable(s.readability)}\n`;
 
 const docBlocks = (doc) => (Array.isArray(doc) ? doc : Array.isArray(doc?.blocks) ? doc.blocks : []);
 const sectionLine = (s) =>
-  `  ${s.heading === null ? '(intro)' : s.heading === '' ? '(no text)' : shown(s.heading)}: ${counted(s.words, 'word')}, ${s.minutes} min read, ${counted(s.blocks, 'block')}\n`;
+  `  ${s.heading === null ? '(intro)' : s.heading === '' ? '(no text)' : shown(s.heading)}: ${counted(s.words, 'word')}, ${s.minutes} min read, ${counted(s.blocks, 'block')}${readable(s.readability)}\n`;
 const lines = (d) => line(d.file, d) + (d.sections ? d.sections.map(sectionLine).join('') : '');
 const topLine = (d) =>
-  `${d.file}: ${counted(d.words, 'word')}, ${d.minutes} min read, ${counted(d.blocks, 'block')}\n` + (d.sections ? d.sections.map(sectionLine).join('') : '');
+  `${d.file}: ${counted(d.words, 'word')}, ${d.minutes} min read, ${counted(d.blocks, 'block')}${readable(d.readability)}\n` + (d.sections ? d.sections.map(sectionLine).join('') : '');
 /** The `n` docs with the most words, most first; ties keep file-name order. */
 const longest = (list, n) =>
   [...list].sort((a, b) => b.words - a.words || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)).slice(0, n);
 const COLUMNS = ['words', 'minutes', 'blocks', 'headings', 'links', 'images'];
-const csvLine = (file, s) => csvRow([file, ...COLUMNS.map((k) => s[k])]);
+const READABILITY = ['sentences', 'average_words', 'longest_words', 'longest_path', 'measure', 'score'];
+// The readability cells of a CSV row: empty for the total row, which has none.
+const readableCells = (r) => (r ? [r.sentences, r.averageWords, r.longestWords, r.longestPath ?? '', r.measure, r.score ?? ''] : READABILITY.map(() => ''));
+const csvLine = (file, s, withReadability) => csvRow([file, ...COLUMNS.map((k) => s[k]), ...(withReadability ? readableCells(s.readability) : [])]);
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -82,20 +96,22 @@ export async function run(args, io) {
       docs.push({ file: input.name, error: input.failure });
     } else {
       const doc = { file: input.name, ...stats(input.doc) };
-      if (opts.sections) doc.sections = sectionStats(docBlocks(input.doc));
+      const lang = Array.isArray(input.doc) ? undefined : input.doc?.meta?.lang;
+      if (opts.readability) doc.readability = readability(docBlocks(input.doc), lang);
+      if (opts.sections) doc.sections = sectionStats(docBlocks(input.doc), opts.readability ? (blocks, at) => ({ readability: readability(blocks, lang, at) }) : undefined);
       docs.push(doc);
     }
   }
   const read = docs.filter((d) => !d.error);
   if (opts.markdown) {
-    io.stdout(statsTable(opts.top === undefined ? read : longest(read, Number(opts.top)), docs.length > 1 ? total(read) : null));
+    io.stdout(statsTable(opts.top === undefined ? read : longest(read, Number(opts.top)), docs.length > 1 ? total(read) : null, opts.readability));
     return failed ? 2 : 0;
   }
   if (opts.csv) {
     const rows = opts.top === undefined ? read : longest(read, Number(opts.top));
-    let out = csvRow(['file', ...COLUMNS]);
-    for (const d of rows) out += csvLine(d.file, d);
-    if (docs.length > 1) out += csvLine('total', total(read));
+    let out = csvRow(['file', ...COLUMNS, ...(opts.readability ? READABILITY : [])]);
+    for (const d of rows) out += csvLine(d.file, d, opts.readability);
+    if (docs.length > 1) out += csvLine('total', total(read), opts.readability);
     io.stdout(out);
     return failed ? 2 : 0;
   }
@@ -147,5 +163,18 @@ into a pull request or a wiki, under the header
 \`| File | Words | Minutes | Blocks | Headings | Links | Images |\`, with a
 bold \`**Total**\` row for more than one doc and, with \`--sections\`, each
 doc's sections as indented rows under it; a \`|\` or line break in a file
-name is escaped. It cannot go with \`--json\` or \`--csv\`. An unreadable
-file or bad JSON exits 2 and gets no row.`;
+name is escaped. It cannot go with \`--json\` or \`--csv\`.
+\`--readability\` adds how hard the prose is to read: its sentences, the
+words a sentence on average, the longest sentence in words with the path of
+its block, and a reading ease score, Flesch for English (\`meta.lang\`
+absent or \`en\`; higher is easier, syllables counted by vowel groups) and
+LIX for any other language, which reads Norwegian, Swedish and Danish (lower
+is easier). A sentence ends at \`.\`, \`!\`, \`?\` or \`…\` before a space, or at
+a line break; headings are not sentences, and code, terminal, table and
+equation blocks are left out. With \`--sections\` each section gets its own;
+in JSON a doc and each section gain \`readability: { sentences, averageWords,
+longestWords, longestPath, measure, score }\`, \`measure\` \`Flesch\` or
+\`LIX\`, \`longestPath\` and \`score\` null with no sentence; \`--csv\` adds
+the columns \`sentences,average_words,longest_words,longest_path,measure,score\`
+and \`--markdown\` the columns Sentences, Words a sentence, Longest and Score.
+An unreadable file or bad JSON exits 2 and gets no row.`;
