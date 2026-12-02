@@ -7,6 +7,7 @@ import { isFolder, jsonFiles } from '../check.js';
 import { anchorsOf } from '../doc-anchors.js';
 import { links } from '../link-list.js';
 import { checkJson, missingRows } from '../links-check-json.js';
+import { externalLinks, isWeb } from '../links-external.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
 import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
@@ -14,7 +15,7 @@ import { shown } from '../words.js';
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>]] [--by-address]
+export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>]]] [--by-address]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
@@ -32,12 +33,18 @@ A folder stands for every .json file under it; each doc's links are listed under
            skipped }, near null when nothing is close, and errors: [{ file, message }] when a file cannot be read.
   --root <folder>  with --check, look up each /path (/guide.json#install, /img/a.png) from that folder, as a
            site serves it, instead of skipping it; //host addresses stay skipped.
+  --external  with --check, ask each distinct http(s) address once (HEAD, GET when HEAD is refused, 8 at a time,
+           up to 5 redirects) and print '<file>: dead <address> at <block path> (<status>)' for each place using one
+           that answers 4xx or 5xx, times out or does not resolve (status 404, timeout, dns); 403 and 429 print
+           'warning' instead and do not fail. With --json the dead ones join missing with a status, the warnings
+           are listed under warnings, and asked counts the addresses.
+  --timeout <s>  with --external, seconds to wait for each address; default 10.
   --by-address  each distinct address once, most used first: its count, the address and the files using it;
            with --json a list of { href, count, places: [{ file, path }] }, with --csv rows of href, count, files. Not with --check.
-Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing,
+Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--by-address': 'byAddress', '--root': 'root=' };
+const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -121,9 +128,9 @@ export function missingLinks(file, doc, cache = new Map(), root = undefined) {
 }
 
 /** --check: each relative address looked up from its doc's folder, each #name in its doc; exit 1 when one is missing. */
-async function check(inputs, io, json, root) {
+async function check(inputs, io, json, root, external) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
-  const [cache, rows, errors] = [new Map(), [], []];
+  const [cache, rows, errors, web] = [new Map(), [], [], []];
   for (const file of inputs) {
     const input = await load(file, io);
     if (input.failure) {
@@ -135,14 +142,21 @@ async function check(inputs, io, json, root) {
     const result = missingLinks(file, input.doc, cache, root);
     checked += result.checked;
     skipped += result.skipped;
+    if (external) for (const l of links(blocksOf(input.doc)).filter((l) => isWeb(l.href))) web.push({ file: input.name, href: l.href, path: l.path });
     missing += result.missing.length;
     if (json) for (const row of missingRows(input.name, result.missing)) rows.push(row);
     else for (const l of result.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}${l.near === undefined ? '' : `; did you mean ${shown(l.near)}?`}\n`);
   }
-  const s = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  if (json) io.stdout(jsonText(checkJson(rows, checked, skipped, errors)));
-  else io.stdout(`${s(checked, 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, ${root === undefined ? '/paths' : '//hosts'}, mailto:, tel:, data:)\n`);
-  return failed ? 2 : missing ? 1 : 0;
+  const s = (n, word, plural = 's') => `${n} ${word}${n === 1 ? '' : plural}`;
+  const out = external ? await externalLinks(web, { fetch: io.fetch ?? globalThis.fetch, timeout: external.timeout }) : undefined;
+  if (out) skipped -= web.length;
+  if (json) io.stdout(jsonText(out ? { ...checkJson([...rows, ...out.dead.map((r) => ({ ...r, near: null }))], checked, skipped, errors), warnings: out.warnings, asked: out.asked } : checkJson(rows, checked, skipped, errors)));
+  else {
+    if (out) for (const [word, list] of [['dead', out.dead], ['warning', out.warnings]]) for (const r of list) io.stdout(`${r.file}: ${word} ${shown(r.href)} at ${shown(r.path)} (${r.status})\n`);
+    io.stdout(`${s(checked, 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, ${root === undefined ? '/paths' : '//hosts'}, mailto:, tel:, data:)\n`);
+    if (out) io.stdout(`${s(out.asked, 'web address', 'es')} asked for ${s(web.length, 'link')}, ${out.dead.length} dead, ${s(out.warnings.length, 'warning')}\n`);
+  }
+  return failed ? 2 : missing || out?.dead.length ? 1 : 0;
 }
 
 /** --by-address: each distinct address once, with the places using it, most used first (ties: first seen). */
@@ -174,11 +188,15 @@ export async function run(args, io) {
   if (opts.csv && (opts.json || opts.check)) throw new UsageError(`--csv and ${opts.json ? '--json' : '--check'} cannot be used together`);
   if (opts.byAddress && opts.check) throw new UsageError('--by-address and --check cannot be used together');
   if (opts.root !== undefined && !opts.check) throw new UsageError('--root works only with --check');
+  if (opts.external && !opts.check) throw new UsageError('--external works only with --check');
+  if (opts.timeout !== undefined && !opts.external) throw new UsageError('--timeout works only with --external');
+  const timeout = opts.timeout === undefined ? 10 : Number(opts.timeout);
+  if (!(timeout > 0) || !Number.isFinite(timeout)) throw new UsageError(`--timeout ${shown(opts.timeout)} is not a number of seconds above 0`);
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
-  if (opts.check) return check(inputs, io, opts.json, opts.root);
+  if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined);
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
   const docs = [];
   let failed = false;
@@ -269,6 +287,12 @@ line. For a site that links from its root, \`--check --root docs\` looks up each
 \`/\` path (\`/guide/setup.json#install\`, \`/img/map.png\`) from that folder with the
 same rules; \`//\` host addresses stay skipped. A doc on stdin has no folder, so
 relative links there are a usage error.
+\`--check --external\` asks each distinct \`http\`/\`https\` address once (HEAD, GET when
+HEAD is refused, 8 at a time, up to 5 redirects, \`--timeout\` seconds each, 10 by
+default) and prints \`<file>: dead <address> at <block path> (<status>)\` for each place
+using one that answers 4xx or 5xx (\`404\`), does not answer (\`timeout\`) or does not
+resolve (\`dns\`), so a page that is gone fails the run too; \`403\` and \`429\` print
+\`warning\` lines and do not fail.
 \`--check --json\` prints \`{ missing: [{ file, href, path, near }], checked, skipped }\`
 instead, \`near\` the did-you-mean address or \`null\`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds \`errors: [{ file,
