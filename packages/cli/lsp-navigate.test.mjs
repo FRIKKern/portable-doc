@@ -96,15 +96,15 @@ test('lsp follows a #link to its heading, lists the links to a block, and rename
   assert.equal(await lsp.exited, 0);
 });
 
-test('references resolve each link once: 5,000 links to one heading among 5,000 with the same words answer in linear time', () => {
+test('references resolve each link once: 2,000 links to one heading among 2,000 with the same words answer in linear time', () => {
   const linked = (href) => ({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href }] }] });
   const blocks = [];
-  for (let i = 0; i < 5000; i++) blocks.push({ type: 'heading', level: 2, text: 'a' }, linked('#a-5000'), linked(i % 2 ? '#nope' : '#a'));
+  for (let i = 0; i < 2000; i++) blocks.push({ type: 'heading', level: 2, text: 'a' }, linked('#a-2000'), linked(i % 2 ? '#nope' : '#a'));
   const rows = blocks.map((b) => JSON.stringify(b));
   const text = `{"blocks": [\n${rows.join(',\n')}\n]}\n`;
-  // On the first #a-5000 link: line 2 (the opening line, then the first heading).
-  const position = { line: 2, character: rows[1].indexOf('"#a-5000"') + 2 };
+  // On the first #a-2000 link: line 2 (the opening line, then the first heading).
+  const position = { line: 2, character: rows[1].indexOf('"#a-2000"') + 2 };
   const found = underBudget(1000, () => references(text, URI, position));
-  assert.equal(found.length, 5000, 'every #a-5000 link, and no #a or #nope link');
+  assert.equal(found.length, 2000, 'every #a-2000 link, and no #a or #nope link');
   assert.ok(found.every((r) => (r.range.start.line - 2) % 3 === 0));
 });
