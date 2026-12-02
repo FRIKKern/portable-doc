@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // The import_html tool's work: HTML an agent already holds as { doc, notices }, the blocks
-// readHtml gives, the title from <title> or the first h1, meta.lang from <html lang>, and one
+// readHtml gives, the title from <title> or the first h1, meta as import maps a page's head, and one
 // notice per element kind the import dropped. Nothing is fetched: base_url only rewrites the
 // relative addresses in the result, as `portable-doc import <address>` does after its fetch.
 
-import { readHtml } from '@portable-doc/text';
+import { importMeta, pageMeta, readHtml } from '@portable-doc/text';
 import { fullAddresses } from '../cli/import-url.js';
 
 /** The code of the notice that the import left out every element of one kind. */
@@ -89,7 +89,7 @@ function langOf(s) {
 const words = (v) => (Array.isArray(v) ? v.map(words).join('') : v && typeof v === 'object' ? (typeof v.value === 'string' ? v.value : words(v.children ?? v.content)) : '');
 
 /**
- * HTML as { doc, notices }: doc { title?, meta: { lang }?, blocks }, its blocks readHtml's, its
+ * HTML as { doc, notices }: doc { title?, meta?, blocks }, its blocks readHtml's, its
  * title the <title> or else the first top-level h1's words; with `base`, each relative link and
  * image address made full against it; with `wholePage`, all of the page, not only its article.
  * Fetches nothing.
@@ -98,8 +98,8 @@ export function importHtml(html, base, wholePage = false) {
   const { blocks, notices, title } = readHtml(html, { wholePage });
   const h1 = blocks.find((b) => b.type === 'heading' && b.level === 1);
   const named = title || (h1 ? words(h1.content).replace(/\s+/g, ' ').trim() : '');
-  const lang = langOf(html);
-  const doc = { ...(named ? { title: named } : {}), ...(lang ? { meta: { lang } } : {}), blocks };
+  const head = pageMeta(html);
+  const doc = { ...importMeta({ title: named, ...head, lang: langOf(html) ?? head.lang }), blocks };
   if (base) fullAddresses(doc, base);
   const all = [...notices, ...droppedNotices(html)].sort((a, b) => a.line - b.line);
   return { doc, notices: all };

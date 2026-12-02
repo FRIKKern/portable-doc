@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml } from '@portable-doc/text';
+import { importMeta, readHtml } from '@portable-doc/text';
 import { slug } from './anchors.js';
 import { fragment } from './commands/links.js';
 import { writeDataImages } from './data-images.js';
@@ -29,6 +29,8 @@ function dc(xml, name) {
   const m = new RegExp(`<dc:${name}\\b[^>]*>([\\s\\S]*?)</dc:${name}>`).exec(xml);
   return (m && unescape(m[1].replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()) || undefined;
 }
+// Every <dc:name>'s words, blank ones dropped.
+const dcAll = (xml, name) => [...xml.matchAll(new RegExp(`<dc:${name}\\b[^>]*>([\\s\\S]*?)</dc:${name}>`, 'g'))].map((m) => unescape(m[1].replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()).filter(Boolean);
 const undo = (href) => {
   try {
     return decodeURIComponent(href);
@@ -62,7 +64,7 @@ export function readEpub(bytes) {
   if (opf === undefined) return { error: 'no package: META-INF/container.xml names no .opf in the book' };
   const items = new Map(tags(opf, 'item').filter((i) => i.id && i.href).map((i) => [i.id, { ...i, file: inZip(opfPath, i.href) }]));
   const images = new Set([...items.values()].filter((i) => /^image\//.test(i['media-type'] ?? '')).map((i) => i.file));
-  const meta = Object.fromEntries([['lang', 'language'], ['author', 'creator'], ['date', 'date']].map(([key, name]) => [key, dc(opf, name)]).filter(([, v]) => v !== undefined));
+  const { meta = {} } = importMeta({ lang: dc(opf, 'language'), author: dcAll(opf, 'creator'), date: dc(opf, 'date'), tags: dcAll(opf, 'subject') });
   const chapters = [];
   for (const ref of tags(opf, 'itemref')) {
     const item = items.get(ref.idref);

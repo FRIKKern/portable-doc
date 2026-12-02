@@ -3,6 +3,7 @@
 // head; and the way back, a table or sheet block as CSV rows for `get --format csv`.
 
 import path from 'node:path';
+import { importMeta } from '@portable-doc/text';
 import { csvField } from './csv.js';
 import { withIds } from './import-ids.js';
 
@@ -85,7 +86,7 @@ export function readCsv(text, file, ids = false) {
   const num = Array.from({ length: width }, (_, j) => rows.some((r) => r[j] !== '') && rows.every((r) => r[j] === '' || NUMBER.test(r[j].trim())));
   const table = { type: 'table', head: head.map(cell), rows: rows.map((r) => r.map(cell)), ...(num.some(Boolean) ? { cols: num.map((n) => ({ type: n ? 'num' : 'text' })) } : {}) };
   const title = path.basename(file, path.extname(file));
-  const doc = { ...(title ? { title } : {}), blocks: [table] };
+  const doc = { ...importMeta({ title }), blocks: [table] };
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 

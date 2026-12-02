@@ -698,11 +698,35 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+## Import metadata
+
+Every importer (Markdown front matter, HTML, notebooks, Org, EPUB, CSV, a web
+address, and the MCP server's `import_markdown` and `import_html`) maps a
+source's metadata to the same doc fields through `importMeta(fields)`:
+
+| Field | Comes from | Becomes |
+| --- | --- | --- |
+| `title` | front matter `title:`, `<title>`, notebook `metadata.title`, `#+TITLE`, `dc:title`, a CSV's file name | the string, trimmed |
+| `meta.lang` | `lang:` or `language:`, `<html lang>`, notebook `metadata.lang`, `#+LANGUAGE`, `dc:language` | a BCP 47 tag: `nb_no` as `nb-NO`, a language's name (`Norwegian`) as its tag (`nb`), else as written |
+| `meta.author` | `author:` or `authors:`, `<meta name="author">`, notebook `metadata.authors` (`[{ name }]`), `#+AUTHOR`, each `dc:creator` | a string, or a list when there are more |
+| `meta.date` | `date:`, `<meta name="date">` or `article:published_time`, notebook `metadata.date`, `#+DATE`, `dc:date` | ISO 8601 when it reads as a day (`2 December 2026`, `Dec 2, 2026`, `2026/12/02`, `<2026-12-02 Wed>` give `2026-12-02`), else as written |
+| `meta.tags` | `tags:` or `keywords:`, `<meta name="keywords">`, notebook `metadata.tags`, `#+FILETAGS`, each `dc:subject` | a list; a string is split at commas |
+| `meta.source` | the address `portable-doc import <address>` fetched | the address |
+
+An empty field is left out; any other key stays under `meta` as written.
+`pageMeta(html)` reads a page's head into those fields, and `langTag` and
+`isoDate` are the two value mappings on their own.
+
+```js
+importMeta({ title: 'Guide', language: 'Norwegian', author: 'Ada', date: '2 December 2026', tags: 'docs' });
+// { title: 'Guide', meta: { lang: 'nb', author: 'Ada', date: '2026-12-02', tags: ['docs'] } }
+```
+
 ## From Org
 
 `fromOrg(org)` reads an Emacs Org file into `{ doc, notices }`. `#+TITLE` is the
 doc's `title`; `#+AUTHOR`, `#+DATE`, `#+LANGUAGE` and `#+FILETAGS` go under `meta`
-as `author`, `date`, `lang` and `tags`. `*` to `******` are headings, a `TODO` or
+as `author`, `date`, `lang` and `tags`, as [Import metadata](#import-metadata) maps them. `*` to `******` are headings, a `TODO` or
 `DONE`, a `[#A]` priority and `:tags:` kept as the heading's `meta`. Lists nest by
 indent, and a `[ ]`, `[X]` or `[-]` box makes a checklist (`[-]` not checked, with
 a notice). `#+BEGIN_SRC lang` and `#+BEGIN_EXAMPLE` are code, `#+BEGIN_QUOTE` a

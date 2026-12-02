@@ -17,7 +17,7 @@ test('a note\'s front matter title becomes the doc\'s title, other keys go under
   assert.equal(r.status, 0, r.stderr);
   const doc = JSON.parse(r.stdout);
   assert.equal(doc.title, 'My note');
-  assert.deepEqual(doc.meta, { tags: 'draft, ideas' });
+  assert.deepEqual(doc.meta, { tags: ['draft', 'ideas'] });
   assert.deepEqual(doc.blocks.map((b) => b.type), ['list']);
   assert.equal(JSON.stringify(doc).includes('divider'), false);
   assert.equal((await call(['validate'], r.stdout)).status, 0);

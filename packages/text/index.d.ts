@@ -300,6 +300,25 @@ export function fromOrg(org: string): {
 };
 
 /**
+ * A source's metadata as a doc's { title?, meta? }, the mapping every importer uses: title trimmed;
+ * meta.lang a language tag (its case set, a language's name such as Norwegian as its tag, nb);
+ * meta.author a string, or a list of more than one; meta.date ISO 8601 when it reads as a day
+ * (2 December 2026, Dec 2, 2026, <2026-12-02 Wed>), else as written; meta.tags a list (a string
+ * split at commas); meta.source as given. language, authors or creator, and keywords are read as
+ * lang, author and tags when those are not given. Empty fields are left out, any other key kept.
+ */
+export function importMeta(fields?: Record<string, unknown>): { title?: string; meta?: Record<string, unknown> };
+
+/** A language tag: nb_no as nb-NO, a known language name as its tag, anything else as written. */
+export function langTag(s: string): string;
+
+/** An ISO 8601 date (YYYY-MM-DD, or with an Org timestamp's time) when `s` reads as a day, else `s`. */
+export function isoDate(s: string): string;
+
+/** An HTML page's head as importMeta fields: <html lang>, and its author, date and keywords metas. */
+export function pageMeta(html: string): { lang?: string; author?: string; date?: string; tags?: string };
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

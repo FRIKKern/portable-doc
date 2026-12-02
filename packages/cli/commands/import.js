@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromOrg, readHtml, readMarkdown } from '@portable-doc/text';
+import { fromOrg, importMeta, pageMeta, readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -53,6 +53,9 @@ a column of plain numbers is typed num; short rows are padded (one csv_rows_padd
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
+Every importer maps a source's title, language, author, date and tags the same way: meta.lang a language
+tag (Norwegian as nb), meta.author a string or list, meta.date ISO 8601 when it reads as a day, meta.tags a
+list; an HTML page's <html lang> and its author, date and keywords metas, and a notebook's metadata, too.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --json                print { ok, file, doc, notices } (with -o, { ok, file, output, notices }), or { ok, file, error }
                         where error is { kind, message } and kind is "read" or "write"
@@ -96,12 +99,11 @@ const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) 
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
 
-/** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
+/** A note's text as { doc, notices }: readMarkdown, its front matter's keys as importMeta maps them; with `ids`, withIds. */
 export function convert(text, ids = false) {
   const { blocks, notices, front } = readMarkdown(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
-  const { title, ...meta } = front?.keys ?? {};
-  const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
+  const doc = { ...importMeta(front?.keys), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
@@ -114,10 +116,10 @@ export function convertOrg(text, ids = false) {
   return ids ? withIds(out.doc, out.notices) : out;
 }
 
-/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title; with `ids`, withIds; with `wholePage`, all of the page. */
+/** An HTML page's text as { doc, notices }: readHtml, its <title> and head (pageMeta) as importMeta maps them; with `ids`, withIds; with `wholePage`, all of the page. */
 export function convertHtml(text, ids = false, wholePage = false) {
   const { blocks, notices, title } = readHtml(text, { wholePage });
-  const doc = { ...(title ? { title } : {}), blocks };
+  const doc = { ...importMeta({ title, ...pageMeta(text) }), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
@@ -148,7 +150,7 @@ async function runUrl(href, output, opts, io) {
   fullAddresses(doc, href);
   const pictures = outImages(doc, notices, output, opts);
   const { title, meta, ...rest } = doc;
-  const out = { ...(title === undefined ? {} : { title }), meta: { ...meta, source: href }, ...rest };
+  const out = { ...importMeta({ title, ...meta, source: href }), ...rest };
   const error = write(output, out, false) ?? writeDataImages(pictures, path.dirname(output));
   if (error) return fail(shown(output), error, { output: shown(output) });
   if (opts.json) io.stdout(jsonText({ ok: true, file: href, output: shown(output), notices }));
