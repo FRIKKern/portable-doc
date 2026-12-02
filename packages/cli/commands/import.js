@@ -21,8 +21,9 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
 the kernel's language, stream, text and error outputs as terminal blocks without colour codes, and png or jpeg
-outputs written beside the -o doc as notebook-cell-N.png image blocks (left out on stdout, one notice);
-HTML outputs are left out with a notice. Its title is the notebook's metadata title, else the first # heading.
+outputs written beside the -o doc as image blocks named for it (-o out/a.json gives a-cell-N.png; left out
+on stdout, one notice); HTML outputs are left out with a notice. Its title is the notebook's metadata title,
+else the first # heading.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -125,7 +126,7 @@ export async function run(args, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : 'notebook' }) : undefined;
+  const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
   const { doc, notices } = notebook ?? convert(input.text, opts.ids);
   if (output !== undefined) {
