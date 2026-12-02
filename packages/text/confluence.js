@@ -265,6 +265,9 @@ const HANDLERS = {
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
   code,
+  // Each code tab its label in bold over its code macro; a diff its file and language over its own.
+  'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && `<p><strong>${oneLine(esc(str(t.label)))}</strong></p>`, code({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value'), lang: str(t.language) })]))),
+  diff: (b) => join([lines(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code({ type: 'code', value: str(b.diff), lang: 'diff' })]),
   terminal: (b, c) => join([nonblank(b.title) && `<p><strong>${oneLine(esc(str(b.title)))}</strong></p>`, blocks(asList(fieldOf(b, 'children')), c), lines(esc(str(b.footer)))]),
   equation,
   expandable,

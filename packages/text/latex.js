@@ -161,17 +161,26 @@ function callout(b, c) {
   return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)));
 }
 
-// A source that would end its environment early is kept from doing so by a space.
+// Only a source holding both environments' ends is kept from ending one early, by a space.
 const verbatim = (source, name) => source.replace(/\n+$/, '').replaceAll(`\\end{${name}}`, `\\end {${name}}`);
 
 function code(b) {
   const source = codeSource(b);
   if (source.trim() === '') return '';
   const lang = LISTINGS[str(fieldOf(b, 'lang')).trim().toLowerCase()];
-  // listings reads bytes, so a source past ASCII is verbatim.
-  if (lang && /^[\x09\x0a\x0d\x20-\x7e]*$/.test(source)) return env('lstlisting', verbatim(source, 'lstlisting'), `[language=${lang}]`);
+  // listings reads bytes, so a source past ASCII names no language.
+  const named = lang && /^[\x09\x0a\x0d\x20-\x7e]*$/.test(source);
+  const ends = (name) => source.includes(`\\end{${name}}`);
+  // Each form ends at its own \end, so a source holding one is written in the other, as written.
+  if (!ends('lstlisting') && (named || ends('verbatim'))) return env('lstlisting', verbatim(source, 'lstlisting'), named ? `[language=${lang}]` : '');
   return env('verbatim', verbatim(source, 'verbatim'));
 }
+
+/** A code tab as the code block it shows. */
+const tabCode = (t) => ({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value'), lang: str(t.language) });
+const codeTabs = (b, c) => parasOf(asList(b.tabs).filter(isMap).map((t) => paras(nonblank(t.label) && `\\textbf{${oneLine(words(str(t.label), c))}}`, code(tabCode(t)))));
+// A diff's file and language over its lines, as written.
+const diff = (b, c) => paras(lines(words([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '), c)), code({ type: 'code', value: str(b.diff) }));
 
 // pdflatex runs every command in the .tex, so an equation is written as math only when
 // latex-math.js finds nothing in it but math commands; else as escaped text with a notice.
@@ -284,6 +293,8 @@ const HANDLERS = {
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
   code,
+  'code-tabs': codeTabs,
+  diff,
   terminal: (b, c) => paras(nonblank(b.title) && `\\textbf{${oneLine(words(str(b.title), c))}}`, blocks(asList(fieldOf(b, 'children')), c), lines(words(str(b.footer), c))),
   equation,
   image,
