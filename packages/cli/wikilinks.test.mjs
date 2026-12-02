@@ -70,6 +70,15 @@ test('links --check on the folder passes [[Guide]] and [[guide#install]], prints
   fs.rmSync(dir, { recursive: true });
 });
 
+test('links --check on notes.json skips a dangling .json symlink beside it and still finds [[Guide]]', async () => {
+  const dir = folder(['Guide']);
+  fs.symlinkSync(path.join(dir, 'gone.json'), path.join(dir, '.#notes.json'));
+  const r = await call(['links', '--check', path.join(dir, 'notes.json')]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /1 relative, #name or wikilinks? checked, 0 missing/);
+  fs.rmSync(dir, { recursive: true });
+});
+
 test('links --check on notes.json alone finds [[Guide]] and [[guide#install]] in its folder; [[Gide]] still missing', async () => {
   const dir = folder(['Guide', 'guide#install']);
   const file = path.join(dir, 'notes.json');
