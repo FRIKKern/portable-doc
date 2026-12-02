@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
+import { TOOLS_DIR, TOOL_FILE, loadTools } from './tools.js';
 
 test('TRANSCRIPT.md is what the transcript script writes today, and importing the script writes nothing', async () => {
   const file = new URL('TRANSCRIPT.md', import.meta.url);
@@ -12,6 +15,35 @@ test('TRANSCRIPT.md is what the transcript script writes today, and importing th
   const fresh = await transcript();
   assert.match(fresh, /## 5\. Render it through the reader/);
   assert.equal(fs.readFileSync(file, 'utf8'), fresh, 'stale: run node packages/mcp/transcript.mjs');
+});
+
+// Step 0 lists the tools the steps call, not every tool, so a pull request that adds a tool
+// file never has to touch TRANSCRIPT.md.
+test('a new tool file in a copy of tools/ leaves step 0 of TRANSCRIPT.md as it is', async () => {
+  const { stepZero } = await import('./transcript.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-transcript-tools-'));
+  try {
+    for (const file of fs.readdirSync(TOOLS_DIR).filter((f) => TOOL_FILE.test(f))) {
+      fs.writeFileSync(path.join(dir, file), `export * from ${JSON.stringify(new URL(file, TOOLS_DIR).href)};\n`);
+    }
+    const kit = JSON.stringify(new URL('./tool-kit.js', import.meta.url).href);
+    fs.writeFileSync(
+      path.join(dir, 'scratch.js'),
+      `import { DOC, LOCAL, result } from ${kit};\nexport const order = 0;\nexport const help = 'scratch';\nexport const flow = 'scratch.js';\n` +
+        "export const readme = '| `scratch` | `doc` | `{ scratch }` |';\n" +
+        "export const schema = { annotations: LOCAL, description: 'scratch', inputSchema: { type: 'object', properties: { doc: DOC }, required: ['doc'], additionalProperties: false } };\n" +
+        'export const handler = () => result({ scratch: true });\n',
+    );
+    const names = (await loadTools()).map((t) => t.name);
+    const more = (await loadTools(pathToFileURL(`${dir}${path.sep}`))).map((t) => t.name);
+    assert.deepEqual(more, ['scratch', ...names], 'the copy lists every tool and the scratch one first');
+    assert.deepEqual(stepZero(more), stepZero(names));
+    const text = fs.readFileSync(new URL('TRANSCRIPT.md', import.meta.url), 'utf8');
+    assert.ok(text.includes(`${stepZero(more).join('\n')}\n\n## 1. `), 'TRANSCRIPT.md step 0 is not what stepZero gives');
+    assert.throws(() => stepZero(names.filter((n) => n !== 'render')), /tools\/list has no render/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('transcript --live with neither BARKPARK_URL nor BARKPARK_TOKEN exits 2, names both and leaves LIVE.md alone', () => {
