@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 61 changes · The playground opens a Jupyter notebook: Open file and drop take an .ipynb and import it as the command line does ([#821](https://github.com/FRIKKern/portable-doc/pull/821))
+- **Today** · 62 changes · A notes-vault example turns four Obsidian-style notes into checked, linked docs and one EPUB ([#827](https://github.com/FRIKKern/portable-doc/pull/827))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
