@@ -786,6 +786,24 @@ as `[1]`, their definitions one footnote block at the end. A drawer
 (`:PROPERTIES:` … `:END:`) and any other `#+KEYWORD` line are dropped, and
 `#+INCLUDE` kept as text, each with a notice.
 
+## From wikitext
+
+`fromWikitext(wikitext)` reads a MediaWiki page (MediaWiki, Fandom and other wikis'
+export) into `{ doc, notices }`. `=` to `======` lines are headings by their `=`
+count, and a lone `= Title =`, the page's first heading, is the doc's `title`.
+`''italic''`, `'''bold'''` and `'''''both'''''` are marks; `[[Page]]` and
+`[[Page|words]]` are wikilinks, so `links --check` and `graph` work across an
+imported wiki; `[https://x words]` and bare URLs are links. `[[File:x.png|thumb|caption]]`
+alone on a line is an image, or a figure with its caption. `*`, `#`, `*#` and `; term : text`
+lines are lists nested by marker count, a definition a bold term then its text.
+`{| … |}` is a table, a first row of `!` cells its head and a `|+` caption a figure's.
+`<ref>` reads as `[n]` and the notes are one footnote block where `<references/>`
+(or `{{reflist}}`) stands, else at the end. `<syntaxhighlight lang>` and `<source lang>`
+are code with `lang`, `<pre>` and leading-space lines code; `<nowiki>` stays literal,
+`----` is a divider and `__TOC__` a toc block. A template `{{Name|a|k=v}}` is kept
+as the text `Name: a; k=v`, one `wikitext_template_kept_as_text` notice for each
+name; `[[Category:Docs]]` lines become `meta.tags`.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
