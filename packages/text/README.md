@@ -207,6 +207,16 @@ a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https. `portable-doc render --format
 email` prints it.
 
+## Chat
+
+`toChatMessages(doc, { flavor: 'slack' })` writes the doc as messages to post
+in order: Slack mrkdwn (`*bold*`, `_italic_`, `~strike~`, `<url|words>`), or
+with `'discord'` Discord Markdown. Headings are bold lines, lists keep their
+bullets and numbers, code keeps its fence, a table is aligned text in a fence,
+an image its alt and address. Messages split between blocks under each app's
+limit (`CHAT_LIMITS`: Slack 4000, Discord 2000 characters); a block too long
+for one splits between lines, a fence closed and opened again at the cut.
+
 ## From Markdown
 
 ```js
