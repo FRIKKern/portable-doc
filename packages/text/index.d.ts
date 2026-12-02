@@ -277,6 +277,30 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
   title?: string;
 };
 
+/** A reStructuredText construct read as its words, one notice per `kind` (`toctree directive`, `:class: role`, `substitution`). */
+export interface RstKeptAsTextNotice {
+  code: 'rst_kept_as_text';
+  path: string;
+  line: number;
+  kind: string;
+  fix: string;
+}
+
+export const RST_KEPT_AS_TEXT: 'rst_kept_as_text';
+
+/**
+ * reStructuredText, the subset Sphinx projects write, as a doc: section titles by adornment (levels
+ * in the order first seen, a first title whose style no other title uses as `title`), paragraphs,
+ * bullet and enumerated lists, literal blocks and code-block directives as code, simple and grid
+ * tables, admonitions as callouts, image and figure, `.. _label:` as a section's id and :ref: as a
+ * #link to it, hyperlinks, and a top field list as `meta`. Anything else keeps its words, one
+ * notice per kind. Passes validate. Never throws.
+ */
+export function fromRst(source: string): {
+  doc: { title?: string; meta?: Record<string, string | true>; blocks: Block[] };
+  notices: RstKeptAsTextNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
