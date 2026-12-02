@@ -1,7 +1,9 @@
-// lint's options: ignore and max_words, as portable-doc lint --ignore and --max-words take them.
-// A wrong one is InvalidParams naming it.
+// lint's options: ignore, only, max_words and fix, as portable-doc lint --ignore, --only,
+// --max-words and --fix take them. A wrong one is InvalidParams naming it.
+import { validate } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_WORDS, RULES } from '../cli/lint-core.js';
+import { fixDoc } from '../cli/lint-fix.js';
 import { lint } from '../cli/commands/lint.js';
 import { closest } from '../cli/shared.js';
 
@@ -12,23 +14,68 @@ const bad = (message) => new McpError(ErrorCode.InvalidParams, message);
 // An echoed name stops at 100 characters, never half an emoji.
 const echo = (name) => JSON.stringify([...name].slice(0, 100).join(''));
 
-/** The rules `ignore` names, as a Set; anything but an array of known rule names is InvalidParams naming the rules. */
-function ignored(args) {
-  if (!Object.hasOwn(args, 'ignore')) return new Set();
-  if (!Array.isArray(args.ignore)) throw bad(`ignore must be an array of rule names: ${RULES.join(', ')}`);
-  for (const name of args.ignore) {
-    if (typeof name !== 'string') throw bad(`ignore must hold rule names (strings): ${RULES.join(', ')}`);
+/** The rules `args[key]` names; anything but an array of known rule names is InvalidParams naming the rules. */
+function named(args, key) {
+  const names = args[key];
+  if (!Array.isArray(names)) throw bad(`${key} must be an array of rule names: ${RULES.join(', ')}`);
+  for (const name of names) {
+    if (typeof name !== 'string') throw bad(`${key} must hold rule names (strings): ${RULES.join(', ')}`);
     if (RULES.includes(name)) continue;
     const near = closest(name, RULES);
-    throw bad(`unknown rule ${echo(name)} in ignore; the rules: ${RULES.join(', ')}${near === undefined ? '' : `. Did you mean ${near}?`}`);
+    throw bad(`unknown rule ${echo(name)} in ${key}; the rules: ${RULES.join(', ')}${near === undefined ? '' : `. Did you mean ${near}?`}`);
   }
-  return new Set(args.ignore);
+  return names;
 }
 
-/** The lint tool's problems for `args.doc`: every rule but those in `ignore`, long-paragraph at `max_words`. */
-export function lintProblems(args) {
-  const skip = ignored(args);
+/** The rules to leave out, as a Set: those `ignore` names, or every rule `only` does not name. */
+function skipped(args) {
+  const ignore = Object.hasOwn(args, 'ignore');
+  if (!Object.hasOwn(args, 'only')) return new Set(ignore ? named(args, 'ignore') : []);
+  if (ignore) throw bad('give only or ignore, not both');
+  const only = named(args, 'only');
+  return new Set(RULES.filter((r) => !only.includes(r)));
+}
+
+// The rules to leave out and the long-paragraph limit `args` asks for.
+function options(args) {
+  const skip = skipped(args);
   const maxWords = Object.hasOwn(args, 'max_words') ? args.max_words : MAX_WORDS;
   if (!Number.isInteger(maxWords) || maxWords < MIN_WORDS) throw bad(`max_words must be a whole number from ${MIN_WORDS}`);
-  return lint(Array.isArray(args.doc) ? args.doc : args.doc.blocks, { maxWords }).filter((p) => !skip.has(p.rule));
+  return { skip, maxWords };
+}
+
+const problems = (doc, { skip, maxWords }) => lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords }).filter((p) => !skip.has(p.rule));
+
+/** The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`. */
+export function lintProblems(args) {
+  return problems(args.doc, options(args));
+}
+
+/** Whether `args` asks for fix; anything but true or false is InvalidParams. */
+export function fixing(args) {
+  if (Object.hasOwn(args, 'fix') && typeof args.fix !== 'boolean') throw bad('fix must be true or false');
+  return args.fix === true;
+}
+
+// A fix row from lint --fix's message: h4 -> h3 for a heading, removed for an empty paragraph.
+function row({ rule, path, message }) {
+  const [before, after] = message.split(' -> ');
+  return rule === 'heading-jump' ? { rule, path, before, after } : { rule, path, before: 'empty paragraph', after: null };
+}
+
+/**
+ * lint with fix: true. A copy of the doc gets lint --fix's fixes (the rules left out unfixed):
+ * { doc, fixed: [{ rule, path, before, after }], problems, valid }, problems being what is left.
+ * A fixed doc the validator refuses is not given: the doc comes back as sent, with the reason.
+ */
+export function lintFix(args) {
+  const opts = options(args);
+  const copy = structuredClone(args.doc);
+  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip);
+  const checked = validate(copy);
+  if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
+  const reason = validate(args.doc).ok
+    ? 'the fixed doc would not validate, so the doc is returned as sent'
+    : 'the doc sent does not validate, so nothing is fixed; validate and explain say why';
+  return { doc: args.doc, fixed: [], problems: problems(args.doc, opts), valid: false, reason, errors: checked.errors };
 }
