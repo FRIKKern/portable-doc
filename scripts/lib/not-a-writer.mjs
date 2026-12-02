@@ -41,6 +41,8 @@ export const NOT_A_WRITER = {
   '@portable-doc/text fromLatex': 'reads a LaTeX article into blocks and notices',
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
   '@portable-doc/text fromOrg': 'reads an Org file into blocks and notices',
+  '@portable-doc/text htmlFacts': "reads an HTML page's head for its language, author, date and keywords",
+  '@portable-doc/text importFields': "maps a source's title, language, author, date, tags and origin to a doc's title and meta; writes no text",
   '@portable-doc/text readHtml': 'reads an HTML page into blocks and notices',
   '@portable-doc/text readMarkdown': 'reads Markdown into blocks and notices',
   '@portable-doc/text readMdx': 'reads MDX, Markdown with JSX, into blocks and notices',

@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { importFields } from '@portable-doc/text';
 import { writeDataImages } from './data-images.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
@@ -267,8 +268,23 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     return { error: `${part}: ${error.message}` };
   }
   const notices = [...dropped].map(([what, count]) => ({ code: 'docx_left_out', path: '/blocks', count, fix: `${count} × ${what} left out` }));
-  const doc = { ...(ctx.title ? { title: ctx.title } : {}), blocks: ctx.blocks };
+  const core = readCore(text('docProps/core.xml'));
+  const doc = { ...importFields({ ...core, title: ctx.title || core.title }), blocks: ctx.blocks };
   return { doc, notices, pictures: [...ctx.images.values()] };
+}
+
+// The file's own properties (docProps/core.xml): title, creator, language, created and keywords as
+// the facts importFields reads; none when the part is missing or not well-formed.
+function readCore(xml) {
+  if (xml === undefined) return {};
+  let root;
+  try {
+    root = parseXml(xml);
+  } catch {
+    return {};
+  }
+  const said = (name) => decode(find(root, name)[0]?.text ?? '').replace(/\s+/g, ' ').trim() || undefined;
+  return { title: said('title'), lang: said('language'), author: said('creator'), date: said('created'), tags: said('keywords') };
 }
 
 /** `import file.docx -o doc.json`: write the doc and its images beside it; 0, or 2 when the file cannot be read or written. */

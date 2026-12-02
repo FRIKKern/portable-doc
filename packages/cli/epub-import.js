@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml } from '@portable-doc/text';
+import { importFields, readHtml } from '@portable-doc/text';
 import { slug } from './anchors.js';
 import { fragment } from './commands/links.js';
 import { writeDataImages } from './data-images.js';
@@ -29,6 +29,11 @@ function dc(xml, name) {
   const m = new RegExp(`<dc:${name}\\b[^>]*>([\\s\\S]*?)</dc:${name}>`).exec(xml);
   return (m && unescape(m[1].replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()) || undefined;
 }
+// Every <dc:name>'s words, as dc reads the first; undefined when there is none.
+function dcAll(xml, name) {
+  const all = [...xml.matchAll(new RegExp(`<dc:${name}\\b[^>]*>([\\s\\S]*?)</dc:${name}>`, 'g'))].map((m) => unescape(m[1].replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return all.length ? all : undefined;
+}
 const undo = (href) => {
   try {
     return decodeURIComponent(href);
@@ -45,7 +50,7 @@ const isPicture = (b) => b.type === 'image' || b.type === 'figure';
 /**
  * EPUB `bytes` as { title, meta, chapters: [{ file, title, blocks, notices }], files, images } or { error }:
  * the spine's XHTML items in order, the nav document and a cover-only page skipped; meta the book's
- * dc:language, dc:creator and dc:date as lang, author and date; images the zip paths of the manifest's images.
+ * dc:language, dc:creator, dc:date and dc:subject as lang, author, date and tags (importFields); images the zip paths of the manifest's images.
  */
 export function readEpub(bytes) {
   let entries;
@@ -62,7 +67,7 @@ export function readEpub(bytes) {
   if (opf === undefined) return { error: 'no package: META-INF/container.xml names no .opf in the book' };
   const items = new Map(tags(opf, 'item').filter((i) => i.id && i.href).map((i) => [i.id, { ...i, file: inZip(opfPath, i.href) }]));
   const images = new Set([...items.values()].filter((i) => /^image\//.test(i['media-type'] ?? '')).map((i) => i.file));
-  const meta = Object.fromEntries([['lang', 'language'], ['author', 'creator'], ['date', 'date']].map(([key, name]) => [key, dc(opf, name)]).filter(([, v]) => v !== undefined));
+  const { meta = {} } = importFields({ lang: dc(opf, 'language'), author: dcAll(opf, 'creator'), date: dc(opf, 'date'), tags: dcAll(opf, 'subject') });
   const chapters = [];
   for (const ref of tags(opf, 'itemref')) {
     const item = items.get(ref.idref);

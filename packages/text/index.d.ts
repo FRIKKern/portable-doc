@@ -432,9 +432,31 @@ export interface AsciiDocNotice {
  * `*b*` `_i_` `` `c` `` marks, link:url[words], https://url[words] and `<<id,words>>` links. Never throws.
  */
 export function fromAsciiDoc(adoc: string): {
-  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
   notices: AsciiDocNotice[];
 };
+
+/** What a source states about itself, read the same by every importer (import-meta.js). */
+export interface ImportFacts {
+  title?: unknown;
+  lang?: unknown;
+  author?: unknown;
+  date?: unknown;
+  tags?: unknown;
+  source?: unknown;
+  [key: string]: unknown;
+}
+
+/**
+ * A source's facts as the doc's { title?, meta? }: meta.lang a BCP 47 tag ('Norwegian' as nb),
+ * meta.author a string or a list of more than one, meta.date ISO 8601 when it reads as a date (else
+ * as written), meta.tags a list, meta.source where it came from; language, authors, creator,
+ * keywords and revdate read as lang, author, author, tags and date when the source has no key of that
+ * name; any other key under meta as it is.
+ */
+export function importFields(fields: ImportFacts | undefined): { title?: unknown; meta?: Record<string, unknown> };
+/** An HTML page's head as facts: <html lang> (or a content-language <meta>), and its author, date and keywords <meta> tags. */
+export function htmlFacts(html: string): { lang?: string; author?: string; date?: string; tags?: string[] };
 
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each

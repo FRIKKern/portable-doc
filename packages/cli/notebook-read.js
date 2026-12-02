@@ -2,7 +2,7 @@
 // A Jupyter notebook (.ipynb, nbformat 4) read as a doc: Markdown cells as blocks, code cells as code,
 // their text, error and image outputs kept. No Node built-ins, so the playground bundles it too.
 
-import { readMarkdown } from '@portable-doc/text';
+import { importFields, readMarkdown } from '@portable-doc/text';
 
 /** Whether `file` names a notebook. */
 export const isNotebook = (file) => typeof file === 'string' && file.toLowerCase().endsWith('.ipynb');
@@ -175,6 +175,9 @@ export function readNotebook(text, { images: stem, inline, allCells = false } = 
   if (imagesLeftOut) notices.push({ code: 'notebook_images_left_out', path: '/blocks', count: imagesLeftOut, fix: 'give -o so each image is written beside the doc' });
   const given = typeof nb.metadata?.title === 'string' && nb.metadata.title.trim() ? nb.metadata.title.trim() : undefined;
   const title = given ?? inlineText(blocks.find((b) => b.type === 'heading' && b.level === 1)?.content).trim();
-  const doc = { ...(title ? { title } : {}), blocks };
+  // The notebook's own metadata (nbformat's authors, and lang, date and tags as JupyterLab and Jupyter Book keep them) as meta.
+  const m = nb.metadata && typeof nb.metadata === 'object' ? nb.metadata : {};
+  const facts = { lang: m.lang ?? m.language, author: m.authors ?? m.author, date: m.date, tags: m.tags ?? m.keywords };
+  const doc = { ...importFields({ ...facts, title }), blocks };
   return { doc, notices, images: files };
 }

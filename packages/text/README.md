@@ -873,7 +873,8 @@ as `[1]`, their definitions one footnote block at the end. A drawer
 
 `fromLatex(latex)` reads a LaTeX article into `{ doc, notices }`: the body between
 `\begin{document}` and `\end{document}` (else the whole file), `\title` as the doc's
-`title`, `\author` and `\date` under `meta`. `\section` to `\subparagraph` are headings,
+`title`, `\author` and `\date` under `meta`, babel's main language (`\usepackage[norsk]{babel}`)
+as `meta.lang`. `\section` to `\subparagraph` are headings,
 a `\label` after one its `id`; `\textbf`, `\emph`, `\textit`, `\texttt`, `\sout` and
 `\underline` marks; `\href`, `\url` links and `\ref{label}` a `#label` link. itemize,
 enumerate and description are lists, equation, align and `\[ \]` display equations that
@@ -915,6 +916,28 @@ their `title`; `expand` is an expandable and `toc` a toc block. An `ac:image` wi
 is an image, and with `ri:attachment` one at `./<file>`, with a notice to copy it beside the
 doc. Any other macro keeps its body's words, one notice per macro name. What `toConfluence`
 writes reads back to the same block types.
+
+## What a source says about itself
+
+Every importer gives the same facts the same fields, through `importFields(facts)` in
+`import-meta.js`, so a folder of mixed sources holds each fact in one place:
+
+```
+fact        doc field     form                                     from
+title       title         as written                               front matter title:, <title>, #+TITLE, \title, = Title, dc:title, Title style
+language    meta.lang     BCP 47 tag (Norwegian, norsk → nb)       lang:, <html lang>, #+LANGUAGE, babel, :lang:, dc:language
+author      meta.author   a string, or a list of more than one     author:, <meta name=author>, #+AUTHOR, \author, :author:, dc:creator, nbformat authors
+date        meta.date     ISO 8601 when it reads as a date         date:, <meta name=date>, #+DATE, \date, :revdate:, dc:date, created
+tags        meta.tags     a list (a string split at commas)        tags:, keywords, #+FILETAGS, :keywords:, dc:subject, Evernote tags
+origin      meta.source   as written                               the fetched address, Evernote's source-url
+```
+
+`2 December 2026`, `December 2, 2026`, `2026/12/02` and Org's `<2026-12-02 Wed>` all read as
+`2026-12-02`; a date or a language it cannot read stays as written. A source's other name
+for a fact (`language`, `authors`, `creator`, `keywords`, `revdate`) is read as it when the
+source has no key of that name; any other key stays under `meta` as the importer named it.
+`htmlFacts(html)` reads a page's head for its facts. A Confluence page and a CSV file state
+none: a CSV is titled with its file name.
 
 ## Round trip
 

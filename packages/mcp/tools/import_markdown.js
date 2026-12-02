@@ -2,7 +2,7 @@
 // The import_markdown MCP tool. tools.js lists this file as the tool import_markdown, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
-import { readMarkdown } from '@portable-doc/text';
+import { importFields, readMarkdown } from '@portable-doc/text';
 import { withIds } from '../../cli/import-ids.js';
 import { LOCAL, bad, result } from '../tool-kit.js';
 
@@ -33,8 +33,7 @@ export function handler(args) {
   const { blocks, notices, front } = readMarkdown(args.markdown);
   // Front matter as portable-doc import takes it: title and meta on the doc, else a notice.
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
-  const { title, ...meta } = front?.keys ?? {};
-  const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
+  const doc = { ...importFields(front?.keys), blocks };
   if (args.ids) withIds(doc, notices);
   return result({ doc, notices }, false, 'import_markdown');
 }

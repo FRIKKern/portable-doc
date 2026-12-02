@@ -15,6 +15,7 @@
 // its blocks, with one notice per name; \input and \include are not followed, a notice each.
 
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { importFields } from './import-meta.js';
 import { inlineText } from './inline.js';
 import { safeUrl } from './util.js';
 
@@ -485,12 +486,17 @@ export function fromLatex(latex) {
   const stop = src.indexOf('\\end{document}', from);
   if (begin !== -1) {
     for (const m of src.slice(0, begin).matchAll(/\\(?:title|author|date)(?![A-Za-z])/g)) readBlocks(src.slice(m.index, command(src, m.index, 1).end), m.index, c, 0);
+    // babel's main language, its last option (or main=), as meta.lang.
+    const babel = /\\usepackage\s*\[([^\]]*)\]\s*\{babel\}/.exec(src.slice(0, begin));
+    const options = babel ? babel[1].split(',').map((o) => o.trim()).filter(Boolean) : [];
+    const main = options.find((o) => o.startsWith('main=')) ?? options.at(-1);
+    if (main) c.meta = { lang: main.replace(/^main=/, ''), ...c.meta };
   }
   const blocks = readBlocks(src.slice(from, stop === -1 ? src.length : stop), from, c, 0);
   // A \ref to a heading reads as the heading's words.
   const titles = new Map(blocks.filter((b) => b.type === 'heading' && b.id).map((b) => [b.id, inlineText(b.content)]));
   for (const link of c.refs) if (titles.has(link.href.slice(1))) link.children = [text(titles.get(link.href.slice(1)))];
   if (c.notes.length) blocks.push({ type: 'footnote', notes: c.notes.map((t) => ({ text: t })) });
-  const doc = { ...(c.title ? { title: c.title } : {}), ...(Object.keys(c.meta).length ? { meta: c.meta } : {}), blocks };
+  const doc = { ...importFields({ ...c.meta, title: c.title }), blocks };
   return { doc, notices: c.notices };
 }

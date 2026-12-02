@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // The import_html tool's work: HTML an agent already holds as { doc, notices }, the blocks
-// readHtml gives, the title from <title> or the first h1, meta.lang from <html lang>, and one
+// readHtml gives, the title from <title> or the first h1, meta from the page's head (htmlFacts), and one
 // notice per element kind the import dropped. Nothing is fetched: base_url only rewrites the
 // relative addresses in the result, as `portable-doc import <address>` does after its fetch.
 
-import { readHtml } from '@portable-doc/text';
+import { htmlFacts, importFields, readHtml } from '@portable-doc/text';
 import { fullAddresses } from '../cli/import-url.js';
 
 /** The code of the notice that the import left out every element of one kind. */
 export const ELEMENT_DROPPED = 'element_dropped';
 
-// A language tag, as pageLang reads meta.lang.
-const LANG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
 // Hidden text readHtml skips to its close tag; script and style also give a notice.
 const HIDDEN = new Set(['script', 'style', 'template', 'title']);
 const DROPPED = { script: 'its code', style: 'its CSS', form: 'its fields (its words stay)', iframe: 'the page it frames' };
@@ -77,19 +75,11 @@ export function droppedNotices(s) {
   }));
 }
 
-/** The page's <html lang>, when it is a language tag. */
-function langOf(s) {
-  const at = s.search(/<html(?=[\s/>])/i);
-  if (at === -1) return undefined;
-  const lang = attr(s, at, 'lang').value?.trim();
-  return lang && LANG.test(lang) ? lang : undefined;
-}
-
 // The words of a heading's content, white space run together.
 const words = (v) => (Array.isArray(v) ? v.map(words).join('') : v && typeof v === 'object' ? (typeof v.value === 'string' ? v.value : words(v.children ?? v.content)) : '');
 
 /**
- * HTML as { doc, notices }: doc { title?, meta: { lang }?, blocks }, its blocks readHtml's, its
+ * HTML as { doc, notices }: doc { title?, meta?, blocks }, its blocks readHtml's, its meta its head's (importFields), its
  * title the <title> or else the first top-level h1's words; with `base`, each relative link and
  * image address made full against it; with `wholePage`, all of the page, not only its article.
  * Fetches nothing.
@@ -98,8 +88,7 @@ export function importHtml(html, base, wholePage = false) {
   const { blocks, notices, title } = readHtml(html, { wholePage });
   const h1 = blocks.find((b) => b.type === 'heading' && b.level === 1);
   const named = title || (h1 ? words(h1.content).replace(/\s+/g, ' ').trim() : '');
-  const lang = langOf(html);
-  const doc = { ...(named ? { title: named } : {}), ...(lang ? { meta: { lang } } : {}), blocks };
+  const doc = { ...importFields({ title: named, ...htmlFacts(html) }), blocks };
   if (base) fullAddresses(doc, base);
   const all = [...notices, ...droppedNotices(html)].sort((a, b) => a.line - b.line);
   return { doc, notices: all };

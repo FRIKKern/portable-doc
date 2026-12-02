@@ -1,6 +1,6 @@
 // The playground's other views of a doc, and Markdown into a doc. Plain
 // functions, so the tests run them without a browser.
-import { readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
+import { importFields, readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { readNotebook } from '../../packages/cli/notebook-read.js';
 import { headingsOf } from './outline.js';
 import { tidyJson } from './parse.js';
@@ -36,8 +36,7 @@ export const confluenceOf = (doc) => toConfluence(doc);
 export function docFromMarkdown(markdown, limit = MAX_DOC_BYTES, read = readMarkdown) {
   const { blocks, notices, front } = read(markdown);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
-  const { title, ...meta } = front?.keys ?? {};
-  const compact = JSON.stringify({ ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks });
+  const compact = JSON.stringify({ ...importFields(front?.keys), blocks });
   if (overCap(compact, limit)) return { error: `The Markdown makes a doc too big for the editor (over ${limit / 1_000_000} MB)`, blocks: blocks.length, notices };
   return { text: tidyJson(compact, limit), blocks: blocks.length, notices };
 }

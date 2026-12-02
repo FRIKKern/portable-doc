@@ -2,7 +2,7 @@
 // table: Open file's accept list and the file way in (ways-in.js) both come from it. An ending whose
 // importer needs Node is in the table as `cli`, and the playground names the command for it.
 // Plain functions, so the tests run them without a browser.
-import { fromConfluence, fromLatex, fromOrg, readHtml, readMdx } from '@portable-doc/text';
+import { fromConfluence, fromLatex, fromOrg, htmlFacts, importFields, readHtml, readMdx } from '@portable-doc/text';
 import { csvDoc } from '../../packages/cli/csv-read.js';
 import { docFromMarkdown, docFromNotebook } from './outputs.js';
 import { tidyJson } from './parse.js';
@@ -39,7 +39,7 @@ export const FILE_TYPES = Object.freeze([
     from: 'the page',
     read: (text) => {
       const { blocks, notices, title } = readHtml(text);
-      return docOfImport({ doc: { ...(title ? { title } : {}), blocks }, notices }, 'the page');
+      return docOfImport({ doc: { ...importFields({ title, ...htmlFacts(text) }), blocks }, notices }, 'the page');
     },
   },
   { ends: ['ipynb'], from: 'the notebook', read: (text) => docFromNotebook(text) },

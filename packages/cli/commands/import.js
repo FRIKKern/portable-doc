@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, htmlFacts, importFields, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -47,16 +47,17 @@ An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.c
 form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
 and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
 An EPUB book (.epub) imports too, -o required: its spine's chapters in order, each read as an HTML page is
-(the nav and a cover-only page left out), its dc:title the doc's title and dc:language, dc:creator and dc:date
-its meta lang, author and date; its images written beside the doc as <doc>-images/<file>, and a link to another
+(the nav and a cover-only page left out), its dc:title the doc's title and dc:language, dc:creator, dc:date and
+dc:subject its meta lang, author, date and tags; its images written beside the doc as <doc>-images/<file>, and a link to another
 chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is refused, exit 2.
 A Word file (.docx) imports too, -o required: Title and heading styles (or outline levels) as the title and headings,
 numbered and bulleted paragraphs as nested lists (start kept), tables (a header row as the head), links, bold, italic,
 strike and monospace runs as marks, and embedded png, jpeg, gif or webp images written beside the doc as
 <doc>-images/<file>, alt from the picture's description; other content keeps its words, and what is left out
-is one docx_left_out notice per kind, with its count.
+is one docx_left_out notice per kind, with its count. Its properties' creator, language, created date and keywords
+are its meta author, lang, date and tags (its title, when no paragraph has the Title style).
 An Evernote export (.enex) imports too, -o a folder: one doc per note, <slug of its title>.json (-2, -3 for a clash),
-its title, tags, created and updated dates as title, meta.tags, meta.date and meta.updated (ISO 8601); its ENML read
+its title, author, tags, created and updated dates as title, meta.author, meta.tags, meta.date and meta.updated; its ENML read
 as an HTML page is, en-todo lines as checklists, en-crypt left out (enex_encrypted_left_out). Each attachment is
 written under <doc>-files/ by its file name, else its hash, and its en-media is an image block (png, jpeg, gif, webp)
 or a link to the file; one over 25 MB is left out (enex_resource_too_large). A link to another note of the export
@@ -75,6 +76,8 @@ An MDX file (.mdx) imports as Markdown: import and export lines left out, <Tabs>
 other components as their words and {expressions} as inline code, each noticed; a code fence stays as written.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
+Every importer gives a source's facts the same fields: title, meta.lang (a language tag: Norwegian as nb),
+meta.author (a string, or a list), meta.date (ISO 8601 when it reads as a date), meta.tags (a list), meta.source.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --json                print { ok, file, doc, notices } (with -o, { ok, file, output, notices }), or { ok, file, error }
                         where error is { kind, message } and kind is "read" or "write"
@@ -118,12 +121,11 @@ const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) 
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
 
-/** A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc; with `ids`, withIds. */
+/** A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc (importFields); with `ids`, withIds. */
 export function convert(text, ids = false, mdx = false) {
   const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
-  const { title, ...meta } = front?.keys ?? {};
-  const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
+  const doc = { ...importFields(front?.keys), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
@@ -140,10 +142,10 @@ export function convertOrg(text, ids = false, read = fromOrg) {
   return ids ? withIds(out.doc, out.notices) : out;
 }
 
-/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title; with `ids`, withIds; with `wholePage`, all of the page. */
+/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title and its head's lang, author, date and keywords its meta (htmlFacts); with `ids`, withIds; with `wholePage`, all of the page. */
 export function convertHtml(text, ids = false, wholePage = false) {
   const { blocks, notices, title } = readHtml(text, { wholePage });
-  const doc = { ...(title ? { title } : {}), blocks };
+  const doc = { ...importFields({ title, ...htmlFacts(text) }), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
