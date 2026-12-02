@@ -32,7 +32,9 @@
 //   once, and the depth starts again at 0. Inside an open code fence that the line belongs
 //   to, the text after it starts with the fence's opening line again, so the code stays code.
 // - Where the running sum passes IMPORT_WORK.budget, that line and every line after it are
-//   one top-level paragraph, whitespace collapsed.
+//   one top-level paragraph, whitespace collapsed. The sum starts from what the passes before
+//   the parse (Liquid, Pandoc, MDX) spent on the import's meter (WorkMeter below), and a pass that
+//   ran out of budget cuts the same way from the line where it stopped.
 // The budget gives at most one notice per document: its first line and how many lines it cut.
 // The line rule gives one per run of cut lines (cut lines with consecutive numbers; any line not
 // cut ends a run, and a fence opened again after a cut line does not): its first line and how many,
@@ -46,6 +48,93 @@ import { COLON_CLOSE, COLON_OPEN } from './admonition-import.js';
  * (ordinary-work.test.mjs).
  */
 export const IMPORT_WORK = Object.freeze({ budget: 16_000_000, lineBytes: null, notice: 'import_work_spent' });
+
+/**
+ * The limits one import runs under: IMPORT_WORK, with each limit the caller gives over it. What
+ * the caller leaves out comes from IMPORT_WORK: a missing budget would never cut, and a missing
+ * notice code would name nothing. A limit given as undefined counts as left out, so an options
+ * object built from an unset variable keeps the default. So does a budget that is not a number or
+ * is NaN (Number() of an unset variable): 'work > NaN' is never true, so it would never cut.
+ * Reading a given limit may throw, and so may this; the importers call it where they catch.
+ */
+export function importLimits(given) {
+  const limits = { ...IMPORT_WORK };
+  for (const [key, value] of Object.entries(given ?? {})) {
+    if (value === undefined || (key === 'budget' && (typeof value !== 'number' || Number.isNaN(value)))) continue;
+    limits[key] = value;
+  }
+  return limits;
+}
+
+/**
+ * One import's work, counted as it goes. Every importer and every pass before the Markdown parse
+ * (Liquid, Pandoc, MDX) draws from the one meter its import makes, so the import as a whole, not
+ * only the parse, stays within `limits.budget`. spend(n) adds n and says whether the work is still
+ * within the budget; `over` says it is not. `stop` is where a pass ran out: the line (from 0) of
+ * the text it hands on from which the rest is kept as plain text, Infinity while none has.
+ */
+class WorkMeter {
+  constructor(limits) {
+    this.limits = limits;
+    this.spent = 0;
+    this.stop = Infinity;
+  }
+
+  spend(n) {
+    this.spent += n;
+    return this.spent <= this.limits.budget;
+  }
+
+  get over() {
+    return this.spent > this.limits.budget;
+  }
+
+  /** The meter as it is now, for a read that may be undone (a pass that falls back). */
+  mark() {
+    return { spent: this.spent, stop: this.stop };
+  }
+
+  undo(mark) {
+    this.spent = mark.spent;
+    this.stop = mark.stop;
+  }
+}
+
+/** True for a meter workMeter made. */
+export const isWorkMeter = (v) => v instanceof WorkMeter;
+
+/**
+ * The meter for one import from the caller's limits (merged over IMPORT_WORK by importLimits), or
+ * `given` itself when it is a meter already: an importer that hands its text on to another (readMdx
+ * to readMarkdown, fromOutliner to readMarkdown) hands its meter on too. May throw as importLimits does.
+ */
+export const workMeter = (given) => (isWorkMeter(given) ? given : new WorkMeter(importLimits(given)));
+
+/**
+ * The work a table cell costs an import, charged on its meter before a table is built: an importer
+ * makes each cell, empty or not, a cell of the doc (and the Markdown reader three tokens), about
+ * what 64 bytes of text cost. So a table of more cells than the budget holds is never built.
+ */
+export const CELL_WORK = 64;
+
+/**
+ * workMeter for an importer that never throws: should reading the caller's limits throw, the
+ * import runs under IMPORT_WORK as if none were given.
+ */
+export function meterFor(given) {
+  try {
+    return workMeter(given);
+  } catch {
+    return workMeter();
+  }
+}
+
+/**
+ * The notice an importer gives where its work passed the budget: the same code and shape as
+ * readMarkdown's budget notice. `path` is the plain paragraph the rest of the text went to, `line`
+ * (from 1) its first source line and `lines` how many lines from it were kept as plain text.
+ */
+export const budgetNotice = (meter, path, line, lines) => ({ code: meter.limits.notice, rule: 'budget', path, line, lines: Math.max(1, lines) });
 
 /**
  * The most run notices a text gets from the line rule. Runs can be as many as cut lines, and a
@@ -175,9 +264,10 @@ function closes(line, at, fence) {
  * `line` to `line + lines - 1`: for that last one, its first cut line to the last, with `runs` runs
  * and `cut` cut lines inside. So the line notices are at most MAX_LINE_NOTICES + 1, and the run
  * notices' `lines` plus its `cut` add up to every cut line. At most one 'budget' (the lines from
- * where the work passed the budget).
+ * where the work passed the budget). `stop` (from 0) is where a pass before the parse ran out of
+ * the budget (WorkMeter): from that line on the text is cut as from where the work passes the budget.
  */
-export function planText(markdown, limits = IMPORT_WORK) {
+export function planText(markdown, limits = IMPORT_WORK, stop = Infinity) {
   const lines = normalize(markdown).split('\n');
   // A text that ends with a newline splits to a last "" that markdown-it never reads as a line.
   const counted = lines.at(-1) === '' ? lines.length - 1 : lines.length;
@@ -245,7 +335,7 @@ export function planText(markdown, limits = IMPORT_WORK) {
         if (f) fence = { ...f, containers: p.containers, line };
       }
     }
-    if (!spent && work + cost > limits.budget) {
+    if (!spent && (work + cost > limits.budget || n >= stop)) {
       spent = true;
       flush();
       const rest = lines.slice(n).join('\n').replace(/\s+/g, ' ').trim();

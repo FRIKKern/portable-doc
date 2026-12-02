@@ -331,6 +331,8 @@ export function fromHtml(html: string, options?: ReadHtmlOptions): Block[];
 /** `wholePage: true` reads the whole page; else only its article, the page's parts left out. */
 export interface ReadHtmlOptions {
   wholePage?: boolean;
+  /** readMarkdown's limits, merged over IMPORT_WORK: past the budget the rest of the page is one paragraph of its words, with an ImportWorkNotice. */
+  limits?: Partial<ImportLimits>;
 }
 
 /**
@@ -394,7 +396,7 @@ export interface HeadingAnchorsNumberedNotice {
  */
 export function readHtml(html: string, options?: ReadHtmlOptions): {
   blocks: Block[];
-  notices: (PagePartsLeftOutNotice | OfficeHtmlReadNotice | NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | EmptyParagraphsDroppedNotice | HeadingLevelsMovedNotice | HeadingAnchorsNumberedNotice)[];
+  notices: (PagePartsLeftOutNotice | OfficeHtmlReadNotice | NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | EmptyParagraphsDroppedNotice | HeadingLevelsMovedNotice | HeadingAnchorsNumberedNotice | ImportWorkNotice)[];
   title?: string;
 };
 
@@ -415,9 +417,9 @@ export interface OrgNotice {
  * |---+---| rule under the head row), *b* /i/ _u_ +s+ =v= ~c~ marks, [[url][words]] links
  * ([[file:x.org]] as ./x.org), and [fn:n] footnotes as [n] and one footnote block at the end.
  */
-export function fromOrg(org: string): {
+export function fromOrg(org: string, limits?: Partial<ImportLimits>): {
   doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
-  notices: OrgNotice[];
+  notices: (OrgNotice | ImportWorkNotice)[];
 };
 
 /** What fromLatex kept as words or did not follow: a command or environment with no doc form (one per name), \input, deep nesting. */
@@ -435,9 +437,9 @@ export interface LatexNotice {
  * TeX, tabular tables, verbatim and lstlisting code, figures with \includegraphics and \caption,
  * and \footnote as [n] with one footnote block at the end. Never throws.
  */
-export function fromLatex(latex: string): {
+export function fromLatex(latex: string, limits?: Partial<ImportLimits>): {
   doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
-  notices: LatexNotice[];
+  notices: (LatexNotice | ImportWorkNotice)[];
 };
 
 /** What fromConfluence kept as words or as a relative path: a macro with no doc form (one per name), an attachment image, deep nesting. */
@@ -471,9 +473,9 @@ export interface AsciiDocNotice {
  * IMPORTANT: WARNING: CAUTION: and `[NOTE]` `====` callouts, image:: images,
  * `*b*` `_i_` `` `c` `` marks, link:url[words], https://url[words] and `<<id,words>>` links. Never throws.
  */
-export function fromAsciiDoc(adoc: string): {
+export function fromAsciiDoc(adoc: string, limits?: Partial<ImportLimits>): {
   doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
-  notices: AsciiDocNotice[];
+  notices: (AsciiDocNotice | ImportWorkNotice)[];
 };
 
 /** What fromRst kept as words: another directive (toctree::), a role (:py:func:), a substitution, a footnote, a block quote, a field list below the top, deep nesting; one per kind. */
@@ -492,9 +494,9 @@ export interface RstNotice {
  * `.. code-block:: lang` code, grid and simple tables, note/tip/warning/... and `.. admonition::`
  * callouts, `.. image::` and `.. figure::`, `**b**` `*i*` ``` ``c`` ``` marks and `` `words <url>`_ `` links. Never throws.
  */
-export function fromRst(rst: string): {
+export function fromRst(rst: string, limits?: Partial<ImportLimits>): {
   doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
-  notices: RstNotice[];
+  notices: (RstNotice | ImportWorkNotice)[];
 };
 
 /** A template fromWikitext kept as its name and plain arguments, one per template `name`, at its first `line`. */
@@ -514,9 +516,9 @@ export interface WikitextNotice {
  * `<references/>`; `<syntaxhighlight lang>`, `<source>`, `<pre>` and space-led lines code;
  * `<nowiki>` literal; `----` a divider; `__TOC__` a toc; `[[Category:X]]` `meta.tags`. Never throws.
  */
-export function fromWikitext(wikitext: string): {
+export function fromWikitext(wikitext: string, limits?: Partial<ImportLimits>): {
   doc: { title?: string; meta?: { tags: string[] }; blocks: Block[] };
-  notices: WikitextNotice[];
+  notices: (WikitextNotice | ImportWorkNotice)[];
 };
 
 /** A ((uuid)) ref fromOutliner kept as text (`id` the ref's), or the block properties it left out (`keys`). */
@@ -534,7 +536,7 @@ export const OUTLINER_PROPERTIES_DROPPED: 'outliner_properties_dropped';
  * `((uuid))` a #link to it; `[[Page]]`, `#Page` and `#[[Long page]]` wikilinks and tags as readMarkdown
  * reads them; collapsed:: dropped. Notices also carry readMarkdown's, at the page's lines. Never throws.
  */
-export function fromOutliner(text: string): {
+export function fromOutliner(text: string, limits?: Partial<ImportLimits>): {
   doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] };
   notices: (OutlinerNotice | ImportNotice)[];
 };

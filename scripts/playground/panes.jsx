@@ -4,7 +4,7 @@
 // turns pasted Markdown into a doc, and the Find pane.
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
-import { findIn } from './find.js';
+import { MAX_REPLACEMENTS, findIn } from './find.js';
 import { Lint } from './lint-pane.jsx';
 import { Readability } from './readability-pane.jsx';
 import { copyText } from './editing.js';
@@ -284,12 +284,37 @@ export function MarkdownBox({ onDoc, onHtml, onClose }) {
 
 // The blocks holding some words, nested ones too, as MCP find lists them: type, id and a snippet;
 // one click selects the block in the JSON. Follows the last good render, as the Outline does.
-export function FindPane({ doc, onJump }) {
+// The Replace row rewrites the words through `onReplace` (portable-doc replace's matching), one Undo each.
+export function FindPane({ doc, onJump, onReplace }) {
   const [words, setWords] = useState('');
+  const [to, setTo] = useState('');
+  const [opts, setOpts] = useState({ matchCase: false, word: false, regex: false });
+  const [said, setSaid] = useState(null);
   const found = useMemo(() => findIn(doc ?? [], words), [doc, words]);
+  const toggle = (key) => (event) => (setOpts({ ...opts, [key]: event.target.checked }), setSaid(null));
+  const replace = (one) => {
+    const done = onReplace(words, to, { ...opts, word: opts.word && !opts.regex, one });
+    if (done.error) return setSaid({ error: done.error });
+    const split = done.split ? ` ${done.split} more ${done.split === 1 ? 'is' : 'are'} split across text leaves, not changed.` : '';
+    const stopped = done.stopped ? ` Stopped at ${MAX_REPLACEMENTS.toLocaleString('en')}; Replace all again for the rest.` : '';
+    setSaid({ text: `${done.replaced ? `Replaced ${done.replaced}.` : 'Nothing to replace.'}${split}${stopped}` });
+  };
   return (
     <>
-      <input className="pg-find" type="search" value={words} placeholder="Words to find" aria-label="Words to find" onChange={(event) => setWords(event.target.value)} />
+      <input className="pg-find" type="search" value={words} placeholder="Words to find" aria-label="Words to find" onChange={(event) => (setWords(event.target.value), setSaid(null))} />
+      {onReplace ? (
+        <div className="pg-replace">
+          <input className="pg-find" type="text" value={to} placeholder="Replace with" aria-label="Replace with" onChange={(event) => (setTo(event.target.value), setSaid(null))} />
+          <div className="pg-bar">
+            <label><input type="checkbox" checked={opts.matchCase} onChange={toggle('matchCase')} /> Match case</label>
+            <label><input type="checkbox" checked={opts.word} disabled={opts.regex} onChange={toggle('word')} /> Whole word</label>
+            <label><input type="checkbox" checked={opts.regex} onChange={toggle('regex')} /> Regex</label>
+            <button type="button" disabled={words === ''} onClick={() => replace(true)}>Replace</button>
+            <button type="button" disabled={words === ''} onClick={() => replace(false)}>Replace all</button>
+          </div>
+          {said ? <p className="pg-hint" role={said.error ? 'alert' : 'status'} data-state={said.error ? 'replace-error' : 'replaced'}>{said.error ?? said.text}</p> : null}
+        </div>
+      ) : null}
       {words.trim() !== '' && found.list.length === 0 ? <p className="pg-hint" data-state="no-finds">No block holds these words.</p> : null}
       <ul className="pg-outline pg-finds">
         {found.list.map((hit, index) => (
