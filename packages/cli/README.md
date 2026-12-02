@@ -1436,6 +1436,24 @@ instead, `near` the did-you-mean address or `null`, so a script or a bot can pos
 each dead link where it is; a file that cannot be read adds `errors: [{ file,
 message }]` and exits 2.
 
+```console
+$ npx portable-doc links --check --fix docs
+docs/guide.json: fixed ./setup.json#ports -> ./set-up.json#ports at /blocks/2
+docs/guide.json: fixed #instal -> #install at /blocks/5
+docs/guide.json: missing ./img/map.png at /blocks/4
+2 fixed, 1 left missing
+```
+
+`--check --fix` rewrites each missing relative `.json` address, `#name` or
+`[[target]]` that has one clear match (one nearest file, heading anchor, block
+id or title within two edits, none tied) in place, in every place `relink`
+writes, keeping the `#name` when only the file moved, and lists the rest as
+`--check` does; it exits 0 only when nothing is left missing. A `.md` note, or a
+doc the rewrite would make invalid, is not written. `--dry-run` prints `would
+fix` lines and writes nothing. `--json` prints `{ fixed: [{ file, path, from,
+to }], left: [{ file, href, path, near }] }`. `check --fix` runs it too, after
+`lint --fix`.
+
 ## Graph
 
 ```console
@@ -1722,7 +1740,9 @@ links: 0 problems
 
 `--fix` first rewrites each doc in place the way `upgrade --write` (old
 field names to current) and `lint --fix` (heading jumps, empty paragraphs)
-do, and names each file it changed with how many fixes of each, then runs the
+do, and names each file it changed with how many fixes of each; then it mends
+each dead link with one clear match as `links --check --fix` does, a line each
+(`content/old.json: fixed #instal -> #install at /blocks/5`), then runs the
 checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With `--json` the fixed files are named on stderr;
