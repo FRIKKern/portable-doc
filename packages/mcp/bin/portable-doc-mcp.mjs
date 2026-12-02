@@ -31,6 +31,7 @@ Tools:
   relink           move one address to another across the doc
   split            cut a doc into one doc per top-level heading, links pointed at their part
   search           rank the heading sections of docs by a query, with snippet and #anchor
+  replace          rewrite a word or phrase in a doc's text, leaving ids, addresses and code
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
