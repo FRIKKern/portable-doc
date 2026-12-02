@@ -2202,7 +2202,8 @@ does not parse, or a doc a rewrite would change a value of, gets no edit.
 Folding gives a range per block over more than one line, nested ones too, and
 per top-level heading's section, from the heading to the block before the next
 heading of its level or higher. Selection ranges grow from a value to its field,
-its block, the parent block and the heading's section. Each link mark, link node
+its block, the parent block and the heading's section, for at most 10,000
+positions per request (any past that get an empty range). Each link mark, link node
 and block `href` is a clickable document link: a `#anchor` to the line of the
 heading or block it names, a relative `.json` path to that file from the doc's
 folder, `http` and `https` as they are. Each `#anchor` that names no heading

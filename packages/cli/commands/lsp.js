@@ -35,7 +35,8 @@ field, its block, the parent block and the heading's section. Each link mark, li
 block href is a document link (a #anchor to its block's line, a relative .json path to that file,
 http and https as they are); each #anchor naming no heading or block id and each relative .json path
 not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. A doc over
-32 MiB gets no link work; at most 5,000 links are checked per change.
+32 MiB gets no link work; at most 5,000 links are checked per change, and at most 10,000
+positions per request get a selection range (the rest an empty one).
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
@@ -99,7 +100,8 @@ does not parse, or a doc a rewrite would change a value of, gets no edit.
 Folding gives a range per block over more than one line, nested ones too, and
 per top-level heading's section, from the heading to the block before the next
 heading of its level or higher. Selection ranges grow from a value to its field,
-its block, the parent block and the heading's section. Each link mark, link node
+its block, the parent block and the heading's section, for at most 10,000
+positions per request (any past that get an empty range). Each link mark, link node
 and block \`href\` is a clickable document link: a \`#anchor\` to the line of the
 heading or block it names, a relative \`.json\` path to that file from the doc's
 folder, \`http\` and \`https\` as they are. Each \`#anchor\` that names no heading

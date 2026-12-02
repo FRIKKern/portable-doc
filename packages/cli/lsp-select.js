@@ -23,6 +23,29 @@ function keyStart(body, start) {
   return start;
 }
 
+/** Positions answered per selectionRange request; any past it get an empty range at the position. */
+export const MAX_SELECTION_POSITIONS = 10000;
+
+/**
+ * The spans as a tree, sorted by start (outermost first on a tie), duplicates dropped, each with its
+ * innermost enclosing span as parent. Values, fields and sections nest or keep apart, so a stack finds
+ * each parent in one pass.
+ */
+function spanTree(spans) {
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+  const nodes = [];
+  const open = [];
+  for (const s of spans) {
+    const prev = nodes.at(-1);
+    if (prev && prev.start === s.start && prev.end === s.end) continue;
+    while (open.length && open.at(-1).end < s.end) open.pop();
+    const node = { start: s.start, end: s.end, parent: open.at(-1) ?? null, chain: null };
+    nodes.push(node);
+    open.push(node);
+  }
+  return nodes;
+}
+
 /** For each of `positions`, its selection range chain, innermost first; null for bad JSON. */
 export function selectionRanges(text, positions) {
   const parsed = parseText(text);
@@ -38,13 +61,30 @@ export function selectionRanges(text, positions) {
     if (key !== start) spans.push({ start: key + shift, end: end + shift });
   }
   if (isRenderable(doc)) for (const s of sections(parsed, offsets)) spans.push(s);
-  return (positions ?? []).map((position) => {
+  // Built once per request, so each position costs a search and its chain, not a walk of every value:
+  // the client chooses how many positions it sends.
+  const nodes = spanTree(spans);
+  // Each span's chain is made once and shared by every position inside it; outermost first, without recursion.
+  const chainOf = (node) => {
+    const todo = [];
+    for (let n = node; n && !n.chain; n = n.parent) todo.push(n);
+    for (const n of todo.reverse()) n.chain = { range: { start: positionAt(starts, n.start), end: positionAt(starts, n.end) }, ...(n.parent ? { parent: n.parent.chain } : {}) };
+    return node.chain;
+  };
+  return (positions ?? []).map((position, i) => {
+    const empty = { range: { start: position, end: position } };
+    if (i >= MAX_SELECTION_POSITIONS) return empty;
     const at = offsetAt(text, starts, position);
-    const around = spans.filter((s) => s.start <= at && at <= s.end).sort((a, b) => a.end - a.start - (b.end - b.start));
-    const outward = [];
-    for (const s of around) if (!outward.some((o) => o.start === s.start && o.end === s.end)) outward.push(s);
-    let chain = null;
-    for (const s of outward.reverse()) chain = { range: { start: positionAt(starts, s.start), end: positionAt(starts, s.end) }, ...(chain ? { parent: chain } : {}) };
-    return chain ?? { range: { start: position, end: position } };
+    // The last span that starts at or before `at`; the spans around `at` are it or its ancestors.
+    let lo = 0;
+    let hi = nodes.length - 1;
+    let node = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (nodes[mid].start <= at) (node = nodes[mid]), (lo = mid + 1);
+      else hi = mid - 1;
+    }
+    while (node && node.end < at) node = node.parent;
+    return node ? chainOf(node) : empty;
   });
 }
