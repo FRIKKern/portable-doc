@@ -47,7 +47,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
 /** Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords }. */
-const RUN = {
+export const RUN = {
   validate: (file, doc) => {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
@@ -57,14 +57,14 @@ const RUN = {
 };
 
 /** The check names in --skip's value; an unknown one is a usage error that lists the checks. */
-function skipped(value) {
+export function skipped(value) {
   if (value === undefined) return new Set();
   const names = value.split(',').map((n) => n.trim());
   for (const n of names) if (!CHECKS.includes(n)) throw new UsageError(`unknown check ${shown(n)} in --skip; the checks: ${CHECKS.join(', ')}`);
   return new Set(names);
 }
 
-const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
+export const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
 const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
 /** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
 const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;

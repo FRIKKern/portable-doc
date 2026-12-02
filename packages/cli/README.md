@@ -58,6 +58,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
+| [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
@@ -1401,6 +1402,26 @@ links as `error`, lint as `warning`. A file it cannot read or parse is a
 result too. `-o check.sarif` writes the log to a file instead of stdout; it
 cannot go with `--json` or `--github`, and `--fix` names fixed files on
 stderr.
+
+## Watch
+
+```console
+$ npx portable-doc watch docs/
+docs/notes.json: lint image-alt at /blocks/5: the image has no alt text; say what it shows in alt
+total: 1 problem in 1 of 4 docs
+docs/notes.json: clean now
+total: 0 problems in 0 of 4 docs
+```
+
+`check` while writing: it checks every `.json` doc under the folder (the
+working folder when none is given) once, printing each problem as `check`
+does and a total, then watches the folder. Each time a doc is saved, it checks
+that doc again and prints only what changed: the doc's problems when they
+differ from before, `file: clean now` when they went away, and the new total.
+A save that changes nothing prints nothing, and saves within 150 ms count as
+one. Dot folders, `node_modules`, `portable-doc.json` and editor temp files
+are left out. `--skip`, `--ignore`, `--max-words`, `--no-config` and
+`portable-doc.json` work as for `check`. Ctrl-C stops it with exit 0.
 
 ## Upgrade
 
