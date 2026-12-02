@@ -811,7 +811,9 @@ alert boxes as callouts, with bold, italic, strikethrough, code and links; its
 `<title>` is the doc's `title`. Only the page's article is read: its
 navigation, header, footer, sidebars, cookie banners, share buttons and hidden
 parts are left out, counted by kind in one `page_parts_left_out` notice, and
-`--whole-page` reads all of it. A note's front matter (`---` lines at the top) is
+`--whole-page` reads all of it. An AsciiDoc file (`.adoc` or `.asciidoc`)
+reads as [`fromAsciiDoc`](../text/README.md#from-asciidoc) reads it: `= Title` is the
+doc's `title` and `:name: value` lines go under `meta`. A note's front matter (`---` lines at the top) is
 left out of the blocks: its `title:` becomes the doc's `title`, `{ "title":
 "...", "blocks": [...] }`, and its other keys go under `meta`, when each is
 `key: plain text` (or a list of it, `true`, `false` or a plain number such

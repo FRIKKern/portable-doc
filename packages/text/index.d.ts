@@ -244,6 +244,28 @@ export function fromMarkdown(markdown: string): Block[];
  */
 export function fromHtml(html: string, options?: ReadHtmlOptions): Block[];
 
+/**
+ * An AsciiDoc text (Antora, Asciidoctor) as a doc: its `= Title`, `:name:` attributes as meta, and
+ * its sections, lists, source blocks, |=== tables, admonitions, images, ids, marks and links as
+ * blocks that pass validate (README, From AsciiDoc). Anything else keeps its words, with one
+ * `asciidoc_kept_as_text` notice per kind. Never throws.
+ */
+export function fromAsciiDoc(asciidoc: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: (AsciiDocKeptAsTextNotice | BlockIdUsedNotice)[];
+};
+
+export const ASCIIDOC_KEPT_AS_TEXT: 'asciidoc_kept_as_text';
+
+/** An AsciiDoc line or block of `kind` the import has no form for, kept as a paragraph of its words. */
+export interface AsciiDocKeptAsTextNotice {
+  code: 'asciidoc_kept_as_text';
+  path: string;
+  line: number;
+  lines: number;
+  kind: string;
+}
+
 /** `wholePage: true` reads the whole page; else only its article, the page's parts left out. */
 export interface ReadHtmlOptions {
   wholePage?: boolean;

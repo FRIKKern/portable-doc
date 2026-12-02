@@ -697,6 +697,28 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+## From AsciiDoc
+
+```js
+import { fromAsciiDoc } from '@portable-doc/text';
+
+const { doc, notices } = fromAsciiDoc('= Guide\n:author: Ada\n\n== Install\n\nWARNING: Back up first.');
+// doc: { title: 'Guide', meta: { author: 'Ada' }, blocks: [heading, callout (tone warning)] }
+```
+
+The common subset of AsciiDoc, as Antora sites write it: `= Title` is the doc's
+`title`, `:name: value` lines (and the header's author and revision lines) its
+`meta`, and `{name}` is replaced by the value. `==` to `======` are headings 2
+to 6; paragraphs; `*` and `.` lists nested by marker, `[start=N]` kept; `----`
+(with `[source,lang]`) and `....` blocks as code; `|===` tables, a head from
+`options="header"` or a first line followed by a blank line; `NOTE:`, `TIP:`,
+`IMPORTANT:`, `WARNING:`, `CAUTION:` and `[NOTE]` `====` blocks as callouts in
+the tones `> [!type]` uses; `image::src[alt,width,height]` as an image; `[[id]]`
+and `[#id]` as the next block's id. Inline: `*bold*`, `_italic_`, `` `code` ``,
+`link:url[words]`, `https://url[words]` and `<<id,words>>`. Anything else
+(`ifdef::`, `include::`, a description list, a sidebar) keeps its words, with
+one `asciidoc_kept_as_text` notice per kind naming it.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
