@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 155 changes · render --format rst writes a doc as reStructuredText for Sphinx: headings underlined by rank with labels, code-block, list-table, admonitions, image and figure, footnotes, math, escaped text ([#1092](https://github.com/FRIKKern/portable-doc/pull/1092))
+- **Today** · 156 changes · book writes footnotes as EPUB pop-up notes, adds landmarks, a page list and accessibility metadata, and book --check verifies the note and landmark targets ([#1099](https://github.com/FRIKKern/portable-doc/pull/1099))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
