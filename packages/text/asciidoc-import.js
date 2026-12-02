@@ -16,7 +16,7 @@
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { toneOf } from './admonition-import.js';
 import { importMeta } from './import-meta.js';
-import { budgetNotice, meterFor } from './import-work.js';
+import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { inlineText } from './inline.js';
 import { barePath, safeUrl } from './util.js';
 
@@ -28,7 +28,23 @@ const ATTRS = /^\[([^[\]].*)?\]$/;
 const BLOCK_TITLE = /^\.([^.\s].*)$/;
 const ADMONITION = /^(NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+(.*)$/;
 const ITEM = /^[ \t]*(\*{1,5}|-|\.{1,5}|\d+\.)[ \t]+(\S.*)$/;
-const MACRO = /^([a-z][\w-]*)::(\S*?)\[(.*)\]$/;
+const MACRO_START = /^([a-z][\w-]*)::/;
+const LINE_END = /[\n\r\u2028\u2029]/;
+
+/**
+ * A block macro line, as /^([a-z][\w-]*)::(\S*?)\[(.*)\]$/ matches it, in one pass: its target the
+ * non-space characters up to the first [, its words the rest up to the line's last character, a ].
+ * (The regex, given a line of many [ and no ] at its end, tried each [ and read on to the end.)
+ */
+function macroOf(l) {
+  const m = MACRO_START.exec(l);
+  if (!m) return null;
+  let b = m[0].length;
+  while (b < l.length && l[b] !== '[' && !/\s/.test(l[b])) b++;
+  if (l[b] !== '[' || b > l.length - 2 || l.at(-1) !== ']') return null;
+  const words = l.slice(b + 1, -1);
+  return LINE_END.test(words) ? null : [l, m[1], l.slice(m[0].length, b), words];
+}
 const DESCRIPTION = /\S(?::{2,4}|;;)(?:[ \t]|$)/;
 const STYLES = new Set(['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']);
 const BUILTIN = { empty: '', sp: ' ', nbsp: '\u00a0', amp: '&', lt: '<', gt: '>', plus: '+' };
@@ -39,6 +55,13 @@ export const MAX_ATTRIBUTE = 65_536;
 export const MAX_COLUMNS = 1024;
 
 const text = (value) => ({ type: 'text', value });
+// A line without its trailing spaces and tabs, as l.replace(/[ \t]+$/, '') but in one pass: the
+// regex tried each place in a long run of spaces and read on to the run's end from there.
+const trimTail = (l) => {
+  let end = l.length;
+  while (end > 0 && (l[end - 1] === ' ' || l[end - 1] === '\t')) end--;
+  return end === l.length ? l : l.slice(0, end);
+};
 const blank = (l) => /^[ \t]*$/.test(l);
 const comment = (l) => /^\/\/(?!\/\/)/.test(l);
 
@@ -274,7 +297,7 @@ function colsOf(spec) {
  */
 export function fromAsciiDoc(adoc, limits) {
   const meter = meterFor(limits);
-  const lines = (typeof adoc === 'string' ? adoc : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+  const lines = (typeof adoc === 'string' ? adoc : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n').map(trimTail);
   // Where each line starts in the text, so a step is charged the bytes of the lines it read.
   const offset = [0];
   for (const l of lines) offset.push(offset.at(-1) + l.length + 1);
@@ -355,7 +378,7 @@ export function fromAsciiDoc(adoc, limits) {
   };
   const isItem = (l) => ITEM.test(l) && !DELIM.test(l.trim());
   // Whether a line ends the paragraph before it.
-  const ends = (l) => blank(l) || DELIM.test(l) || ANCHOR.test(l) || ATTRS.test(l) || SECTION.test(l) || MACRO.test(l) || ATTR_ENTRY.test(l) || isItem(l) || l === "'''";
+  const ends = (l) => blank(l) || DELIM.test(l) || ANCHOR.test(l) || ATTRS.test(l) || SECTION.test(l) || macroOf(l) !== null || ATTR_ENTRY.test(l) || isItem(l) || l === "'''";
 
   // The header: a = Title, attribute entries and an author line, up to the first blank line.
   let i = 0;
@@ -446,8 +469,11 @@ export function fromAsciiDoc(adoc, limits) {
           return end + 1;
         }
         if (c === '|') {
+          // A table its cells (padded rows too) are past the budget for is not built: its lines are plain text.
+          const t = table(i + 1, end, pend);
+          if (!t) return i;
           titled();
-          own(table(i + 1, end, pend));
+          own(t);
           return end + 1;
         }
         const up = style.toUpperCase();
@@ -471,7 +497,7 @@ export function fromAsciiDoc(adoc, limits) {
         return end + 1;
       }
     }
-    const macro = MACRO.exec(line);
+    const macro = macroOf(line);
     if (macro && macro[1] === 'image') {
       const a = parseAttrs(macro[3]);
       const raw = subs(macro[2]);
@@ -523,7 +549,7 @@ export function fromAsciiDoc(adoc, limits) {
     return k;
   }
 
-  /** The |=== table between lines (from, to) as a table block. */
+  /** The |=== table between lines (from, to) as a table block, or null when its cells pass the budget. */
   function table(from, to, pend) {
     const cells = [];
     const firstLine = [];
@@ -546,6 +572,8 @@ export function fromAsciiDoc(adoc, limits) {
     }
     const named = pend.named.cols ? colsOf(pend.named.cols) : 0;
     const n = named > 0 && named <= MAX_COLUMNS ? named : Math.max(firstLine.length, 1);
+    // Every cell the rows will hold, the padding of the last one too, is charged before they are built.
+    if (!meter.spend(Math.ceil(cells.length / n) * n * CELL_WORK)) return null;
     const asCell = (c) => inline(c.join(' ').trim());
     const rows = [];
     for (let k = 0; k < cells.length; k += n) {

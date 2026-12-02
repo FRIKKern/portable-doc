@@ -187,3 +187,27 @@ test('a [cols] that names more columns than MAX_COLUMNS is read as its first lin
   const deep = underBudget(1000, () => fromAsciiDoc(`${'*_'.repeat(3000)}a${'_*'.repeat(3000)}`)).doc;
   assert.equal(validate(deep).ok, true);
 });
+
+test('a block macro line of many [ and no closing ], and image:: macros by the thousand, are read in one pass: under 1 s', () => {
+  for (const page of [`a::${'['.repeat(100_000)}`, 'image::x['.repeat(20_000), `toc::${'[x'.repeat(50_000)} ]`]) {
+    const { doc } = underBudget(1000, () => fromAsciiDoc(page));
+    assert.equal(validate(doc).ok, true);
+  }
+  // Macros still read as before: an image, and a macro kept as words with its notice.
+  const { doc, notices } = fromAsciiDoc('image::a.png[A cat,200]\n\ntoc::[]\n');
+  assert.deepEqual(doc.blocks[0], { type: 'image', src: 'a.png', alt: 'A cat', width: 200 });
+  assert.deepEqual(notices.map((n) => n.kind), ['toc::']);
+});
+
+test('a [cols] table is charged every cell it will hold, the padding too, before it is built: 7,000 one-cell tables of 1,024 columns stop at the budget, small', () => {
+  global.gc?.();
+  const heap = process.memoryUsage().heapUsed;
+  const { notices } = underBudget(1000, () => fromAsciiDoc('[cols="1024*"]\n|===\n|\n|===\n\n'.repeat(7000)));
+  assert.ok(process.memoryUsage().heapUsed - heap < 64e6, `${Math.round((process.memoryUsage().heapUsed - heap) / 1e6)} MB`);
+  assert.deepEqual(notices.map((n) => n.code), ['import_work_spent']);
+  assert.deepEqual(fromAsciiDoc('[cols="3*"]\n|===\n|a |b\n|===').doc.blocks[0].rows, [[[{ type: 'text', value: 'a' }], [{ type: 'text', value: 'b' }], []]]);
+});
+
+test('a line ending in a long run of spaces or tabs is trimmed in one pass: under 1 s', () => {
+  for (const page of [`${' '.repeat(200_000)}x`, `a${'\t'.repeat(200_000)}x`]) underBudget(1000, () => fromAsciiDoc(page));
+});
