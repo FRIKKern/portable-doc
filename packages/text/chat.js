@@ -8,6 +8,7 @@ import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 import { emailHref } from './email-html.js';
 import { inlineText } from './inline.js';
+import { texText } from './tex-text.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -143,6 +144,8 @@ function block(f, b, depth = 0) {
       const rest = [inline(f, body(b)).trim(), ...asList(isMap(b.slots) ? b.slots.body : []).map((c) => nestedText(block(f, c, depth + 1)))];
       return quoted([head, ...rest.filter((k) => k !== '')].join('\n'));
     }
+    // Chat has no math: an equation reads as plain text writes it (E = mc²), on its own line.
+    case 'equation': return str(b.tex).trim() === '' ? '' : f.esc(texText(str(b.tex).trim()));
     case 'divider': return '──────────';
     case 'image': {
       const src = emailHref(str(b.src), /^https?:/i);

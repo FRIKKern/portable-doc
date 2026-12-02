@@ -6,6 +6,7 @@
 import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
+import { texText } from './tex-text.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -190,6 +191,8 @@ function block(b, depth) {
     case 'quote': case 'blockquote': case 'pullquote': return quote(b);
     case 'callout': return callout(b, depth);
     case 'code': return code(b);
+    // A mail app shows no math: an equation is its own paragraph, as plain text writes it (E = mc²).
+    case 'equation': return str(b.tex).trim() === '' ? '' : tag('p', S.p, escapeHtml(texText(str(b.tex).trim())));
     case 'divider': return `<hr style="${S.hr}">`;
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
