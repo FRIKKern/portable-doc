@@ -10,7 +10,8 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
+import { calloutHead } from './callout-tone.js';
 import { toPlainText } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { barChart, chart, stat, stats } from './latex-data.js';
@@ -126,7 +127,6 @@ function inline(nodes, c, depth = 0, linked = false) {
 /* ── blocks ── */
 
 const SECTION = ['section', 'subsection', 'subsubsection', 'paragraph', 'paragraph', 'paragraph'];
-const TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
 const COUNTERS = ['enumi', 'enumii', 'enumiii', 'enumiv'];
 
 function heading(b, c, fixed) {
@@ -165,10 +165,11 @@ function list(b, c, ordered = b.ordered === true) {
   return env(numbered ? 'enumerate' : 'itemize', start + out.join('\n'));
 }
 
+// Its tone's label in bold, from the one table every text writer reads (callout-tone.js), and its title.
 function callout(b, c) {
-  const tone = TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
-  const label = `\\textbf{${oneLine(words(nonblank(b.title) || capitalize(tone), c))}:}`;
-  return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], { ...c, boxed: true })));
+  const { label, title } = calloutHead(b);
+  const head = `\\textbf{${title ? `${words(label, c)} --- ${oneLine(words(title, c))}` : words(label, c)}:}`;
+  return env('framed', paras(`${head} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], { ...c, boxed: true })));
 }
 
 // Only a source holding both environments' ends is kept from ending one early, by a space.
