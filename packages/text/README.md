@@ -940,6 +940,23 @@ and ` ``code`` ` are marks; `` `words <url>`_ `` and `name_` with a `.. _name: u
 Anything else keeps its words (another directive such as `toctree` its entries, a role its text),
 one `rst_kept_as_text` notice per kind.
 
+## From MediaWiki
+
+`fromWikitext(wikitext)` reads a MediaWiki page's wikitext (MediaWiki, Fandom, a company wiki's
+export) into `{ doc, notices }`. `=` to `======` headings take their level from the `=` count, and
+a first `= Title =`, when no other heading has one `=`, is the doc's `title`. `''italic''`,
+`'''bold'''` and `'''''both'''''` are marks, `<code>` code. `[[Page]]` and `[[Page|words]]` are
+wikilinks, so `links --check` and `graph` work across an imported wiki; `[[File:x.png|thumb|caption]]`
+is an image, a figure when framed with a caption; `[https://x words]` and bare URLs are links. `*`,
+`#` and `*#` lists nest by marker count; `; term : text` (or a `:` line after it) is an item with the
+term in bold. `{| … |}` tables read `|-` rows, `||` and `!!` cells, a first row of `!` cells the head.
+`<ref>…</ref>` (and `<ref name=a />` again) is an `[n]` marker, the notes one footnote block where
+`<references/>` (or `{{reflist}}`) stands, else at the end. `<syntaxhighlight lang>` and
+`<source lang>` are code with that `lang`; `<pre>` and lines opening with a space code. `<nowiki>`
+text is kept as written, `----` is a divider, `__TOC__` a toc block, and each `[[Category:X]]`
+goes in `meta.tags`. A template `{{name|a|b}}` keeps its name and plain arguments as text, one
+`wikitext_template_kept` notice per name; comments are left out.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,

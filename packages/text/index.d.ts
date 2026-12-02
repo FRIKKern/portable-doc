@@ -467,6 +467,28 @@ export function fromRst(rst: string): {
   notices: RstNotice[];
 };
 
+/** A template fromWikitext kept as its name and plain arguments, one per template `name`, at its first `line`. */
+export interface WikitextNotice {
+  code: 'wikitext_template_kept';
+  name: string;
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * A MediaWiki page's wikitext (MediaWiki, Fandom) as a doc: `=` to `======` headings by their
+ * count, a lone first `= Title =` the title; `''` `'''` marks; `[[Page|words]]` wikilinks;
+ * `[[File:x.png|thumb|caption]]` an image or figure; `[url words]` and bare URLs links; `*` `#` `;` `:`
+ * lists nested by marker count; `{| |}` tables; `<ref>` notes as [n] and one footnote block at
+ * `<references/>`; `<syntaxhighlight lang>`, `<source>`, `<pre>` and space-led lines code;
+ * `<nowiki>` literal; `----` a divider; `__TOC__` a toc; `[[Category:X]]` `meta.tags`. Never throws.
+ */
+export function fromWikitext(wikitext: string): {
+  doc: { title?: string; meta?: { tags: string[] }; blocks: Block[] };
+  notices: WikitextNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
