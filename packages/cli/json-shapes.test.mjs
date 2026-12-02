@@ -48,6 +48,7 @@ const RUNS = {
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
   codes: { args: () => ['codes', '--json'] },
   diff: { args: (d) => ['diff', `${d}/a.json`, `${d}/b.json`, '--json'] },
+  doctor: { args: (d) => ['doctor', d, '--json'] },
   excerpt: { args: (d) => ['excerpt', d, '--json'] },
   explain: { args: (d) => ['explain', d, '--json'] },
   find: { args: (d) => ['find', 'tides', d, '--json'] },

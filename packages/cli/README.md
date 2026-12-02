@@ -79,6 +79,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
 | [`hook <action> [--append] [--check] [--format]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
+| [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -2610,6 +2611,34 @@ installed: .git/hooks/pre-commit
 $ git commit -m "Add notes"
 docs/notes.json: unknown_block_type at /blocks/1/type: "nope" is not a PortableDoc block type
 ```
+
+## Doctor
+
+```console
+$ npx portable-doc doctor
+ok       node: Node 22.12.0, the engines field asks >=22
+ok       config: portable-doc.json
+problem  hook: not installed: .git/hooks/pre-commit; fix: npx portable-doc hook install
+ok       editor: .vscode/settings.json maps the docs to the schema
+ok       react: @portable-doc/react is built, so render --format html can run
+ok       docs: docs: 12 docs, 0 fail validate
+```
+
+Checks a repo's setup in one run, so a missing piece shows before a command
+fails on it. Each check prints one line: `ok`, or `problem` with the command
+that fixes it. `node` is Node at or above the engines field; `config` is
+`portable-doc.json` found and read as strictly as every command reads it, its
+message shown when it is wrong (the fix given puts the default file back);
+`hook` is the pre-commit hook, as `hook status` reports it; `editor`, when
+a `.vscode` folder is there, is a `json.schemas` entry in
+`.vscode/settings.json` mapping `*.pdoc.json` or the docs folder to the
+schema; `react` is `@portable-doc/react` built, as `render --format html`
+needs it; `docs` is the docs folder (`--docs`, default `docs`), with how
+many docs it holds and how many fail validate, counted over at most the first
+10,000 files so a huge repo stays fast.
+
+`--json` prints `{ checks: [{ name, ok, detail, fix }] }`, `fix` null when
+the check passed. It exits 0 when every check passed, 1 when any failed.
 
 ## Completion
 
