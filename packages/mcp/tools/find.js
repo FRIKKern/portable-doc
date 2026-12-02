@@ -6,12 +6,13 @@ import { MAX_MATCHES, SNIPPET, find } from '../find.js';
 import { clip } from '../section.js';
 import { listTypes } from '../../cli/commands/types.js';
 import { closest } from '../../cli/shared.js';
+import { REGEX_TIME_MS, withinTime } from '../time-limit.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 120;
 export const help = 'list the blocks whose text holds some words';
 export const flow = 'each block\'s toPlainText ─► { matches: [{ id, type, path, snippet }], more? }';
-export const readme = '| `find` | `doc`, `text` (the words) | `{ matches: [{ id, type, path, snippet }] }`: each block, nested ones too (in a list item, a section, a callout\'s body), whose plain text holds `text`, case-insensitive, with any run of whitespace as one space, and with accents, letters like `æ`, `ø`, `ß` and `ł`, curly quotes and dashes read as plain ones (`cafe` finds `Café`, `blabaer` finds `Blåbær`, `strasse` finds `Straße`, `don\'t` finds `don’t`), in document order, a block that holds others before them; `id` is the block\'s id or `null`, `path` its JSON pointer, `snippet` up to 80 characters of its own text around the first hit, never cutting an emoji; at most 100 matches, with `more` counting the rest; an empty or blank `text` is `InvalidParams` |';
+export const readme = '| `find` | `doc`, `text` (the words) | `{ matches: [{ id, type, path, snippet }] }`: each block, nested ones too (in a list item, a section, a callout\'s body), whose plain text holds `text`, case-insensitive, with any run of whitespace as one space, and with accents, letters like `æ`, `ø`, `ß` and `ł`, curly quotes and dashes read as plain ones (`cafe` finds `Café`, `blabaer` finds `Blåbær`, `strasse` finds `Straße`, `don\'t` finds `don’t`), in document order, a block that holds others before them; `id` is the block\'s id or `null`, `path` its JSON pointer, `snippet` up to 80 characters of its own text around the first hit, never cutting an emoji; at most 100 matches, with `more` counting the rest; an empty or blank `text`, or a `regex` whose matching runs past 500 ms (a pattern such as `(a+)+$` that backtracks without end is stopped, so later calls still answer), is `InvalidParams` |';
 
 export const schema = {
   annotations: LOCAL,
@@ -19,7 +20,7 @@ export const schema = {
     'Find the blocks of a PortableDoc whose plain text holds some words, nested blocks too, so an apply_ops edit can name the right id without reading the whole doc. ' +
     `Case-insensitive, and accents fold (cafe finds Café); a run of whitespace matches any run. Gives { matches: [{ id, type, path, snippet }] } in document order, a block that holds others before them: id is the block's id or null, path its JSON pointer, snippet up to ${SNIPPET} characters of its text around the first hit. ` +
     `At most ${MAX_MATCHES} matches; when there were more, more counts the rest. ` +
-    'As portable-doc find --regex and --type: regex matches a JavaScript regular expression (u and i flags) instead of text; type keeps only blocks of that type, and alone lists every one; word matches text only as a whole word. Give text, regex or type.',
+    'As portable-doc find --regex and --type: regex matches a JavaScript regular expression (u and i flags) instead of text; type keeps only blocks of that type, and alone lists every one; word matches text only as a whole word. Give text, regex or type. A regex whose matching runs past 500 ms, such as (a+)+$, which backtracks without end, is stopped and InvalidParams.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -67,8 +68,11 @@ export function handler(args, size) {
   if (has('regex') && has('text')) throw bad('give text or regex, not both: regex matches instead of the words');
   if (has('regex') && args.word) throw bad('word cannot go with regex; write \\b in the pattern');
   if (args.word && !has('text')) throw bad('word applies to text; give the words to find');
-  const regex = has('regex') ? compile(args.regex) : undefined;
+  // An agent's pattern may backtrack without end, such as (a+)+$; the server answers one call at a time, so it is given a hard time limit.
+  const timeout = () => bad(`regex: matching ${JSON.stringify(clip(String(args.regex)))} took longer than ${REGEX_TIME_MS} ms, so it was stopped; a pattern with a repeat inside a repeat, such as (a+)+, can take forever`);
+  const regex = has('regex') ? withinTime(REGEX_TIME_MS, () => compile(args.regex), timeout) : undefined;
   if (has('type')) checkType(args.type);
   const blocks = Array.isArray(args.doc) ? args.doc : args.doc.blocks;
-  return result(find(blocks, args.text, { regex, type: args.type, word: args.word === true }), false, 'find');
+  const work = () => find(blocks, args.text, { regex, type: args.type, word: args.word === true });
+  return result(regex ? withinTime(REGEX_TIME_MS, work, timeout) : work(), false, 'find');
 }

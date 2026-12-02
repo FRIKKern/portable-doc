@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from '../cli/index.js';
 import { TOOLS, callTool } from './tools.js';
 
@@ -108,4 +109,42 @@ test('an empty old, old equal to new, word with regex, a bad or empty-matching p
   await assert.rejects(callTool({}, 'replace', { doc, old: 'a*', new: 'b', regex: true }), invalid(/matches empty text/));
   await assert.rejects(callTool({}, 'replace', { doc, old: 'a', new: 'b', type: 'headng' }), invalid(/unknown block type "headng"; Did you mean "heading"\?/));
   await assert.rejects(callTool({}, 'replace', { doc: { title: 'x' }, old: 'a', new: 'b' }), invalid(/doc must be/));
+});
+
+// task-1826ce553d8515a1: the stdio server is single-threaded, so a pattern that backtracks without end would stall every later call.
+// The handler runs before callTool's promise is made, so underBudget measures all of its work; settled turns a refusal into a value.
+const settled = (call) => call.then(() => null, (e) => e);
+
+test('a regex that backtracks without end, such as (a+)+$ over 30 a and !, is InvalidParams within 1 s', async () => {
+  const sent = [para(text(`${'a'.repeat(30)}!`))];
+  const error = await underBudget(1000, () => settled(callTool({}, 'replace', { doc: sent, old: '(a+)+$', new: 'b', regex: true })));
+  assert.ok(invalid(/regex: matching old "\(a\+\)\+\$" took longer than \d+ ms/)(error));
+  const after = await replace({ doc: sent, old: 'a!', new: 'b!', regex: true });
+  assert.equal(after.count, 1, 'a later call still answers');
+});
+
+test('other patterns that backtrack, with alternation, lookaround, backreferences or \\p classes, answer within 1 s too', async () => {
+  const cases = [
+    ['(a|a)+$', 'a'.repeat(40) + '!'],
+    ['(a|aa)+$', 'a'.repeat(60) + '!'],
+    ['(.*a){20}$', 'a'.repeat(60) + '!'],
+    ['(?:a+)+b', 'a'.repeat(40)],
+    ['((?=a)(a+)\\2?)+$', 'a'.repeat(40) + '!'],
+    ['(?<=(a+)+)!x', 'a'.repeat(40) + '!'],
+    ['^(\\p{L}+)+$', 'a'.repeat(40) + '!'],
+    ['(\\w+\\s?)+$', 'word '.repeat(12) + '!'],
+    ['(a+)+$', `${'a'.repeat(30)}!\n`.repeat(50)],
+  ];
+  for (const [old, value] of cases) {
+    const error = await underBudget(1000, () => settled(callTool({}, 'replace', { doc: [para(text(value))], old, new: 'b', regex: true })));
+    if (error) assert.ok(invalid(/took longer than/)(error), old);
+  }
+});
+
+test('a cheap pattern with very many matches is refused, not built into a reply past the limit', async () => {
+  const sent = [para(text('a'.repeat(1_000_000)))];
+  for (const [old, to, regex] of [['a', "$'", true], ['a', 'b', true], ['a', 'b', false]]) {
+    const error = await underBudget(1000, () => settled(callTool({}, 'replace', { doc: sent, old, new: to, regex })));
+    assert.ok(invalid(/over the \d+ bytes one reply may carry|took longer than/)(error), `${old} -> ${to}`);
+  }
 });

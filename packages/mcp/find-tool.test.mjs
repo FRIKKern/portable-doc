@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { MAX_MATCHES } from './find.js';
 import { TOOLS, callTool } from './tools.js';
 
@@ -95,4 +96,13 @@ test("regex, word and type are refused as portable-doc find refuses them", async
   await assert.rejects(callTool({}, 'find', { doc, type: 'image', word: true }), invalid(/word applies to text/));
   await assert.rejects(callTool({}, 'find', { doc, text: 'a', word: 'yes' }), invalid(/word must be true or false/));
   await assert.rejects(callTool({}, 'find', { doc, type: 'paragrap' }), invalid(/unknown block type "paragrap"; Did you mean "paragraph"\?/));
+});
+
+test('a regex that backtracks without end, such as (a+)+$, is InvalidParams within 1 s and later calls still answer', async () => {
+  // The handler runs before callTool's promise is made, so underBudget measures all of its work.
+  for (const [regex, value] of [['(a+)+$', 30], ['(a|aa)+$', 60], ['(?:a+)+b', 40]]) {
+    const error = await underBudget(1000, () => callTool({}, 'find', { doc: [para(`${'a'.repeat(value)}!`)], regex }).then(() => null, (e) => e));
+    assert.ok(invalid(/took longer than \d+ ms/)(error), regex);
+  }
+  assert.equal((await callTool({}, 'find', { doc: [para(`${'a'.repeat(30)}!`)], regex: 'a!' })).structuredContent.matches.length, 1);
 });
