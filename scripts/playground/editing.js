@@ -10,6 +10,17 @@ function insert(area, text) {
   area.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+// Puts `text` in place of start..end through the browser's own edit, so Undo takes it back, selects
+// it, and gives the focus back to where it was (a form field, say).
+export function replaceRange(area, start, end, text) {
+  const back = document.activeElement;
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(start, end);
+  insert(area, text);
+  area.setSelectionRange(start, start + text.length);
+  if (back && back !== area && typeof back.focus === 'function') back.focus({ preventScroll: true });
+}
+
 // Tab: two spaces at the caret, or indent every selected line. Shift+Tab: outdent.
 export function shiftLines(area, outdent) {
   const { selectionStart: start, selectionEnd: end, value } = area;
@@ -54,11 +65,10 @@ export async function copyText(text) {
 }
 
 const notParsed = ({ line, column, message }) => ({ error: `the JSON does not parse (${line ? `line ${line}, column ${column}: ` : ''}${message})` });
+/** The indent `text` is laid out with: '' for one-line JSON, else its first indent ('  ' when none shows). */
+export const indentOf = (text) => (text.includes('\n') ? (/\n([ \t]+)\S/.exec(text)?.[1] ?? '  ') : '');
 // Laid out as `text` was: one line stays one line, an indent and a last newline are kept.
-const laidOutAs = (text, doc) => {
-  const indent = text.includes('\n') ? (/\n([ \t]+)\S/.exec(text)?.[1] ?? '  ') : '';
-  return JSON.stringify(doc, null, indent) + (/\n\s*$/.test(text) ? '\n' : '');
-};
+const laidOutAs = (text, doc) => JSON.stringify(doc, null, indentOf(text)) + (/\n\s*$/.test(text) ? '\n' : '');
 
 // The doc's text with `block` added at the end of its blocks, a bare array or { blocks } kept
 // as it is. One-line JSON stays on one line; laid-out JSON keeps its indent. A block id
