@@ -12,7 +12,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toConfluence, toLatex, toMan, toMarkdown, toPlainText } from '../../packages/text/index.js';
+import { fromMarkdown, toChatMessages, toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toPlainText } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -20,6 +20,9 @@ import { fromMarkdown, toConfluence, toLatex, toMan, toMarkdown, toPlainText } f
  * `{ output, lost?, readBack? }`. `output` is the string written, of the kind `writes` names.
  * `lost` lists the paths the writer says it did not write. `readBack` is the blocks the output
  * reads back as, where the writer carries blocks it cannot say as data inside its Markdown.
+ * `message`: a writer of a message for a mail app or a chat. The word test holds it to every word;
+ * the shape tests (lists, code, escapes, callouts, depth, grids) leave it out, its forms being the
+ * few a mail app or a chat shows.
  */
 export const WRITERS = [
   { name: 'readable Markdown', package: '@portable-doc/text', export: 'toMarkdown', writes: 'markdown', write: (blocks) => ({ output: toMarkdown(blocks) }) },
@@ -74,6 +77,11 @@ export const WRITERS = [
       return { output: markdown, readBack: markdownToBlocks(markdown) };
     },
   },
+  // An email body's inline-styled HTML: render --format email.
+  { name: 'email', package: '@portable-doc/text', export: 'toEmailHtml', writes: 'html', message: true, write: (blocks) => ({ output: toEmailHtml(blocks) }) },
+  // Chat messages, each under the platform's limit, joined: a word a cut parts is not lost, as a cut falls at a line end or a space.
+  { name: 'Slack', package: '@portable-doc/text', export: 'toChatMessages', writes: 'text', message: true, write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'slack' }).join('\n') }) },
+  { name: 'Discord', package: '@portable-doc/text', export: 'toChatMessages', writes: 'text', message: true, write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'discord' }).join('\n') }) },
 ];
 
 // NOT_A_WRITER lives in its own module, which imports nothing, so `npm run fences` reads its pin

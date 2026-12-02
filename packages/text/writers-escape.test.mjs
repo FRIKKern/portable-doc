@@ -160,8 +160,8 @@ const READERS = {
   html: (output) => blocksText(fromHtml(output)),
 };
 
-// The email writer is no registry writer (its blocks are the ones a mail app shows), but it writes HTML of a doc's words.
-const ALL = [...WRITERS, { name: 'email HTML', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
+// The message writers (email, chat) are left out but the email, here as before: it writes HTML of a doc's words.
+const ALL = [...WRITERS.filter((w) => !w.message), { name: 'email HTML', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 
 /** Each element of an HTML or XML output, as its name and its attributes' names, sorted. */
 const elements = (markup) =>

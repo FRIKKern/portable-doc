@@ -87,3 +87,21 @@ test('render --format email prints the column, with --section and -o as for html
   assert.ok(fs.readFileSync(file, 'utf8').includes('Open the harbour map.'));
   fs.rmSync(dir, { recursive: true });
 });
+
+// Blocks the email has no form for: each is its plain text, so a mail app shows every word.
+const NO_FORM = [
+  { type: 'tabs', tabs: [{ label: 'Linux', blocks: [{ type: 'paragraph', text: 'apt install tool' }] }, { label: 'Mac', blocks: [{ type: 'paragraph', text: 'brew install tool' }] }] },
+  { type: 'steps', steps: [{ title: 'Unpack', blocks: [{ type: 'paragraph', text: 'open the box & look' }] }, { title: 'Plug in' }] },
+  { type: 'footnote', notes: [{ text: 'Seen in <2025>' }] },
+];
+
+test('tabs, steps and a footnote keep every word, as styled paragraphs of their plain text', () => {
+  const out = toEmailHtml(NO_FORM);
+  for (const words of ['Linux', 'apt install tool', 'Mac', 'brew install tool', 'Unpack', 'open the box &amp; look', 'Plug in', 'Seen in &lt;2025&gt;']) assert.ok(out.includes(words), words);
+  assert.ok(out.includes(`<p style="${styleOf(golden, 'p')}">`));
+  assert.doesNotMatch(out, /\sclass=|<script|<2025/);
+});
+
+test('an image with no http or https address is its alt text', () => {
+  assert.equal(toEmailHtml([{ type: 'image', src: './plan.png', alt: 'The floor plan' }]), `<div style="${styleOf(golden, 'div')}"><p style="${styleOf(golden, 'p')}">The floor plan</p></div>`);
+});

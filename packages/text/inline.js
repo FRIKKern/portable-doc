@@ -83,8 +83,25 @@ function leafMarks(node, inherited) {
   return { text, code, marks: [...inherited, ...own] };
 }
 
+/** A text leaf's words, after any mark that puts words in its place (wikilink, blockref, tag, valueref). */
+export const leafText = (node) => leafMarks(node, []).text;
+
+/**
+ * The words of an inline node that writes its own (a wikilink, blockref, chip or valueref), or
+ * null for any other node. The email and chat writers read these nodes so too.
+ */
+export function nodeText(n) {
+  switch (str(n.type)) {
+    case 'wikilink': return (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
+    case 'blockref': return `^${str(n.anchor)}`;
+    case 'chip': return [str(n.text), str(n.note)].filter(Boolean).join(' — ');
+    case 'valueref': return typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback);
+    default: return null;
+  }
+}
+
 /** Replace a block wrapper inside an inline run (a node with a non-empty `content` list) by its content. */
-const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
+export const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 
 /**
  * Inline content as leaves, each with the marks over it. It counts levels as inlineText does, one
@@ -111,13 +128,11 @@ function flatten(nodes, marks, out, depth) {
     case 'code': return leaf(codeValue(n), true);
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
     case 'wikilink': {
-      const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
+      const words = nodeText(n);
       return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), target: str(n.target).trim(), embed: n.embed === true });
     }
-    case 'blockref': return leaf(`^${str(n.anchor)}`);
+    case 'blockref': case 'chip': case 'valueref': return leaf(nodeText(n));
     case 'tag': return void out.push({ text: `#${str(n.name)}`, marks, code: false, tag: isTagName(str(n.name)) });
-    case 'chip': return leaf([str(n.text), str(n.note)].filter(Boolean).join(' — '));
-    case 'valueref': return leaf(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default:
       if (asList(n.children).length || 'content' in n) return kids(null);
       return leaf(objectText(n));

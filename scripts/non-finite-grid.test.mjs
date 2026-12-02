@@ -26,7 +26,7 @@ const numberlessStyles = (html) =>
   [...html.matchAll(/ style="([^"]*)"/g)].flatMap(([, css]) =>
     css.trim() === '' ? ['style=""'] : css.split(';').map((d) => d.trim()).filter((d) => d !== '' && NUMBERLESS.test(d.slice(d.indexOf(':') + 1).trim())));
 const shown = (v) => (Object.is(v, -0) ? '-0' : Array.isArray(v) ? `[${v}]` : typeof v === 'string' && v.length > 20 ? `${v.slice(0, 4)}…(${v.length} chars)` : String(v));
-const writers = WRITERS.filter((w) => w.package !== '@portable-doc/editor');
+const writers = WRITERS.filter((w) => w.package !== '@portable-doc/editor' && !w.message);
 
 /** The path of every value in a block, `type` aside. */
 function paths(v, at = [], out = []) {

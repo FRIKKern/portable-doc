@@ -101,3 +101,26 @@ test('an empty doc gives no message; a flavor other than slack or discord is a T
   assert.deepEqual(toChatMessages({ blocks: [p(t(''))] }, { flavor: 'discord' }), []);
   for (const options of [undefined, {}, { flavor: 'teams' }]) assert.throws(() => toChatMessages(DOC, options), TypeError);
 });
+
+// Blocks a chat has no form for: each is its plain text, escaped, so the post keeps every word.
+const NO_FORM = [
+  { type: 'tabs', tabs: [{ label: 'Linux', blocks: [p(t('apt install tool'))] }, { label: 'Mac', blocks: [p(t('brew install tool'))] }] },
+  { type: 'steps', steps: [{ title: 'Unpack', blocks: [p(t('open the box & look'))] }, { title: 'Plug in' }] },
+  { type: 'footnote', notes: [{ text: 'Seen in <2025>' }] },
+];
+
+test('tabs, steps and a footnote keep every word in Slack and Discord, escaped for each', () => {
+  for (const flavor of ['slack', 'discord']) {
+    const out = toChatMessages(NO_FORM, { flavor }).join('\n');
+    for (const words of ['Linux', 'apt install tool', 'Mac', 'brew install tool', 'Unpack', 'Plug in']) assert.ok(out.includes(words), `${flavor}: ${words}`);
+  }
+  const slack = toChatMessages(NO_FORM, { flavor: 'slack' }).join('\n');
+  assert.ok(slack.includes('open the box &amp; look') && slack.includes('Seen in &lt;2025&gt;'), slack);
+  const discord = toChatMessages(NO_FORM, { flavor: 'discord' }).join('\n');
+  assert.ok(discord.includes('open the box & look') && discord.includes('Seen in \\<2025\\>'), discord);
+});
+
+test('an address a chat does not link is written after its words, as plain text writes it', () => {
+  assert.deepEqual(toChatMessages([p(t('the guide', [{ type: 'link', href: '/docs/guide' }]))], { flavor: 'slack' }), ['the guide (/docs/guide)']);
+  assert.deepEqual(toChatMessages([{ type: 'image', src: './plan.png', alt: 'The floor plan' }], { flavor: 'slack' }), ['The floor plan (./plan.png)']);
+});

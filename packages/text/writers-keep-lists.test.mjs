@@ -23,6 +23,9 @@ const EXCUSED = HTML.map((w) => [w, 'checked', "the React list writes a task lis
 const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
+  email: 'a message for a mail app: the word test holds its words; its forms are the few a mail app shows',
+  Slack: 'a chat message: the word test holds its words; its forms are the few a chat shows',
+  Discord: 'a chat message: the word test holds its words; its forms are the few a chat shows',
 };
 // Round-trip Markdown reads back each block it writes, which takes seconds on a list over KEEP_BYTES.
 const SLOW = ['round-trip Markdown'];

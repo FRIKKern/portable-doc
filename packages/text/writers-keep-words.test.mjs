@@ -43,6 +43,10 @@ const LISTED = [
   ['tex', ['plain text', ...HTML], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>; the Markdown writers keep the TeX as written'],
   ['style', READABLE,'a field the schema does not name: blocks are open, and writers read only what it names'],
 ];
+// The message writers read each field as plain text does (a block with no form of its own is its
+// plain text), so a row excuses them as it excuses the writer named here: the email is HTML, its
+// addresses in attributes; a chat message writes its addresses as text, as plain text does.
+const EXCUSED_AS = { email: 'HTML', Slack: 'plain text', Discord: 'plain text' };
 
 // What the schema can tell. Every node's `type` names it: the enum of block types, and the
 // field an inline node must have. A field the schema gives as a const or an enum is a name too:
@@ -153,8 +157,9 @@ test('every writer keeps every word of every shared case, or lists where it lost
       const { words: written, lost } = writtenWords(writer, blocks);
       const missing = words.filter(([w, key, path]) => {
         if (written.has(w) || lost.some((l) => path === l || path.startsWith(`${l}/`))) return false;
-        const row = LISTED.find(([field, writers]) => field === key && writers.includes(writer.name));
-        if (row) excused.add(`${row[0]} ${writer.name}`);
+        const as = EXCUSED_AS[writer.name] ?? writer.name;
+        const row = LISTED.find(([field, writers]) => field === key && writers.includes(as));
+        if (row) excused.add(`${row[0]} ${as}`);
         return !row;
       });
       const lostIn = (place) => missing.filter(([, , p]) => p.startsWith(place));
