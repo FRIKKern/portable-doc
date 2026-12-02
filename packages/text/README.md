@@ -229,13 +229,25 @@ equation `equation*` (display) or `$…$` with its TeX as written; links
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
 marker the note of the doc's footnote block as `\footnote`. Any other block is
 its plain text, an equation in it kept as math. Every special character (`#
-$ % & _ { } ~ ^ \`) is escaped outside math and verbatim. An equation whose TeX
-reads or writes files or defines commands (`\input`, `\include`, `\openin`,
-`\read`, `\write`, `\immediate`, `\catcode`, `\csname`, `\def` and the like)
-is written as escaped text with a notice, not as math. pdflatex still reads an
-image's path, so build a doc you did not write with `pdflatex -no-shell-escape`
-and `openin_any=p` (no absolute or parent paths). `portable-doc render --format
-latex` prints it.
+$ % & _ { } ~ ^ \`) is escaped outside math and verbatim. `portable-doc render
+--format latex` prints it.
+
+pdflatex runs every command in the .tex, so an equation is written as math
+only when each command in it is on a list of math commands (amsmath and
+amssymb symbols, `\frac`, `\sqrt`, `\left`, `\text`, `\mathbb`,
+`\operatorname` and the like; `latex-math.js` holds the list), each
+environment it opens is one of `aligned`, `gathered`, `split`, `cases`,
+`array` and the matrices, and it holds no `$`, `%`, `#` or `^^`. Any other
+equation, such as `\input{/etc/passwd}`, `\UseName{input}{x}`,
+`\pdffiledump`, `\directlua` or `\ExplSyntaxOn`, is written as escaped text
+with a notice. An image is included from a web address or a path inside the
+doc's folder only; `/etc/…`, `~/…`, `../…` or `|cmd` gives its alt text.
+
+**Building a doc you did not write.** Run `pdflatex -no-shell-escape` (never
+lualatex, whose Lua reads any file), with `openin_any=p` and `openout_any=p`
+set in the environment, since many TeX installs read any file by default, in
+an empty folder holding only the .tex and its images, as a user who can read
+nothing else.
 
 ## Chat
 

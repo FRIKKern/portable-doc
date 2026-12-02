@@ -11,6 +11,7 @@ import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
+import { unsafeMath } from './latex-math.js';
 
 const SPECIAL = { '\\': '\\textbackslash{}', '#': '\\#', $: '\\$', '%': '\\%', '&': '\\&', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
 /** Text with every LaTeX special character escaped. */
@@ -169,12 +170,12 @@ function code(b) {
   return env('verbatim', verbatim(source, 'verbatim'));
 }
 
-// TeX that reads or writes files, or defines or spells a command, is run by the pdflatex that
-// builds the .tex, so an equation holding it is written as text with a notice instead of math.
-const UNSAFE_TEX = /\\(?:input|include|openin|openout|read|readline|write|immediate|catcode|csname|def|edef|gdef|xdef|let|futurelet|scantokens|newcommand|renewcommand|providecommand|special|endinput|usepackage|IfFileExists|InputIfFileExists|lstinputlisting|verbatiminput|includegraphics|pdfximage)(?![a-zA-Z])|\^\^/;
+// pdflatex runs every command in the .tex, so an equation is written as math only when
+// latex-math.js finds nothing in it but math commands; else as escaped text with a notice.
 /** An equation's TeX as math, inline or display, or as escaped text with a notice when it is unsafe to build. */
 function math(tex, display, displayed) {
-  if (UNSAFE_TEX.test(tex)) return `\\texttt{${oneLine(esc(tex))}} (equation not written as math: its TeX reads or writes files or defines commands)`;
+  const why = unsafeMath(tex);
+  if (why) return `\\texttt{${oneLine(esc(tex))}} (equation not written as math: ${esc(why)})`;
   return display === true ? displayed(tex) : `$${tex}$`;
 }
 
@@ -189,13 +190,17 @@ function quote(b, c, cite = nonblank(fieldOf(b, 'cite'))) {
   return t === '' ? '' : env('quote', t);
 }
 
+/** Whether `url` is a web address or a relative path that stays in the folder of the .tex. */
+const insideFolder = (url) => /^https?:/i.test(url) || (!/^[/\\~|"]/.test(url) && !/^[a-z]:/i.test(url) && !/(^|[/\\])\.\.([/\\]|$)/.test(url) && !/[\\\x00-\x1f]/.test(url));
+
 function image(b, c) {
   const src = str(b.src).trim();
   if (src === '') return '';
   // A file path with no scheme is what LaTeX includes; a scheme only as a link would allow it.
   const url = safeUrl(src) ?? (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') ? null : src);
   const alt = oneLine(str(b.alt));
-  if (url === null) return words(alt, c);
+  // pdflatex reads the file: only a path inside the doc's folder, never /etc/…, ~/…, ../… or a |pipe.
+  if (url === null || !insideFolder(url)) return words(alt, c);
   return `${alt ? `% ${alt}\n` : ''}\\includegraphics[width=\\linewidth]{${addr(url)}}`;
 }
 
