@@ -235,6 +235,7 @@ export function fromMarkdown(markdown: string): Block[];
  * <figure>/<figcaption> figures, <table> tables (as fromMarkdown reads a raw one), <details> as
  * expandables, and GitHub, Docusaurus and MkDocs alert boxes and role="note" or role="alert"
  * elements as callouts; <b>/<strong>, <i>/<em>, <s>/<del>, <code> and <a href> inline.
+ * A Word or Google Docs saved page's style marks, Title and Heading classes and list markup read too.
  * Script, style and comments are left out; any other tag keeps its words. Passes validate. Never throws.
  */
 export function fromHtml(html: string): Block[];
@@ -242,13 +243,27 @@ export function fromHtml(html: string): Block[];
 /**
  * fromHtml, with the page's <title> as `title` and what it noticed, in line order: one
  * `nesting_kept_as_text` notice when elements nest past the limit and keep their words only, and
- * a table kept as its words or with its spans spread noticed as fromMarkdown notices it. Never throws.
+ * a table kept as its words or with its spans spread noticed as fromMarkdown notices it. A page
+ * from Word or Google Docs reads its style marks, class headings and list markup, its Title
+ * paragraph is `title`, and one `office_html_read` notice comes first. Never throws.
  */
 export function readHtml(html: string): {
   blocks: Block[];
-  notices: (NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
+  notices: (OfficeHtmlReadNotice | NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
   title?: string;
 };
+
+/** The code of the notice that an HTML page was read as Word's or Google Docs' saved page. */
+export const OFFICE_HTML_READ: 'office_html_read';
+
+/** An HTML page read as the saved page of `generator`, its styles and classes as marks, headings and lists. */
+export interface OfficeHtmlReadNotice {
+  code: 'office_html_read';
+  generator: 'word' | 'google_docs';
+  path: '/blocks';
+  line: 1;
+  lines: 1;
+}
 
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each

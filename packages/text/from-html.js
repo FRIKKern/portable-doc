@@ -5,9 +5,11 @@
 // Script, style, template and title text and comments are left out; any tag not read here keeps
 // its words. Linear in the page; nesting past LIMIT elements keeps its words, with one notice.
 // A <table> is read by the Markdown import's own reader (table-import.js), a <details> as its
-// expandable and a rendered alert box (GitHub, Docusaurus, MkDocs) as its callout.
+// expandable and a rendered alert box (GitHub, Docusaurus, MkDocs) as its callout. A page from
+// Word or Google Docs is first rewritten into the tags read here (from-html-office.js).
 
 import { toneOf } from './admonition-import.js';
+import { OFFICE_HTML_READ, officePass } from './from-html-office.js';
 import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
@@ -456,16 +458,22 @@ function withPaths(blocks, named) {
  * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
  * boxes as callouts, with bold, italic, strikethrough, code and links inline. `title` is the page's
  * <title>. A NESTING_KEPT_AS_TEXT notice says nesting past the limit kept its words only; a table
- * kept as its words or with its spans spread adds the Markdown import's notice. Never throws.
+ * kept as its words or with its spans spread adds the Markdown import's notice. A page from Word or
+ * Google Docs reads its style marks, class headings and lists, its Title paragraph is `title`, and
+ * one OFFICE_HTML_READ notice, first, names its `generator`. Never throws.
  */
 export function readHtml(html) {
   const s = str(html);
   const notices = [];
   const { list: toks, title } = tokens(s);
   const ctx = { s, lineAt: lineCounter(s), named: [] };
-  const blocks = flow(tree(toks, notices, s).children, ctx);
+  const root = tree(toks, notices, s);
+  const office = officePass(root, s);
+  const blocks = flow(root.children, ctx);
   if (ctx.named.length) add(notices, withPaths(blocks, ctx.named)).sort((a, b) => a.line - b.line);
-  return { blocks, notices, ...(title ? { title } : {}) };
+  if (office) notices.unshift({ code: OFFICE_HTML_READ, generator: office.generator, path: '/blocks', line: 1, lines: 1 });
+  const named = office?.title ?? title;
+  return { blocks, notices, ...(named ? { title: named } : {}) };
 }
 
 /** An HTML page as PortableDoc blocks that pass validate (readHtml's blocks). Never throws. */

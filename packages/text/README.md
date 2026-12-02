@@ -662,6 +662,18 @@ paragraphs. `readHtml` gives `{ blocks, notices, title }`, `title` the page's
 their words only, with one `nesting_kept_as_text` notice. Neither throws, and
 the blocks pass `validate`.
 
+A page saved from Word or Google Docs (a `generator` meta, `mso-` styles,
+`Mso` classes, or Google's `docs-internal-guid`, `doc-content` and `lst-kix_`
+names) is read for its styles and classes too: a span styled `font-weight` 600
+or more, italic, line-through or monospace (inline, or by a one-class `<style>`
+rule) is bold, italic, strikethrough or code; a `<p>` of class `title` or
+`MsoTitle` is a level 1 heading and the `title`, `subtitle` or `MsoSubtitle` a
+level 2, `MsoHeading1` to `6` that level; Word's `mso-list` paragraphs and
+Google's `lst-kix_…-0`, `-1` lists are nested lists, Word's numbered when their
+marker is (`1.`, `a)`), the marker left out. Empty `<o:p>` is dropped. One
+`office_html_read` notice (`OFFICE_HTML_READ`), its `generator` `word` or
+`google_docs`, comes first.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
