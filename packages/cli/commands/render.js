@@ -192,11 +192,14 @@ export async function run(args, io) {
     // Every other format is its row's writer (formats.js), printed as the row says.
     const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     if (row.binary) for (const note of value.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
+    // convert --report collects what a writer says it wrote as words only through this hook; nothing printed changes.
+    if (row.binary) io.losses?.(value.notes.map((note) => ({ path: null, reason: String(note) })));
     out = row.binary ? value.data : row.print ? row.print(value) : value;
   }
   else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
   else out = format === 'markdown' ? toMarkdown(doc, resolve ? { ...options, resolveWikilink: resolve } : options) : toPlainText(doc, width === undefined ? options : { ...options, width });
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
+  if (lost !== null) io.losses?.(lost.map((l) => ({ path: l.path, reason: REASONS[l.reason] ?? l.reason })));
   const done = () => (lost === null ? 0 : (io.stderr(`${lost.map((l) => `${lostLine(input.name, l)}\n`).join('')}${keptLine(input.name, doc, lost)}\n`), lost.length ? 3 : 0));
   if (output === undefined) return io.stdout(out), done();
   try {

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { filesUnder, isFolder } from '../check.js';
-import { UsageError, parseArgs, sameFile } from '../shared.js';
+import { UsageError, jsonText, parseArgs, sameFile } from '../shared.js';
 import { shown } from '../words.js';
 import * as importCommand from './import.js';
 import * as renderCommand from './render.js';
@@ -23,13 +23,14 @@ const PASSED = [
   ['--front-matter', 'render', false, ['markdown']], ['--callouts', 'render', true, ['markdown']], ['--round-trip', 'render', false, ['markdown']], ['--section', 'render', true],
   ['--wikilinks', 'render', true, ['html', 'markdown']], ['--man-section', 'render', true, ['man']], ['--name', 'render', true, ['man']], ['--language', 'render', true, ['ipynb']], ['--force', 'render'],
 ];
-export const flags = { '--from': 'from=', '--to': 'to=', ...Object.fromEntries(PASSED.map(([flag, , value]) => [flag, `${flag}${value ? '=' : ''}`])) };
+export const flags = { '--from': 'from=', '--to': 'to=', '--report': 'report', '--json': 'json', '--strict': 'strict', ...Object.fromEntries(PASSED.map(([flag, , value]) => [flag, `${flag}${value ? '=' : ''}`])) };
 
 export const order = 6.5;
 export const synopsis = '<input> <output>';
 export const summary = 'import a file and render it in another format, by the file endings';
 export const usage = `Usage: portable-doc convert <input> <output> [--from markdown|html|ipynb|csv|epub|org|json] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [import and render options]
        portable-doc convert <folder> <folder> --to <format> [import and render options]
+       portable-doc convert <input> <output> --report [--json] [--strict]
 
 Imports the input as import does, then renders the doc as render does, into the output: convert notes.md notes.tex.
 The formats come from the endings: .md and .markdown, .html and .htm, .ipynb, .csv and .tsv, .epub, .org (Emacs Org)
@@ -37,6 +38,10 @@ and .json (a doc, not imported) on the way in; .md, .txt, .html, .tex, .xml (Con
 that section), .docx, .ipynb and .json (the doc, not rendered) on the way out. --from and --to name them instead.
   --from <f>            the input's format, whatever its ending
   --to <f>              the output's format, whatever its ending; needed for a folder or "-" (stdout)
+  --report              at the end, one table on stdout: each file, its import notices, its render losses and the
+                        worst of them, the lossiest file first, then a total line
+  --json                with --report: print { files: [{ input, output, notices, losses }] } instead of the table
+  --strict              with --report: exit 1 when any file has a notice or a loss
 Import options: --ids, --allow-svg, --keep-data-images, --whole-page (html), --all-cells (ipynb).
 Render options: --standalone, --template, --social, --base-url and --heading-ids (html), --width (text), --links and
 --images (markdown, text), --front-matter, --callouts and --round-trip (markdown), --wikilinks (html, markdown),
@@ -46,8 +51,8 @@ Import's notices and render's losses go to stderr. Images import writes beside i
 data: image, a book's pictures) are written beside the output, packed into it for docx. The output may never be the input.
 A folder converts each file under it with an ending --from reads (dot folders and node_modules skipped) to the same
 relative path under the output folder, its ending the --to format's; one line per file, file -> output, on stdout.
-Exit: 0 converted, 1 the doc is invalid (without --force), 2 usage error, unreadable input or an output that cannot be
-written, 3 converted with --round-trip but some blocks not kept.`;
+Exit: 0 converted, 1 the doc is invalid (without --force), or with --report --strict a file lost something, 2 usage
+error, unreadable input or an output that cannot be written, 3 converted with --round-trip but some blocks not kept.`;
 
 const endings = (table) => Object.entries(table).flatMap(([f, ends]) => ends.map((e) => `${e} (${f})`)).join(', ');
 const formatOf = (table, file) => Object.keys(table).find((f) => table[f].includes(path.extname(file).toLowerCase()));
@@ -108,7 +113,7 @@ async function one(input, output, from, to, args, io) {
 }
 
 /** Every file under `folder` that --from reads (each ending's own format), to the same relative path under `outFolder` as --to. */
-async function folder(input, outFolder, opts, io) {
+async function folder(input, outFolder, opts, io, rows) {
   if (opts.to === undefined) throw new UsageError('converting a folder needs --to naming the format to write');
   const to = pick('to', opts.to);
   const inside = path.relative(path.resolve(input), path.resolve(outFolder));
@@ -126,26 +131,66 @@ async function folder(input, outFolder, opts, io) {
     const from = formatOf(FROM, file);
     const args = passed(opts, from, to);
     fs.mkdirSync(path.dirname(target(file)), { recursive: true });
-    const code = await one(file, target(file), from, to, args, io);
-    if (code === 0 || code === 3) io.stdout(`${shown(file)} -> ${shown(target(file))}\n`);
+    const code = await one(file, target(file), from, to, args, tapped(io, rows, file, target(file)));
+    if ((code === 0 || code === 3) && !opts.json) io.stdout(`${shown(file)} -> ${shown(target(file))}\n`);
     // Worst first: a file not converted (2), an invalid doc (1), blocks not kept (3), converted (0).
     if ([0, 3, 1, 2].indexOf(code) > [0, 3, 1, 2].indexOf(worst)) worst = code;
   }
   return worst;
 }
 
+// --report: each file's row, its notices (code -> count; an id --ids gave is no loss) and losses fed by import's and render's hooks.
+function tapped(io, rows, input, output) {
+  if (rows === null) return io;
+  const row = { input: shown(input), output: shown(output), notices: {}, losses: [] };
+  rows.push(row);
+  return {
+    ...io,
+    notices: (list) => { for (const n of list) if (n.code !== 'id_added') row.notices[n.code] = (row.notices[n.code] ?? 0) + 1; },
+    losses: (list) => { for (const l of list) row.losses.push(l); },
+  };
+}
+
+const count = (row) => Object.values(row.notices).reduce((a, b) => a + b, 0);
+// The worst of a row in a few words: its first loss, else its most frequent notice code with its count.
+function worstOf(row) {
+  if (row.losses.length) return `${row.losses[0].path ?? 'lost'}: ${row.losses[0].reason}`.slice(0, 80);
+  const [code, n] = Object.entries(row.notices).sort((a, b) => b[1] - a[1])[0] ?? [];
+  return code === undefined ? '' : `${code} x${n}`;
+}
+
+/** The --report table (or --json) on stdout, lossiest first; the exit `code`, or 1 with --strict when any file lost anything. */
+function report(rows, opts, io, code) {
+  const sorted = rows.map((r, i) => [r, i]).sort(([a, i], [b, j]) => b.losses.length - a.losses.length || count(b) - count(a) || i - j).map(([r]) => r);
+  if (opts.json) io.stdout(jsonText({ files: sorted }));
+  else {
+    const lines = [['file', 'notices', 'losses', 'worst'], ...sorted.map((r) => [r.input, String(count(r)), String(r.losses.length), worstOf(r)])];
+    const wide = [0, 1, 2].map((c) => lines.reduce((w, l) => Math.max(w, l[c].length), 0));
+    for (const l of lines) io.stdout(`${l.map((cell, c) => (c < 3 ? cell.padEnd(wide[c]) : cell)).join('  ').trimEnd()}\n`);
+    const notices = rows.reduce((a, r) => a + count(r), 0);
+    const losses = rows.reduce((a, r) => a + r.losses.length, 0);
+    const lossy = rows.filter((r) => count(r) || r.losses.length).length;
+    io.stdout(`${rows.length} file${rows.length === 1 ? '' : 's'}, ${lossy} lost something: ${notices} notice${notices === 1 ? '' : 's'}, ${losses} loss${losses === 1 ? '' : 'es'}\n`);
+  }
+  return opts.strict && (code === 0 || code === 3) && rows.some((r) => count(r) || r.losses.length) ? 1 : code;
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 2) throw new UsageError('convert takes an input and an output');
+  if (!opts.report && (opts.json || opts.strict)) throw new UsageError(`${opts.json ? '--json' : '--strict'} goes with --report`);
   const [input, output] = files;
   if (input === '-') throw new UsageError('convert reads a file, not stdin');
   if (output !== '-' && sameFile(input, output)) throw new UsageError('the output would overwrite the input');
-  if (fs.existsSync(input) && isFolder(input)) return folder(input, output, opts, io);
+  if (opts.report && output === '-') throw new UsageError('--report prints on stdout, so the output cannot be "-"');
+  const rows = opts.report ? [] : null;
+  const done = (code) => (rows === null ? code : report(rows, opts, io, code));
+  if (fs.existsSync(input) && isFolder(input)) return done(await folder(input, output, opts, io, rows));
   if (output === '-' && opts.to === undefined) throw new UsageError('writing to stdout needs --to naming the format');
   const from = pick('from', opts.from, input);
   const to = pick('to', opts.to, output);
   if (from === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
-  return one(input, output, from, to, passed(opts, from, to), io);
+  return done(await one(input, output, from, to, passed(opts, from, to), tapped(io, rows, input, output)));
 }
 
 export const readme = `## Convert
@@ -186,4 +231,14 @@ the output folder with the \`--to\` format's ending, \`notes/a/b.ipynb\` as
 required, and the output folder cannot be inside the input. The exit is the
 worst of the files': 2 a usage error or a file that cannot be read or written,
 else 1 an invalid doc (without \`--force\`), else 3 converted with
-\`--round-trip\` but some blocks not kept, else 0.`;
+\`--round-trip\` but some blocks not kept, else 0.
+
+\`--report\` collects what each file lost on the way, so a folder of 200
+notes does not bury the few that lost something in a scroll of stderr. At
+the end it prints one table on stdout: each file, its import notices, its
+render losses (blocks round-trip Markdown did not keep, and what a writer
+such as docx says it wrote as words only) and the worst of them, the
+lossiest file first, then a total line. \`--json\` prints \`{ files: [{
+input, output, notices, losses }] }\` instead, \`notices\` each code with
+its count; \`--strict\` exits 1 when any file has a notice or a loss. The
+conversion itself is the same, and stderr still says each as it comes.`;
