@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
+  <title>Map of the vault</title>
+  <g fill="none" stroke="#444" stroke-width="2">
+    <rect x="90" y="10" width="60" height="24" rx="4"/>
+    <rect x="10" y="86" width="60" height="24" rx="4"/>
+    <rect x="90" y="86" width="60" height="24" rx="4"/>
+    <rect x="170" y="86" width="60" height="24" rx="4"/>
+    <path d="M120 34v52M110 34L40 86M130 34l70 52"/>
+  </g>
+</svg>
