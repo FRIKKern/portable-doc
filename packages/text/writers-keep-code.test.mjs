@@ -32,6 +32,8 @@ const UNREAD = {
   Org: "fromOrg takes a block's common indent off its code, so it cannot read a source back byte for byte: packages/text/org.test.mjs pins its code (#+BEGIN_SRC with its language, a , before a line opening with * or #+)",
   wikitext: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its code (<syntaxhighlight> with a lang it knows)',
   reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its code (.. code-block:: with a lang Pygments knows, else text, the body indented)',
+  'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence, closed and reopened between messages, never cut)',
+  'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence with its language, closed and reopened between messages, never cut)',
 };
 // The formats that write a code block's language as written; LaTeX's listings and Confluence's
 // code macro name only languages from their own closed lists, and plain text and roff have no place.

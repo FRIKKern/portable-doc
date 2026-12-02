@@ -117,7 +117,6 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
   ['@portable-doc/text readMdx', 'reads MDX, Markdown with JSX, into blocks and notices'],
-  ['@portable-doc/text toChatMessages', "writes chat messages, a list of strings under a platform's limit, not one document string; a block it has no form for reads as its words"],
   ['@portable-doc/text toEmailHtml', "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all"],
   ['@portable-doc/text toExcerpt', 'writes the first words of a document as a one-line preview; leaving the rest out is its job'],
   ['@portable-doc/text toSlackBlocks', "writes Slack Block Kit messages, a list of block objects under Slack's limits, not one document string; the word test (writers-keep-words.test.mjs) runs it, and the escape test cannot, as mrkdwn has no escape for * _ ~ or `"],
@@ -154,7 +153,7 @@ test("source mode's checks in the editor answer a place or nothing, never a docu
   assert.deepEqual(sourceLoss(nestedList), { index: 0, type: 'list', path: 'items[0]', part: 'items' });
 });
 
-test('the registry holds these fifteen writers, each writing a string of its kind', async () => {
+test('the registry holds these seventeen writers, each writing a string of its kind', async () => {
   const { WRITERS } = await registry();
   assert.deepEqual(WRITERS.map((w) => w.name), [
     'readable Markdown',
@@ -166,6 +165,8 @@ test('the registry holds these fifteen writers, each writing a string of its kin
     'reStructuredText',
     'Org',
     'AsciiDoc',
+    'Slack messages',
+    'Discord messages',
     'round-trip Markdown',
     'HTML',
     'HTML page',
@@ -175,7 +176,7 @@ test('the registry holds these fifteen writers, each writing a string of its kin
   ]);
   const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: 'one word' }] }];
   for (const w of WRITERS) {
-    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'wikitext', 'rst', 'org', 'asciidoc', 'html'].includes(w.writes), w.name);
+    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'wikitext', 'rst', 'org', 'asciidoc', 'slack', 'discord', 'html'].includes(w.writes), w.name);
     const { output } = w.write(blocks);
     assert.equal(typeof output, 'string', w.name);
     assert.match(output, /one word/, w.name);

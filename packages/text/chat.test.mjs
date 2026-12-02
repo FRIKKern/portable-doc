@@ -101,3 +101,17 @@ test('an empty doc gives no message; a flavor other than slack or discord is a T
   assert.deepEqual(toChatMessages({ blocks: [p(t(''))] }, { flavor: 'discord' }), []);
   for (const options of [undefined, {}, { flavor: 'teams' }]) assert.throws(() => toChatMessages(DOC, options), TypeError);
 });
+
+test('a doc of tabs, steps and a footnote keeps every word in both flavours, as plain text writes them', () => {
+  const doc = [
+    { type: 'tabs', tabs: [{ label: 'Mac', blocks: [p(t('Open Terminal'))] }, { label: 'Windows', blocks: [p(t('Open PowerShell'))] }] },
+    { type: 'steps', steps: [{ title: 'Clone', blocks: [p(t('Fetch the repository'))] }, { title: 'Build', blocks: [p(t('Run make'))] }] },
+    p(t('See the note [1].')),
+    { type: 'footnote', notes: [{ text: 'Needs version two' }] },
+  ];
+  const words = ['Mac', 'Terminal', 'Windows', 'PowerShell', 'Clone', 'Fetch', 'repository', 'Build', 'make', 'Needs', 'version', 'two'];
+  for (const flavor of ['slack', 'discord']) {
+    const text = toChatMessages(doc, { flavor }).join('\n\n');
+    assert.deepEqual(words.filter((w) => !text.includes(w)), [], `${flavor}: ${text}`);
+  }
+});

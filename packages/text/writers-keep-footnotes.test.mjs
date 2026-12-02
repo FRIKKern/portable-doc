@@ -5,29 +5,24 @@
 // \footnotemark[n] and \footnotetext[n]; wikitext a <ref>; reStructuredText [#note-n]_; Org
 // [fn:n]; AsciiDoc footnote:fn-n[text], then footnote:fn-n[] where it comes again. A marker
 // that names no note stays as typed. The docs: each golden and shared case (fixtures/) with a
-// footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs)
-// and the email and chat writers.
+// footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs),
+// the chat messages too, and the email writer.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
-import { toChatMessages, toEmailHtml } from './index.js';
+import { toEmailHtml } from './index.js';
 import { asList, isMap, str } from './util.js';
 
 // Writers that lose footnotes, each with why. This list only shrinks: each must still lose one in this run.
 const EXCUSED = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012) writes the notes as a quote with no numbers: Barkpark writes it, so its notes are pinned there first",
   'email HTML': 'the email writer has no form for a footnote block yet: its notes are left out',
-  'slack chat': 'the chat writer has no form for a footnote block yet: its notes are left out',
-  'discord chat': 'the chat writer has no form for a footnote block yet: its notes are left out',
 };
-// The email and chat writers are no registry writers (NOT_A_WRITER), but each writes a doc's markers.
-const EXTRA = [
-  { name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) },
-  ...['slack', 'discord'].map((flavor) => ({ name: `${flavor} chat`, writes: flavor, write: (blocks) => ({ output: toChatMessages(blocks, { flavor }).join('\n\n') }) })),
-];
+// The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's markers.
+const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 const ALL = [...WRITERS, ...EXTRA];
 
 const t = (value) => ({ type: 'text', value });

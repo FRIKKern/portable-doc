@@ -4,7 +4,7 @@
 // one path: tex-text.js) where it has neither (plain text, email, chat), or as MathML whose text
 // reads as those symbols (HTML). An inline equation stays inline where the format has an inline
 // form, and a display one is its own block everywhere. Each equation of the goldens and of the hard cases below is written by each writer
-// in the registry (scripts/lib/writers.mjs) and by the email and chat writers. An equation is a
+// in the registry (scripts/lib/writers.mjs), the chat messages too, and by the email writer. An equation is a
 // block, so it sits at the top, in a list item or in a callout's body; the format has no inline
 // equation node, so a heading's or a table cell's words hold none.
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
-import { toChatMessages, toEmailHtml } from './index.js';
+import { toEmailHtml } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { texText } from './tex-text.js';
 import { codeSpan, isMap, str } from './util.js';
@@ -22,11 +22,8 @@ const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012) has no equation form: Barkpark writes it, so its equations are pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012) has no equation form: Barkpark writes it, so its equations are pinned there first",
 };
-// The email and chat writers are no registry writers (NOT_A_WRITER), but each writes a doc's equations.
-const EXTRA = [
-  { name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) },
-  ...['slack', 'discord'].map((flavor) => ({ name: `${flavor} chat`, writes: flavor, write: (blocks) => ({ output: toChatMessages(blocks, { flavor }).join('\n\n') }) })),
-];
+// The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's equations.
+const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 const ALL = [...WRITERS.filter((w) => !Object.hasOwn(UNREAD, w.name)), ...EXTRA];
 
 const t = (value) => ({ type: 'text', value });
@@ -205,7 +202,7 @@ test('an inline α ≤ β in a list item and a display fraction read so in each 
   const item = HARD['an inline equation in a list item'];
   assert.ok(ownLine(by('plain text').write(item).output, 'α ≤ β'), 'plain text');
   assert.ok(by('email HTML').write(item).output.includes('>α ≤ β</p>'), 'email');
-  assert.ok(ownLine(by('slack chat').write(item).output, 'α ≤ β'), 'chat');
+  assert.ok(ownLine(by('Slack messages').write(item).output, 'α ≤ β'), 'chat');
   assert.ok(by('readable Markdown').write(item).output.includes('$`\\alpha \\leq \\beta`$'), 'Markdown');
   assert.ok(by('LaTeX').write(item).output.includes('$\\alpha \\leq \\beta$'), 'LaTeX');
   assert.match(by('HTML').write(item).output, /<math><mi>α<\/mi><mi>≤<\/mi><mi>β<\/mi><\/math>/);
