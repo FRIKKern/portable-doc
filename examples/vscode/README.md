@@ -42,3 +42,9 @@ language-servers = ["vscode-json-language-server", "portable-doc"]
 
 VS Code needs a generic LSP client extension; give it the same command, `npx portable-doc lsp --stdio`,
 for JSON files. See [`lsp`](../../packages/cli/README.md#lsp).
+
+The server also fixes and writes. On a heading that jumps a level, an empty paragraph or a word
+the team's terms replace, the editor's quick fix rewrites that block as `lint --fix` would, and
+"fix all" does the whole doc. In a `"type"` value it completes every block type with its tier; at
+a key of a block, the fields that type has and the block lacks, required ones first. The editor's
+outline lists the headings, nested by level.

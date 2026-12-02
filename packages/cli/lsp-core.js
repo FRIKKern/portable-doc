@@ -3,6 +3,7 @@
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
+// Code actions, completion and the outline live beside it: lsp-actions.js, lsp-complete.js, lsp-symbols.js.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,9 +14,13 @@ import { errorOffset } from './json.js';
 import { ignored, lint, maxWords, only } from './commands/lint.js';
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
+import { codeActions } from './lsp-actions.js';
+import { completion } from './lsp-complete.js';
+import { documentSymbols } from './lsp-symbols.js';
 
 const ERROR = 1;
 const WARNING = 2;
+const CAPABILITIES = { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true };
 
 /** Each message in a Content-Length framed byte stream, parsed; `onMessage` is called with each in order. */
 export function framer(onMessage) {
@@ -50,17 +55,33 @@ export const frame = (message) => {
   return `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`;
 };
 
-const lineStarts = (text) => {
+export const lineStarts = (text) => {
   const starts = [0];
   for (const m of text.matchAll(/\r\n|\r|\n/g)) starts.push(m.index + m[0].length);
   return starts;
 };
 
 /** An offset as an LSP position: 0-based line, and character in UTF-16 units, as LSP counts by default. */
-function positionAt(starts, offset) {
+export function positionAt(starts, offset) {
   let line = starts.length - 1;
   while (line > 0 && starts[line] > offset) line--;
   return { line, character: offset - starts[line] };
+}
+
+/** The offset just past the object, array or string that starts at `start` in `text`. */
+export function valueEnd(text, start) {
+  let depth = 0;
+  let i = start;
+  do {
+    const c = text[i];
+    if (c === '"') {
+      i++;
+      while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+    } else if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') depth--;
+    i++;
+  } while (depth > 0 && i < text.length);
+  return Math.min(i, text.length);
 }
 
 /** The range from `offset` to the end of its line. */
@@ -72,7 +93,7 @@ function rangeAt(text, starts, offset) {
 }
 
 /** The lint choices of the portable-doc.json above `file` (none for a bad one), as lint reads them. */
-function lintOptions(file) {
+export function lintOptions(file) {
   try {
     const o = withLint({}, file ? readConfig(path.dirname(file)) : null);
     return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), terms: o.terms };
@@ -89,7 +110,10 @@ const fileOf = (uri) => {
   }
 };
 
-/** The diagnostics of a doc's text: bad JSON, validate errors and lint warnings. A file that is not a doc gets none. */
+/**
+ * The diagnostics of a doc's text: bad JSON, validate errors and lint warnings, each with data.path, the
+ * pointer in the text of the place it names (a lint block path without /blocks in a bare array). A file that is not a doc gets none.
+ */
 export function diagnostics(text, file) {
   const starts = lineStarts(text);
   const body = text.replace(/^﻿/, '');
@@ -106,17 +130,18 @@ export function diagnostics(text, file) {
   if (!isRenderable(doc)) return [];
   const at = pointerOffsets(body);
   // Lint names blocks /blocks/N; a doc that is a bare blocks array has them at /N.
+  const inText = (pointer) => (Array.isArray(doc) && pointer.startsWith('/blocks') ? pointer.slice('/blocks'.length) : pointer);
   const place = (pointer) => {
-    let p = Array.isArray(doc) && pointer.startsWith('/blocks') ? pointer.slice('/blocks'.length) : pointer;
+    let p = inText(pointer);
     while (p !== '' && !at.has(p)) p = p.slice(0, p.lastIndexOf('/'));
     return rangeAt(text, starts, (at.get(p) ?? 0) + shift);
   };
   const result = validate(doc);
-  const errors = result.ok ? [] : result.errors.map((e) => ({ range: place(e.path), severity: ERROR, source: 'portable-doc', code: e.code, message: e.message }));
+  const errors = result.ok ? [] : result.errors.map((e) => ({ range: place(e.path), severity: ERROR, source: 'portable-doc', code: e.code, message: e.message, data: { path: inText(e.path) } }));
   const o = lintOptions(file);
   const warnings = lint(Array.isArray(doc) ? doc : doc.blocks, o)
     .filter((p) => !o.ignore.has(p.rule))
-    .map((p) => ({ range: place(p.path), severity: WARNING, source: 'portable-doc', code: p.rule, message: p.message }));
+    .map((p) => ({ range: place(p.path), severity: WARNING, source: 'portable-doc', code: p.rule, message: p.message, data: { path: inText(p.path) } }));
   return [...errors, ...warnings];
 }
 
@@ -156,11 +181,15 @@ export function server(send, version) {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
     publish(uri, diagnostics(docs.get(uri), fileOf(uri)));
   };
+  const withText = (p, answer) => {
+    const text = docs.get(p.textDocument?.uri);
+    return text === undefined ? null : answer(text, p.textDocument.uri);
+  };
   const handle = (m) => {
     const p = m.params ?? {};
     switch (m.method) {
       case 'initialize':
-        return reply(m.id, { capabilities: { textDocumentSync: 1, hoverProvider: true }, serverInfo: { name: 'portable-doc', version } });
+        return reply(m.id, { capabilities: CAPABILITIES, serverInfo: { name: 'portable-doc', version } });
       case 'shutdown':
         shutdown = true;
         return reply(m.id, null);
@@ -182,6 +211,12 @@ export function server(send, version) {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : hover(text, p.position));
       }
+      case 'textDocument/codeAction':
+        return reply(m.id, withText(p, (text, uri) => codeActions(text, uri, fileOf(uri), p.range, p.context?.only)));
+      case 'textDocument/completion':
+        return reply(m.id, withText(p, (text) => completion(text, p.position)));
+      case 'textDocument/documentSymbol':
+        return reply(m.id, withText(p, (text) => documentSymbols(text)));
       default:
         if (m.id !== undefined && m.method !== undefined) send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `${m.method} is not handled` } }));
     }

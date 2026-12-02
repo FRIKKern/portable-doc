@@ -196,9 +196,12 @@ function guessType(block) {
   return fits.length === 1 || (fits.length > 1 && fits[0][1].size < fits[1][1].size) ? fits[0][0] : undefined;
 }
 
+/** The block type a missing_required_field at `path` (…/type) most likely wants, or undefined. */
+export const typeGuess = (path, doc) => guessType(blockAt(path, doc));
+
 function hint(code, path, doc) {
   if (code === 'missing_required_field' && path.endsWith('/type')) {
-    const guess = guessType(blockAt(path, doc));
+    const guess = typeGuess(path, doc);
     return guess === undefined ? '' : `Did you mean type "${guess}"? `;
   }
   if (code === 'wrong_field_type' && path.endsWith('/content')) {

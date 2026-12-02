@@ -64,7 +64,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
-| [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems in any editor as a doc is typed |
+| [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, fixes, completion and an outline in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
@@ -1634,7 +1634,17 @@ at the line of the block it names, its code the reason code or the rule.
 `portable-doc.json` above the doc sets the lint rules as it does for `lint`.
 A `.json` file that is not a doc (no blocks, such as `package.json`) gets
 none, and closing a doc clears them. Hover on a block's `"type"` value shows
-that type's fields, as `portable-doc types <type>` prints them. `--stdio` is
+that type's fields, as `portable-doc types <type>` prints them.
+
+Code actions fix what `lint --fix` fixes: a quick fix on a `heading-jump`,
+`empty-paragraph` or `terms` problem rewrites that block as `format` lays it
+out (or takes the empty paragraph out), a block with no type gets the type
+the MCP `validate` tool's explain guesses from its fields, and one `source.fixAll` action
+fixes the whole doc. Completion in a block's `"type"` value lists every block
+type and alias with its tier; at a key of a block it lists the fields its type
+has and the block lacks, required ones first, as `portable-doc types <type>`
+shows them. The outline (document symbols) is the doc's headings, each under
+the nearest heading above it of a lower level, at its block. `--stdio` is
 accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
