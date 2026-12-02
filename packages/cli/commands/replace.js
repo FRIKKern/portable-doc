@@ -111,8 +111,18 @@ function replacement(text, pattern, hit, to, regex) {
   return whole.slice(hit.index, whole.length - (text.length - hit.index - hit[0].length));
 }
 
+/** `text` with every match of `pattern` made `to`, its $ groups filled in when `regex`, else `to` as it is. */
+export const rewrite = (text, pattern, to, regex) => (regex ? text.replace(pattern, to) : text.replace(pattern, () => to));
+
+/** The global pattern `from` stands for: a literal, a whole word (`word`) or a regular expression (`regex`). */
+export function patternOf(from, { regex, word, ignoreCase } = {}) {
+  const literal = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const source = regex ? from : word ? `(?<!${WORD})${literal}(?!${WORD})` : literal;
+  return new RegExp(source, ignoreCase ? 'giu' : 'gu');
+}
+
 /** Each match of `pattern` in `text`: { before, after }, the text around it with old and new words, `…` where cut. */
-function changes(text, pattern, to, regex) {
+export function changes(text, pattern, to, regex) {
   const rows = [];
   for (const hit of text.matchAll(pattern)) {
     const end = hit.index + hit[0].length;
@@ -148,9 +158,7 @@ export async function run(args, io) {
       throw new UsageError(`unknown block type "${shown(opts.type)}"\n${near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${near}?`}`);
     }
   }
-  const literal = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const source = opts.regex ? from : opts.word ? `(?<!${WORD})${literal}(?!${WORD})` : literal;
-  const pattern = new RegExp(source, opts.ignoreCase ? 'giu' : 'gu');
+  const pattern = patternOf(from, opts);
   let code = 0;
   let found = 0;
   let split = 0;
@@ -180,7 +188,7 @@ export async function run(args, io) {
       code = 2;
       continue;
     }
-    for (const p of seen.out) p.set(opts.regex ? p.text.replace(pattern, to) : p.text.replace(pattern, () => to));
+    for (const p of seen.out) p.set(rewrite(p.text, pattern, to, opts.regex));
     try {
       fs.writeFileSync(file, jsonText(doc));
       out.replaced(input.name, count);

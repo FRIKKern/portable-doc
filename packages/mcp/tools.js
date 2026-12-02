@@ -24,6 +24,7 @@ import { byAddress } from '../cli/commands/links.js';
 import { allLinks } from '../cli/wikilinks.js';
 import { statsReply } from './stats-sections.js';
 import { MAX_ALT, imageRows } from './images.js';
+import { REPLACE_ARGS, REPLACE_DESCRIPTION, replaceReply } from './replace.js';
 
 export const MAX_OPS = 100;
 
@@ -317,6 +318,12 @@ export const TOOLS = [
       'A doc without images gives { images: [] }. Fix each problem with one apply_ops edit to the block at its path.',
     inputSchema: { type: 'object', properties: { doc: DOC }, required: ['doc'], additionalProperties: false },
   },
+  {
+    name: 'replace',
+    annotations: LOCAL,
+    description: REPLACE_DESCRIPTION,
+    inputSchema: { type: 'object', properties: { doc: DOC, ...REPLACE_ARGS }, required: ['doc', 'old', 'new'], additionalProperties: false },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -516,6 +523,11 @@ export function handlers(config) {
       return result(concat(args.docs), false, 'concat');
     },
     images: (args, size) => (checkDoc(args.doc, size), result({ images: imageRows(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'images')),
+    replace(args, size) {
+      checkDoc(args.doc, size);
+      const done = replaceReply(args);
+      return result(done.value, !done.ok, 'replace');
+    },
   };
 }
 
