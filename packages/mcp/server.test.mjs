@@ -239,7 +239,7 @@ describe('over stdio with the SDK client', () => {
     const scalar = (await call(client, 'validate', { doc: 'x' })).structuredContent.errors;
     const told = (await call(client, 'explain', { errors: scalar, doc: 'x' })).structuredContent.explanations;
     assert.deepEqual(told.map(({ code, where }) => ({ code, where })), [{ code: 'not_a_doc', where: 'the doc' }]);
-    await protocolError(call(client, 'nope', {}), /no tool "nope"; tools: validate, lint, explain, apply_ops, ids, render, diff, blocks, outline, import_markdown, upgrade/);
+    await protocolError(call(client, 'nope', {}), /no tool "nope"; tools: validate, lint, explain, apply_ops, ids, render, diff, blocks, outline, import_markdown, import_html, upgrade/);
     const emoji = `${'a'.repeat(99)}😀 more`;
     for (const [name, args, lead] of [['blocks', { type: emoji }, 'no block type'], ['render', { ...ARGS.render, [emoji]: 1 }, 'render takes no argument'], [emoji, {}, 'no tool']]) {
       await assert.rejects(call(client, name, args), (e) => {
