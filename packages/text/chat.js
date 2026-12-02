@@ -161,6 +161,8 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
+    // Each note on its own line after the [n] its markers name.
+    case 'footnote': return asList(b.notes).map((note, i) => [i + 1, isMap(note) ? plain(str(note.text)) : '']).filter(([, t]) => t !== '').map(([i, t]) => f.esc(`[${i}] ${t}`)).join('\n');
     default: return inline(f, body(b)).trim();
   }
 }

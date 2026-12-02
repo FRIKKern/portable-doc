@@ -59,15 +59,29 @@ function href(url, label) {
   return `\\href{${addr(url)}}{${label.trim() === '' ? esc(url) : label}}`;
 }
 
-// Plain words, each [n] that names a note of the doc's footnote block written as that footnote.
+// Plain words, each [n] that names a note of the doc's footnote block written as that footnote,
+// numbered n as the notes are. A note's later markers are \footnotemark[n]; so is one in a heading
+// or a table cell (`c.held`), which lose a \footnote, its text a \footnotetext after the block.
 function words(s, c) {
   if (!c.notes) return esc(s);
   return s.split(/(\[\d+\])/).map((part, i) => {
-    const text = i % 2 ? c.notes[Number(part.slice(1, -1)) - 1] : undefined;
+    const n = i % 2 ? Number(part.slice(1, -1)) : 0;
+    const text = n ? c.notes[n - 1] : undefined;
     if (!text) return esc(part);
-    c.placed.add(Number(part.slice(1, -1)));
-    return `\\protect\\footnote{${oneLine(esc(text))}}`;
+    const first = !c.placed.has(n);
+    c.placed.add(n);
+    if (first && !c.held) return `\\protect\\footnote[${n}]{${oneLine(esc(text))}}`;
+    if (first) c.held.push(n);
+    return `\\protect\\footnotemark[${n}]`;
   }).join('');
+}
+
+/** What `write` gives in a context whose first markers are held, then a \footnotetext[n] line for each. */
+function held(c, write) {
+  const inner = { ...c, held: [] };
+  const out = write(inner);
+  if (out === '' || !inner.held.length) return out;
+  return [out, ...inner.held.map((n) => `\\footnotetext[${n}]{${oneLine(esc(c.notes[n - 1]))}}`)].join('\n');
 }
 
 function leaf(n, c, linked) {
@@ -130,9 +144,11 @@ const TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
 const COUNTERS = ['enumi', 'enumii', 'enumiii', 'enumiv'];
 
 function heading(b, c, fixed) {
-  const t = oneLine(inline(body(b), c));
   const n = fixed ?? (typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level);
-  return t === '' ? '' : `\\${SECTION[Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n - 1 : 1]}{${t}}`;
+  return held(c, (h) => {
+    const t = oneLine(inline(body(b), h));
+    return t === '' ? '' : `\\${SECTION[Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n - 1 : 1]}{${t}}`;
+  });
 }
 
 // A list item stored as a JSON-encoded inline array decodes to that array.
@@ -268,9 +284,11 @@ function table(b, c) {
     const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) ? ALIGN[str(x.align)] : undefined)).find(Boolean);
     return own ?? (types[j] === 'num' ? 'r' : 'l');
   });
-  const row = (r) => `${guard(Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), c))).join(' & '))} \\\\`;
-  const rule = ['\\toprule', ...(head.length ? [row(head), '\\midrule'] : []), ...cells.map(row), '\\bottomrule'];
-  return `\\noindent\n${env('tabular', rule.join('\n'), `{${align.join('')}}`)}`;
+  return held(c, (h) => {
+    const row = (r) => `${guard(Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), h))).join(' & '))} \\\\`;
+    const rule = ['\\toprule', ...(head.length ? [row(head), '\\midrule'] : []), ...cells.map(row), '\\bottomrule'];
+    return `\\noindent\n${env('tabular', rule.join('\n'), `{${align.join('')}}`)}`;
+  });
 }
 
 function footnote(b, c) {

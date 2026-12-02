@@ -179,6 +179,12 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+// Each note numbered as its [n] markers name it (`value`), so one with no text leaves no gap in the numbers.
+function footnote(b) {
+  const notes = asList(b.notes).map((note, i) => [i + 1, isMap(note) ? str(note.text).trim() : '']).filter(([, t]) => t !== '');
+  return notes.length ? tag('ol', S.list, notes.map(([i, t]) => tag('li', S.li, wrapText(t, {}), ` value="${i}"`)).join('')) : '';
+}
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -197,6 +203,7 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
+    case 'footnote': return footnote(b);
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
