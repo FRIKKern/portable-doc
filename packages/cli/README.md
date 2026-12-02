@@ -2349,7 +2349,11 @@ folder, `http` and `https` as they are. Each `#anchor` that names no heading
 or block id, and each relative `.json` path that is not there, gets a Warning
 with code `dead-link`, looked up as `links --check` does; web addresses are
 never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
-checked per change. Renaming or moving a doc, or a folder of them, in the editor's
+checked per change. Semantic tokens colour a doc by meaning: a block's or inline node's `"type"` value
+(`deprecated` when the node holds a field under an old name `upgrade` moves), a block's
+`"id"`, each `href`, `src` and wikilink `target` (`resolved` when it is a `#anchor`
+the doc has) and each `value`, `text`, `title` and `alt`; bad JSON or a doc over 32 MiB
+gets none. Renaming or moving a doc, or a folder of them, in the editor's
 explorer rewrites the links to it first, as `portable-doc rename` does: in every doc
 under the workspace folder, each relative link to it (its `#anchor` kept, the path
 relative to the linking doc) and each `[[wikilink]]` that names it by file name. It

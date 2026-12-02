@@ -6,7 +6,8 @@
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
-// warnings (lsp-links.js) and link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
+// warnings (lsp-links.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
+// semantic tokens (lsp-semantic.js)
 // each live in their own module;
 // the server only routes to them.
 
@@ -27,6 +28,7 @@ import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
 import { fileOperations, willRenameFiles, workspaceRoots } from './lsp-rename-file.js';
 import { selectionRanges } from './lsp-select.js';
+import { legend, semanticTokens } from './lsp-semantic.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { documentSymbols } from './lsp-symbols.js';
 
@@ -162,7 +164,7 @@ export function server(send, version) {
       case 'initialize':
         roots = workspaceRoots(p);
         return reply(m.id, {
-          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
+          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, semanticTokensProvider: { legend, full: true }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'shutdown':
@@ -233,6 +235,10 @@ export function server(send, version) {
       case 'textDocument/selectionRange': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
+      }
+      case 'textDocument/semanticTokens/full': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? null : semanticTokens(text));
       }
       case 'workspace/willRenameFiles': {
         const { edit, message } = willRenameFiles(p, roots, (uri) => docs.get(uri));

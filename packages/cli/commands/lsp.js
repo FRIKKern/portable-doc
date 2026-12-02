@@ -2,7 +2,7 @@
 // `portable-doc lsp`: a language server over stdio, so any editor with an LSP client shows
 // validate errors and lint warnings at their blocks as a doc is typed, fixes them, completes
 // block types and fields, outlines the headings, follows and renames #anchors, formats as format does,
-// folds and selects by block and section, and makes links clickable with dead ones warned (see ../lsp-core.js).
+// folds and selects by block and section, and makes links clickable with dead ones warned and colours a doc by meaning (see ../lsp-core.js).
 
 import fs from 'node:fs';
 import { server } from '../lsp-core.js';
@@ -36,7 +36,8 @@ block href is a document link (a #anchor to its block's line, a relative .json p
 http and https as they are); each #anchor naming no heading or block id and each relative .json path
 not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. A doc over
 32 MiB gets no link work; at most 5,000 links are checked per change, and at most 10,000
-positions per request get a selection range (the rest an empty one). Renaming or moving a doc or
+positions per request get a selection range (the rest an empty one). Semantic tokens
+colour each type, block id, address and text value by meaning. Renaming or moving a doc or
 a folder in the editor rewrites, in every doc under the workspace folder, each relative link to it
 (#anchor kept) and each [[wikilink]] naming it by file name, as rename does; at most 5,000 docs
 are read, and a rename that would touch more than 1,000 files gets no edit, only a message.
@@ -111,7 +112,11 @@ folder, \`http\` and \`https\` as they are. Each \`#anchor\` that names no headi
 or block id, and each relative \`.json\` path that is not there, gets a Warning
 with code \`dead-link\`, looked up as \`links --check\` does; web addresses are
 never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
-checked per change. Renaming or moving a doc, or a folder of them, in the editor's
+checked per change. Semantic tokens colour a doc by meaning: a block's or inline node's \`"type"\` value
+(\`deprecated\` when the node holds a field under an old name \`upgrade\` moves), a block's
+\`"id"\`, each \`href\`, \`src\` and wikilink \`target\` (\`resolved\` when it is a \`#anchor\`
+the doc has) and each \`value\`, \`text\`, \`title\` and \`alt\`; bad JSON or a doc over 32 MiB
+gets none. Renaming or moving a doc, or a folder of them, in the editor's
 explorer rewrites the links to it first, as \`portable-doc rename\` does: in every doc
 under the workspace folder, each relative link to it (its \`#anchor\` kept, the path
 relative to the linking doc) and each \`[[wikilink]]\` that names it by file name. It
