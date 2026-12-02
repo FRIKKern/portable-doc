@@ -53,6 +53,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF or PO for translation tools, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
+| [`section <file> <section>`](#section) | print one heading's section as Markdown, text or JSON, or swap it for a Markdown file |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
@@ -1104,6 +1105,37 @@ chains it into `set` or `tree` without parsing JSON; with `--format` it is a usa
 Several keys (`get guide.json intro '#setup' /blocks/4`) print each block in key order, the doc read once:
 JSON as a list, `--path` a line each, other formats apart by a blank line; a key that names nothing
 is named on stderr with its nearest, the rest still print, and the exit is 1.
+
+## Section
+
+```console
+$ npx portable-doc section guide.json --list
+h1 #guide  Guide  162 words  line 3
+h2 #install  Install  120 words  line 21
+$ npx portable-doc section guide.json '#install' > install.md
+$ npx portable-doc section guide.json '#install' --replace install.md --write
+guide.json: replaced #install, 6 blocks -> 7
+```
+
+Editing one part of a long doc in a text editor means hand-editing its JSON.
+`section` prints one top-level heading and the blocks under it, up to the
+next heading as high, as readable Markdown (`--format text`, `json` or
+`round-trip` for the others). The section is named by the heading's id, its
+`#anchor` (as `render --heading-ids` writes it) or its block path, and it
+is cut as `render --section` and the MCP section tool cut it. A name the doc
+has not exits 2 and names the closest. `--list` prints each top-level
+heading with its level, anchor, text, its section's words and the line of the
+doc it starts at (`--format json` for a list).
+
+`--replace install.md` imports the edited Markdown (`-` reads stdin) and
+puts it in the section's place. When it starts with a heading at the
+section's level, that heading takes the old one's place and keeps its id
+unless it gives its own `{#id}`; otherwise the old heading stays and the
+Markdown becomes its body. The rest of the doc is left as it was. New blocks
+get fresh ids, never one the doc has, each named on stderr with the import's
+notices. A result that does not validate is refused, exit 1, and nothing is
+written. The new doc goes to stdout, to `-o`, or back to the file with
+`--write`.
 
 ## Set
 
