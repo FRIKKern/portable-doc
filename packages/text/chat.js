@@ -2,12 +2,15 @@
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
 // Headings become bold lines, tables aligned text in a code fence, images their alt and address.
 // The text is split between blocks into messages under the platform's limit, never inside a fence.
+// A block with no form of its own here (tabs, steps, a footnote, a stat) is its plain text, escaped.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 import { emailHref } from './email-html.js';
-import { inlineText } from './inline.js';
+import { codeValue, leafValue, renderInline } from './inline.js';
+import { BLOCK_TYPES, toPlainText } from './index.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -51,8 +54,9 @@ function leaf(f, text, m) {
   return lead + out + tail;
 }
 
+// Inline levels count against validate's MAX_VALUE_DEPTH, as plain text counts them; past it, the notice once.
 function inline(f, nodes, m = {}, depth = 0) {
-  if (depth >= MAX_DEPTH) return '';
+  if (depth >= MAX_VALUE_DEPTH) return leaf(f, TOO_DEEP, m);
   if (typeof nodes === 'string' || typeof nodes === 'number') return leaf(f, str(nodes), m);
   if (Array.isArray(nodes)) return nodes.map((n) => inline(f, n, m, depth + 1)).join('');
   if (!isMap(nodes)) return '';
@@ -65,7 +69,7 @@ function inline(f, nodes, m = {}, depth = 0) {
   switch (str(n.type)) {
     case 'text': {
       const own = { ...m };
-      let text = str(n.value ?? n.text);
+      let text = leafValue(n);
       let href = null;
       for (const mark of asList(n.marks)) {
         const name = markName(mark);
@@ -73,23 +77,28 @@ function inline(f, nodes, m = {}, depth = 0) {
         else if (name === 'link' && !href) href = markAttr(mark, 'href');
         else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
         else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+        else if (name === 'blockref') text = `^${markAttr(mark, 'anchor')}`;
+        else if (name === 'valueref') text = markAttr(mark, 'fallback');
       }
       return href === null ? leaf(f, text, own) : linkTo(href, (extra = {}) => leaf(f, text, { ...own, ...extra }));
     }
     case 'strong': case 'bold': return kids({ bold: true });
     case 'em': case 'italic': return kids({ italic: true });
     case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-    case 'code': return leaf(f, str(n.value ?? n.text), { ...m, code: true });
+    case 'code': return leaf(f, codeValue(n), { ...m, code: true });
     case 'link': return linkTo(str(n.href), (extra = {}) => kids(extra));
     case 'tag': return leaf(f, `#${str(n.name)}`, m);
     case 'hardBreak': case 'break': return '\n';
-    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : leaf(f, str(n.text ?? n.value), m);
+    // A node with words of its own (a wikilink, a chip, a value): the words plain text gives it.
+    case 'wikilink': case 'chip': case 'valueref': case 'blockref': return leaf(f, renderInline(n, false), m);
+    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : leaf(f, renderInline(n, false), m);
   }
 }
 
 /* ── blocks: each is a string, or { fence, lines } for text that stays inside a code fence ── */
 
-const plain = (v) => (typeof v === 'string' ? v : inlineText(v)).replace(/\s+/g, ' ').trim();
+// Inline words as plain text writes them, a link's address after its words.
+const plain = (v) => (typeof v === 'string' ? v : renderInline(v, false)).replace(/\s+/g, ' ').trim();
 const quoted = (s) => s.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
 const HEADINGS = new Set(['heading', 'h1', 'h2', 'h3']);
 const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/g, 'ʼʼʼ')}\n\`\`\``;
@@ -108,6 +117,8 @@ function listOf(f, b, depth, ordered) {
 }
 
 function table(f, b) {
+  // A head built from `columns`, and rows keyed by them: as plain text reads them.
+  if (!asList(fieldOf(b, 'head')).length && asList(b.columns).length) return asText(f, b);
   const cells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
   const text = (c) => plain(isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
   const rows = [asList(fieldOf(b, 'head')), ...asList(b.rows).map(cells)].filter((r) => r.length).map((r) => r.map(text));
@@ -120,8 +131,21 @@ function table(f, b) {
   return { fence: '', lines };
 }
 
+/** A block with no form here: its plain text, escaped line by line, no fence in it. */
+const asText = (f, b) =>
+  toPlainText([b])
+    .trimEnd()
+    .split('\n')
+    .map((l) => f.esc(l.replace(/```/g, 'ʼʼʼ')))
+    .join('\n');
+
+// The block types plain text writes as their inline words, as a paragraph here writes them.
+const PARAGRAPHS = new Set(['paragraph', 'eyebrow', 'ingress']);
+
 function block(f, b, depth = 0) {
-  if (!isMap(b) || depth >= MAX_DEPTH) return '';
+  if (!isMap(b)) return '';
+  // A block past validate's MAX_DEPTH: the notice in its place, as plain text writes it.
+  if (depth >= MAX_DEPTH) return TOO_DEEP;
   const type = str(b.type);
   if (HEADINGS.has(type)) {
     const text = plain(body(b));
@@ -155,7 +179,9 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
-    default: return inline(f, body(b)).trim();
+    // A paragraph, and a block plain text has no form for, read as their words; any other block
+    // (tabs, steps, a footnote, a stat) as its plain text, so no word of it is lost.
+    default: return PARAGRAPHS.has(type) || !BLOCK_TYPES.includes(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }
 

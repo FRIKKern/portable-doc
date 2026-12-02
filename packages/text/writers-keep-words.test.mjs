@@ -20,8 +20,11 @@ const writerCases = json('writers');
 const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
 
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
-// LaTeX reads each of these fields as plain text does, so it loses them where plain text does.
-const READABLE = ['readable Markdown', 'plain text', 'LaTeX', ...HTML, 'editor export'];
+// The email body and the chat posts write a block with no form of their own as its plain text.
+const EMAIL = 'email HTML';
+const CHAT = ['Slack messages', 'Discord messages'];
+// LaTeX, the email body and the chat posts read each of these fields as plain text does, so they lose them where plain text does.
+const READABLE = ['readable Markdown', 'plain text', 'LaTeX', ...HTML, 'editor export', EMAIL, ...CHAT];
 const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
 // This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases). Each row must excuse a word in this run, so a stale row turns the test red.
@@ -37,10 +40,10 @@ const LISTED = [
   ['id', READABLE, `a block's name; ${PLAIN_STRING}`],
   ['source', READABLE, `a reference, written as an address or a short commit; ${PLAIN_STRING}`],
   ['sourceDefault', READABLE, `a reference, written only when it is an address; ${PLAIN_STRING}`],
-  ['href', HTML, 'an address, written in an attribute; the schema does not specify inline fields'],
-  ['src', HTML, `an address, written in an attribute; ${PLAIN_STRING}`],
+  ['href', [...HTML, EMAIL], 'an address, written in an attribute; the schema does not specify inline fields'],
+  ['src', [...HTML, EMAIL], `an address, written in an attribute; ${PLAIN_STRING}`],
   ['posterAt', READABLE, 'a setting, the frame a player shows before it plays; the schema does not name it'],
-  ['tex', ['plain text', ...HTML], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>; the Markdown writers keep the TeX as written'],
+  ['tex', ['plain text', ...HTML, EMAIL, ...CHAT], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>; the Markdown writers keep the TeX as written'],
   ['style', READABLE,'a field the schema does not name: blocks are open, and writers read only what it names'],
 ];
 

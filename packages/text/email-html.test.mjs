@@ -87,3 +87,22 @@ test('render --format email prints the column, with --section and -o as for html
   assert.ok(fs.readFileSync(file, 'utf8').includes('Open the harbour map.'));
   fs.rmSync(dir, { recursive: true });
 });
+
+// Blocks with no form of their own in an email: each is its plain text, as paragraphs.
+const p = (value) => ({ type: 'paragraph', content: [text(value)] });
+const KEPT = [
+  { type: 'tabs', tabs: [{ label: 'macOS', blocks: [p('brew install harbour')] }, { label: 'Linux', blocks: [p('curl the installer')] }] },
+  { type: 'steps', steps: [{ title: 'Claim the task', blocks: [p('Run the board.')] }, { title: 'Stamp evidence' }] },
+  { type: 'footnote', notes: [{ id: 'fn1', text: 'The board updates live.' }, { id: 'fn2', text: 'You always feel progress.' }] },
+];
+const KEPT_WORDS = ['macOS', 'brew', 'install', 'harbour', 'Linux', 'curl', 'installer', 'Claim', 'task', 'Run', 'board', 'Stamp', 'evidence', 'The', 'updates', 'live', 'You', 'always', 'feel', 'progress'];
+
+test('tabs, steps and a footnote keep every word, as paragraphs styled as the golden styles <p>', () => {
+  const out = toEmailHtml(KEPT);
+  const shown = out.replace(/<[^>]*>/g, ' ');
+  assert.deepEqual(KEPT_WORDS.filter((w) => !new RegExp(`(^|[^\\p{L}])${w}([^\\p{L}]|$)`, 'u').test(shown)), []);
+  assert.ok(out.includes(`<p style="${styleOf(golden, 'p')}">`), out);
+  assert.doesNotMatch(out, /\sclass=/);
+  // Each block alone keeps its words too: none reads as nothing.
+  for (const b of KEPT) assert.notEqual(toEmailHtml([b]), `<div style="${styleOf(golden, 'div')}"></div>`, b.type);
+});

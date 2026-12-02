@@ -11,7 +11,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toLatex, toMarkdown, toPlainText } from '../../packages/text/index.js';
+import { fromMarkdown, toChatMessages, toEmailHtml, toLatex, toMarkdown, toPlainText } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -36,6 +36,11 @@ export const WRITERS = [
       return { output: markdown, lost: lost.map((l) => l.path), readBack: fromMarkdown(markdown) };
     },
   },
+  // An email body: the inline-styled HTML column a mail app shows.
+  { name: 'email HTML', package: '@portable-doc/text', export: 'toEmailHtml', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) },
+  // Chat posts: each flavour's messages, joined as one string.
+  { name: 'Slack messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'text', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'slack' }).join('\n\n') }) },
+  { name: 'Discord messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'text', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'discord' }).join('\n\n') }) },
   { name: 'HTML', package: '@portable-doc/react', export: 'renderPortableDocument', writes: 'html', write: (blocks) => ({ output: renderPortableDocument(blocks) }) },
   // One whole page around the HTML, as a server with no React of its own serves a doc.
   { name: 'HTML page', package: '@portable-doc/react', export: 'renderPage', writes: 'html', write: (blocks) => ({ output: renderPage(blocks) }) },
@@ -106,8 +111,6 @@ export const NOT_A_WRITER = {
   '@portable-doc/text currentNames': 'rewrites old field names in a doc to their current names; returns a doc, writes no text',
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
   '@portable-doc/text readMarkdown': 'reads Markdown into blocks and notices',
-  '@portable-doc/text toChatMessages': "writes chat messages, a list of strings under a platform's limit, not one document string; a block it has no form for reads as its words",
-  '@portable-doc/text toEmailHtml': "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all",
   '@portable-doc/text toExcerpt': 'writes the first words of a document as a one-line preview; leaving the rest out is its job',
   '@portable-doc/validate compile': 'compiles a schema',
   '@portable-doc/validate validate': 'validates a document',
