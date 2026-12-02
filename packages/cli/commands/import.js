@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml, readMarkdown } from '@portable-doc/text';
+import { readConfluence, readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -49,6 +49,9 @@ chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is r
 A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
 a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
+A Confluence page in storage format (.xml or .confluence holding ac: or ri: elements) imports as fromConfluence reads it:
+panels as callouts, code, expand and toc macros, task lists, tables and page links as wikilinks; any other macro keeps
+its body's words (one confluence_macro_kept_as_text notice per name), attached images stay relative paths (one notice).
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -110,6 +113,15 @@ export function convertHtml(text, ids = false, wholePage = false) {
   const { blocks, notices, title } = readHtml(text, { wholePage });
   const doc = { ...(title ? { title } : {}), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
+}
+
+/** A file named .xml or .confluence whose text holds ac: or ri: elements: a Confluence page in storage format. */
+export const isConfluence = (file, text) => typeof file === 'string' && /\.(?:xml|confluence)$/i.test(file) && /<\/?(?:ac|ri):[a-z]/i.test(text);
+
+/** Confluence storage format as { doc, notices }: readConfluence; with `ids`, withIds. */
+export function convertConfluence(text, ids = false) {
+  const { blocks, notices } = readConfluence(text);
+  return ids ? withIds({ blocks }, notices) : { doc: { blocks }, notices };
 }
 
 export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : `${name}${[n.cell && `cell ${n.cell}`, n.line].filter(Boolean).map((x) => `:${x}`).join('')}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
@@ -217,7 +229,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)), allCells: opts.allCells }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isConfluence(files[0], input.text) ? convertConfluence(input.text, opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));

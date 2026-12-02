@@ -273,6 +273,17 @@ its plain text, an equation in it kept as its TeX in a code span. Text is
 escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
 --format confluence` prints it.
 
+`fromConfluence(xml)` reads storage format back, a page body or a fragment, with
+no DOM: headings, paragraphs with strong, em, s, code, `<a href>` and `ac:link`
+to a page (a wikilink to its title), lists, `ac:task-list` as a checklist,
+tables with a `<th>` head row, the `code` macro, `info`, `tip`, `note`,
+`warning` and `panel` as callouts, `expand` as an expandable, `toc` as a toc,
+and `ac:image` (an `ri:attachment` as a relative path). Another macro keeps its
+body's words. `readConfluence(xml)` gives `{ blocks, notices }` too: one
+`confluence_macro_kept_as_text` per such macro name and one
+`confluence_attachment_kept_as_path`. What `toConfluence` writes reads back to
+the same blocks. `portable-doc import page.xml` (or `.confluence`) reads it.
+
 ## Man page
 
 `toMan(doc, { name, section })` writes the doc as a roff man page: `.TH` from

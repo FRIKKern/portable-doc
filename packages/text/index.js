@@ -240,6 +240,7 @@ export { currentNames } from './current-names.js';
 export { toEmailHtml } from './email-html.js';
 export { toLatex } from './latex.js';
 export { toConfluence } from './confluence.js';
+export { CONFLUENCE_ATTACHMENT_KEPT_AS_PATH, CONFLUENCE_MACRO_KEPT_AS_TEXT, fromConfluence, readConfluence } from './confluence-import.js';
 export { toMan } from './man.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';
 export { aliasTable } from './read-aliases.js';

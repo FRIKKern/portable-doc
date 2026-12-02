@@ -171,6 +171,43 @@ export function toLatex(doc: Doc | unknown, options?: { body?: boolean }): strin
 export function toConfluence(doc: Doc | unknown): string;
 
 /**
+ * Confluence storage format as blocks that pass validate: h1 to h6, paragraphs with strong, em, s,
+ * code, <a href> and ac:link to a page (a wikilink to its title), ul and ol, ac:task-list as a
+ * checklist, tables with a th head row, the code macro (its language, its CDATA body), the info,
+ * tip, note, warning and panel macros as callouts with their title, expand as an expandable, toc
+ * as a toc block, and ac:image with ri:url, or ri:attachment as a relative path. Any other macro
+ * keeps its body's words. Never throws.
+ */
+export function fromConfluence(xml: string): Block[];
+
+/** One per macro name with no PortableDoc form, where it first stands; only its body's words were kept. */
+export interface ConfluenceMacroKeptAsTextNotice {
+  code: 'confluence_macro_kept_as_text';
+  path: '/blocks';
+  line: number;
+  macro: string;
+  fix: string;
+}
+
+/** Images attached to the page, kept as relative paths (./file.png); `count` of them, `line` the first's. */
+export interface ConfluenceAttachmentKeptAsPathNotice {
+  code: 'confluence_attachment_kept_as_path';
+  path: '/blocks';
+  line: number;
+  count: number;
+  fix: string;
+}
+
+export const CONFLUENCE_MACRO_KEPT_AS_TEXT: 'confluence_macro_kept_as_text';
+export const CONFLUENCE_ATTACHMENT_KEPT_AS_PATH: 'confluence_attachment_kept_as_path';
+
+/** fromConfluence, with what it noticed in line order. Never throws. */
+export function readConfluence(xml: string): {
+  blocks: Block[];
+  notices: (ConfluenceMacroKeptAsTextNotice | ConfluenceAttachmentKeptAsPathNotice | NestingKeptAsTextNotice)[];
+};
+
+/**
  * The document as a roff man page: .TH from `name` (else the title, else the first h1) upper-cased,
  * `section` (default 1), meta.date and meta.version; NAME from the first h1 (else the title) with
  * the first paragraph as its description; h1 and h2 as .SH, deeper as .SS; lists as .IP, nested in
