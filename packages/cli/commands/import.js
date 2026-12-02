@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromLatex, fromOrg, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromLatex, fromOrg, htmlMeta, importMeta, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -100,12 +100,11 @@ const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) 
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
 
-/** A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc; with `ids`, withIds. */
+/** A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc as importMeta maps them; with `ids`, withIds. */
 export function convert(text, ids = false, mdx = false) {
   const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
-  const { title, ...meta } = front?.keys ?? {};
-  const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
+  const doc = { ...importMeta(front?.keys), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
@@ -120,10 +119,10 @@ export function convertOrg(text, ids = false, read = fromOrg) {
   return ids ? withIds(out.doc, out.notices) : out;
 }
 
-/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title; with `ids`, withIds; with `wholePage`, all of the page. */
+/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title, <html lang> and <meta> author, date and keywords its meta; with `ids`, withIds; with `wholePage`, all of the page. */
 export function convertHtml(text, ids = false, wholePage = false) {
   const { blocks, notices, title } = readHtml(text, { wholePage });
-  const doc = { ...(title ? { title } : {}), blocks };
+  const doc = { ...importMeta({ title, ...htmlMeta(text) }), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
@@ -154,7 +153,7 @@ async function runUrl(href, output, opts, io) {
   fullAddresses(doc, href);
   const pictures = outImages(doc, notices, output, opts);
   const { title, meta, ...rest } = doc;
-  const out = { ...(title === undefined ? {} : { title }), meta: { ...meta, source: href }, ...rest };
+  const out = { ...importMeta({ title, ...meta, source: href }), ...rest };
   const error = write(output, out, false) ?? writeDataImages(pictures, path.dirname(output));
   if (error) return fail(shown(output), error, { output: shown(output) });
   if (opts.json) io.stdout(jsonText({ ok: true, file: href, output: shown(output), notices }));

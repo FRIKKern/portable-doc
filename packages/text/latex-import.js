@@ -15,6 +15,7 @@
 // its blocks, with one notice per name; \input and \include are not followed, a notice each.
 
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { importMeta, langTag } from './import-meta.js';
 import { inlineText } from './inline.js';
 import { safeUrl } from './util.js';
 
@@ -471,6 +472,14 @@ function table(body, base, c, depth) {
   return head && rows.length > 1 ? { type: 'table', head: rows[0], rows: rows.slice(1) } : { type: 'table', rows };
 }
 
+// The preamble's main language, babel's (its main= option, else its last) or polyglossia's, as a tag; a name with no tag gives none.
+function babelLang(preamble) {
+  const babel = /\\usepackage\s*\[([^\]]*)\]\s*\{babel\}/.exec(preamble)?.[1].split(',').map((o) => o.trim()).filter(Boolean);
+  const name = babel ? (babel.find((o) => o.startsWith('main='))?.slice(5) ?? babel.at(-1)) : /\\set(?:default|main)language\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/.exec(preamble)?.[1];
+  const tag = name ? langTag(name.trim()) : '';
+  return /^[a-z]{2,3}(?:-|$)/.test(tag) ? tag : undefined;
+}
+
 /**
  * A LaTeX article's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice
  * { code, path, line, fix } for each command or environment kept as words, and each \input or
@@ -485,12 +494,14 @@ export function fromLatex(latex) {
   const stop = src.indexOf('\\end{document}', from);
   if (begin !== -1) {
     for (const m of src.slice(0, begin).matchAll(/\\(?:title|author|date)(?![A-Za-z])/g)) readBlocks(src.slice(m.index, command(src, m.index, 1).end), m.index, c, 0);
+    const lang = babelLang(src.slice(0, begin));
+    if (lang) c.meta = { lang, ...c.meta };
   }
   const blocks = readBlocks(src.slice(from, stop === -1 ? src.length : stop), from, c, 0);
   // A \ref to a heading reads as the heading's words.
   const titles = new Map(blocks.filter((b) => b.type === 'heading' && b.id).map((b) => [b.id, inlineText(b.content)]));
   for (const link of c.refs) if (titles.has(link.href.slice(1))) link.children = [text(titles.get(link.href.slice(1)))];
   if (c.notes.length) blocks.push({ type: 'footnote', notes: c.notes.map((t) => ({ text: t })) });
-  const doc = { ...(c.title ? { title: c.title } : {}), ...(Object.keys(c.meta).length ? { meta: c.meta } : {}), blocks };
+  const doc = { ...importMeta({ title: c.title, ...c.meta }), blocks };
   return { doc, notices: c.notices };
 }

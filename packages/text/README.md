@@ -776,7 +776,7 @@ dropped. One `office_html_read` notice names the generator, `word` or
 
 `fromOrg(org)` reads an Emacs Org file into `{ doc, notices }`. `#+TITLE` is the
 doc's `title`; `#+AUTHOR`, `#+DATE`, `#+LANGUAGE` and `#+FILETAGS` go under `meta`
-as `author`, `date`, `lang` and `tags`. `*` to `******` are headings, a `TODO` or
+as `author`, `date`, `lang` and `tags`, as [the import mapping](#import-meta) gives them. `*` to `******` are headings, a `TODO` or
 `DONE`, a `[#A]` priority and `:tags:` kept as the heading's `meta`. Lists nest by
 indent, and a `[ ]`, `[X]` or `[-]` box makes a checklist (`[-]` not checked, with
 a notice). `#+BEGIN_SRC lang` and `#+BEGIN_EXAMPLE` are code, `#+BEGIN_QUOTE` a
@@ -792,7 +792,8 @@ as `[1]`, their definitions one footnote block at the end. A drawer
 
 `fromLatex(latex)` reads a LaTeX article into `{ doc, notices }`: the body between
 `\begin{document}` and `\end{document}` (else the whole file), `\title` as the doc's
-`title`, `\author` and `\date` under `meta`. `\section` to `\subparagraph` are headings,
+`title`, `\author` and `\date` under `meta`, with babel's (or polyglossia's) main language
+as `meta.lang`, as [the import mapping](#import-meta) gives them. `\section` to `\subparagraph` are headings,
 a `\label` after one its `id`; `\textbf`, `\emph`, `\textit`, `\texttt`, `\sout` and
 `\underline` marks; `\href`, `\url` links and `\ref{label}` a `#label` link. itemize,
 enumerate and description are lists, equation, align and `\[ \]` display equations that
@@ -803,6 +804,37 @@ one footnote block at the end. `%` comments are dropped. Any other command keeps
 argument words, any other environment its blocks, one notice per name; `\input` and
 `\include` are not followed, a notice each. What `toLatex` writes reads back to the same
 block types.
+
+## Import meta
+
+`importMeta(fields)` is the one mapping every importer uses for what a source says about
+itself, so a folder of mixed sources has each fact in one place. It takes the source's
+fields, keyed as the source keys them, and gives the doc's `{ title?, meta? }`:
+
+| Doc field     | Read from                       | Form                                                        |
+| ------------- | ------------------------------- | ----------------------------------------------------------- |
+| `title`       | `title`                         | as written                                                  |
+| `meta.lang`   | `lang`, `language`              | a BCP 47 tag: `en_us` as `en-US`, `Norwegian` or `norsk` as `nb` |
+| `meta.author` | `author`, `authors`, `creator`  | a string, or a list of two or more; `{ name }` as its name |
+| `meta.date`   | `date`                          | ISO 8601 when it reads as a date (`2 December 2026`, `Dec 2, 2026`, `02.12.2026`, `<2026-12-02 Wed>` as `2026-12-02`), else as written |
+| `meta.tags`   | `tags`, `keywords`              | a list; `a, b` as `[a, b]`                                  |
+| `meta.source` | `source`                        | where the doc came from, as given                           |
+
+An alias whose own key is given too (`authors` beside `author`) stays as it is; any other key
+stays under `meta` as the source gave it, in its order. Each importer's fields:
+
+| Source           | title                     | lang                            | author                    | date                  | tags              |
+| ---------------- | ------------------------- | ------------------------------- | ------------------------- | --------------------- | ----------------- |
+| Markdown, MDX    | front matter `title`      | `lang`, `language`              | `author`, `authors`       | `date`                | `tags`, `keywords`|
+| HTML             | `<title>` (or the h1)     | `<html lang>`                   | `<meta name="author">`    | `<meta name="date">`, `article:published_time` | `<meta name="keywords">` |
+| Jupyter notebook | metadata `title` (or the h1) | metadata `lang`              | metadata `authors`        | metadata `date`       |                   |
+| Org              | `#+TITLE`                 | `#+LANGUAGE`                    | `#+AUTHOR`                | `#+DATE`              | `#+FILETAGS`      |
+| LaTeX            | `\title`                  | babel's or polyglossia's language | `\author`               | `\date`               |                   |
+| EPUB             | `dc:title`                | `dc:language`                   | each `dc:creator`         | `dc:date`             | each `dc:subject` |
+| CSV, TSV         | the file's name           |                                 |                           |                       |                   |
+
+`portable-doc import <address>` sets `meta.source` to the address. `htmlMeta(html)` reads an
+HTML page's `<html lang>` and head `<meta>` facts as `importMeta` takes them.
 
 ## Round trip
 

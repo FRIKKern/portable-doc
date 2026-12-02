@@ -288,6 +288,18 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
   title?: string;
 };
 
+/**
+ * A source's fields as a doc's { title?, meta? }, the one mapping every importer uses: title as is;
+ * lang (or language) as a BCP 47 tag, a language's name (Norwegian) as its tag (nb); author (or
+ * authors, creator) a string, or a list of two or more; date ISO 8601 when it reads as a date (2
+ * December 2026 as 2026-12-02), else as written; tags (or keywords) a list, "a, b" as [a, b];
+ * source as given. Any other key stays under meta as given, in its order.
+ */
+export function importMeta(fields: Record<string, unknown> | undefined): { title?: unknown; meta?: Record<string, unknown> };
+
+/** An HTML page's lang and head facts, as importMeta takes them: <html lang>, and <meta> author, date and keywords. */
+export function htmlMeta(html: string): { lang?: string; author?: string; date?: string; tags?: string };
+
 /** What fromOrg dropped or kept as text: a drawer, a #+KEYWORD, #+INCLUDE, an unknown #+BEGIN block, a [-] box. */
 export interface OrgNotice {
   code: 'org_drawer_dropped' | 'org_keyword_dropped' | 'org_include_kept' | 'org_block_kept_as_code' | 'org_checkbox_partial';
@@ -326,7 +338,7 @@ export interface LatexNotice {
  * and \footnote as [n] with one footnote block at the end. Never throws.
  */
 export function fromLatex(latex: string): {
-  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
   notices: LatexNotice[];
 };
 
