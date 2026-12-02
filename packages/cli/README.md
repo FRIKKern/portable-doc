@@ -2255,7 +2255,13 @@ folder, `http` and `https` as they are. Each `#anchor` that names no heading
 or block id, and each relative `.json` path that is not there, gets a Warning
 with code `dead-link`, looked up as `links --check` does; web addresses are
 never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
-checked per change. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+checked per change. Workspace symbols find a heading in any doc under the
+workspace folder: each heading whose text holds the query, case and accents
+folded as `find` folds them, with its file and line, at most 200. The folder
+is read once, at most 5,000 `.json` files each at most 32 MiB, and after that
+only a file the editor changes or closes, or reports changed on disk, is read
+again. A code lens above each top-level heading reads its section's words and
+reading time, `N words · M min`, as `stats --sections` counts them. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade

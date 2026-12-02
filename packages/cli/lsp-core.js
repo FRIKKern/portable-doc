@@ -5,8 +5,9 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
-// folding (lsp-fold.js), selection ranges (lsp-select.js) and document links with their dead-link
-// warnings (lsp-links.js) each live in their own module;
+// folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
+// warnings (lsp-links.js), the folder's headings as workspace symbols (lsp-workspace.js) and each
+// section's words above its heading (lsp-lens.js) each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -27,6 +28,8 @@ import { definition, prepareRename, references, rename } from './lsp-navigate.js
 import { selectionRanges } from './lsp-select.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { documentSymbols } from './lsp-symbols.js';
+import { codeLenses } from './lsp-lens.js';
+import { folderIndex, readDoc } from './lsp-workspace.js';
 
 const ERROR = 1;
 const WARNING = 2;
@@ -140,6 +143,11 @@ export function hover(text, position) {
  */
 export function server(send, version) {
   const docs = new Map();
+  let folders = folderIndex([]);
+  let client = {};
+  let asked = 0;
+  // A request to the client; its answer comes back with no method and is let be.
+  const ask = (method, params) => send(frame({ jsonrpc: '2.0', id: `portable-doc-${++asked}`, method, params }));
   let shutdown = false;
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
@@ -152,15 +160,26 @@ export function server(send, version) {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
     const text = docs.get(uri);
     publish(uri, [...diagnostics(text, fileOf(uri)), ...linkDiagnostics(text, fileOf(uri))]);
+    folders.update(fileOf(uri), text);
+    if (client.workspace?.codeLens?.refreshSupport === true) ask('workspace/codeLens/refresh');
   };
   const handle = (m) => {
     const p = m.params ?? {};
     switch (m.method) {
-      case 'initialize':
+      case 'initialize': {
+        client = p.capabilities ?? {};
+        const roots = (p.workspaceFolders ?? (p.rootUri ? [{ uri: p.rootUri }] : [])).map((f) => fileOf(f.uri)).filter(Boolean);
+        folders = folderIndex(roots.length ? roots : typeof p.rootPath === 'string' ? [p.rootPath] : []);
         return reply(m.id, {
-          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false } },
+          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false } },
           serverInfo: { name: 'portable-doc', version },
         });
+      }
+      case 'initialized':
+        if (client.workspace?.didChangeWatchedFiles?.dynamicRegistration === true) {
+          ask('client/registerCapability', { registrations: [{ id: 'portable-doc-docs', method: 'workspace/didChangeWatchedFiles', registerOptions: { watchers: [{ globPattern: '**/*.json' }] } }] });
+        }
+        return;
       case 'shutdown':
         shutdown = true;
         return reply(m.id, null);
@@ -177,7 +196,19 @@ export function server(send, version) {
       }
       case 'textDocument/didClose':
         docs.delete(p.textDocument.uri);
+        // The editor's text may not have been saved: the index goes back to what is on disk.
+        folders.update(fileOf(p.textDocument.uri), readDoc(fileOf(p.textDocument.uri) ?? ''));
         return publish(p.textDocument.uri, []);
+      case 'workspace/didChangeWatchedFiles':
+        // Created 1, changed 2, deleted 3; an open doc keeps the editor's text.
+        for (const c of p.changes ?? []) if (!docs.has(c.uri)) folders.update(fileOf(c.uri), c.type === 3 ? null : readDoc(fileOf(c.uri) ?? ''));
+        return;
+      case 'workspace/symbol':
+        return reply(m.id, folders.query(p.query));
+      case 'textDocument/codeLens': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? [] : codeLenses(text));
+      }
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : hover(text, p.position));

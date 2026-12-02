@@ -2,7 +2,8 @@
 // `portable-doc lsp`: a language server over stdio, so any editor with an LSP client shows
 // validate errors and lint warnings at their blocks as a doc is typed, fixes them, completes
 // block types and fields, outlines the headings, follows and renames #anchors, formats as format does,
-// folds and selects by block and section, and makes links clickable with dead ones warned (see ../lsp-core.js).
+// folds and selects by block and section, makes links clickable with dead ones warned, finds headings
+// across the folder and shows each section's words above its heading (see ../lsp-core.js).
 
 import fs from 'node:fs';
 import { server } from '../lsp-core.js';
@@ -34,7 +35,11 @@ block over more than one line and per heading's section; selection grows from a 
 field, its block, the parent block and the heading's section. Each link mark, link node and
 block href is a document link (a #anchor to its block's line, a relative .json path to that file,
 http and https as they are); each #anchor naming no heading or block id and each relative .json path
-not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. A doc over
+not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. Workspace
+symbols find the headings of every doc under the workspace folder whose text holds the query, case
+and accents folded as find folds them, at most 200; the folder is read once (at most 5,000 .json
+files, each at most 32 MiB) and then only a file edited, closed or reported changed. A code lens
+above each top-level heading reads its section's "N words · M min", as stats --sections counts. A doc over
 32 MiB gets no link work; at most 5,000 links are checked per change, and at most 10,000
 positions per request get a selection range (the rest an empty one).
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
@@ -108,5 +113,11 @@ folder, \`http\` and \`https\` as they are. Each \`#anchor\` that names no headi
 or block id, and each relative \`.json\` path that is not there, gets a Warning
 with code \`dead-link\`, looked up as \`links --check\` does; web addresses are
 never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
-checked per change. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+checked per change. Workspace symbols find a heading in any doc under the
+workspace folder: each heading whose text holds the query, case and accents
+folded as \`find\` folds them, with its file and line, at most 200. The folder
+is read once, at most 5,000 \`.json\` files each at most 32 MiB, and after that
+only a file the editor changes or closes, or reports changed on disk, is read
+again. A code lens above each top-level heading reads its section's words and
+reading time, \`N words · M min\`, as \`stats --sections\` counts them. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;
