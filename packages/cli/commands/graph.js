@@ -48,16 +48,21 @@ export function edges(docs) {
   const out = [];
   for (const { file, doc } of docs) {
     for (const l of allLinks(blocksOf(doc))) {
-      let to;
-      if (l.kind === 'wikilink') {
-        const cut = l.target.indexOf('#');
-        const key = (cut < 0 ? l.target : l.target.slice(0, cut)).trim().toLowerCase();
-        if (key !== '') to = pages.find((p) => p.keys.has(key))?.file;
-      } else if (isRelative(l.href) && target(l.href) !== '') to = byPath.get(path.resolve(path.dirname(file), target(l.href)));
+      const to = linkTarget(l, file, byPath, pages);
       if (to !== undefined && to !== file) out.push({ from: file, to, href: l.href, path: l.path, text: l.text });
     }
   }
   return out;
+}
+
+/** The doc file a link `l` (allLinks) in `file` names among the docs (`byPath`: resolved path to file, `pages`: wikiPages), else undefined. */
+export function linkTarget(l, file, byPath, pages) {
+  if (l.kind === 'wikilink') {
+    const cut = l.target.indexOf('#');
+    const key = (cut < 0 ? l.target : l.target.slice(0, cut)).trim().toLowerCase();
+    return key === '' ? undefined : pages.find((p) => p.keys.has(key))?.file;
+  }
+  return isRelative(l.href) && target(l.href) !== '' ? byPath.get(path.resolve(path.dirname(file), target(l.href))) : undefined;
 }
 
 // The doc a --to or --root-doc names: its path, else the one doc whose path ends in it.
