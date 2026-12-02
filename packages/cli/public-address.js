@@ -93,10 +93,10 @@ export function addressRefusal(address) {
  * Why the host of a URL (`url.hostname`: lowercased, IPv6 in brackets, every IPv4 spelling read as dotted)
  * may not be fetched without looking it up, or null: localhost and *.localhost, and an address that is not public.
  */
-export function hostRefusal(hostname) {
+export function hostRefusal(hostname, refusal = addressRefusal) {
   const host = hostname.replace(/^\[(.*)\]$/, '$1').replace(/\.+$/, '').toLowerCase();
   if (host === 'localhost' || host.endsWith('.localhost')) return 'localhost';
-  return net.isIP(host) ? addressRefusal(host) : null;
+  return net.isIP(host) ? refusal(host) : null;
 }
 
 /** An Error for a host refused as `why`, coded ERR_NOT_PUBLIC. */

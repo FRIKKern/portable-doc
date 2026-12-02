@@ -43,7 +43,9 @@ A note is read as import reads it, so block paths in the output are its imported
   --external  with --check, ask each distinct http(s) address once (HEAD, GET when HEAD is refused, 8 at a time,
            up to 5 redirects) and print '<file>: dead <address> at <block path> (<status>)' for each place using one
            that answers 4xx or 5xx, times out or does not resolve (status 404, timeout, dns); 403 and 429 print
-           'warning' instead and do not fail. With --json the dead ones join missing with a status, the warnings
+           'warning' instead and do not fail. An address that is not public (localhost, a private, loopback or
+           link-local address, or a host or redirect that leads to one) is never asked: it prints 'warning'
+           with status refused. With --json the dead ones join missing with a status, the warnings
            are listed under warnings, and asked counts the addresses.
   --timeout <s>  with --external, seconds to wait for each address; default 10.
   --fix    with --check, rewrite in place each missing relative .json address, #name or [[target]] that has one
@@ -193,7 +195,7 @@ async function check(inputs, io, json, root, external) {
     else for (const l of result.missing) io.stdout(`${input.name}: missing ${shown(l.href)} at ${shown(l.path)}${l.near === undefined ? '' : `; did you mean ${shown(l.near)}?`}\n`);
   }
   const s = (n, word, plural = 's') => `${n} ${word}${n === 1 ? '' : plural}`;
-  const out = external ? await externalLinks(web, { fetch: io.fetch ?? globalThis.fetch, timeout: external.timeout }) : undefined;
+  const out = external ? await externalLinks(web, { ...(io.fetch ? { fetch: io.fetch } : {}), ...(io.addressRefusal ? { refusal: io.addressRefusal } : {}), timeout: external.timeout }) : undefined;
   if (out) skipped -= web.length;
   if (json) io.stdout(jsonText(out ? { ...checkJson([...rows, ...out.dead.map((r) => ({ ...r, near: null }))], checked, skipped, errors), warnings: out.warnings, asked: out.asked } : checkJson(rows, checked, skipped, errors)));
   else {
@@ -347,7 +349,11 @@ HEAD is refused, 8 at a time, up to 5 redirects, \`--timeout\` seconds each, 10 
 default) and prints \`<file>: dead <address> at <block path> (<status>)\` for each place
 using one that answers 4xx or 5xx (\`404\`), does not answer (\`timeout\`) or does not
 resolve (\`dns\`), so a page that is gone fails the run too; \`403\` and \`429\` print
-\`warning\` lines and do not fail.
+\`warning\` lines and do not fail. Only public addresses are asked: a link to localhost, a
+private, loopback or link-local address (cloud metadata at \`169.254.169.254\`), or a
+host or redirect that leads to one, is never requested and prints a \`warning\` line
+with status \`refused\`, so a run in CI on a pull request's docs cannot reach the
+runner's own network.
 \`--check --json\` prints \`{ missing: [{ file, href, path, near }], checked, skipped }\`
 instead, \`near\` the did-you-mean address or \`null\`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds \`errors: [{ file,
