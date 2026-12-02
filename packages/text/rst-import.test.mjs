@@ -147,3 +147,22 @@ test('an overlined title, a literal block after ::, a named target, a simple tab
   const r = validate(doc);
   assert.ok(r.ok, JSON.stringify(r.errors));
 });
+
+test('a list-table cell of two paragraphs is no table: the directive keeps both paragraphs\' words, with a notice', () => {
+  const rst = [
+    '.. list-table::',
+    '',
+    '   * - Bean',
+    '     - Water early.',
+    '',
+    '       Shade at noon.',
+  ].join('\n');
+  const { doc, notices } = fromRst(rst);
+  assert.deepEqual(doc, { blocks: [{ type: 'paragraph', content: [t('* - Bean - Water early. Shade at noon.')] }] });
+  assert.deepEqual(
+    notices.map(({ code, kind, path, line }) => ({ code, kind, path, line })),
+    [{ code: 'rst_kept_as_text', kind: 'list-table::', path: '/blocks/0', line: 1 }],
+  );
+  const r = validate(doc);
+  assert.ok(r.ok, JSON.stringify(r.errors));
+});
