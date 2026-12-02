@@ -39,6 +39,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
+| [`blame <file>`](#blame) | name the last git commit that changed each block of a doc |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
@@ -587,6 +588,28 @@ instead of counts. `--limit 10` keeps the ten newest, `--since 2026-11-01`
 takes any date `git log --since` takes, `--json` prints the rows and
 `--markdown` a table for a pull request. git runs without a shell. Exit 2
 outside a git repository or when no commit holds the file.
+
+## Blame
+
+```console
+$ npx portable-doc blame guide.json
+09d3e5a  Ada  2026-11-20  /blocks/0  heading  Getting started
+4f2a9c1  Lin  2026-11-30  /blocks/1  paragraph  Install the CLI with npm and run
+09d3e5a  Ada  2026-11-20  /blocks/2  code  npx portable-doc check docs/
+```
+
+`blame` names, for each top-level block of a doc as last committed, the
+last commit that changed its content: short hash, author, date, block path,
+type and the block's first words. `git blame` on the JSON names whoever last
+re-indented a line; `blame` walks the file's history oldest to newest,
+following renames (`git log --follow`), matches blocks between versions as
+`diff` does (by id, else by content) and compares them as canonical JSON, so a
+commit that only reformats or reorders keys changes no block. A commit where
+the file is not a doc is skipped. `--deep` adds nested blocks, each after its
+top-level block, `--section install` (or `#install`) keeps one top-level
+heading and its blocks, and `--json` prints the rows. git runs without a
+shell. Exit 2 outside a git repository, when no commit holds a doc there, or
+for a `--section` the doc has not.
 
 ## Preview
 
