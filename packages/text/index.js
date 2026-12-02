@@ -32,6 +32,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const base = state.base ?? null;
   // Round-trip Markdown writes a note embed as ![[target]] (inline.js).
   const embeds = md && isMap(options) && options.mode === 'round-trip';
+  // toMarkdown's resolveWikilink: a [[target]] it gives an address for is written as a link.
+  const wiki = md && isMap(options) && typeof options.resolveWikilink === 'function' ? options.resolveWikilink : null;
   const ctx = {
     md,
     options,
@@ -40,10 +42,10 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wiki }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wiki }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wiki }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -275,6 +277,9 @@ export { fromHtml, readHtml } from './from-html.js';
  * /img/c.png, ?tab=2) in links, images, actions, cards, video and reference links is written as
  * the full address new URL gives; #anchors and full addresses stay. toPlainText takes it too. Not an
  * absolute http or https address is a TypeError; round-trip mode refuses it.
+ * With `{ resolveWikilink: (target) => address }` each [[target]] or [[target#heading]] the function
+ * gives an address for is written [words](address), its words kept; one it gives null or '' for
+ * stays [[target]]. Not a function is a TypeError; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -286,6 +291,8 @@ export const toMarkdown = (doc, options) => {
   const callouts = calloutsOf(options);
   omitTypesOf(options, 'toMarkdown');
   const base = baseUrlOf(options, 'toMarkdown');
+  const wiki = isMap(options) ? options.resolveWikilink : undefined;
+  if (wiki !== undefined && typeof wiki !== 'function') throw new TypeError('toMarkdown: resolveWikilink must be a function');
   if (!isMap(options) || options.mode !== 'round-trip') {
     const out = render(doc, true, options, width, references);
     return withFront ? frontMatterOf(doc).text + out : out;
@@ -307,6 +314,8 @@ export const toMarkdown = (doc, options) => {
   if (options.omitTypes !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take omitTypes');
   // Import would keep the full addresses, not the doc's own relative ones.
   if (base) throw new TypeError('toMarkdown: round-trip mode cannot take a baseUrl');
+  // Import would read a resolved wikilink back as a plain link.
+  if (wiki !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take resolveWikilink');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
