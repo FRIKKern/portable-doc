@@ -706,6 +706,13 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   folder's docs (as `graph` finds them, wikilinks too) and an `orphan` badge
   on a doc no other doc links to. Each doc page ends with Linked from: every
   doc that links to it, at the heading that holds the link.
+- In a folder, a search box above the list ranks every doc's sections as
+  `search` does while you type, best first, with the matched words marked;
+  a result opens its doc at its heading. The page asks `/search?q=<words>`,
+  which answers JSON `{ words, results: [{ file, heading, anchor, snippet, score }] }`
+  (at most 20, none for a blank query or only common words such as `the`).
+  Its script is `/preview-search.js`, so the page's Content-Security-Policy
+  stays as it is. A save re-reads only the doc that changed.
 - If the file's folder cannot be watched at start, it says `cannot watch
   <folder> for changes` and exits 2.
 - If the file can no longer be watched, the page says so above the last

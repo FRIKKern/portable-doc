@@ -76,27 +76,56 @@ export function sectionsOf(blocks) {
   return sections.filter((s) => s.heading !== null || s.blocks.length);
 }
 
+/** Each section of `blocks` as an index entry under `file`: { file, section, tf, length }. */
+function entriesOf(file, blocks) {
+  return sectionsOf(blocks).map((section) => {
+    const tf = new Map();
+    const count = (text, weight) => {
+      for (const { word } of wordsOf(text)) tf.set(word, (tf.get(word) ?? 0) + weight);
+    };
+    if (section.heading !== null) count(section.heading, HEADING_WEIGHT);
+    for (const b of section.blocks) count(b.text, 1);
+    let length = 0;
+    for (const n of tf.values()) length += n;
+    return { file, section, tf, length };
+  });
+}
+
 /** An index of the sections of many docs: add each doc, then rank. */
 export function createIndex() {
-  const entries = [];
+  let entries = [];
   const docFreq = new Map();
   let totalLength = 0;
+  const tally = (list, step) => {
+    for (const e of list) {
+      totalLength += step * e.length;
+      for (const word of e.tf.keys()) {
+        const df = (docFreq.get(word) ?? 0) + step;
+        if (df) docFreq.set(word, df);
+        else docFreq.delete(word);
+      }
+    }
+  };
   return {
     /** Adds every section of `blocks`, under `file`. */
     add(file, blocks) {
-      for (const section of sectionsOf(blocks)) {
-        const tf = new Map();
-        const count = (text, weight) => {
-          for (const { word } of wordsOf(text)) tf.set(word, (tf.get(word) ?? 0) + weight);
-        };
-        if (section.heading !== null) count(section.heading, HEADING_WEIGHT);
-        for (const b of section.blocks) count(b.text, 1);
-        let length = 0;
-        for (const n of tf.values()) length += n;
-        for (const word of tf.keys()) docFreq.set(word, (docFreq.get(word) ?? 0) + 1);
-        totalLength += length;
-        entries.push({ file, section, tf, length });
-      }
+      const added = entriesOf(file, blocks);
+      tally(added, 1);
+      entries.push(...added);
+    },
+    /** Replaces the sections under `file` with those of `blocks`, where the old ones stood (a new file goes last). */
+    set(file, blocks) {
+      const at = entries.findIndex((e) => e.file === file);
+      const added = entriesOf(file, blocks);
+      tally(entries.filter((e) => e.file === file), -1);
+      tally(added, 1);
+      if (at < 0) return void entries.push(...added);
+      entries = [...entries.slice(0, at).filter((e) => e.file !== file), ...added, ...entries.slice(at).filter((e) => e.file !== file)];
+    },
+    /** Drops every section under `file`. */
+    remove(file) {
+      tally(entries.filter((e) => e.file === file), -1);
+      entries = entries.filter((e) => e.file !== file);
     },
     /** The sections that hold a word of `query`, best first: { file, heading, anchor, path, score, snippet, blocks }. */
     search(query, { limit = 10 } = {}) {
