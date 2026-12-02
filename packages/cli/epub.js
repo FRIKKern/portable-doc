@@ -63,6 +63,32 @@ export function chapterPages(chapters) {
   });
 }
 
+// A date or date-time as written in meta: 2026-12-01, or with a time and a zone.
+const ISO = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+// The time a book with no date and no SOURCE_DATE_EPOCH is stamped with: the zip entries' own time.
+export const FIXED_MODIFIED = '1980-01-01T00:00:00Z';
+const utc = (t) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
+
+/**
+ * The book's dcterms:modified, never the clock, so the same docs pack to the same bytes on any machine:
+ * the latest meta.updated or meta.date of `docs` (a bare day is midnight UTC), else `sourceDateEpoch`
+ * (SOURCE_DATE_EPOCH, whole seconds), else FIXED_MODIFIED.
+ */
+export function bookModified(docs, sourceDateEpoch) {
+  let latest = null;
+  for (const doc of docs) {
+    const meta = doc && typeof doc === 'object' && doc.meta && typeof doc.meta === 'object' ? doc.meta : {};
+    for (const value of [meta.updated, meta.date]) {
+      const m = typeof value === 'string' ? value.trim().match(ISO) : null;
+      const t = m ? Date.parse(m[0] === m[1] ? `${m[1]}T00:00:00Z` : m[0]) : NaN;
+      if (Number.isFinite(t) && (latest === null || t > latest)) latest = t;
+    }
+  }
+  if (latest !== null) return utc(latest);
+  const epoch = typeof sourceDateEpoch === 'string' && /^\d{1,12}$/.test(sourceDateEpoch.trim()) ? Number(sourceDateEpoch.trim()) * 1000 : NaN;
+  return Number.isFinite(epoch) && epoch <= 8.64e15 ? utc(epoch) : FIXED_MODIFIED;
+}
+
 /**
  * The book's zip entries, in order, [{ name, data, store }]: the mimetype first and stored, as EPUB needs,
  * then container, package.opf, nav, style.css, the chapterPages `pages` and the `images` [{ name, data, media }].
