@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromOrg: an Emacs Org mode file as a doc. Read line by line:
+//   #+TITLE, #+AUTHOR, #+DATE, #+LANGUAGE, #+FILETAGS   the doc's title and meta (author, date, lang, tags)
+//   * to ******                                         headings; TODO/DONE, [#A] and :tags: as the heading's meta
+//   - + 1. 1)                                           lists, nested by indent; [ ] [X] [-] make it a checklist
+//   #+BEGIN_SRC lang, #+BEGIN_EXAMPLE                   code (lang kept); #+BEGIN_QUOTE a blockquote
+//   #+BEGIN_NOTE / TIP / WARNING / IMPORTANT / CAUTION  a callout with that tone
+//   | a | b | and |---+---|                             a table, the rows above the first rule its head
+//   *b* /i/ _u_ +s+ =v= ~c~, [[url][words]], [[url]]    marks and links; [[file:x.org]] is ./x.org
+//   [fn:1] markers and [fn:1] definitions               [n] in the text and one footnote block at the end
+// A drawer (:PROPERTIES: … :END:) is dropped, #+INCLUDE kept as text, and any other #+KEYWORD
+// line dropped, each with a notice; a `# ` comment line is dropped as Org drops it.
+
+import { toneOf } from './admonition-import.js';
+import { safeUrl } from './util.js';
+
+const HEADING = /^(\*+)[ \t]+(.*)$/;
+const ITEM = /^([ \t]*)([-+]|\d+[.)])(?:[ \t]+(.*))?$/;
+const KEYWORD = /^[ \t]*#\+(\w+):[ \t]*(.*)$/;
+const BEGIN = /^[ \t]*#\+begin_(\w+)(?:[ \t]+(.*))?$/i;
+const DRAWER = /^[ \t]*:([\w-]+):[ \t]*$/;
+const DRAWER_END = /^[ \t]*:end:[ \t]*$/i;
+const RULE = /^[ \t]*\|-/;
+const FOOTNOTE = /^\[fn:([\w-]+)\][ \t]+(.*)$/;
+const CHECKBOX = /^\[([ xX-])\](?:[ \t]+|$)/;
+const CALLOUTS = new Set(['note', 'tip', 'warning', 'important', 'caution']);
+const META_KEYS = { author: 'author', date: 'date', language: 'lang' };
+
+// The line that closes a #+BEGIN_<kind> block (kind is word characters only).
+const endOf = (kind) => new RegExp(`^[ \\t]*#\\+end_${kind}[ \\t]*$`, 'i');
+const blank = (l) => /^[ \t]*$/.test(l);
+const indentOf = (l) => /^[ \t]*/.exec(l)[0].replace(/\t/g, '        ').length;
+const text = (value) => ({ type: 'text', value });
+const tagsOf = (s) => s.split(':').map((t) => t.trim()).filter(Boolean);
+
+/* ── inline ── */
+
+const MARKS = { '*': 'strong', '/': 'em', _: 'underline', '+': 'strikethrough', '=': 'code', '~': 'code' };
+const PRE = /[\s\-({'"]/;
+const POST = /[\s\-.,:!?;'")}[\\]/;
+
+// An Org link's target as an address: file:x.org is ./x.org (its ::search dropped), else as written.
+function address(target) {
+  const file = /^file:(.*?)(?:::.*)?$/.exec(target);
+  if (!file) return target;
+  const p = file[1];
+  return /^(?:\.{0,2}\/|~)/.test(p) ? p : `./${p}`;
+}
+
+function merge(nodes) {
+  const out = [];
+  for (const n of nodes) {
+    const last = out.at(-1);
+    if (n.type === 'text' && last?.type === 'text') last.value += n.value;
+    else if (n.type !== 'text' || n.value !== '') out.push(n);
+  }
+  return out;
+}
+
+/** One run of Org text as inline nodes; [fn:name] becomes [n] when `numbers` holds the name. */
+export function orgInline(s, numbers = new Map()) {
+  const out = [];
+  let plain = '';
+  const flush = () => {
+    if (plain) out.push(text(plain));
+    plain = '';
+  };
+  for (let i = 0; i < s.length;) {
+    const rest = s.slice(i);
+    const link = /^\[\[([^\]]+)\](?:\[([^\]]*)\])?\]/.exec(rest);
+    if (link) {
+      flush();
+      const href = safeUrl(address(link[1]));
+      const label = link[2] ? orgInline(link[2], numbers) : [];
+      const words = label.length ? label : [text(link[1])];
+      if (href === null) for (const w of words) out.push(w);
+      else out.push({ type: 'link', href, children: words });
+      i += link[0].length;
+      continue;
+    }
+    const fn = /^\[fn:([\w-]+)\]/.exec(rest);
+    if (fn && numbers.has(fn[1])) {
+      plain += `[${numbers.get(fn[1])}]`;
+      i += fn[0].length;
+      continue;
+    }
+    const c = s[i];
+    if (Object.hasOwn(MARKS, c) && (i === 0 || PRE.test(s[i - 1])) && s[i + 1] && !/\s/.test(s[i + 1])) {
+      let j = s.indexOf(c, i + 2);
+      while (j !== -1 && (/\s/.test(s[j - 1]) || (j + 1 < s.length && !POST.test(s[j + 1])))) j = s.indexOf(c, j + 1);
+      if (j !== -1) {
+        flush();
+        const inner = s.slice(i + 1, j);
+        if (MARKS[c] === 'code') out.push({ type: 'code', value: inner });
+        else out.push({ type: MARKS[c], children: orgInline(inner, numbers) });
+        i = j + 1;
+        continue;
+      }
+    }
+    plain += c;
+    i += 1;
+  }
+  flush();
+  return merge(out);
+}
+
+/* ── blocks ── */
+
+// Whether `line` opens something other than paragraph text, so a paragraph ends before it.
+const opens = (line) =>
+  blank(line) || HEADING.test(line) || ITEM.test(line) || /^[ \t]*(?:#\+|# |#$|\|)/.test(line) || DRAWER.test(line) || /^[ \t]*-{5,}[ \t]*$/.test(line);
+
+function heading(stars, rest, numbers) {
+  const level = Math.min(stars.length, 6);
+  let words = rest;
+  const meta = {};
+  const kw = /^(TODO|DONE)(?:[ \t]+|$)(.*)$/.exec(words);
+  if (kw) [meta.todo, words] = [kw[1], kw[2]];
+  const pri = /^\[#([A-Za-z0-9])\](?:[ \t]+|$)(.*)$/.exec(words);
+  if (pri) [meta.priority, words] = [pri[1], pri[2]];
+  const tags = /^(.*?)[ \t]+(:(?:[\w@#%]+:)+)[ \t]*$/.exec(words) ?? /^()(:(?:[\w@#%]+:)+)[ \t]*$/.exec(words);
+  if (tags) [words, meta.tags] = [tags[1], tagsOf(tags[2])];
+  const block = { type: 'heading', level, content: orgInline(words.trim(), numbers) };
+  return Object.keys(meta).length ? { ...block, meta } : block;
+}
+
+/**
+ * Org lines as blocks. `at(i)` is the path of the i-th block read here; `first` the 1-based line
+ * of lines[0], for notices; `numbers` the footnote names' numbers; notices are pushed to `notices`.
+ */
+function readBlocks(lines, first, at, numbers, notices) {
+  const blocks = [];
+  const notice = (code, i, extra = {}) => notices.push({ code, path: at(Math.max(blocks.length - 1, 0)), line: first + i, ...extra });
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (blank(line) || /^[ \t]*#(?: |$)/.test(line)) {
+      i++;
+      continue;
+    }
+    const h = HEADING.exec(line);
+    if (h) {
+      blocks.push(heading(h[1], h[2], numbers));
+      i++;
+      continue;
+    }
+    const begin = BEGIN.exec(line);
+    if (begin) {
+      const kind = begin[1].toLowerCase();
+      const close = endOf(kind);
+      const end = lines.findIndex((l, k) => k > i && close.test(l));
+      if (end !== -1) {
+        const body = lines.slice(i + 1, end);
+        if (kind === 'src' || kind === 'example') {
+          let cut = Infinity;
+          for (const l of body) if (!blank(l)) cut = Math.min(cut, indentOf(l));
+          const value = body.map((l) => (blank(l) ? '' : l.slice(Math.min(cut, l.length))).replace(/^,(?=\*|#\+)/, '')).join('\n');
+          const lang = kind === 'src' ? (begin[2] ?? '').trim().split(/\s+/)[0] : '';
+          blocks.push({ type: 'code', value, ...(lang ? { lang } : {}) });
+        } else if (kind === 'quote') {
+          // A blockquote holds words only: its paragraphs one run, any list or table in it after it.
+          const n = blocks.length;
+          const inner = readBlocks(body, first + i + 1, (k) => at(n + k), numbers, notices);
+          const words = inner.filter((b) => b.type === 'paragraph').map((b) => b.content);
+          if (words.length) blocks.push({ type: 'blockquote', content: merge(words.flatMap((w, k) => (k ? [text(' '), ...w] : w))) });
+          for (const b of inner) if (b.type !== 'paragraph') blocks.push(b);
+        } else if (CALLOUTS.has(kind)) {
+          const n = blocks.length;
+          const inner = readBlocks(body, first + i + 1, (k) => `${at(n)}/slots/body/${k}`, numbers, notices);
+          const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
+          blocks.push({ type: 'callout', tone: toneOf(kind), content: lead, ...(inner.length ? { slots: { body: inner } } : {}) });
+        } else {
+          blocks.push({ type: 'code', value: lines.slice(i, end + 1).join('\n') });
+          notice('org_block_kept_as_code', i, { fix: `#+BEGIN_${kind.toUpperCase()} has no doc block; it is kept as code` });
+        }
+        i = end + 1;
+        continue;
+      }
+    }
+    const kw = KEYWORD.exec(line);
+    if (kw) {
+      if (kw[1].toLowerCase() === 'include') {
+        blocks.push({ type: 'paragraph', content: [text(line.trim())] });
+        notice('org_include_kept', i, { fix: 'paste the included file in, or import it on its own' });
+      } else notice('org_keyword_dropped', i, { fix: `#+${kw[1]} has no place in a doc` });
+      i++;
+      continue;
+    }
+    if (DRAWER.test(line)) {
+      const end = lines.findIndex((l, k) => k > i && DRAWER_END.test(l));
+      if (end !== -1) {
+        notice('org_drawer_dropped', i, { lines: end - i + 1 });
+        i = end + 1;
+        continue;
+      }
+    }
+    if (/^[ \t]*\|/.test(line)) {
+      const rows = [];
+      while (i < lines.length && /^[ \t]*\|/.test(lines[i])) rows.push(lines[i++]);
+      const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => orgInline(c.trim(), numbers));
+      // The first data row is the head when a rule follows it with data rows after.
+      const top = rows.findIndex((l) => !RULE.test(l));
+      const rule = rows.findIndex((l, k) => k > top && RULE.test(l));
+      const data = rows.filter((l) => !RULE.test(l));
+      const head = top !== -1 && rule !== -1 && rows.slice(rule).some((l) => !RULE.test(l)) ? data[0] : null;
+      if (data.length) blocks.push({ type: 'table', ...(head ? { head: cells(head) } : {}), rows: data.slice(head ? 1 : 0).map(cells) });
+      continue;
+    }
+    if (/^[ \t]*-{5,}[ \t]*$/.test(line)) {
+      blocks.push({ type: 'divider' });
+      i++;
+      continue;
+    }
+    if (ITEM.test(line)) {
+      const partial = [];
+      const { block, next } = readList(lines, i, numbers, (k) => partial.push(k));
+      blocks.push(block);
+      for (const k of partial) notice('org_checkbox_partial', k, { fix: '[-] is read as not checked' });
+      i = next;
+      continue;
+    }
+    const words = [line.trim()];
+    for (i++; i < lines.length && !opens(lines[i]); i++) words.push(lines[i].trim());
+    blocks.push({ type: 'paragraph', content: orgInline(words.join(' '), numbers) });
+  }
+  return blocks;
+}
+
+/** The list that starts at lines[i]: { block, next }, next the first line after it. */
+function readList(lines, i, numbers, partial) {
+  const top = ITEM.exec(lines[i]);
+  const indent = indentOf(lines[i]);
+  const ordered = /\d/.test(top[2]);
+  const items = [];
+  while (i < lines.length) {
+    const m = ITEM.exec(lines[i]);
+    if (!m || indentOf(lines[i]) !== indent || /\d/.test(m[2]) !== ordered) break;
+    const words = [m[3] ?? ''];
+    const children = [];
+    const at = i;
+    for (i++; i < lines.length;) {
+      if (blank(lines[i])) {
+        let j = i;
+        while (j < lines.length && blank(lines[j])) j++;
+        if (j < lines.length && indentOf(lines[j]) > indent && j - i < 2) i = j;
+        else {
+          if (j - i < 2 && j < lines.length && ITEM.test(lines[j]) && indentOf(lines[j]) === indent) i = j;
+          break;
+        }
+        continue;
+      }
+      if (indentOf(lines[i]) <= indent || HEADING.test(lines[i])) break;
+      if (ITEM.test(lines[i])) {
+        const sub = readList(lines, i, numbers, partial);
+        children.push(sub.block);
+        i = sub.next;
+        continue;
+      }
+      words.push(lines[i++].trim());
+    }
+    const all = words.join(' ').trim();
+    const box = CHECKBOX.exec(all);
+    if (box?.[1] === '-') partial(at);
+    const content = orgInline(box ? all.slice(box[0].length) : all, numbers);
+    items.push({ content, children, checked: box ? box[1] !== ' ' && box[1] !== '-' : undefined });
+  }
+  const kids = (it) => (it.children.length ? { children: it.children } : {});
+  if (items.some((it) => it.checked !== undefined)) {
+    return { block: { type: 'list', ordered: false, task: true, items: items.map((it) => ({ content: it.content, checked: it.checked ?? false, ...kids(it) })) }, next: i };
+  }
+  return { block: { type: 'list', ordered, items: items.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)) }, next: i };
+}
+
+/**
+ * An Org file's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice
+ * { code, path, line, fix? } for each thing it dropped or kept as text.
+ */
+export function fromOrg(org) {
+  const lines = (typeof org === 'string' ? org : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  const notices = [];
+  let title;
+  const meta = {};
+  // Footnote definitions and the file's own keywords, outside #+BEGIN blocks, read first, so a marker before its definition is numbered.
+  const notes = [];
+  const numbers = new Map();
+  let open = null;
+  for (let i = 0; i < lines.length; i++) {
+    if (open) {
+      if (open.test(lines[i])) open = null;
+      continue;
+    }
+    const begin = BEGIN.exec(lines[i]);
+    const close = begin && endOf(begin[1]);
+    if (close && lines.some((l, k) => k > i && close.test(l))) {
+      open = close;
+      continue;
+    }
+    const kw = KEYWORD.exec(lines[i]);
+    const key = kw?.[1].toLowerCase();
+    if (key === 'title') title = kw[2].trim();
+    else if (Object.hasOwn(META_KEYS, key)) meta[META_KEYS[key]] = kw[2].trim();
+    else if (key === 'filetags') meta.tags = tagsOf(kw[2]);
+    if (kw && (key === 'title' || key === 'filetags' || Object.hasOwn(META_KEYS, key))) {
+      lines[i] = '';
+      continue;
+    }
+    const fn = FOOTNOTE.exec(lines[i]);
+    if (!fn) continue;
+    const words = [fn[2].trim()];
+    lines[i] = '';
+    for (let k = i + 1; k < lines.length && !opens(lines[k]) && !FOOTNOTE.test(lines[k]); k++) {
+      words.push(lines[k].trim());
+      lines[k] = '';
+    }
+    notes.push(words.join(' '));
+    if (!numbers.has(fn[1])) numbers.set(fn[1], notes.length);
+  }
+  const blocks = readBlocks(lines, 1, (k) => `/blocks/${k}`, numbers, notices);
+  if (notes.length) blocks.push({ type: 'footnote', notes: notes.map((t) => ({ text: t })) });
+  const doc = { ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks };
+  return { doc, notices };
+}
