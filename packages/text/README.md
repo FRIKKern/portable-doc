@@ -698,6 +698,22 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+## From Org
+
+`fromOrg(org)` reads an Emacs Org file into `{ doc, notices }`. `#+TITLE` is the
+doc's `title`; `#+AUTHOR`, `#+DATE`, `#+LANGUAGE` and `#+FILETAGS` go under `meta`
+as `author`, `date`, `lang` and `tags`. `*` to `******` are headings, a `TODO` or
+`DONE`, a `[#A]` priority and `:tags:` kept as the heading's `meta`. Lists nest by
+indent, and a `[ ]`, `[X]` or `[-]` box makes a checklist (`[-]` not checked, with
+a notice). `#+BEGIN_SRC lang` and `#+BEGIN_EXAMPLE` are code, `#+BEGIN_QUOTE` a
+blockquote, `#+BEGIN_NOTE`, `TIP`, `WARNING`, `IMPORTANT` and `CAUTION` callouts.
+A `|---+---|` rule under a table's first row makes it the head. `*bold*`, `/italic/`,
+`_underline_`, `+strike+`, `=verbatim=` and `~code~` are marks; `[[url][words]]`
+and `[[url]]` links, `[[file:other.org]]` as `./other.org`. `[fn:1]` markers read
+as `[1]`, their definitions one footnote block at the end. A drawer
+(`:PROPERTIES:` … `:END:`) and any other `#+KEYWORD` line are dropped, and
+`#+INCLUDE` kept as text, each with a notice.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

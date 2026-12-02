@@ -277,6 +277,28 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
   title?: string;
 };
 
+/** What fromOrg dropped or kept as text: a drawer, a #+KEYWORD, #+INCLUDE, an unknown #+BEGIN block, a [-] box. */
+export interface OrgNotice {
+  code: 'org_drawer_dropped' | 'org_keyword_dropped' | 'org_include_kept' | 'org_block_kept_as_code' | 'org_checkbox_partial';
+  path: string;
+  line: number;
+  lines?: number;
+  fix?: string;
+}
+
+/**
+ * An Emacs Org file as a doc: #+TITLE the title; #+AUTHOR, #+DATE, #+LANGUAGE and #+FILETAGS its
+ * meta (author, date, lang, tags); * headings (TODO/DONE, [#A] and :tags: as the heading's meta),
+ * paragraphs, - + 1. lists nested by indent with [ ] [X] [-] boxes, #+BEGIN_SRC and EXAMPLE as
+ * code, QUOTE as a blockquote, NOTE/TIP/WARNING/IMPORTANT/CAUTION as callouts, | tables | (a
+ * |---+---| rule under the head row), *b* /i/ _u_ +s+ =v= ~c~ marks, [[url][words]] links
+ * ([[file:x.org]] as ./x.org), and [fn:n] footnotes as [n] and one footnote block at the end.
+ */
+export function fromOrg(org: string): {
+  doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
+  notices: OrgNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared

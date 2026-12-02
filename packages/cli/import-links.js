@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { addresses } from './link-list.js';
 
-const NOTE = /\.(?:md|markdown)$/i;
+const NOTE = /\.(?:md|markdown|org)$/i;
 
 /** The address's path part decoded as a file path, or itself when it is not valid percent-encoding. */
 function decoded(part) {
@@ -18,7 +18,7 @@ function decoded(part) {
 
 /**
  * Rewrite in place each relative address in `doc` that names a note of `notes` (paths as the import
- * lists them) from `note`'s folder: its .md or .markdown ending becomes .json, any ?query and
+ * lists them) from `note`'s folder: its .md, .markdown or .org ending becomes .json, any ?query and
  * #fragment kept. The out folder mirrors the notes, so the rest of the address stays as written.
  * URLs, rooted paths and links to files that are not among the notes are left. One link_to_doc
  * notice, { code, path, href, to }, per rewrite, added to `notices`.

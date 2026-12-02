@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { fromOrg } from './index.js';
+
+const t = (value) => ({ type: 'text', value });
+const at = (notices) => notices.map(({ code, path, line }) => ({ code, path, line }));
+
+test('an Org file reads as a valid doc: keywords as title and meta, headings, a checklist, source, a table, marks, a file link and a footnote', () => {
+  const org = [
+    '#+TITLE: Garden notes',
+    '#+AUTHOR: A. Gardener',
+    '#+FILETAGS: :garden:notes:',
+    '',
+    '* TODO Plant beans :spring:outdoor:',
+    ':PROPERTIES:',
+    ':CREATED: 2026-03-01',
+    ':END:',
+    'Soil first[fn:1].',
+    '',
+    '** DONE [#A] Buy seeds',
+    '- [ ] Water',
+    '  - [X] Morning',
+    '- [-] Weed',
+    '',
+    '#+BEGIN_SRC python',
+    'print("hi")',
+    '#+END_SRC',
+    '',
+    '| Name | Rows |',
+    '|------+------|',
+    '| Bean | 4    |',
+    '',
+    '*bold* /italic/ _under_ +gone+ =verb= ~code~ and [[file:other.org][the other note]].',
+    '',
+    '[fn:1] Loam is best.',
+    '',
+  ].join('\n');
+  const { doc, notices } = fromOrg(org);
+  assert.equal(doc.title, 'Garden notes');
+  assert.deepEqual(doc.meta, { author: 'A. Gardener', tags: ['garden', 'notes'] });
+  assert.deepEqual(doc.blocks, [
+    { type: 'heading', level: 1, content: [t('Plant beans')], meta: { todo: 'TODO', tags: ['spring', 'outdoor'] } },
+    { type: 'paragraph', content: [t('Soil first[1].')] },
+    { type: 'heading', level: 2, content: [t('Buy seeds')], meta: { todo: 'DONE', priority: 'A' } },
+    {
+      type: 'list',
+      ordered: false,
+      task: true,
+      items: [
+        { content: [t('Water')], checked: false, children: [{ type: 'list', ordered: false, task: true, items: [{ content: [t('Morning')], checked: true }] }] },
+        { content: [t('Weed')], checked: false },
+      ],
+    },
+    { type: 'code', value: 'print("hi")', lang: 'python' },
+    { type: 'table', head: [[t('Name')], [t('Rows')]], rows: [[[t('Bean')], [t('4')]]] },
+    {
+      type: 'paragraph',
+      content: [
+        { type: 'strong', children: [t('bold')] },
+        t(' '),
+        { type: 'em', children: [t('italic')] },
+        t(' '),
+        { type: 'underline', children: [t('under')] },
+        t(' '),
+        { type: 'strikethrough', children: [t('gone')] },
+        t(' '),
+        { type: 'code', value: 'verb' },
+        t(' '),
+        { type: 'code', value: 'code' },
+        t(' and '),
+        { type: 'link', href: './other.org', children: [t('the other note')] },
+        t('.'),
+      ],
+    },
+    { type: 'footnote', notes: [{ text: 'Loam is best.' }] },
+  ]);
+  assert.deepEqual(at(notices), [
+    { code: 'org_drawer_dropped', path: '/blocks/0', line: 6 },
+    { code: 'org_checkbox_partial', path: '/blocks/3', line: 14 },
+  ]);
+  const r = validate(doc);
+  assert.ok(r.ok, JSON.stringify(r.errors));
+});
+
+test('a quote, a tip, an #+INCLUDE and another keyword: a blockquote, a callout, text with a notice and a dropped line with one', () => {
+  const org = ['#+BEGIN_QUOTE', 'Less is more.', '#+END_QUOTE', '#+BEGIN_TIP', 'Water early.', '#+END_TIP', '#+INCLUDE: "other.org"', '#+STARTUP: overview'].join('\n');
+  const { doc, notices } = fromOrg(org);
+  assert.deepEqual(doc, {
+    blocks: [
+      { type: 'blockquote', content: [t('Less is more.')] },
+      { type: 'callout', tone: 'success', content: [t('Water early.')] },
+      { type: 'paragraph', content: [t('#+INCLUDE: "other.org"')] },
+    ],
+  });
+  assert.deepEqual(at(notices), [
+    { code: 'org_include_kept', path: '/blocks/2', line: 7 },
+    { code: 'org_keyword_dropped', path: '/blocks/2', line: 8 },
+  ]);
+  assert.equal(validate(doc).ok, true);
+});
