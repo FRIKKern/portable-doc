@@ -3,7 +3,7 @@
 
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../block-walk.js';
-import { isFolder, jsonFiles } from '../check.js';
+import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -18,7 +18,8 @@ Each distinct word of the docs' plain text, most frequent first, then by word: i
 word and the file and block path where it is first seen. A word is a run of letters and digits
 in any script, with single apostrophes or hyphens inside it; case does not count (Unicode case
 folding). A word is counted once, in the innermost block that holds it.
-A folder stands for every .json file under it.
+A folder stands for every .json doc and .md or .markdown note under it.
+A note is read as import reads it, so block paths in the output are its imported doc's.
   --not-in <file>  a file of allowed words, one per line (# starts a comment line); list only
                    the words not in it, so a project dictionary shows new or misspelled words
   --skip-type T    leave out blocks of these types (comma-separated, such as code,terminal)
@@ -138,13 +139,13 @@ export async function run(args, io) {
   const skip = opts.skipType === undefined ? new Set() : skipTypes(opts.skipType);
   if (opts.skipType !== undefined && !skip.size) throw new UsageError('--skip-type needs a block type');
   const known = opts.notIn === undefined ? null : allowed(opts.notIn);
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
+  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const docs = [];
   let failed = false;
   for (const file of inputs) {
-    const input = await loadDoc(file, io);
+    const input = await loadDoc(file, io, { markdown: true });
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);

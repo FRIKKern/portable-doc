@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isFolder, jsonFiles } from '../check.js';
+import { docsAndNotes, isFolder } from '../check.js';
 import { mapDoc, mermaid } from '../graph-map.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
@@ -20,7 +20,8 @@ export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | -
 Reads every doc once and collects an edge for each link from one doc to another among them: a relative
 address (./guide.json, ../a.json#install; the #name is ignored) and a [[wikilink]] naming a doc by its title
 or file name without .json, case ignored. A link from a doc to itself is no edge. Lists each doc with its
-outgoing and incoming counts.
+outgoing and incoming counts. A folder stands for every .json doc and .md or .markdown note under it.
+A note is read as import reads it, so block paths in the output are its imported doc's.
   --to <doc>        the backlinks of one doc: each linking doc, the block path and the link's words
   --orphans         the docs no other doc links to; exit 1 when there are any
   --root-doc <doc>  with --orphans, a doc (an index or README) that is no orphan without links to it
@@ -88,12 +89,12 @@ export async function run(args, io) {
   if (opts.output !== undefined && !opts.doc) throw new UsageError('-o works only with --doc');
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (opts.rootDoc !== undefined && !opts.orphans) throw new UsageError('--root-doc works only with --orphans');
-  const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f])))];
+  const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f])))];
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
   const docs = [];
   let failed = false;
   for (const file of inputs) {
-    const input = await loadDoc(file, io);
+    const input = await loadDoc(file, io, { markdown: true });
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);

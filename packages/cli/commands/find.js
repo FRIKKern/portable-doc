@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import { toPlainText } from '@portable-doc/text';
-import { isFolder, jsonFiles } from '../check.js';
+import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -22,7 +22,8 @@ runs of spaces and line breaks count as one space. Quote words that hold a space
 One line each: file, block path, type, the text around the words and, after the first
 heading, (under <heading>): the nearest heading before the block. When a block and a
 block inside it both hold the words, only the inner one is listed.
-A folder stands for every .json file under it.
+A folder stands for every .json doc and .md or .markdown note under it.
+A note is read as import reads it, so block paths in the output are its imported doc's.
   --type   list only blocks of this type, such as image or table; the words are then optional,
            and a first argument that names a file or folder is read as one
   --regex  match a JavaScript regular expression (u and i flags) instead of the words; every
@@ -122,13 +123,13 @@ export async function run(args, io) {
       throw new UsageError(`unknown block type "${shown(opts.type)}"\n${near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${near}?`}`);
     }
   }
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
+  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const rows = [];
   let failed = false;
   for (const file of inputs) {
-    const input = await loadDoc(file, io);
+    const input = await loadDoc(file, io, { markdown: true });
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);

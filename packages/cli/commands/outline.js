@@ -16,7 +16,8 @@ export const summary = "list a doc's headings with their block paths";
 export const usage = `Usage: portable-doc outline [file | folder] [--json | --markdown] [--numbered] [--depth N] [--anchors]
 
 Each heading, nested ones too, indented by its level: level, text, block path and id when set.
-A folder stands for every .json file under it; each doc's headings are listed under its name.
+A folder stands for every .json doc and .md or .markdown note under it; each doc's headings are listed under its name.
+A note is read as import reads it, so block paths in the output are its imported doc's.
   --json       print the headings as a JSON list; a folder as a list of { file, headings }
   --markdown   print a table of contents: a nested list of links to the headings' anchors;
                a folder as one list, each doc a link to its page (a.json: a.html) with its headings beneath
@@ -97,7 +98,7 @@ export async function run(args, io) {
   if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   if (files.length && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], opts, io);
-  const input = await loadDoc(files[0] ?? '-', io);
+  const input = await loadDoc(files[0] ?? '-', io, { markdown: true });
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   const doc = input.doc;
   const { headings, ids } = pick(outline(Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []), opts);
