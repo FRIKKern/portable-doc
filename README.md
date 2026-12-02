@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 182 changes · A block or inline node of a type the text writers do not know keeps its words as a plain paragraph or inline text in every text writer, and round-trip Markdown keeps such a block whole in its portabledoc fence ([#1177](https://github.com/FRIKKern/portable-doc/pull/1177))
+- **Today** · 185 changes · Every MCP tool is held to its own inputSchema by a test: documented arguments, enum ends and integer bounds taken, unknown, out-of-range and missing ones refused by name ([#1183](https://github.com/FRIKKern/portable-doc/pull/1183))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
