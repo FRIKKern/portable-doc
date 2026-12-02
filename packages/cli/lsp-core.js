@@ -6,7 +6,8 @@
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
-// warnings (lsp-links.js) and link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
+// warnings (lsp-links.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js), headings across
+// the folder (lsp-workspace.js) and each section's words above its heading (lsp-lens.js)
 // each live in their own module;
 // the server only routes to them.
 
@@ -29,6 +30,8 @@ import { fileOperations, willRenameFiles, workspaceRoots } from './lsp-rename-fi
 import { selectionRanges } from './lsp-select.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { documentSymbols } from './lsp-symbols.js';
+import { codeLenses } from './lsp-lens.js';
+import { workspaceIndex } from './lsp-workspace.js';
 
 const ERROR = 1;
 const WARNING = 2;
@@ -144,6 +147,10 @@ export function server(send, version) {
   const docs = new Map();
   let shutdown = false;
   let roots = [];
+  let index = workspaceIndex([]);
+  let lensRefresh = false;
+  let watch = false;
+  let asked = 0; // requests this server sent the editor, for their ids
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
@@ -155,16 +162,25 @@ export function server(send, version) {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
     const text = docs.get(uri);
     publish(uri, [...diagnostics(text, fileOf(uri)), ...linkDiagnostics(text, fileOf(uri))]);
+    // The lenses are counted from the same text, so the editor asks for them again with the diagnostics.
+    if (lensRefresh) send(frame({ jsonrpc: '2.0', id: `portable-doc-${++asked}`, method: 'workspace/codeLens/refresh', params: null }));
   };
   const handle = (m) => {
     const p = m.params ?? {};
     switch (m.method) {
       case 'initialize':
         roots = workspaceRoots(p);
+        index = workspaceIndex(roots, (uri) => docs.get(uri));
+        lensRefresh = p.capabilities?.workspace?.codeLens?.refreshSupport === true;
+        watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         return reply(m.id, {
-          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
+          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
+      case 'initialized':
+        // Docs changed outside the editor reach the workspace symbols through file watching.
+        if (watch) send(frame({ jsonrpc: '2.0', id: `portable-doc-${++asked}`, method: 'client/registerCapability', params: { registrations: [{ id: 'portable-doc-watch', method: 'workspace/didChangeWatchedFiles', registerOptions: { watchers: [{ globPattern: '**/*.json' }] } }] } }));
+        return;
       case 'shutdown':
         shutdown = true;
         return reply(m.id, null);
@@ -172,16 +188,27 @@ export function server(send, version) {
         return finish(shutdown ? 0 : 1);
       case 'textDocument/didOpen':
         docs.set(p.textDocument.uri, p.textDocument.text);
+        index.update(p.textDocument.uri, p.textDocument.text);
         return check(p.textDocument.uri);
       case 'textDocument/didChange': {
         const last = p.contentChanges?.at(-1);
         if (typeof last?.text !== 'string') return;
         docs.set(p.textDocument.uri, last.text);
+        index.update(p.textDocument.uri, last.text);
         return check(p.textDocument.uri);
       }
       case 'textDocument/didClose':
         docs.delete(p.textDocument.uri);
+        index.closed(p.textDocument.uri);
         return publish(p.textDocument.uri, []);
+      case 'workspace/didChangeWatchedFiles':
+        return index.watched(p.changes);
+      case 'workspace/symbol':
+        return reply(m.id, index.symbols(p.query));
+      case 'textDocument/codeLens': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? [] : codeLenses(text));
+      }
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : hover(text, p.position));

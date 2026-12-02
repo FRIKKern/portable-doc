@@ -40,6 +40,10 @@ positions per request get a selection range (the rest an empty one). Renaming or
 a folder in the editor rewrites, in every doc under the workspace folder, each relative link to it
 (#anchor kept) and each [[wikilink]] naming it by file name, as rename does; at most 5,000 docs
 are read, and a rename that would touch more than 1,000 files gets no edit, only a message.
+Workspace symbols find the headings of every doc under the workspace folder that hold the
+words, case and accents folded, at most 200; the folder is read once (at most 5,000 docs) and
+each doc again only when it is edited, closed or reported changed. A code lens above each
+top-level heading gives its section's words and reading time, as stats --sections counts them.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
