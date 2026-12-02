@@ -31,7 +31,7 @@ const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', SLACK_KIT.name, ...HTML, 'editor export'];
 const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
-// This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases). Each row must excuse a word in this run, so a stale row turns the test red.
+// This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases; a diff's header lines, by the diff one). A row's fourth item, when there, narrows it to the words it holds true for. Each row must excuse a word in this run, so a stale row turns the test red.
 const LISTED = [
   ['xLabels', HTML, "the chart's HTML draws only the first and last label; a later change gives the chart a text alternative carrying every label"],
   ['tone', READABLE, `a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; ${PLAIN_STRING}`],
@@ -49,7 +49,15 @@ const LISTED = [
   ['posterAt', READABLE, 'a setting, the frame a player shows before it plays; the schema does not name it'],
   ['tex', ['plain text', ...HTML], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>; the Markdown writers keep the TeX as written'],
   ['style', READABLE,'a field the schema does not name: blocks are open, and writers read only what it names'],
+  // A diff's git header lines first held words in a case when diffs came to round-trip through Markdown.
+  ['diff', HTML, "a git header line (diff --git, index, ---): the renderer draws a diff as its golden does, without them; +++ shows as the file's name", (w, value) => gitHeaderWords(value).has(w)],
 ];
+
+/** The words of a diff's git header lines, which the renderer does not draw (react blocks/core.ts diffLineRow). */
+const gitHeaderWords = (diff) => new Set(diff.split('\n').filter((l) => /^(diff --git |index |--- )/.test(l)).flatMap(wordsIn));
+
+/** The string at a word's path, /blocks/0/diff, in `blocks`. */
+const valueAt = (blocks, path) => path.split('/').slice(2).reduce((x, k) => x?.[k], blocks);
 
 // What the schema can tell. Every node's `type` names it: the enum of block types, and the
 // field an inline node must have. A field the schema gives as a const or an enum is a name too:
@@ -160,7 +168,7 @@ test('every writer keeps every word of every shared case, or lists where it lost
       const { words: written, lost } = writtenWords(writer, blocks);
       const missing = words.filter(([w, key, path]) => {
         if (written.has(w) || lost.some((l) => path === l || path.startsWith(`${l}/`))) return false;
-        const row = LISTED.find(([field, writers]) => field === key && writers.includes(writer.name));
+        const row = LISTED.find(([field, writers, , only]) => field === key && writers.includes(writer.name) && (!only || only(w, String(valueAt(blocks, path) ?? ''))));
         if (row) excused.add(`${row[0]} ${writer.name}`);
         return !row;
       });

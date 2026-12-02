@@ -417,10 +417,10 @@ test('an asciicast with no caption and a refused address writes nothing; a capti
   assert.equal(toPlainText([{ type: 'asciicast', src: 'javascript:x', caption: 'Demo' }]), 'Terminal recording: Demo\n');
 });
 
-test('a diff names its file, language and +N −M tally, not counting header lines, as the renderer does', () => {
+test('a diff names its file and +N −M tally in plain text, not counting header lines, as the renderer does; Markdown writes a ```diff fence', () => {
   const block = { type: 'diff', file: 'a.js', diff: 'diff --git a/a.js b/a.js\nindex 1..2\n--- a\n+++ b\n-x\n+y\n+z' };
   assert.ok(toPlainText([block]).startsWith('a.js · +2 −1\n'), toPlainText([block]));
-  assert.ok(toMarkdown([{ ...block, lang: 'js' }]).startsWith('`a.js` · js · +2 −1\n'), toMarkdown([{ ...block, lang: 'js' }]));
+  assert.ok(toMarkdown([{ ...block, lang: 'js' }]).startsWith('```diff title="a.js"\ndiff --git'), toMarkdown([{ ...block, lang: 'js' }]));
 });
 
 test('a delta cell writes every digit after its glyph, as the renderer does', () => {
