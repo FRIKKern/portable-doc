@@ -41,8 +41,11 @@ const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=',
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 
-/** The edges among `docs` ([{ file, doc }], file as given): { from, to, href, path, text }, in doc and block order. */
-export function edges(docs) {
+/**
+ * Every link in `docs` ([{ file, doc }], file as given) that names a doc: { from, to, kind, href, path, text },
+ * kind link or wikilink, to the file among `docs` it resolves to, else undefined. In doc and block order.
+ */
+export function docLinks(docs) {
   const byPath = new Map(docs.map((d) => [path.resolve(d.file), d.file]));
   const pages = wikiPages(docs);
   const out = [];
@@ -52,12 +55,21 @@ export function edges(docs) {
       if (l.kind === 'wikilink') {
         const cut = l.target.indexOf('#');
         const key = (cut < 0 ? l.target : l.target.slice(0, cut)).trim().toLowerCase();
-        if (key !== '') to = pages.find((p) => p.keys.has(key))?.file;
+        if (key === '') continue;
+        to = pages.find((p) => p.keys.has(key))?.file;
       } else if (isRelative(l.href) && target(l.href) !== '') to = byPath.get(path.resolve(path.dirname(file), target(l.href)));
-      if (to !== undefined && to !== file) out.push({ from: file, to, href: l.href, path: l.path, text: l.text });
+      else continue;
+      out.push({ from: file, to, kind: l.kind === 'wikilink' ? 'wikilink' : 'link', href: l.href, path: l.path, text: l.text });
     }
   }
   return out;
+}
+
+/** The edges among `docs` ([{ file, doc }], file as given): { from, to, href, path, text }, in doc and block order. */
+export function edges(docs) {
+  return docLinks(docs)
+    .filter((l) => l.to !== undefined && l.to !== l.from)
+    .map(({ from, to, href, path: at, text }) => ({ from, to, href, path: at, text }));
 }
 
 // The doc a --to or --root-doc names: its path, else the one doc whose path ends in it.

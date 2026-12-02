@@ -31,6 +31,7 @@ Tools:
   relink           move one address to another across the doc
   split            cut a doc into one doc per top-level heading, links pointed at their part
   search           rank the heading sections of docs by a query, with snippet and #anchor
+  graph            map which docs link to which, with backlinks, orphans and missing links
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
