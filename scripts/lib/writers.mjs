@@ -3,7 +3,8 @@
 // LaTeX, Confluence storage format, roff or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/, as the list test (packages/text/writers-keep-lists.test.mjs)
 // does over every list in them, the code test (packages/text/writers-keep-code.test.mjs) over every code block,
-// the equation test (packages/text/writers-keep-equations.test.mjs) over every equation, and the
+// the equation test (packages/text/writers-keep-equations.test.mjs) over every equation, the
+// callout test (packages/text/writers-keep-callouts.test.mjs) over every callout's tone and title, and the
 // title test (packages/text/writers-keep-title.test.mjs) over a doc's title and language. scripts/writer-registry.test.mjs fails when a package
 // exports a function that is neither a writer here nor named in NOT_A_WRITER, so a new writer
 // cannot go unseen by the word test. So does a method returning a string on an element a package

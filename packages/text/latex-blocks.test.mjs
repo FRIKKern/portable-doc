@@ -94,7 +94,7 @@ test('cards and a card are framed, each with its title in bold and its body; a c
   assert.equal(latex('cards'), '\\begin{framed}\n\\textbf{Rule one}\n\nThe first rule body.\n\\end{framed}\n\n\\begin{framed}\n\\textbf{Rule two}\n\nThe second rule body.\n\\end{framed}\n');
   const card = latex('card');
   assert.match(card, /^\\begin\{framed\}\n\\textbf\{Card title\}\n\nCard body text\.\n\n[^\n]*Open the board[^\n]*\n\\end\{framed\}\n$/);
-  assert.equal(latex('callout'), '\\begin{framed}\n\\textbf{Heads up:} This is a warning callout body.\n\\end{framed}\n');
+  assert.equal(latex('callout'), '\\begin{framed}\n\\textbf{Warning — Heads up:} This is a warning callout body.\n\\end{framed}\n');
 });
 
 test('an expandable is its summary in bold, then its body', () => {

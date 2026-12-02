@@ -284,7 +284,8 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * content tabs; with 'docusaurus' a callout is `:::note[Title]` ... `:::` (more colons outside
  * an inner one) and tabs are <Tabs><TabItem> MDX, its imports opening the page. Tones are each
  * site's types: info, neutral and peace note, success tip, warning warning, danger and loss danger.
- * 'label' (the default) writes `> **Warning:** text`; round-trip mode refuses the others.
+ * 'label' (the default) writes `> **Warning:** text`, and with a title `> **Warning — Title:** text`;
+ * round-trip mode refuses the others.
  * With `{ omitTypes: ['chat-thinking'] }` blocks of those types are left out wherever they sit (a
  * section, a callout's body, a tab), as the React renderer's omitTypes does; toPlainText takes it
  * too. Not an array of strings is a TypeError; round-trip mode refuses it.

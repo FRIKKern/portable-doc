@@ -52,7 +52,8 @@ its target instead.
   strikethrough. A line break inside a table cell is written `<br>`, which
   GFM shows as a break and import reads back as one. Headings keep their
   level (1 to 6), code is fenced with the first word of its language (an
-  empty code block is an empty fence), quotes and callouts are `>` blocks,
+  empty code block is an empty fence), quotes and callouts are `>` blocks (a
+  callout led by its tone and its title in bold, `**Warning — Back up first:**`),
   math is its TeX in a ` ```math ` fence or a `` $`…`$ `` span (import reads
   both back as equations), images are
   Markdown images with their alt text, dividers `---`.
@@ -246,7 +247,7 @@ they keep the same words:
 | `tabs`, `code-tabs` | each tab a `\paragraph` of its label, then its body, in order |
 | `columns` | two or three side by side, each a top-aligned `minipage`; one or more than three one after another, parted by a rule |
 | `cards`, `card` | each card `framed`, its title in bold, then its body |
-| `callout` | `framed`, led by its title or tone in bold |
+| `callout` | `framed`, led by its tone and its title in bold |
 | `expandable` | its summary in bold, then its body |
 | `stat`, `stats`, `stat-grid` | a small `tabular` of label and value (and body); a stat's trend and sources under it |
 | `chart`, `bar-chart` | a `tabular` of the data: a chart's caption and kind, a row per x label and a column per series; a bar per row |

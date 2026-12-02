@@ -12,7 +12,8 @@ async function call(args, input) {
   return r;
 }
 
-// Twelve words in its plain text: the link's in-doc address is not written after its text.
+// Thirteen words in its plain text: the link's in-doc address is not written after its text, and
+// the callout is led by its tone's label, Info, before its title.
 const doc = {
   blocks: [
     { type: 'heading', level: 1, text: 'Harbour notes' },
@@ -20,12 +21,12 @@ const doc = {
     { type: 'callout', title: 'Tides', slots: { body: [{ type: 'paragraph', text: 'Boats leave at noon.' }] } },
   ],
 };
-const counts = { blocks: 4, types: { callout: 1, heading: 1, paragraph: 2 }, words: 12, headings: 1, links: 1, images: 0, minutes: 1 };
+const counts = { blocks: 4, types: { callout: 1, heading: 1, paragraph: 2 }, words: 13, headings: 1, links: 1, images: 0, minutes: 1 };
 
 test('stats counts blocks by type, words and links', async () => {
   const text = await call(['stats'], JSON.stringify(doc));
   assert.equal(text.status, 0, text.stderr);
-  assert.equal(text.stdout, '<stdin>: 4 blocks (callout 1, heading 1, paragraph 2), 12 words, 1 heading, 1 link, 0 images, 1 min read\n');
+  assert.equal(text.stdout, '<stdin>: 4 blocks (callout 1, heading 1, paragraph 2), 13 words, 1 heading, 1 link, 0 images, 1 min read\n');
 
   const json = await call(['stats', '--json'], JSON.stringify(doc));
   assert.equal(json.status, 0, json.stderr);

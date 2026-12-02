@@ -3,8 +3,9 @@
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
+import { calloutHead, calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
 
@@ -35,6 +36,7 @@ const S = {
   callout: `border:1px solid ${RULE};border-radius:12px;padding:18px 22px 20px;color:${INK};margin:20px 0`,
   calloutHead: `font-size:11px;font-weight:600;letter-spacing:0.09em;text-transform:uppercase;color:${MUTED};margin:0 0 6px`,
 };
+// Each tone's colour, keyed by calloutTone (callout-tone.js).
 const TONES = { info: '#2d5e8f', success: '#1e6b52', warning: '#8a6420', danger: '#a63a2e', loss: '#a63a2e', neutral: '#4a544f', peace: '#4a544f' };
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -145,8 +147,9 @@ function quote(b) {
 }
 
 function callout(b, depth) {
-  const tone = Object.hasOwn(TONES, str(b.tone)) ? str(b.tone) : 'info';
-  const label = escapeHtml(nonblank(b.title) || capitalize(tone));
+  // Its tone's label, then its title (callout-tone.js), styled as the head over its content.
+  const tone = calloutTone(b.tone);
+  const label = escapeHtml(calloutHead(b));
   const text = inline(body(b));
   const rest = blocks(isMap(b.slots) ? asList(b.slots.body) : [], depth + 1);
   const head = tag('div', S.calloutHead, `<span style="color:${TONES[tone]}">&#9679;</span>&nbsp; ${label}`);
