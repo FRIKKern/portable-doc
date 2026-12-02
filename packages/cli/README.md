@@ -717,7 +717,8 @@ left out of the blocks: its `title:` becomes the doc's `title`, `{ "title":
 "...", "blocks": [...] }`, and its other keys go under `meta`, when each is
 `key: plain text` (or a list of it, `true`, `false` or a plain number such
 as `weight: 10`); else it imports as before, with a `front_matter_kept`
-notice. Notice lines still count from the note's first line. The rules, and what each Markdown form becomes, are
+notice. An HTML page, `page.html` or `.htm`, imports as
+[`fromHtml`](../text/README.md#from-html) reads it, its `<title>` the doc's `title`. Notice lines still count from the note's first line. The rules, and what each Markdown form becomes, are
 `fromMarkdown`'s in [`@portable-doc/text`](../text/README.md#from-markdown).
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot
 be read, or an output that cannot be written. `-o` works as in render.
@@ -735,7 +736,7 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 
-Given a folder, import converts each `.md` and `.markdown` file under it,
+Given a folder, import converts each `.md`, `.markdown`, `.html` and `.htm` file under it,
 sorted, skipping dot folders and `node_modules` as `validate` does, into a
 `.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`
 becomes `docs/a/b.json`), front matter included. `-o` is then required; its

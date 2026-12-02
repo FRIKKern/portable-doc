@@ -473,6 +473,33 @@ Where it differs from Barkpark, on purpose:
   the key it names was dropped, so it is not there, and the value that held it
   is.
 
+## From HTML
+
+```js
+import { fromHtml, readHtml } from '@portable-doc/text';
+
+fromHtml('<h2>Plan</h2><ul><li><input type="checkbox" checked> parse</li></ul>');
+// [{ type: 'heading', level: 2, content: [{ type: 'text', value: 'Plan' }] },
+//  { type: 'list', ordered: false, task: true, items: [
+//    { content: [{ type: 'text', value: 'parse' }], checked: true } ] }]
+```
+
+A page saved from a browser, a CMS export or a Google Docs HTML export reads
+with a small tokenizer, no DOM: `h1`–`h6` as headings, `p` as paragraphs,
+`ul` and `ol` as lists (nested, `start` kept; an item with a checkbox makes
+the list a checklist), `blockquote` as a quote, `pre` as code (its language
+from a `language-x` or `lang-x` class on it or its `code`), `hr` as a
+divider, an `img` standing alone as an image (its `src` kept only when safe,
+as a Markdown image's, with `alt`, `width` and `height`), and a `figure` with
+an `img` as that image, under its `figcaption`'s words. Inline, `b`/`strong`,
+`i`/`em`, `s`/`del`, `code` and `a href` are marks and links and `br` a line
+break; an `img` among words is a link labelled by its alt. Whitespace runs
+are one space, as a browser shows them. Script, style, template, noscript
+and comments are left out; any other tag (a `div`, `span` or table cell)
+keeps only its words. `readHtml` gives `{ blocks, title }`, `title` the
+page's `<title>` (`''` when it has none). Neither throws, and the blocks pass
+validate.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readMarkdown } from '@portable-doc/text';
+import { readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
@@ -23,6 +23,8 @@ A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blo
 the kernel's language, stream, text and error outputs as terminal blocks without colour codes, and png or jpeg
 outputs written beside the -o doc as notebook-cell-N.png image blocks (left out on stdout, one notice);
 HTML outputs are left out with a notice. Its title is the notebook's metadata title, else the first # heading.
+An HTML page (.html or .htm) imports as fromHtml reads it: headings, paragraphs, lists, quotes, pre code,
+images and figures, its marks and links; its <title> is the doc's title.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -36,7 +38,7 @@ Each notice (text cut by the work budget or a line limit, the cut runs past the 
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
 stderr as file:line: code at path: fix. They do not change the exit.
-A folder imports each .md, .markdown and .ipynb file under it (sorted; dot folders and node_modules skipped)
+A folder imports each .md, .markdown, .ipynb, .html and .htm file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
@@ -53,6 +55,16 @@ export function convert(text, ids = false) {
   const { title, ...meta } = front?.keys ?? {};
   const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
+}
+
+/** Whether `file` names an HTML page. */
+const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(file);
+
+/** A page's text as { doc, notices }: readHtml's blocks, its <title> the doc's title; with `ids`, withIds. */
+function convertHtml(text, ids) {
+  const { blocks, title } = readHtml(text);
+  const doc = { ...(title ? { title } : {}), blocks };
+  return ids ? withIds(doc, []) : { doc, notices: [] };
 }
 
 export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : `${name}${[n.cell && `cell ${n.cell}`, n.line].filter(Boolean).map((x) => `:${x}`).join('')}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
@@ -73,14 +85,14 @@ async function runFolder(folder, outFolder, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
-  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb)$/i, '.json'));
+  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm'], 'Markdown (.md or .markdown)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?)$/i, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
   // A notebook's images are named for it (a.ipynb's as a-cell-3.png), so two notebooks in one folder do not share one.
   const relinked = (text, ids, note) => {
-    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : convert(text, ids);
+    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : isHtml(note) ? convertHtml(text, ids) : convert(text, ids);
     if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return out;
@@ -127,7 +139,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : 'notebook' }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? convert(input.text, opts.ids);
+  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids) : convert(input.text, opts.ids));
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output));
     if (error) return fail(shown(output), error, { output: shown(output) });
@@ -154,7 +166,8 @@ left out of the blocks: its \`title:\` becomes the doc's \`title\`, \`{ "title":
 "...", "blocks": [...] }\`, and its other keys go under \`meta\`, when each is
 \`key: plain text\` (or a list of it, \`true\`, \`false\` or a plain number such
 as \`weight: 10\`); else it imports as before, with a \`front_matter_kept\`
-notice. Notice lines still count from the note's first line. The rules, and what each Markdown form becomes, are
+notice. An HTML page, \`page.html\` or \`.htm\`, imports as
+[\`fromHtml\`](../text/README.md#from-html) reads it, its \`<title>\` the doc's \`title\`. Notice lines still count from the note's first line. The rules, and what each Markdown form becomes, are
 \`fromMarkdown\`'s in [\`@portable-doc/text\`](../text/README.md#from-markdown).
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot
 be read, or an output that cannot be written. \`-o\` works as in render.
@@ -172,7 +185,7 @@ with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or wr
 \`error\` is \`{ kind, message }\`: \`kind\` is \`"read"\` for an input that cannot be
 read or \`"write"\` for an output that cannot be written.
 
-Given a folder, import converts each \`.md\` and \`.markdown\` file under it,
+Given a folder, import converts each \`.md\`, \`.markdown\`, \`.html\` and \`.htm\` file under it,
 sorted, skipping dot folders and \`node_modules\` as \`validate\` does, into a
 \`.json\` doc at the same relative path under the \`-o\` folder (\`notes/a/b.md\`
 becomes \`docs/a/b.json\`), front matter included. \`-o\` is then required; its
