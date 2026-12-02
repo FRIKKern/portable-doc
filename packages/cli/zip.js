@@ -74,15 +74,22 @@ export function zip(entries) {
   return Buffer.concat([...locals, directory, end]);
 }
 
+// Caps on what unzip inflates, so a small zip from someone else that inflates to gigabytes is named, not run out of memory on.
+export const ENTRY_CAP_MB = 64;
+export const TOTAL_CAP_MB = 256;
+const MB = 1024 * 1024;
+
 /**
  * The entries of zip `bytes` (a Buffer) in the order they sit in the file, found through its central
- * directory: [{ name, method, data }], data inflated. Throws an Error saying what is wrong with a zip it cannot read.
+ * directory: [{ name, method, data }], data inflated. Throws an Error saying what is wrong with a zip it cannot read,
+ * including an entry that inflates past ENTRY_CAP_MB, or entries that together pass TOTAL_CAP_MB.
  */
 export function unzip(bytes) {
   let end = bytes.length - 22;
   while (end >= 0 && bytes.readUInt32LE(end) !== 0x06054b50) end--;
   if (end < 0) throw new Error('not a zip file');
   const out = [];
+  let total = 0;
   let at = bytes.readUInt32LE(end + 16);
   for (let n = bytes.readUInt16LE(end + 10); n > 0; n--) {
     if (at + 46 > end || bytes.readUInt32LE(at) !== 0x02014b50) throw new Error('its central directory is broken');
@@ -93,12 +100,16 @@ export function unzip(bytes) {
     const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
     if (start + size > end) throw new Error(`${name}: its data runs past the end`);
     if (method !== 0 && method !== 8) throw new Error(`${name}: compression method ${method}; only stored and deflated are read`);
+    const room = Math.min(ENTRY_CAP_MB * MB, TOTAL_CAP_MB * MB - total);
+    const past = () => (room < ENTRY_CAP_MB * MB ? `${name}: the zip inflates past ${TOTAL_CAP_MB} MB in all` : `${name}: inflates past ${ENTRY_CAP_MB} MB`);
     let data;
     try {
-      data = method === 8 ? zlib.inflateRawSync(bytes.subarray(start, start + size)) : Buffer.from(bytes.subarray(start, start + size));
-    } catch {
-      throw new Error(`${name}: its data does not inflate`);
+      data = method === 8 ? zlib.inflateRawSync(bytes.subarray(start, start + size), { maxOutputLength: Math.max(room, 1) }) : Buffer.from(bytes.subarray(start, start + size));
+    } catch (error) {
+      throw new Error(error.code === 'ERR_BUFFER_TOO_LARGE' ? past() : `${name}: its data does not inflate`);
     }
+    if (data.length > room) throw new Error(past());
+    total += data.length;
     if (crc32(data) !== crc) throw new Error(`${name}: its CRC32 does not match`);
     out.push({ name, method, data, offset: local });
     at += 46 + nameLength + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);

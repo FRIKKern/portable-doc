@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { crc32, unzip, zip } from './zip.js';
+import { crc32, ENTRY_CAP_MB, unzip, zip } from './zip.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.join(here, 'bin', 'portable-doc.mjs');
@@ -108,4 +108,13 @@ test('book --check takes one file and no writing flags; an unreadable file exits
   const r = run(['book', '--check', notZip]);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /not-zip\.epub: not a zip it can read: not a zip file\n/);
+});
+
+test('book --check names an entry that inflates past its cap, without running out of memory', () => {
+  const out = path.join(tmp, 'bomb.epub');
+  const bomb = { name: 'EPUB/bomb.bin', data: Buffer.alloc((ENTRY_CAP_MB + 1) * 1024 * 1024) };
+  fs.writeFileSync(out, zip([...entries.map((e) => ({ ...e, store: e.name === 'mimetype' })), bomb]));
+  const r = run(['book', '--check', out]);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, new RegExp(`bomb\\.epub: not a zip it can read: EPUB/bomb\\.bin: inflates past ${ENTRY_CAP_MB} MB\n`));
 });
