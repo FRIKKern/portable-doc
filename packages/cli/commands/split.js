@@ -53,6 +53,24 @@ export function parts(blocks, level) {
   return out;
 }
 
+/**
+ * The files a split of `doc` ({ title?, ...rest, blocks }) at `level` writes into `folder`, in order:
+ * [{ file, words, doc }], file NN-<slug>.json (00-intro.json for blocks before the first heading).
+ */
+export function partFiles(doc, level, folder) {
+  const { title, blocks, ...rest } = doc;
+  const cut = parts(blocks, level);
+  const sections = cut.filter((p) => p.heading).length;
+  const width = Math.max(2, String(sections).length);
+  let n = 0;
+  return cut.map((p) => {
+    const text = p.heading ? toPlainText([p.heading]).trim() : '';
+    const name = p.heading ? `${String(++n).padStart(width, '0')}-${slug(text) || 'part'}.json` : `${'0'.repeat(width)}-intro.json`;
+    const titled = [typeof title === 'string' ? title.trim() : '', text].filter(Boolean).join(' — ');
+    return { file: path.join(folder, name), words: text || 'Introduction', doc: { ...(titled ? { title: titled } : {}), ...rest, blocks: p.blocks } };
+  });
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('split takes one file');
@@ -72,16 +90,7 @@ export async function run(args, io) {
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const { title, blocks, ...rest } = Array.isArray(input.doc) ? { blocks: input.doc } : input.doc;
   if (!blocks.length) return io.stderr(`${input.name}: no blocks to split\n`), 2;
-  const cut = parts(blocks, level);
-  const sections = cut.filter((p) => p.heading).length;
-  const width = Math.max(2, String(sections).length);
-  let n = 0;
-  const out = cut.map((p) => {
-    const text = p.heading ? toPlainText([p.heading]).trim() : '';
-    const name = p.heading ? `${String(++n).padStart(width, '0')}-${slug(text) || 'part'}.json` : `${'0'.repeat(width)}-intro.json`;
-    const titled = [typeof title === 'string' ? title.trim() : '', text].filter(Boolean).join(' — ');
-    return { file: path.join(folder, name), words: text || 'Introduction', doc: { ...(titled ? { title: titled } : {}), ...rest, blocks: p.blocks } };
-  });
+  const out = partFiles({ title, ...rest, blocks }, level, folder);
   const moved = opts.keepLinks ? [] : relinkParts(blocks, out);
   if (opts.index) out.push({ file: path.join(folder, 'index.json'), doc: indexDoc(typeof title === 'string' ? title.trim() : '', out) });
   if (files[0] !== undefined && files[0] !== '-' && out.some((o) => sameFile(files[0], o.file))) throw new UsageError('a part would overwrite the input file');

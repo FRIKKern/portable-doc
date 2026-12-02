@@ -26,6 +26,7 @@ import { statsReply } from './stats-sections.js';
 import { MAX_ALT, imageRows } from './images.js';
 import { tocReply, tocTool } from './toc.js';
 import { relinkReply, relinkTool } from './relink.js';
+import { splitReply, splitTool } from './split.js';
 
 export const MAX_OPS = 100;
 
@@ -321,6 +322,7 @@ export const TOOLS = [
   },
   tocTool(DOC, LOCAL),
   relinkTool(DOC, LOCAL),
+  splitTool(DOC, LOCAL),
 ];
 
 const catalog = loadCatalog();
@@ -526,6 +528,14 @@ export function handlers(config) {
       return result(reply.value, !reply.ok, 'toc');
     },
     relink: (args, size) => (checkDoc(args.doc, size), result(relinkReply(args), false, 'relink')),
+    split(args, size) {
+      checkDoc(args.doc, size);
+      const value = splitReply(args);
+      const reply = result(value, false, 'split');
+      if (!reply.isError) return reply;
+      // Refused whole, never cut: the error says how many parts there were.
+      return result({ error: `${reply.structuredContent.error}; the split has ${value.parts.length} parts, so cut at another level or send part of the doc` }, true, 'split');
+    },
   };
 }
 
