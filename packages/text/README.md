@@ -761,6 +761,15 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+A page Word (Save as Web Page) or Google Docs (Download as HTML) wrote, told
+by its generator meta, `mso-` styles or Docs' class names, is read by its
+styles and classes too: a span's bold (600 or more), italic, line-through or
+monospace font is a mark, Word's `mso-list` paragraphs and Docs' `lst-kix_`
+lists are nested lists (ordered by the marker), Title, Subtitle and Heading 1
+to 6 classes are headings (Title the doc's `title` too), and `<o:p>` filler is
+dropped. One `office_html_read` notice names the generator, `word` or
+`google-docs`.
+
 ## From Org
 
 `fromOrg(org)` reads an Emacs Org file into `{ doc, notices }`. `#+TITLE` is the
