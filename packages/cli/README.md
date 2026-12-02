@@ -748,7 +748,17 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
 $ npx portable-doc import notes/ -o docs/
+$ npx portable-doc import https://github.com/owner/repo/blob/main/README.md -o readme.json
 ```
+
+An `http` or `https` address is fetched and imported as a `.md` file is,
+with the timeout (10 s), redirect limit (5) and user-agent of `links --check
+--external` and a 5 MB cap; a github.com `blob` page is fetched through its
+raw form. `-o` is required. Each relative link and image (`./docs/setup.md`,
+`images/logo.png`) becomes a full address under the page, and `meta.source`
+is the address. A body that is not text (`text/plain` and `text/markdown`
+are; an image or an HTML page is not) is refused, and a failed fetch exits 2
+naming the status or error.
 
 Reads GFM Markdown and writes a doc, `{ "blocks": [...] }`, as pretty JSON
 that `validate` accepts. An HTML page, `import page.html -o page.json` (`.html`

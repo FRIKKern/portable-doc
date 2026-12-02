@@ -10,6 +10,8 @@ import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { relinkDoc } from '../import-links.js';
+import { dotRelative, fetchText, fullAddresses } from '../import-url.js';
+import { isWeb } from '../links-external.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -17,6 +19,7 @@ export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--report [--strict]]
+       portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
@@ -27,6 +30,9 @@ on stdout, one notice); HTML outputs are left out with a notice. Its title is th
 else the first # heading.
 An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, code, dividers, images and
 figures with their marks and links, as fromHtml reads them; its <title> is the doc's title.
+An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.com blob page through its raw
+form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
+and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -89,6 +95,28 @@ function write(file, doc, mkdir) {
   }
 }
 
+/** A web page's Markdown, fetched with io.fetch (else fetch), to the -o doc: its relative addresses full, meta.source the address. */
+async function runUrl(href, output, opts, io) {
+  if (output === undefined) throw new UsageError('importing a web address needs -o naming the doc to write');
+  if (opts.report || opts.check) throw new UsageError(`${opts.report ? '--report' : '--check'} reads files, not a web address`);
+  const fail = (said, error, extra = {}) => {
+    if (opts.json) io.stdout(jsonText({ ok: false, file: href, ...extra, error }));
+    else io.stderr(`${said}: ${error.message}\n`);
+    return 2;
+  };
+  const got = await fetchText(href, { fetch: io.fetch ?? globalThis.fetch });
+  if (got.error) return fail(href, { kind: 'read', message: got.error });
+  const { doc, notices } = convert(dotRelative(got.text), opts.ids);
+  fullAddresses(doc, href);
+  const { title, meta, ...rest } = doc;
+  const out = { ...(title === undefined ? {} : { title }), meta: { ...meta, source: href }, ...rest };
+  const error = write(output, out, false);
+  if (error) return fail(shown(output), error, { output: shown(output) });
+  if (opts.json) io.stdout(jsonText({ ok: true, file: href, output: shown(output), notices }));
+  else if (notices.length) io.stderr(notices.map((n) => noticeLine(href, n)).join(''));
+  return 0;
+}
+
 /** Every Markdown note under `folder` to a doc at the same relative path under `outFolder`. */
 async function runFolder(folder, outFolder, opts, io) {
   if (outFolder === undefined) throw new UsageError('importing a folder needs -o naming a folder');
@@ -143,6 +171,7 @@ export async function run(args, io) {
   const output = opts.output === '-' ? undefined : opts.output;
   if (!opts.report && (opts.strict || opts.verbose)) throw new UsageError(`${opts.strict ? '--strict' : '--verbose'} goes with --report`);
   if (opts.report && opts.check) throw new UsageError('--report and --check do not go together');
+  if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
@@ -176,7 +205,17 @@ export const readme = `## Import
 $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
 $ npx portable-doc import notes/ -o docs/
+$ npx portable-doc import https://github.com/owner/repo/blob/main/README.md -o readme.json
 \`\`\`
+
+An \`http\` or \`https\` address is fetched and imported as a \`.md\` file is,
+with the timeout (10 s), redirect limit (5) and user-agent of \`links --check
+--external\` and a 5 MB cap; a github.com \`blob\` page is fetched through its
+raw form. \`-o\` is required. Each relative link and image (\`./docs/setup.md\`,
+\`images/logo.png\`) becomes a full address under the page, and \`meta.source\`
+is the address. A body that is not text (\`text/plain\` and \`text/markdown\`
+are; an image or an HTML page is not) is refused, and a failed fetch exits 2
+naming the status or error.
 
 Reads GFM Markdown and writes a doc, \`{ "blocks": [...] }\`, as pretty JSON
 that \`validate\` accepts. An HTML page, \`import page.html -o page.json\` (\`.html\`
