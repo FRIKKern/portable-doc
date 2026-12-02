@@ -11,6 +11,7 @@ import { externalLinks, isWeb } from '../links-external.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
 import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
+import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
 
 export const order = 8.5;
 export const synopsis = '[file...]';
@@ -19,6 +20,7 @@ export const usage = `Usage: portable-doc links [file...] [--json | --csv | --ch
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
+A wikilink node is listed as [[target]]; in --json it also has kind 'wikilink' and its target.
 One line each: the address, its words and the block path it sits in.
 A folder stands for every .json file under it; each doc's links are listed under its name.
   --json   print the links as a JSON list of { href, text, path }; more than one doc as a list of { file, links }
@@ -29,6 +31,8 @@ A folder stands for every .json file under it; each doc's links are listed under
            that file's), and print '<file>: missing <address> at <block path>' for each that is not there,
            ending in '; did you mean <address>?' when an anchor, id or file is within 2 edits;
            URLs, /paths, mailto:, tel: and data: are skipped and counted on one summary line.
+           Each [[target]] must name a doc given (folder or files) by its title or file name without .json, and a
+           [[target#heading]] a heading anchor or block id in it, case ignored; else it is missing, with the nearest title.
            Relative addresses are not for stdin. With --json: { missing: [{ file, href, path, near }], checked,
            skipped }, near null when nothing is close, and errors: [{ file, message }] when a file cannot be read.
   --root <folder>  with --check, look up each /path (/guide.json#install, /img/a.png) from that folder, as a
@@ -130,16 +134,21 @@ export function missingLinks(file, doc, cache = new Map(), root = undefined) {
 /** --check: each relative address looked up from its doc's folder, each #name in its doc; exit 1 when one is missing. */
 async function check(inputs, io, json, root, external) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
-  const [cache, rows, errors, web] = [new Map(), [], [], []];
-  for (const file of inputs) {
-    const input = await load(file, io);
+  const [cache, rows, errors, web, loaded] = [new Map(), [], [], [], []];
+  for (const file of inputs) loaded.push({ file, input: await load(file, io) });
+  const pages = wikiPages(loaded.filter((l) => !l.input.failure).map((l) => ({ file: l.file, doc: l.input.doc })));
+  let wiki = 0;
+  for (const { file, input } of loaded) {
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       errors.push({ file: input.name, message: input.failure.message });
       continue;
     }
-    const result = missingLinks(file, input.doc, cache, root);
+    const own = missingLinks(file, input.doc, cache, root);
+    const wl = missingWikilinks(file, input.doc, pages);
+    const result = { ...own, checked: own.checked + wl.checked, missing: [...own.missing, ...wl.missing] };
+    wiki += wl.checked;
     checked += result.checked;
     skipped += result.skipped;
     if (external) for (const l of links(blocksOf(input.doc)).filter((l) => isWeb(l.href))) web.push({ file: input.name, href: l.href, path: l.path });
@@ -153,7 +162,7 @@ async function check(inputs, io, json, root, external) {
   if (json) io.stdout(jsonText(out ? { ...checkJson([...rows, ...out.dead.map((r) => ({ ...r, near: null }))], checked, skipped, errors), warnings: out.warnings, asked: out.asked } : checkJson(rows, checked, skipped, errors)));
   else {
     if (out) for (const [word, list] of [['dead', out.dead], ['warning', out.warnings]]) for (const r of list) io.stdout(`${r.file}: ${word} ${shown(r.href)} at ${shown(r.path)} (${r.status})\n`);
-    io.stdout(`${s(checked, 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, ${root === undefined ? '/paths' : '//hosts'}, mailto:, tel:, data:)\n`);
+    io.stdout(`${s(checked, wiki ? 'relative, #name or wikilink' : 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, ${root === undefined ? '/paths' : '//hosts'}, mailto:, tel:, data:)\n`);
     if (out) io.stdout(`${s(out.asked, 'web address', 'es')} asked for ${s(web.length, 'link')}, ${out.dead.length} dead, ${s(out.warnings.length, 'warning')}\n`);
   }
   return failed ? 2 : missing || out?.dead.length ? 1 : 0;
@@ -208,7 +217,7 @@ export async function run(args, io) {
       docs.push({ file: input.name, error: input.failure });
       continue;
     }
-    docs.push({ file: input.name, links: links(blocksOf(input.doc)) });
+    docs.push({ file: input.name, links: allLinks(blocksOf(input.doc)) });
   }
   if (opts.csv) {
     io.stdout(opts.byAddress ? csvByAddress(byAddress(docs)) : csvRows(docs));
@@ -241,7 +250,8 @@ https://example.com/fuel  Fuel dock  /blocks/3/slots/body/0
 Every address a doc holds, nested blocks too (in a section, a callout's body,
 a card), so you can check them before publishing: inline links, as a link
 mark or a link node, and the \`href\`, \`src\`, \`poster\` and \`url\` of blocks
-such as an image, a video or a card's action. Each line is the address, its
+such as an image, a video or a card's action, and each wikilink as \`[[target]]\`
+(\`--json\` adds \`kind: "wikilink"\` and its \`target\`). Each line is the address, its
 words (the link text, or an image's alt, an action's label) and the block path
 it sits in. \`--json\` prints a list of \`{ href, text, path }\`. Give a folder,
 or more than one file, and each doc's links are listed under its name (\`--json\`:
@@ -278,7 +288,11 @@ docs/guide.json: missing #instal at /blocks/6; did you mean #install?
 links silently. A \`#name\` link must be a heading anchor of the same doc (as
 \`render --heading-ids\` writes it) or a block id in it, and \`./guide.json#install\`
 must name one in \`guide.json\`, so a renamed heading does not break its links
-either. Each one that is not there prints \`<file>: missing <address> at <block
+either. A wikilink (\`[[Guide]]\`, \`[[Guide#install]]\`), as Barkdown writes it, must
+name a doc given to the run, folder or files, by its title or its file name without
+\`.json\`, and a \`#heading\` one of that doc's anchors or block ids, case ignored; a
+\`[[Gide]]\` that names none is missing, with \`did you mean [[Guide]]?\`.
+Each one that is not there prints \`<file>: missing <address> at <block
 path>\` and the run exits 1; when a heading anchor, block id or file in the
 target's folder is within two edits of it, the line ends in \`; did you mean
 <address>?\`, as most dead links are a typo or a renamed heading. URLs, \`/\`
