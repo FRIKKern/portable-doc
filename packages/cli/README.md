@@ -367,6 +367,13 @@ $ cat notes.json | npx portable-doc render --format text
   after it up to the next heading of its level or higher, in any format and
   with `-o` or `--round-trip`. A name no heading has exits 2 and names the
   closest section and every section there is.
+- `--wikilinks notes/` links each `[[Guide]]` or `[[Guide#install]]` that
+  names a `.json` doc in that folder (or this doc), by title or file name, as
+  `links --check` matches it: html writes `<a href="guide.html#install">`,
+  markdown `[words](guide.md#install)`, text `words (guide.txt#install)`, the
+  address taken from this doc's folder. One that matches no doc (or no heading in
+  it) stays as written and is listed on stderr with the nearest name. Not for
+  email or `--round-trip` (exit 2).
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
@@ -390,6 +397,10 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - Local images (`./img/map.png`) are packed into the book; web images stay
   links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
   named on stderr and left as it was.
+- A `[[Guide]]` or `[[Guide#install]]` wikilink that names a doc in the
+  book, by title or file name as `links --check` matches it, links to that
+  chapter and heading. One that matches none stays as written and is listed on
+  stderr with the nearest name.
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   `--force` makes it anyway. It loads the built renderer, so run `npm run
   react:build` once first; without it the command exits 2 and says what to run.

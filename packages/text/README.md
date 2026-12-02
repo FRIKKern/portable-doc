@@ -122,6 +122,10 @@ its target instead.
   another site or text sent by email still links; `#…` anchors and full
   addresses stay as written. An absolute http or https address, else a
   TypeError, and round-trip mode refuses it.
+  `{ resolveWikilink: (target) => address }` writes each `[[target]]` it gives
+  a string for as a link there in its words (`[install it](guide.md#install)`),
+  in both writers; one it gives nothing for stays as written. A function, else
+  a TypeError, and round-trip mode refuses it.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,

@@ -57,6 +57,7 @@ const hasLink = (marks) => marks.some((m) => m.url !== undefined);
 function leafMarks(node, inherited) {
   let text = leafValue(node);
   let code = false;
+  let target;
   const own = [];
   const raw = asList(node.marks);
   // Only the first link mark links, as the HTML renderer makes it the anchor; a refused address links nowhere.
@@ -73,14 +74,14 @@ function leafMarks(node, inherited) {
         if (l && !hasLink(inherited)) own.unshift(l);
         break;
       }
-      case 'wikilink': text = markAttr(m, 'alias') || text; break;
+      case 'wikilink': text = markAttr(m, 'alias') || text; target = markAttr(m, 'target').trim(); break;
       case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
       case 'tag': text = `#${markAttr(m, 'name')}`; break;
       case 'valueref': text = markAttr(m, 'fallback'); break;
       default: break;
     }
   }
-  return { text, code, marks: [...inherited, ...own] };
+  return { text, code, marks: [...inherited, ...own], ...(target ? { target } : {}) };
 }
 
 /** Replace a block wrapper inside an inline run (a node with a non-empty `content` list) by its content. */
@@ -112,7 +113,7 @@ function flatten(nodes, marks, out, depth) {
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
-      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words) });
+      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), target: str(n.target).trim() });
     }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
     case 'tag': return leaf(`#${str(n.name)}`);
@@ -132,6 +133,21 @@ const wikiSource = (target, words) => {
   if (!WIKI_PART.test(target) || target.includes('|') || !WIKI_PART.test(words)) return null;
   return words === target ? `[[${target}]]` : `[[${target}|${words}]]`;
 };
+
+// A wikilink leaf whose target `resolve` gives an address for: a link there, written as its words.
+function resolveLeaf(leaf, resolve) {
+  if (!leaf.target || hasLink(leaf.marks)) return;
+  let href;
+  try {
+    href = resolve(leaf.target);
+  } catch {
+    return;
+  }
+  const l = typeof href === 'string' && href !== '' ? link(href) : null;
+  if (l === null) return;
+  leaf.marks = [...leaf.marks, l];
+  leaf.wiki = null;
+}
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
@@ -197,10 +213,13 @@ function emit(leaves, md, ref, bare, base) {
  * asks for the line-start escape; with `breaks` too, a break stays one "\n",
  * for a table cell to write as <br>. `ref` gives a URL its number: a reference link in Markdown, a note in plain text.
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
+ * `resolve(target)` (the resolveWikilink option) gives a wikilink's address: its words become a link
+ * there; one it gives no string for, or one already inside a link, is written as before.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, resolve = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
+  if (resolve) for (const leaf of leaves) resolveLeaf(leaf, resolve);
   const s = emit(leaves, md, ref, bare, base).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
