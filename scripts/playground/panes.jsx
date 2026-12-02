@@ -1,4 +1,4 @@
-// The playground's output tabs (the live render, then its HTML, Markdown and
+// The playground's output tabs (the live render, then its HTML, email HTML, Markdown and
 // text, what changed since the doc was opened, every block with its path, and lint's problems) and
 // the box that turns pasted Markdown into a doc, and the Find pane.
 import { useMemo, useRef, useState } from 'react';
@@ -6,13 +6,15 @@ import { changesOf } from './changes.js';
 import { findIn } from './find.js';
 import { Lint } from './lint-pane.jsx';
 import { copyText } from './editing.js';
-import { copyOf, downloadOf, markdownWithAnchors } from './outputs.js';
+import { epubOf } from './epub.js';
+import { copyOf, downloadOf, emailHtmlOf, markdownWithAnchors } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
 
 const TABS = [
   ['render', 'Render'],
   ['html', 'HTML'],
+  ['email', 'Email'],
   ['markdown', 'Markdown'],
   ['text', 'Text'],
   ['changes', 'Changes'],
@@ -22,7 +24,7 @@ const TABS = [
 
 const LABELS = Object.fromEntries(TABS);
 
-/** Saves `file` ({ name, type, text }) through a Blob and a throwaway link. */
+/** Saves `file` ({ name, type, text }, `text` a string or bytes) through a Blob and a throwaway link. */
 function save(file) {
   const url = URL.createObjectURL(new Blob([file.text], { type: file.type }));
   const link = Object.assign(document.createElement('a'), { href: url, download: file.name });
@@ -89,8 +91,9 @@ function Blocks({ view, onJump }) {
  * Blocks lists every block and Lint each problem lint finds; a click hands its path to `onJump`.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
+ * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, downloadRef }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, downloadRef, headingPrefix = '' }) {
   const [tab, setTab] = useState('render');
   const buttons = useRef({});
   const choose = (id) => {
@@ -113,8 +116,10 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
   const [forEmail, setForEmail] = useState(false);
   // With For email ticked the Text tab shows, and Download saves, the text wrapped at 72 with links as notes.
   const emailText = useMemo(() => (forEmail && view.doc !== undefined ? emailTextOf(view.doc) : null), [forEmail, view.doc]);
-  const shown = { ...view, ...(roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : anchored === null ? {} : { markdown: anchored }), ...(emailText === null ? {} : { text: emailText }) };
-  const sources = { html: shown.html, markdown: shown.markdown, text: shown.text };
+  // The Email tab's toEmailHtml, worked out only while it is open.
+  const email = useMemo(() => (tab === 'email' && view.doc !== undefined ? emailHtmlOf(view.doc) : ''), [tab, view.doc]);
+  const shown = { ...view, ...(roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : anchored === null ? {} : { markdown: anchored }), ...(emailText === null ? {} : { text: emailText }), email };
+  const sources = { html: shown.html, email, markdown: shown.markdown, text: shown.text };
   const download = () => {
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
     if (tab === 'blocks') return say?.('Nothing to download from the Blocks tab: it lists the blocks and their paths.');
@@ -125,8 +130,16 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
   };
   if (downloadRef) downloadRef.current = download;
+  // The book's style.css is the playground's paper-surface.css when the page can fetch it (not from disk).
+  const downloadEpub = async () => {
+    if (view.doc === undefined || !view.html) return say?.('Nothing to put in a book: the render is empty.');
+    const css = await fetch(new URL('playground/paper-surface.css', document.baseURI)).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+    const file = await epubOf(view.doc, view.html, { css, prefix: headingPrefix });
+    save(file);
+    say?.(`Saved ${file.name}${view.stale ? ' from the last good render' : ''}.`);
+  };
   const copy = async () => {
-    if (tab === 'changes' || tab === 'blocks' || tab === 'lint') return say?.(`Nothing to copy from the ${LABELS[tab]} tab: copy from the Render, HTML, Markdown or Text tab.`);
+    if (tab === 'changes' || tab === 'blocks' || tab === 'lint') return say?.(`Nothing to copy from the ${LABELS[tab]} tab: copy from the Render, HTML, Email, Markdown or Text tab.`);
     const copied = copyOf(tab, shown, json);
     if (!copied) return say?.(`Nothing to copy: the ${LABELS[tab]} tab is empty.`);
     const from = view.stale && tab !== 'render' ? ' of the last good render' : '';
@@ -157,6 +170,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
         {view.stale ? <span className="pg-stale">last good render</span> : null}
         <button type="button" className="pg-download" onClick={copy}>Copy</button>
         <button type="button" className="pg-download" onClick={download}>Download</button>
+        <button type="button" className="pg-download" title="The render as an EPUB 3 e-book, as portable-doc book makes it" onClick={downloadEpub}>Download EPUB</button>
       </div>
       <div className="pg-render" role="tabpanel" id="pg-panel-render" aria-labelledby="pg-tab-render" hidden={tab !== 'render'} tabIndex={0} onClick={onRenderClick}>
         <div className="bp-paper-surface bp-paper-article" dangerouslySetInnerHTML={{ __html: view.html }} />

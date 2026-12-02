@@ -193,6 +193,7 @@ const SIZE_COMPARES = {
   'near.js: j <= b.length': [1, 'the edit distance walks the other id'],
   'near.js: Math.min(...next) > MAX_EDITS': [1, 'the edit distance stops once every path is past the limit; an edit count'],
   'near.js: d <= MAX_EDITS': [1, 'an example counts as close within MAX_EDITS edits; an edit count'],
+  'epub.js: packed.length < data.length': [1, 'the EPUB zip keeps an entry deflated only when that is smaller; nothing is refused'],
 };
 
 test('every playground size rule counts UTF-8 bytes through overCap, and any other size compare is listed with a reason', () => {
@@ -292,7 +293,7 @@ test('the "last good render" note sits outside the tablist, which holds only tab
   assert.deepEqual(tablist.replace(/<button[^>]*role="tab"[^>]*>[^<]*<\/button>/g, ''), '', 'nothing in the tablist but tabs');
   assert.ok(html.includes('last good render'), 'the note is still shown');
   const panels = html.match(/<div[^>]*role="tabpanel"[^>]*>/g) ?? [];
-  assert.equal(panels.length, 7, 'Render, HTML, Markdown, Text, Changes, Blocks and Lint panels');
+  assert.equal(panels.length, 8, 'Render, HTML, Email, Markdown, Text, Changes, Blocks and Lint panels');
   for (const panel of panels) assert.match(panel, /tabindex="0"/, `every output panel takes keyboard focus: ${panel}`);
   assert.ok(!render({ html: '', markdown: '', text: '', stale: false }).includes('last good render'));
 });
