@@ -6,6 +6,7 @@
 // before the doc's own * _ ` # ^ ~ + only where it could open a mark that closes later. A line
 // AsciiDoc would read as a block (a list item, a heading, a title, an attribute line) opens with
 // {empty}; macros, attribute references, cross references and anchors in the words get a backslash.
+// A line that would be a preprocessor directive (include::x[], ifdef::…) gets one too, code included.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
@@ -435,6 +436,15 @@ const blocks = (list, c) => joined(list, { ...c, depth: c.depth + 1, nested: tru
 // A meta value as one line: a string, or a list of strings or of { name }.
 const metaText = (v) => oneLine(Array.isArray(v) ? v.map((x) => (isMap(x) ? str(x.name) : str(x))).filter(Boolean).join(', ') : isMap(v) ? str(v.name) : str(v));
 
+// Asciidoctor reads include::, ifdef::, ifndef::, ifeval:: and endif:: lines before any block, so
+// inside ---- and ++++ too, as its IncludeDirectiveRx and ConditionalDirectiveRx match them once
+// a line's end space is cut (Ruby's rstrip). A backslash first escapes one; Asciidoctor drops it.
+// Ruby's classes written out: . is [^\n], \s is [ \t\n\v\f\r] only (no U+00A0), so a \r or U+2028
+// inside the line is matched as Ruby matches it, and a line Ruby would not match keeps no backslash.
+const RS = ' \\t\\n\\v\\f\\r';
+const DIRECTIVE = new RegExp(`^(?:include::[^${RS}[](?:[^[]*[^${RS}[])?|(?:ifdef|ifndef|ifeval|endif)::[^${RS}]*)\\[[^\\n]*\\]$`);
+const directive = (l) => (DIRECTIVE.test(l.replace(/[ \t\r\v\f\0]+$/, '')) ? `\\${l}` : l);
+
 /**
  * The document as AsciiDoc: the = title, then :lang:, :author: and :revdate: from the doc's meta
  * (and :stem: latexmath when it holds an equation), then the blocks.
@@ -456,5 +466,5 @@ export function toAsciiDoc(doc) {
     c.flags.stem ? ':stem: latexmath' : '',
   ], '\n');
   const out = join([head, text]);
-  return out === '' ? '' : `${out}\n`;
+  return out === '' ? '' : `${out.split('\n').map(directive).join('\n')}\n`;
 }

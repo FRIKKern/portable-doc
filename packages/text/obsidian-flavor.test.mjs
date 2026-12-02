@@ -102,3 +102,26 @@ test('flavor obsidian refuses callouts and round-trip mode, and its options need
     { flavor: 'obsidian', linkedIds: 'a' },
   ]) assert.throws(() => toMarkdown([], options), TypeError, JSON.stringify(options));
 });
+
+test('text holding $x$, $$x$$ or ==h== is written with \\$ and \\=\\=, so Obsidian shows the words and import reads them back', () => {
+  const words = ['a $x$ ==h==', '$$x$$', 'costs $5 = $6', 'a=b ==', '\\$ \\= ==='];
+  for (const value of words) {
+    const doc = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value }] }] };
+    const out = toMarkdown(doc, { flavor: 'obsidian' });
+    assert.doesNotMatch(out, /(^|[^\\])(\\\\)*(\$|==)/, out);
+    assert.deepEqual(fromMarkdown(out), doc.blocks, out);
+  }
+  assert.equal(toMarkdown({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'a $x$ ==h==' }] }] }, { flavor: 'obsidian' }), 'a \\$x\\$ \\=\\=h\\=\\=\n');
+  // Runs side by side, a heading, a cell and a callout title too.
+  const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
+  const doc = {
+    blocks: [
+      { type: 'paragraph', content: [t('a ='), t('=h=', ['bold']), t('= $'), t('x$')] },
+      { type: 'heading', level: 2, content: [t('==h== $x$')] },
+      { type: 'table', head: [[t('==h==')]], rows: [[[t('$x$')]]] },
+      { type: 'callout', tone: 'info', title: '==h== $x$', content: [t('$$x$$')] },
+    ],
+  };
+  const out = toMarkdown(doc, { flavor: 'obsidian' });
+  assert.doesNotMatch(out.replace(/\*\*/g, ''), /(^|[^\\])(\\\\)*(\$|==)/, out);
+});

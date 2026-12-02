@@ -183,6 +183,10 @@ function escapeBang(out) {
   return (out.length - 1 - k) % 2 === 0 ? out.slice(0, -1) + '\\!' : out;
 }
 
+// flavor: 'obsidian': text Obsidian would read as maths or a highlight is escaped: every $ ($x$,
+// $$x$$), and a = beside another = or at the run's edge, where a run beside it could make ==.
+const escObsidian = (s) => s.replace(/\$/g, '\\$').replace(/=/g, (c, i, t) => (i === 0 || i === t.length - 1 || t[i - 1] === '=' || t[i + 1] === '=' ? '\\=' : c));
+
 // flavor: 'obsidian': a footnote marker [n] that names one of the doc's `count` notes is [^n].
 const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(n) >= 1 && Number(n) <= count ? `[^${Number(n)}]` : m));
 
@@ -237,7 +241,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian?.notes ? markers(escText(core), obsidian.notes) : escText(core);
+    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : escText(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());

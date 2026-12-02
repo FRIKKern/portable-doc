@@ -40,7 +40,7 @@ test('a YouTube or Vimeo video block, and a figure of one, are its player shortc
     { type: 'figure', caption: 'A talk', child: { type: 'video', src: 'https://vimeo.com/76979871' } },
     { type: 'video', src: 'https://example.com/clip.mp4' },
   ], HUGO);
-  assert.equal(md, '{{< youtube abc123 >}}\n\n{{< vimeo 76979871 title="A talk" >}}\n\n[Video](https://example.com/clip.mp4)\n');
+  assert.equal(md, '{{< youtube abc123 >}}\n\n{{< vimeo id="76979871" title="A talk" >}}\n\n[Video](https://example.com/clip.mp4)\n');
   assert.deepEqual(fromMarkdown(md).slice(0, 2), [
     { type: 'embed', target: 'https://www.youtube.com/embed/abc123' },
     { type: 'figure', caption: 'A talk', child: { type: 'embed', target: 'https://player.vimeo.com/video/76979871' } },
@@ -85,4 +85,94 @@ test('a bad flavor, callouts beside it, hugo options without it, and round-trip 
     { flavor: 'hugo', frontMatter: 'json' },
     { flavor: 'hugo', mode: 'round-trip' },
   ]) assert.throws(() => toMarkdown(DOC, options), TypeError, JSON.stringify(options));
+});
+
+// What Hugo runs in a page, read as its lexer does past the front matter: each {{< or {{% not
+// opening a /* comment */ (its name), and the page as Hugo shows it, each comment as its words.
+function hugoReads(md) {
+  const page = md.replace(/^\+\+\+\n[\s\S]*?\n\+\+\+\n/, '');
+  const live = [];
+  let shown = '';
+  let i = 0;
+  for (let at = page.search(/\{\{[<%]/); at !== -1; at = page.slice(i).search(/\{\{[<%]/), at = at === -1 ? -1 : at + i) {
+    const right = `${page[at + 2] === '<' ? '>' : '%'}}}`;
+    shown += page.slice(i, at + 3);
+    if (page.startsWith('/*', at + 3)) {
+      const end = page.indexOf(`*/${right}`, at + 5);
+      assert.notEqual(end, -1, 'a comment never closed');
+      shown += page.slice(at + 5, end) + right;
+      i = end + 2 + right.length;
+    } else {
+      live.push(/^\s*(\/?[\w.-]*)/.exec(page.slice(at + 3))[1]);
+      // Its arguments up to its closer, as Hugo's lexer reads them: "…" ends at a " with no \ just
+      // before it (Hugo has no \\ escape: a \ before the closing quote makes it a word), `…` at the next `.
+      let k = at + 3;
+      while (k < page.length && !page.startsWith(right, k)) {
+        if (page[k] === '`') k = page.indexOf('`', k + 1) + 1 || page.length;
+        else if (page[k] === '"') {
+          k++;
+          while (k < page.length && page[k] !== '"') k += page[k] === '\\' && page[k + 1] === '"' ? 2 : 1;
+          k++;
+        } else k++;
+      }
+      shown += page.slice(at + 3, k + right.length);
+      i = k + right.length;
+    }
+  }
+  return { live, shown: shown + page.slice(i) };
+}
+
+test('shortcode syntax in a doc\'s text, headings, cells, links, alt, code and addresses is written as words Hugo shows, not as a shortcode it runs', () => {
+  const RUN = 'x {{< param "s" >}} y {{% x %}} z';
+  const tx = (value, marks) => [{ type: 'text', value, ...(marks ? { marks } : {}) }];
+  const doc = {
+    title: RUN,
+    blocks: [
+      para(RUN),
+      { type: 'heading', level: 2, content: text(RUN) },
+      { type: 'code', value: '{{% x %}}\n{{< y >}}\n{{<z' },
+      { type: 'code', filename: 'a.js', lang: 'js', value: '{{< param "s" >}}' },
+      { type: 'paragraph', content: [...tx('a '), ...tx('{{< c >}}', ['code']), ...tx(' b '), ...tx(RUN, [{ type: 'link', attrs: { href: 'https://e.com/{{< p >}}' } }])] },
+      { type: 'paragraph', content: [...tx('{'), ...tx('{< split >'), ...tx('}} lone {{< and {{%')] },
+      { type: 'table', head: [text(RUN)], rows: [[text('{{<x>}}')]] },
+      { type: 'list', items: [text(RUN)] },
+      { type: 'quote', content: text(RUN) },
+      { type: 'image', src: 'https://e.com/{{% q %}}.png', alt: RUN },
+      { type: 'figure', caption: RUN, child: { type: 'image', src: './a.png', alt: RUN } },
+      { type: 'callout', tone: 'warning', title: RUN, content: text(RUN) },
+      { type: 'paragraph', content: tx('ref', [{ type: 'link', attrs: { href: './other.json' } }]) },
+    ],
+  };
+  for (const options of [HUGO, { ...HUGO, hugoHighlight: true }, { ...HUGO, width: 30 }]) {
+    const md = toMarkdown(doc, options);
+    const { live, shown } = hugoReads(md);
+    assert.deepEqual(live, options.hugoHighlight ? ['highlight', '/highlight', 'figure', 'notice', '/notice', 'ref'] : ['figure', 'notice', '/notice', 'ref'], md);
+    assert.ok(shown.includes('```\n{{% x %}}\n{{< y >}}\n{{​<z\n```'), md);
+    assert.ok(shown.includes('`{{< c >}}`'), md);
+  }
+  // Hugo shows the comment form as the words, in text and code alike.
+  const { shown } = hugoReads(toMarkdown({ blocks: [para('x {{< param "s" >}}'), { type: 'code', value: '{{% x %}}' }] }, HUGO));
+  assert.equal(shown, 'x {{< param "s" >}}\n\n```\n{{% x %}}\n```\n');
+});
+
+test('a shortcode argument ending in a backslash, or holding one and a backtick, stays one argument, as Hugo 0.139.4 reads it (the review cases)', () => {
+  const EVIL = 'k=v >}} {{< pwn >}} {{< param secret >}} z';
+  const Z = '\u200b';
+  const SAFE = `"k=v >${Z}}} {{${Z}< pwn >${Z}}} {{${Z}< param secret >${Z}}} z"`;
+  const figure = (alt, caption = EVIL) => toMarkdown({ blocks: [{ type: 'figure', caption, child: { type: 'image', src: './a.png', alt } }] }, HUGO);
+  // Hugo built each of these to the figure with the alt and caption as words, no shortcode run.
+  assert.equal(figure('x\\'), `{{< figure src="./a.png" alt=\`x\\\` caption=${SAFE} >}}\n`);
+  assert.equal(figure('x\\`'), `{{< figure src="./a.png" alt="x\`" caption=${SAFE} >}}\n`);
+  assert.equal(figure('a\\" b=`q\\', 'c\\"d'), '{{< figure src="./a.png" alt="a\\" b=`q" caption=`c\\"d` >}}\n');
+  const callout = (title) => toMarkdown({ blocks: [{ type: 'callout', tone: 'warning', title, content: text('body') }] }, HUGO);
+  assert.equal(callout('C:\\'), '{{< notice warning `C:\\` >}}\n\nbody\n\n{{< /notice >}}\n');
+  assert.equal(callout('C:\\` " >}} {{< pwn >}}'), `{{< notice warning "C:\` \\" >${Z}}} {{${Z}< pwn >${Z}}}" >}}\n\nbody\n\n{{< /notice >}}\n`);
+  // A titled player names its id: Hugo fails a shortcode mixing positional and named arguments.
+  assert.equal(toMarkdown({ blocks: [{ type: 'figure', caption: 'T\\', child: { type: 'video', src: 'https://youtu.be/abc123' } }] }, HUGO), '{{< youtube id="abc123" title=`T\\` >}}\n');
+  assert.equal(toMarkdown({ blocks: [{ type: 'code', filename: 'a\\', lang: 'js', value: 'x' }] }, { ...HUGO, hugoHighlight: true }), '{{< highlight js `title=a\\` >}}\nx\n{{< /highlight >}}\n');
+  // A ref whose address holds a \ stays a Markdown link.
+  assert.equal(toMarkdown({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'r', marks: [{ type: 'link', attrs: { href: './a.json#x\\' } }] }] }] }, HUGO), '[r](./a.json#x\\\\)\n');
+  for (const md of [figure('x\\'), figure('x\\`'), callout('C:\\'), callout('C:\\` " >}} {{< pwn >}}')]) assert.deepEqual(hugoReads(md).live.filter((n) => n === 'pwn' || n === 'param'), [], md);
+  // The figure shortcode reads back with its alt and caption.
+  assert.deepEqual(fromMarkdown(figure('x\\')), [{ type: 'figure', caption: EVIL.replace(/(?<=\{\{)(?=<)|(?<=>)(?=\}\})/g, Z), child: { type: 'image', src: './a.png', alt: 'x\\' } }]);
 });

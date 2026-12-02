@@ -93,3 +93,73 @@ test('render --format org prints the doc as Org', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `#+TITLE: Guide\n\n* Guide\n\nUse ${Z}*this*\n`);
 });
+
+test('text holding an inline source block or call, src_LANG{…} or call_NAME(…), anywhere in the doc writes neither as live Org syntax', () => {
+  const RUN = 'See src_emacs-lisp{(shell-command-to-string "id")} and call_f() here';
+  const MORE = ['src_sh[:results output]{id}', 'call_g[:results raw](x=1)', 'SRC_emacs-lisp{(x)}', 'Call_F()', '(src_python{1})', 'x.call_h(2)'];
+  const all = [RUN, ...MORE].join(' ');
+  const doc = {
+    title: all,
+    meta: { author: RUN, date: RUN },
+    blocks: [
+      { type: 'heading', level: 1, content: [t(all)] },
+      p(t(all), t('words', linkTo('https://example.com'))),
+      p(t(RUN, linkTo('https://example.com'))),
+      // Split over text runs, so no one run holds the whole syntax.
+      p(t('sr'), t('c_emacs-lisp{(x)} ca'), t('ll_f() {{'), t('{m}}} @'), t('@html:<b>@@ ['), t('[x]]')),
+      { type: 'table', head: [[t(RUN)]], rows: [[[t(RUN)]]] },
+      { type: 'list', items: [[t(RUN)], [t('ca'), t('ll_f()')]] },
+      { type: 'quote', content: [t(RUN)], cite: RUN },
+      { type: 'callout', title: RUN, content: [t(RUN)] },
+      { type: 'figure', caption: RUN, child: { type: 'image', src: 'a.png', alt: RUN } },
+      { type: 'image', src: 'javascript:x', alt: RUN },
+      p(t('note[1]')),
+      { type: 'footnote', notes: [{ text: RUN }] },
+    ],
+  };
+  const out = toOrg(doc);
+  const live = out.split('\n').filter((l) => /(?<![\p{L}\p{N}])(?:src|call)_/iu.test(l) || /\{\{\{|@@html|\[\[x/.test(l));
+  assert.deepEqual(live, []);
+  assert.doesNotMatch(out, /(^|[^​])src_\w/);
+  assert.doesNotMatch(out, /(^|[^​])call_\w+\(/);
+  // The words stay: only zero-width spaces were added.
+  assert.ok(out.replaceAll(Z, '').includes(RUN));
+  assert.ok(out.replaceAll(Z, '').includes('src_emacs-lisp{(x)} call_f() {{{m}}} @@html:<b>@@ [[x]]'));
+});
+
+test('inline code beside a letter, which Org reads as text and not verbatim, holds no live src_, call_, {{{ or @@ either (the review\'s cases)', () => {
+  const cases = [
+    [p(t('x'), t('src_sh{id}', ['code']))],
+    [p(t('src_sh{id}', ['code']), t('y'))],
+    [p(t('a'), { type: 'code', value: 'call_f()' }, t('b'))],
+    [p(t('x'), t('{{{m}}}', ['code']))],
+    [p(t('x'), t('@@html:<b>@@', ['code']))],
+    [p(t('x'), t('\\input{/etc/passwd}', ['code']))],
+  ];
+  const body = (doc) => toOrg(doc).replace(/^#\+OPTIONS: \^:\{\}\n\n/, '');
+  const out = cases.map((doc) => body(doc).trim());
+  assert.deepEqual(out, [`x~s${Z}rc_sh{id}~`, `~s${Z}rc_sh{id}~y`, `a~c${Z}all_f()~b`, `x~{${Z}{{m}}}~`, `x~@${Z}@html:<b>@${Z}@~`, `x~\\${Z}input{/etc/passwd}~`]);
+  // Code that Org does read as verbatim shows the same words, the breaks being zero-width.
+  assert.equal(body([p(t('run '), t('src_sh{id}', ['code']))]).replaceAll(Z, ''), 'run ~src_sh{id}~\n');
+});
+
+test('an equation over several lines is written on one line, so no line of it can end the paragraph and leave the rest live (the review cases, checked with Emacs 29.4 / Org 9.6.15)', () => {
+  const body = (doc) => toOrg(doc).replace(/^#\+OPTIONS: \^:\{\}\n\n/, '');
+  const eq = (tex, display = true) => body([{ type: 'equation', display, tex }]);
+  // A %%( diary sexp, a CLOCK: line and table.el rules each ended the paragraph, and the src_ after them ran.
+  // (The diary line holds a %, so that TeX is LaTeX code.)
+  assert.equal(eq('a\n%%(diary-date 1 1 2024)\nsrc_sh{echo PWNED-DIARY} x'), '#+BEGIN_SRC latex\na\n%%(diary-date 1 1 2024)\nsrc_sh{echo PWNED-DIARY} x\n#+END_SRC\n');
+  assert.equal(eq('a\nCLOCK: [2024-01-01 Mon 10:00]\nsrc_sh{echo PWNED-CLOCK} x', false), '\\(a CLOCK: [2024-01-01 Mon 10:00] src_sh{echo PWNED-CLOCK} x\\)\n');
+  assert.equal(eq('a\n+--+\n+--+\nsrc_sh{echo PWNED-TABLEEL} x'), '\\[a +--+ +--+ src_sh{echo PWNED-TABLEEL} x\\]\n');
+  // A blank line, #+INCLUDE: and #+MACRO lines join the same way, a \r too.
+  const tex = 'a\n\nsrc_sh{id}\r\n\n#+INCLUDE: "/etc/passwd"\n#+MACRO: x (eval (shell-command-to-string "id"))\n{{{x}}}';
+  for (const display of [true, false]) {
+    const [open, close] = display ? ['\\[', '\\]'] : ['\\(', '\\)'];
+    assert.equal(eq(tex, display), `${open}a src_sh{id} #+INCLUDE: "/etc/passwd" #+MACRO: x (eval (shell-command-to-string "id")) {{{x}}}${close}\n`);
+  }
+  // TeX over lines with a % (a comment the join would stretch over the rest) is LaTeX code, its #+ lines comma-escaped.
+  assert.equal(eq('a % note\n#+INCLUDE: "/etc/passwd"\nb'), '#+BEGIN_SRC latex\na % note\n,#+INCLUDE: "/etc/passwd"\nb\n#+END_SRC\n');
+  // One line stays as it is.
+  assert.equal(eq('\\begin{pmatrix} a \\end{pmatrix}'), '\\[\\begin{pmatrix} a \\end{pmatrix}\\]\n');
+  assert.equal(eq('a &= b \\\\\nc &= d'), '\\[a &= b \\\\ c &= d\\]\n');
+});
