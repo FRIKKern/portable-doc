@@ -54,6 +54,7 @@ const RUNS = {
   graph: { args: (d) => ['graph', d, '--json'] },
   history: { args: (d) => ['history', `${d}/a.json`, '--json'], git: true },
   images: { args: (d) => ['images', d, '--json'] },
+  init: { args: (d) => ['init', d, '--json'], git: true },
   import: { args: () => ['import', '--json'], stdin: '# Harbour\n\nRead the tides.\n' },
   links: { args: (d) => ['links', d, '--json'] },
   lint: { args: (d) => ['lint', d, '--json', '--no-config'] },
