@@ -71,7 +71,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
-| [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
+| [`watch [folder] [--fix]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
@@ -2299,6 +2299,21 @@ A save that changes nothing prints nothing, and saves within 150 ms count as
 one. Dot folders, `node_modules`, `portable-doc.json` and editor temp files
 are left out. `--skip`, `--ignore`, `--max-words`, `--no-config` and
 `portable-doc.json` work as for `check`. Ctrl-C stops it with exit 0.
+
+```console
+$ npx portable-doc watch docs/ --fix
+total: 0 problems in 0 of 4 docs
+docs/guide.json: fixed 3 (upgrade 0, lint 1, toc 1, format 1)
+```
+
+`--fix` tidies each doc as it is saved, before the check: the fixes `check
+--fix` makes (`upgrade --write` and `lint --fix`), then `toc --write` when
+the doc has a `toc` block and the doc still validates, then `format --write`.
+The doc is rewritten only when its bytes change, with one line naming the fixes
+of each kind, so the editor reloads it once; the change event of that write is
+let go, so it never loops. `--skip lint` leaves lint unfixed, and `--ignore`
+leaves those rules unfixed. A doc that is not JSON, not a doc, or holds a
+repeated key or inexact number is left as it is for the check to report.
 
 ## Lsp
 

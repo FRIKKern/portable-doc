@@ -6,26 +6,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
-import { UsageError, load, parseArgs } from '../shared.js';
+import { UsageError, load, parseArgs, readUtf8, writeWords } from '../shared.js';
+import { hashOf, tidied } from '../watch-fix.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
 import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
 
 export const order = 8.85;
-export const synopsis = '[folder]';
+export const synopsis = '[folder] [--fix]';
 export const summary = 'run check over a folder, then recheck each doc as it is saved';
-export const usage = `Usage: portable-doc watch [folder] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc watch [folder] [--fix] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config]
 
 Runs check over every .json doc under the folder (default: the working folder), printing each
 problem as check does and a total, then watches it. Each time a doc is saved (a burst of saves
 within 150 ms counts once) it checks that doc again and prints only what changed: its problems
 when they differ from before, file: clean now when they went away, and the new total. A save that
 changes nothing prints nothing. Dot folders, node_modules and editor temp files are left out.
+  --fix    first tidy each saved doc as check --fix (upgrade, lint), toc --write (a doc with a toc
+           block) and format --write do, rewrite it only when its bytes change, naming it
+           (file: fixed 3 (upgrade 0, lint 1, toc 1, format 1)), then check it; the change event
+           of that write is let go. With --skip lint, lint is left unfixed
   --skip, --ignore, --max-words and --no-config work as for check, portable-doc.json included.
 Runs until Ctrl-C. Not for stdin.
 Exit: 0 stopped, 2 usage error or a folder that cannot be watched.`;
 
-export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig' };
+export const flags = { '--fix': 'fix', '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig' };
 export const DEBOUNCE_MS = 150;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -51,6 +56,32 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
   const checks = CHECKS.filter((c) => !skip.has(c));
   const excluded = excluder(config);
+  const fixing = { lint: !skip.has('lint'), ignore: lintOptions.ignore, terms: lintOptions.terms, headingCase: lintOptions.headingCase };
+  const wrote = new Map(); // file -> the hash of the text --fix last wrote there
+
+  /** --fix on a saved doc: true when the save is watch's own write, already checked. */
+  function tidy(file) {
+    let text;
+    try {
+      text = readUtf8(file);
+    } catch {
+      return false; // the check names it
+    }
+    const hash = hashOf(text);
+    if (wrote.get(file) === hash) return true;
+    wrote.delete(file);
+    const t = tidied(shown(file), text, fixing);
+    if (!t) return false;
+    try {
+      fs.writeFileSync(file, t.text);
+    } catch (error) {
+      io.stderr(`${shown(file)}: cannot write: ${writeWords(error)}\n`);
+      return false;
+    }
+    wrote.set(file, hashOf(t.text));
+    io.stdout(t.line);
+    return false;
+  }
 
   /** One doc's problems, as the lines check prints; a file it cannot read or parse is one line. */
   async function linesOf(file) {
@@ -85,9 +116,11 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     }
     if (gone) {
       seen.delete(file);
+      wrote.delete(file);
       if (before?.length) io.stdout(`${shown(file)}: gone\n${total()}`);
       return;
     }
+    if (opts.fix && tidy(file)) return;
     const now = await linesOf(file);
     seen.set(file, now);
     if (before === undefined ? !now.length : now.join('') === before.join('')) return;
@@ -166,4 +199,19 @@ differ from before, \`file: clean now\` when they went away, and the new total.
 A save that changes nothing prints nothing, and saves within 150 ms count as
 one. Dot folders, \`node_modules\`, \`portable-doc.json\` and editor temp files
 are left out. \`--skip\`, \`--ignore\`, \`--max-words\`, \`--no-config\` and
-\`portable-doc.json\` work as for \`check\`. Ctrl-C stops it with exit 0.`;
+\`portable-doc.json\` work as for \`check\`. Ctrl-C stops it with exit 0.
+
+\`\`\`console
+$ npx portable-doc watch docs/ --fix
+total: 0 problems in 0 of 4 docs
+docs/guide.json: fixed 3 (upgrade 0, lint 1, toc 1, format 1)
+\`\`\`
+
+\`--fix\` tidies each doc as it is saved, before the check: the fixes \`check
+--fix\` makes (\`upgrade --write\` and \`lint --fix\`), then \`toc --write\` when
+the doc has a \`toc\` block and the doc still validates, then \`format --write\`.
+The doc is rewritten only when its bytes change, with one line naming the fixes
+of each kind, so the editor reloads it once; the change event of that write is
+let go, so it never loops. \`--skip lint\` leaves lint unfixed, and \`--ignore\`
+leaves those rules unfixed. A doc that is not JSON, not a doc, or holds a
+repeated key or inexact number is left as it is for the check to report.`;

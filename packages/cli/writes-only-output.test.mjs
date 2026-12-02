@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { watchFolder } from './commands/watch.js';
 import { main } from './index.js';
 import { loadCommands } from './registry.js';
 
@@ -53,7 +54,10 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['blame', 'codes', 'completion', 'excerpt', 'explain', 'find', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'search', 'stats', 'tasks', 'tree', 'types', 'validate', 'watch', 'words'];
+const READ_ONLY = ['blame', 'codes', 'completion', 'excerpt', 'explain', 'find', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'search', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
+
+// Writing commands that run until stopped, so no row can run them: each has its own sealed test below.
+const DRIVEN = ['watch'];
 
 // A command looks like it writes when its --help has an output, --write or --fix flag line, or its file writes.
 const WRITES_FLAG = /^\s+(-o\b|--output\b|--write\b|--fix\b)/m;
@@ -170,6 +174,24 @@ for (const [name, args, may, options] of ROWS) {
   });
 }
 
+test('watch --fix touches only the saved doc', async () => {
+  let listener;
+  const timers = [];
+  let stop;
+  const stopped = new Promise((resolve) => (stop = resolve));
+  const { strays, wrote, status } = await sealed(['messy.json'], async () => {
+    const watch = (_folder, _options, fn) => ((listener = fn), { close() {}, on() {} });
+    const done = watchFolder('.', { fix: true }, { stdout() {}, stderr() {} }, { watch, clock: { setTimeout: (fn) => timers.push(fn), clearTimeout() {} }, stopped });
+    while (!listener) await new Promise((resolve) => setImmediate(resolve));
+    listener('change', 'messy.json');
+    await Promise.all(timers.map((fn) => fn()));
+    stop();
+    return done;
+  });
+  assert.deepEqual(strays, [], `watch --fix wrote outside the saved doc (exit ${status}): ${strays.join(', ')}`);
+  assert.ok(wrote.length > 0, 'watch --fix wrote nothing; this test checks nothing');
+});
+
 test('a file left in TMPDIR, in HOME or beside the input is named as a stray', async () => {
   const { strays, wrote } = await sealed(['out/'], async () => {
     fs.writeFileSync(path.join(os.tmpdir(), 'left.tmp'), 'x');
@@ -187,6 +209,7 @@ test('every command has a row, and none that looks like it writes is listed as r
   const commands = await loadCommands();
   const rowed = new Set(ROWS.map(([name]) => name));
   for (const name of rowed) assert.ok(commands.has(name), `row for ${name}, which is not a command`);
+  for (const name of DRIVEN) rowed.add(name);
   for (const name of READ_ONLY) assert.ok(!rowed.has(name), `${name} is both a writing row and read-only`);
   for (const [name, command] of commands) {
     const source = fs.readFileSync(new URL(`./commands/${name}.js`, import.meta.url), 'utf8');
