@@ -15,6 +15,7 @@ import { playgroundExamples } from './playground/examples.mjs';
 import { parseJson, prettyBytes, tidyJson } from './playground/parse.js';
 import { decodeShare, encodeShare, MAX_DOC_BYTES, overCap, utf8Length } from './playground/share.js';
 import { docFromMarkdown, outputsOf } from './playground/outputs.js';
+import { docFromHtml } from './playground/paste-html.js';
 import { shiftLines } from './playground/editing.js';
 import * as waysIn from './playground/ways-in.js';
 import { JSDOM } from 'jsdom';
@@ -334,6 +335,15 @@ function docOf(bytes, write) {
 const linkTo = (text) => `#doc=json.${Buffer.from(text).toString('base64url')}`;
 // Markdown of n bytes of letters makes one paragraph; this many bytes of doc JSON come with it.
 const MD_OVERHEAD = utf8Length(compact(JSON.parse(docFromMarkdown('a').text))) - 1;
+// Pasted HTML of one <p> of n bytes of letters makes one paragraph; this many bytes of doc JSON come with it.
+const HTML_OVERHEAD = utf8Length(compact(JSON.parse(docFromHtml('<p>a</p>').text))) - 1;
+const pastedPage = (bytes) => `<p>${letters(bytes - HTML_OVERHEAD)}</p>`;
+/** A paste event on `el` whose clipboard holds `html` as text/html, as a browser sends one. */
+function pasteHtmlInto(page, el, html) {
+  const event = new page.window.Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: { getData: (type) => (type === 'text/html' ? html : '') } });
+  el.dispatchEvent(event);
+}
 const TINY = { id: 'tiny', group: 'Block types', label: 'A tiny doc', doc: { blocks: [{ type: 'divider' }] } };
 const OVER_EXAMPLE = { id: 'over', group: 'Block types', label: 'An example a byte over', doc: docOf(SMALL + 1, laidOut) };
 const AT_EXAMPLE = { id: 'at', group: 'Block types', label: 'An example right at the cap', doc: docOf(SMALL, laidOut) };
@@ -423,6 +433,17 @@ const DOORS = [
     },
     over: refusal(`The Markdown makes a doc too big for the editor (over ${MB(SMALL)} MB)`), at: 'Made a doc of 1 block from the Markdown.',
     text: (bytes) => docFromMarkdown(letters(bytes - MD_OVERHEAD), SMALL).text,
+  },
+  {
+    door: 'HTML pasted in the Paste Markdown box', way: 'html',
+    async send(page, bytes) {
+      const box = () => page.window.document.querySelector('.pg-markdown');
+      if (!box()) page.click('Paste Markdown');
+      await page.until(box, () => 'the Markdown box');
+      pasteHtmlInto(page, box(), pastedPage(bytes));
+    },
+    over: refusal(`The pasted page makes a doc too big for the editor (over ${MB(SMALL)} MB)`), at: 'Made a doc of 1 block from the pasted page.',
+    text: (bytes) => docFromHtml(pastedPage(bytes), SMALL).text,
   },
   {
     door: 'the example picker', way: 'example',

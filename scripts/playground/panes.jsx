@@ -7,6 +7,7 @@ import { findIn } from './find.js';
 import { Lint } from './lint-pane.jsx';
 import { copyText } from './editing.js';
 import { epubOf } from './epub.js';
+import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { confluenceOf, copyOf, downloadOf, emailHtmlOf, latexOf, markdownWithAnchors } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
@@ -227,9 +228,13 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   );
 }
 
-/** A box for Markdown; "Make a doc" hands its text to `onDoc`, which replaces the doc in the editor. */
-export function MarkdownBox({ onDoc, onClose }) {
+/**
+ * A box for Markdown; "Make a doc" hands its text to `onDoc`, which replaces the doc in the editor.
+ * HTML pasted in (a web page, Google Docs) goes straight to `onHtml` as a new doc; Shift+paste pastes plain text.
+ */
+export function MarkdownBox({ onDoc, onHtml, onClose }) {
   const [markdown, setMarkdown] = useState('');
+  const plain = useRef(false);
   return (
     <section className="pg-paste" aria-labelledby="pg-paste-title">
       <h2 id="pg-paste-title">Paste Markdown</h2>
@@ -242,8 +247,18 @@ export function MarkdownBox({ onDoc, onClose }) {
         aria-describedby="pg-paste-hint"
         placeholder={'# A heading\n\nSome **bold** text, a [link](https://example.com) and a list:\n\n- [x] done\n- [ ] next'}
         onChange={(event) => setMarkdown(event.target.value)}
+        onKeyDown={(event) => {
+          plain.current = plainPasteKey(event);
+        }}
+        onPaste={(event) => {
+          const html = plain.current ? '' : (event.clipboardData?.getData('text/html') ?? '');
+          plain.current = false;
+          if (!pastedHtml(html, '')) return;
+          event.preventDefault();
+          onHtml(html);
+        }}
       />
-      <p id="pg-paste-hint" className="pg-hint">GitHub Markdown: headings, lists and task lists, tables, code fences, quotes and callouts. The new doc replaces the one in the editor.</p>
+      <p id="pg-paste-hint" className="pg-hint">GitHub Markdown: headings, lists and task lists, tables, code fences, quotes and callouts. Paste from a web page or Google Docs keeps its headings, lists, links and tables; Shift+paste pastes plain text. The new doc replaces the one in the editor.</p>
       <div className="pg-bar">
         <button type="button" disabled={markdown.trim() === ''} onClick={() => onDoc(markdown)}>Make a doc</button>
         <button type="button" onClick={onClose}>Cancel</button>
