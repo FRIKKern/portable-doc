@@ -684,7 +684,8 @@ $ npx portable-doc diff old/ new/
 old/ → new/: 1 added, 1 removed, 1 moved, 1 changed
 ```
 
-Given two folders, `diff` pairs the `.json` docs under each by their path
+Given two folders, `diff` pairs the `.json` docs under each, and the
+notes, pages and notebooks it imports (`.md`, `.html`, `.ipynb`, …), by their path
 inside the folder (dot folders and `node_modules` skipped, as `validate`
 walks a folder) and prints one line per doc that differs, in path order: `+`
 only in the new folder, `-` only in the old one, `~` in both but different,
@@ -719,7 +720,33 @@ block as above, naming the old side `<file>@<ref>`. It goes with `--json`,
 or stdin (exit 2). git runs without a shell. A file that commit does not hold
 counts as an empty doc, so every block shows as added. A ref that is not a
 commit, or a file outside a git repository, exits 2, with `--json` as an
-`errors` entry on stdout.
+`errors` entry on stdout. A note, page or notebook (`guide.md --rev HEAD~1`)
+is imported on both sides, as below.
+
+### Notes, pages and notebooks
+
+```console
+$ npx portable-doc diff notes/a.md notes/b.md
+notes/a.md → notes/b.md: 0 added, 0 removed, 0 moved, 1 changed
+~ paragraph at [2]: content: The fox [-jumps-]{+leaps+} over the dog.
+```
+
+A side that is not `.json` but a Markdown note (`.md`, `.markdown`,
+`.mdx`), an HTML page (`.html`, `.htm`), a Jupyter notebook (`.ipynb`), or an
+`.org`, `.tex`, `.csv`, `.tsv`, `.adoc` or `.rst` file is first imported
+exactly as [`import`](#import) reads it, then compared block by block. So a
+re-wrapped paragraph, a renumbered list or `*` turned `-` is no change, and a
+reworded sentence is one changed block with its words marked. A `.json` doc may
+face a note: the note's imported doc is compared. It works for two files, two
+folders, `--rev` (`diff guide.md --rev HEAD~1`) and `--git` (the format is
+the repository path's), with every output: the listing, `--json`,
+`--markdown`, `--stat`, `--text` and `--html`. Stdin is always JSON. A
+notebook is compared by its Markdown and code cells: execution counts, cell ids and
+outputs never show; `--outputs` compares its text, stream and error outputs too
+(image outputs stay left out, as `import` leaves them without `-o`). A side's
+import notices are counted on stderr, `notes/a.md: imported with 2 notices
+(--verbose lists them)`; `--verbose` prints each as `import` does. A notebook
+that is not one (bad JSON, nbformat before 4) is a side that cannot be read, exit 2.
 
 ## History
 

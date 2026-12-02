@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc diff`: two docs compared block by block, as one line per block,
 // as a Markdown list, as JSON, or as a line diff of their plain text (../diff-text.js).
-// The block comparison itself is in ../diff-core.js.
+// The block comparison itself is in ../diff-core.js. A note, page or notebook is imported first, as import reads it.
 
 import { toPlainText } from '@portable-doc/text';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
@@ -11,6 +11,8 @@ import { countsLine, diffFolders, readme as foldersReadme } from '../diff-folder
 import { docSection, page, writePage } from '../diff-html.js';
 import { atRev, readme as revReadme } from '../diff-rev.js';
 import { MAX_LINES, lineDiff, linesOf, unified } from '../diff-text.js';
+import { isNotebook } from '../notebook-import.js';
+import { importText, importsText, noticeLine } from './import.js';
 import { jsonFailureText, parseJson } from '../json.js';
 import { UsageError, jsonText, parseArgs, readUtf8, readWords, sameFile } from '../shared.js';
 import { clip, shown } from '../words.js';
@@ -18,12 +20,16 @@ import { clip, shown } from '../words.js';
 export const order = 4;
 export const synopsis = '<a> <b>';
 export const summary = 'compare two docs block by block';
-export const usage = `Usage: portable-doc diff <a.json> <b.json> [--json | --markdown | --stat | --text | --html [-o out]] [--ignore-ids] [--color auto|always|never]
-       portable-doc diff <file.json> --rev <ref> [--json | --markdown | --stat | --text | --html [-o out]] [--ignore-ids]
-       portable-doc diff <old-folder> <new-folder> [--json | --markdown | --stat | --html [-o out]] [--ignore-ids]
+export const usage = `Usage: portable-doc diff <a> <b> [--json | --markdown | --stat | --text | --html [-o out]] [--ignore-ids] [--outputs] [--verbose] [--color auto|always|never]
+       portable-doc diff <file> --rev <ref> [--json | --markdown | --stat | --text | --html [-o out]] [--ignore-ids] [--outputs] [--verbose]
+       portable-doc diff <old-folder> <new-folder> [--json | --markdown | --stat | --html [-o out]] [--ignore-ids] [--outputs] [--verbose]
        portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>
 
-Compares two docs block by block. One line per block that differs:
+Compares two docs block by block. A .json file (or stdin) is a doc; a Markdown note (.md, .markdown, .mdx),
+an HTML page (.html, .htm), a notebook (.ipynb), or an .org, .tex, .csv, .tsv, .adoc or .rst file is first
+imported as import reads it, so a re-wrapped paragraph or a renumbered list is no change; a .json side may
+face an imported one. A notebook's outputs are left out, and execution counts and cell ids never count.
+One line per block that differs:
   + added   - removed   > moved   ~ changed
 with a word diff ([-old-]{+new+}) inside changed text and "old → new" for other fields.
   --json            print the changes as JSON (never colored)
@@ -37,11 +43,13 @@ with a word diff ([-old-]{+new+}) inside changed text and "old → new" for othe
   --ignore-ids      match and compare blocks without their ids (nested blocks too), for a doc whose ids
                     were regenerated; not with --git
   --rev <ref>       compare the one file with the same path at a git commit; not there: all added
+  --outputs         compare a notebook's text and error outputs too (image outputs stay left out)
+  --verbose         list each import notice on stderr, as import prints it; else one line counts a side's notices
   --color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
   --git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
                     and when a side cannot be read, is bad JSON, is nested deeper than 1,000 levels
                     or is not a doc, so git goes on to the next file
-Two folders: one line per .json doc added (+), removed (-), moved (>, old → new) or changed (~), by path.
+Two folders: one line per doc or note added (+), removed (-), moved (>, old → new) or changed (~), by path.
 Exit: 0 the docs are the same, 1 they differ, 2 usage error, unreadable file, unknown ref, bad JSON,
 JSON nested deeper than 1,000 levels, or not a doc.`;
 
@@ -50,7 +58,7 @@ const SGR = { '-': 31, '+': 32, '>': 36, '~': 33 };
 const MAX_VALUE = 60;
 const CONTEXT = 6;
 
-const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=', '--rev': 'rev=', '--html': 'html', '--output': 'output=', '-o': 'output=' };
+const flags = { '--json': 'json', '--markdown': 'markdown', '--git': 'git', '--stat': 'stat', '--text': 'text', '--ignore-ids': 'ignoreIds', '--color': 'color=', '--rev': 'rev=', '--html': 'html', '--output': 'output=', '-o': 'output=', '--outputs': 'outputs', '--verbose': 'verbose' };
 
 function parse(args) {
   const { files, opts } = parseArgs(flags, args);
@@ -70,16 +78,40 @@ function parse(args) {
   return { files, opts };
 }
 
-/** { doc } or { error } for one side. git passes /dev/null for a side that does not exist: an empty doc. With rev: file as at that git commit. */
-async function load(file, io, git, rev) {
+// A notebook's text with every cell's outputs left out, so only its Markdown and code compare; else the text as given.
+function withoutOutputs(text) {
+  let nb;
+  try {
+    nb = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!Array.isArray(nb?.cells)) return text;
+  return JSON.stringify({ ...nb, cells: nb.cells.map((c) => (c && typeof c === 'object' && Array.isArray(c.outputs) ? { ...c, outputs: [] } : c)) });
+}
+
+/**
+ * { doc } or { error } for one side, with the import's `notices` when `kind` (the path whose name tells the format,
+ * file unless git named another) is a note, page or notebook. git passes /dev/null for a side that does not exist:
+ * an empty doc. With rev: file as at that git commit. `outputs`: keep a notebook's outputs.
+ */
+async function load(file, io, { git, rev, kind = file, outputs } = {}) {
   if (git && file === '/dev/null') return { doc: { blocks: [], rest: {} } };
   const old = rev ? atRev(file, rev) : {};
   if (old.error) return old;
+  if (old.missing) return { doc: { blocks: [], rest: {} } };
   let text = old.text;
   try {
     text ??= file === '-' ? await io.readStdin() : readUtf8(file);
   } catch (error) {
     return { error: readWords(error) };
+  }
+  if (file !== '-' && importsText(kind)) {
+    // Imported exactly as import reads the file, by its name: no second reader.
+    const bare = text.replace(/^\uFEFF/, '');
+    const out = importText(kind, isNotebook(kind) && !outputs ? withoutOutputs(bare) : bare);
+    if (out.failure) return { error: shown(out.failure.message) };
+    return { doc: asDoc(out.doc), notices: out.notices };
   }
   const parsed = parseJson(text.replace(/^﻿/, ''));
   if (!parsed.ok) return { error: shown(jsonFailureText(parsed)) };
@@ -185,16 +217,34 @@ export function htmlPage(result, a, b, names) {
   return page({ title, summary: counts, sections: [docSection({ title, counts, result, a, b })] });
 }
 
+/** An imported side's notices on stderr: each as import prints it with `verbose`, else one line counting them. */
+function tellNotices(name, notices, verbose, io) {
+  if (!notices?.length) return;
+  if (verbose) io.stderr(notices.map((n) => noticeLine(name, n)).join(''));
+  else io.stderr(`${name}: imported with ${notices.length} ${notices.length === 1 ? 'notice' : 'notices'} (--verbose lists them)\n`);
+}
+
 /** Run `portable-doc diff <args>`. Resolves to the exit code. */
 export async function run(args, io) {
   const { files, opts } = parse(args);
   const folders = opts.git || opts.rev ? 0 : files.filter((f) => f !== '-' && isFolder(f)).length;
-  if (folders) return diffFolders(files, folders, opts, io, (f) => load(f, io));
+  if (folders) {
+    // A note a folder diff loads twice (to pair a move) tells its notices once.
+    const told = new Set();
+    return diffFolders(files, folders, opts, io, async (f) => {
+      const side = await load(f, io, { outputs: opts.outputs });
+      if (!told.has(f)) told.add(f), tellNotices(shown(f), side.notices, opts.verbose, io);
+      return side;
+    });
+  }
   const [oldFile, newFile] = opts.git ? [files[1], files[4]] : opts.rev ? [files[0], files[0]] : files;
   // git adds the new path and a rename message after the seven arguments for a renamed file.
   const names = opts.git ? [`a/${shown(files[0])}`, `b/${shown(files[7] ?? files[0])}`] : opts.rev ? [`${shown(files[0])}@${shown(opts.rev)}`, shown(files[0])] : files.map((f) => (f === '-' ? '<stdin>' : shown(f)));
   const head = `${opts.git ? 'portable-doc diff ' : ''}${names[0]}${opts.git ? ' ' : ' → '}${names[1]}`;
-  const sides = [await load(oldFile, io, opts.git, opts.rev), await load(newFile, io, opts.git)];
+  // Under git the format is the repository path's, not the temporary file's.
+  const kinds = opts.git ? [files[0], files[7] ?? files[0]] : [oldFile, newFile];
+  const sides = [await load(oldFile, io, { git: opts.git, rev: opts.rev, kind: kinds[0], outputs: opts.outputs }), await load(newFile, io, { git: opts.git, kind: kinds[1], outputs: opts.outputs })];
+  sides.forEach((s, k) => tellNotices(names[k], s.notices, opts.verbose, io));
   const errors = sides.map((s, k) => s.error && { file: names[k], message: s.error }).filter(Boolean);
   const failed = errors.map((e) => `${e.file}: ${e.message}`);
   // Under --json, a side that cannot be loaded is JSON on stdout too, as validate --json reports it.
@@ -351,4 +401,29 @@ printing why in the diff, since git stops at a driver that exits
 non-zero. \`git diff\` uses the driver; \`git log -p\` and \`git show\` need
 \`--ext-diff\`.
 
-${foldersReadme}\n\n${revReadme}`;
+${foldersReadme}\n\n${revReadme}
+
+### Notes, pages and notebooks
+
+\`\`\`console
+$ npx portable-doc diff notes/a.md notes/b.md
+notes/a.md → notes/b.md: 0 added, 0 removed, 0 moved, 1 changed
+~ paragraph at [2]: content: The fox [-jumps-]{+leaps+} over the dog.
+\`\`\`
+
+A side that is not \`.json\` but a Markdown note (\`.md\`, \`.markdown\`,
+\`.mdx\`), an HTML page (\`.html\`, \`.htm\`), a Jupyter notebook (\`.ipynb\`), or an
+\`.org\`, \`.tex\`, \`.csv\`, \`.tsv\`, \`.adoc\` or \`.rst\` file is first imported
+exactly as [\`import\`](#import) reads it, then compared block by block. So a
+re-wrapped paragraph, a renumbered list or \`*\` turned \`-\` is no change, and a
+reworded sentence is one changed block with its words marked. A \`.json\` doc may
+face a note: the note's imported doc is compared. It works for two files, two
+folders, \`--rev\` (\`diff guide.md --rev HEAD~1\`) and \`--git\` (the format is
+the repository path's), with every output: the listing, \`--json\`,
+\`--markdown\`, \`--stat\`, \`--text\` and \`--html\`. Stdin is always JSON. A
+notebook is compared by its Markdown and code cells: execution counts, cell ids and
+outputs never show; \`--outputs\` compares its text, stream and error outputs too
+(image outputs stay left out, as \`import\` leaves them without \`-o\`). A side's
+import notices are counted on stderr, \`notes/a.md: imported with 2 notices
+(--verbose lists them)\`; \`--verbose\` prints each as \`import\` does. A notebook
+that is not one (bad JSON, nbformat before 4) is a side that cannot be read, exit 2.`;
