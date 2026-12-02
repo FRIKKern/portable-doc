@@ -1,28 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc strings`: a doc's words out as XLIFF 2.0 or gettext PO for translation tools, and the translation back in.
+// `portable-doc strings`: a doc's words out as XLIFF 2.0, gettext PO or a CSV spreadsheet for translators, and the translation back in.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
+import { csvRow } from '../csv.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, errorLine, parseArgs, readUtf8, readWords, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 7.655;
 export const synopsis = '<export or import> <doc> [file]';
-export const summary = 'export a doc\'s words as XLIFF or PO for translation tools, and import the translation back';
-export const usage = `Usage: portable-doc strings export <doc> --to <lang> [--format xliff|po] [-o <file>]
+export const summary = 'export a doc\'s words as XLIFF, PO or CSV for translators, and import the translation back';
+export const usage = `Usage: portable-doc strings export <doc> --to <lang> [--format xliff|po|csv] [-o <file>]
        portable-doc strings import <doc> <translation> [--to <lang>] [-o <file>]
 
 export writes one unit per text a reader sees (title, headings, paragraphs, list items, table
 cells, alt, caption), keyed by its JSON pointer, with the block type as a note. Marks, links and
-inline nodes are placeholders: <pc>/<ph> in XLIFF 2.0, <1>…</1> and <2/> in PO; keep them in the
-translation and they come back. Code, terminal, diff, equation and filetree blocks are left out.
-import reads an XLIFF or PO file (by its content) and puts each translation at its pointer, sets
+inline nodes are placeholders: <pc>/<ph> in XLIFF 2.0, <1>…</1> and <2/> in PO and CSV; keep them
+in the translation and they come back. Code, terminal, diff, equation and filetree blocks are left
+out. CSV is a spreadsheet: columns id, type, source, target and note, UTF-8 with a BOM.
+import reads an XLIFF, PO or CSV file (by its content; a CSV by its header row, separated by
+commas, semicolons or tabs) and puts each translation at its pointer, sets
 meta.lang, and keeps ids and structure. A unit with no translation, or with bad placeholders, keeps
 its source words; one whose source changed since export is left alone; each is listed on stderr.
   --to <lang>       the target language (export: required; import: overrides the file's)
-  --format F        xliff (the default) or po
+  --format F        xliff (the default), po or csv
   -o <file>         write here instead of stdout
 Exit: 0 written, 1 the translated doc does not validate (nothing written), 2 usage error,
 unreadable file, bad JSON or not a doc.`;
@@ -199,6 +202,50 @@ function readPo(text) {
   return { lang, entries, tokens: poTokens };
 }
 
+// CSV for a spreadsheet: one row per unit, text in the PO form. A cell a spreadsheet would run as a
+// formula gets a leading ' (csv.js), and so does one starting with ', so import takes exactly one off.
+const sheetCell = (s) => (s.startsWith("'") ? `'${s}` : s);
+const unsheet = (s) => (/^'['=+\-@\t\r]/.test(s) ? s.slice(1) : s);
+const shape = ({ kind, node }) => (kind !== 'leaf' ? node.type : (Array.isArray(node.marks) ? node.marks.map((m) => (isMap(m) ? m.type : m)).filter((t) => typeof t === 'string').join('+') : '') || 'text');
+
+function toCsv(units, from, to) {
+  const note = (u) => [...u.nodesById].map(([id, n]) => `${n.kind === 'ph' ? `<${id}/>` : `<${id}>`} ${shape(n)}`).join(', ');
+  const head = csvRow(['id', 'type', `source (${from})`, `target (${to})`, 'note']);
+  return `\uFEFF${head}${units.map((u) => csvRow([u.pointer, u.note, sheetCell(poText(u.tokens)), '', note(u)])).join('')}`;
+}
+/** `text` as rows of cells, RFC 4180: quoted cells may hold `sep`, quotes doubled and line breaks; rows end in CRLF, LF or CR. */
+function csvRows(text, sep) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') (cell += '"'), i++;
+      else quoted = false;
+    } else if (c === '"' && cell === '') quoted = true;
+    else if (c === sep) row.push(cell), (cell = '');
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      rows.push([...row, cell]), (row = []), (cell = '');
+    } else cell += c;
+  }
+  if (cell !== '' || row.length) rows.push([...row, cell]);
+  return rows;
+}
+function readCsv(text, name) {
+  const first = text.split(/\r\n|\n|\r/, 1)[0];
+  const sep = [';', '\t'].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a), ',');
+  const [head, ...rows] = csvRows(text, sep);
+  const [id, source, target] = ['id', 'source', 'target'].map((col) => head.findIndex((h) => new RegExp(`^\\s*${col}\\b`, 'i').test(h)));
+  if (id < 0 || source < 0 || target < 0) throw new UsageError(`${shown(name)}: a CSV needs id, source and target columns`);
+  const entries = new Map();
+  for (const row of rows) if (row[id]?.trim()) entries.set(row[id].trim(), { source: unsheet(row[source] ?? ''), target: unsheet(row[target] ?? '') });
+  return { lang: /\(\s*([^()\s]+)\s*\)/.exec(head[target])?.[1], entries, tokens: poTokens };
+}
+
 /** `doc` with each translation in `file` (read) put at its pointer: { doc, untranslated, stale, bad: [[pointer, why]] }. */
 export function applyStrings(doc, file, lang) {
   const out = structuredClone(doc);
@@ -252,10 +299,10 @@ export async function run(args, io) {
   const doc = input.doc;
   if (way === 'export') {
     const format = opts.format ?? 'xliff';
-    if (format !== 'xliff' && format !== 'po') throw new UsageError(`--format takes xliff or po, not "${shown(format)}"`);
+    if (!['xliff', 'po', 'csv'].includes(format)) throw new UsageError(`--format takes xliff, po or csv, not "${shown(format)}"`);
     const from = isMap(doc) && isMap(doc.meta) && typeof doc.meta.lang === 'string' && LANG.test(doc.meta.lang) ? doc.meta.lang : 'en';
     const units = extract(doc);
-    write(format === 'po' ? toPo(units, from, opts.to) : toXliff(units, from, opts.to, path.basename(docFile)), opts.out, io, docFile);
+    write(format === 'csv' ? toCsv(units, from, opts.to) : format === 'po' ? toPo(units, from, opts.to) : toXliff(units, from, opts.to, path.basename(docFile)), opts.out, io, docFile);
     if (opts.out !== undefined && opts.out !== '-') io.stderr(`wrote ${shown(opts.out)}: ${units.length} ${units.length === 1 ? 'unit' : 'units'}\n`);
     return 0;
   }
@@ -266,7 +313,7 @@ export async function run(args, io) {
   } catch (error) {
     return io.stderr(`${shown(other)}: ${readWords(error)}\n`), 2;
   }
-  const file = /^\s*(<\?xml|<xliff)/.test(text) ? readXliff(text) : readPo(text);
+  const file = /^\s*(<\?xml|<xliff)/.test(text) ? readXliff(text) : /^"?id"?[,;\t]/i.test(text) ? readCsv(text, other) : readPo(text);
   const lang = opts.to ?? file.lang;
   if (lang === undefined || !LANG.test(lang)) throw new UsageError(`${shown(other)} names no target language; give --to <lang>`);
   const result = applyStrings(doc, file, lang);
@@ -296,15 +343,19 @@ and gettext PO, not PortableDoc JSON. \`strings export\` writes one unit per
 text a reader sees (the title, headings, paragraphs, list items, table cells,
 alt and caption), keyed by its JSON pointer, with the block type as a note;
 code, terminal, diff, equation and filetree blocks are left out. \`--format po\` writes PO,
-the pointer as each entry's \`msgctxt\`. Marks, links and other inline nodes are
-placeholders, \`<pc id="1">…</pc>\` and \`<ph id="2"/>\` in XLIFF and
-\`<1>…</1>\` and \`<2/>\` in PO; a translator keeps them around the right words
-and they come back as they were. \`strings import\` reads the file (XLIFF or PO,
-by its content), puts each translation at its pointer, sets \`meta.lang\` to the
-file's target language (or \`--to\`) and keeps ids and structure. A unit with no
-translation (or a fuzzy PO entry), or whose placeholders do not match the
-source, keeps its source words; one whose source changed since the export is
-left alone; each is listed on stderr. Exit 0 when written, 1 when the
-translated doc does not validate (its errors are listed and nothing is
-written), 2 for a usage error, an unreadable file, bad JSON or a file that is
-not a doc.`;
+the pointer as each entry's \`msgctxt\`. \`--format csv\` writes a spreadsheet
+for teams without a translation tool: columns \`id\` (the pointer), \`type\`,
+\`source\`, an empty \`target\` and \`note\` (what each placeholder stands for),
+UTF-8 with a BOM so Excel opens it, each cell guarded against formulas. Marks,
+links and other inline nodes are placeholders, \`<pc id="1">…</pc>\` and
+\`<ph id="2"/>\` in XLIFF and \`<1>…</1>\` and \`<2/>\` in PO and CSV; a
+translator keeps them around the right words and they come back as they were.
+\`strings import\` reads the file (XLIFF or PO by its content, CSV by its header
+row, separated by commas, semicolons or tabs), puts each translation at its
+pointer, sets \`meta.lang\` to the file's target language (or \`--to\`) and keeps
+ids and structure. A unit with no translation (or a fuzzy PO entry), or whose
+placeholders do not match the source, keeps its source words; one whose source
+changed since the export is left alone; each is listed on stderr. Exit 0 when
+written, 1 when the translated doc does not validate (its errors are listed and
+nothing is written), 2 for a usage error, an unreadable file, bad JSON or a file
+that is not a doc.`;

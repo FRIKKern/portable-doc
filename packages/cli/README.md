@@ -50,7 +50,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
-| [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF or PO for translation tools, and import the translation back |
+| [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
 | [`section <file> <section>`](#section) | print one heading's section as Markdown, text or JSON, or swap it for a Markdown file |
@@ -1047,18 +1047,22 @@ and gettext PO, not PortableDoc JSON. `strings export` writes one unit per
 text a reader sees (the title, headings, paragraphs, list items, table cells,
 alt and caption), keyed by its JSON pointer, with the block type as a note;
 code, terminal, diff, equation and filetree blocks are left out. `--format po` writes PO,
-the pointer as each entry's `msgctxt`. Marks, links and other inline nodes are
-placeholders, `<pc id="1">…</pc>` and `<ph id="2"/>` in XLIFF and
-`<1>…</1>` and `<2/>` in PO; a translator keeps them around the right words
-and they come back as they were. `strings import` reads the file (XLIFF or PO,
-by its content), puts each translation at its pointer, sets `meta.lang` to the
-file's target language (or `--to`) and keeps ids and structure. A unit with no
-translation (or a fuzzy PO entry), or whose placeholders do not match the
-source, keeps its source words; one whose source changed since the export is
-left alone; each is listed on stderr. Exit 0 when written, 1 when the
-translated doc does not validate (its errors are listed and nothing is
-written), 2 for a usage error, an unreadable file, bad JSON or a file that is
-not a doc.
+the pointer as each entry's `msgctxt`. `--format csv` writes a spreadsheet
+for teams without a translation tool: columns `id` (the pointer), `type`,
+`source`, an empty `target` and `note` (what each placeholder stands for),
+UTF-8 with a BOM so Excel opens it, each cell guarded against formulas. Marks,
+links and other inline nodes are placeholders, `<pc id="1">…</pc>` and
+`<ph id="2"/>` in XLIFF and `<1>…</1>` and `<2/>` in PO and CSV; a
+translator keeps them around the right words and they come back as they were.
+`strings import` reads the file (XLIFF or PO by its content, CSV by its header
+row, separated by commas, semicolons or tabs), puts each translation at its
+pointer, sets `meta.lang` to the file's target language (or `--to`) and keeps
+ids and structure. A unit with no translation (or a fuzzy PO entry), or whose
+placeholders do not match the source, keeps its source words; one whose source
+changed since the export is left alone; each is listed on stderr. Exit 0 when
+written, 1 when the translated doc does not validate (its errors are listed and
+nothing is written), 2 for a usage error, an unreadable file, bad JSON or a file
+that is not a doc.
 
 ## Excerpt
 
