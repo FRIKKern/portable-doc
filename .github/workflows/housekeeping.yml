@@ -1,5 +1,13 @@
 # Keeps README's timeline, the roadmap picture, the conformance heatmap and the MCP README's tool table current.
 # Why and how: docs/decisions/0001-one-home.md, docs/decisions/0005-conformance-heatmap.md
+#
+# Two jobs, so no code from this repo runs in this workflow while a token can push to main:
+# - generate (contents: read, no secrets) installs the workspace and runs every generator. The MCP one imports
+#   every packages/mcp/tools/*.js and what those import, so builder code runs here, and only here. A generator
+#   that fails fails the run, and nothing is committed. It uploads only the generated files.
+# - push (contents: write) runs no code from the repo: no node, no npm. It downloads those files, refuses the
+#   artifact unless it holds exactly the files in FILES and nothing else, copies them onto main and pushes.
+# scripts/housekeeping-workflow.test.mjs holds this shape in place.
 name: housekeeping
 on:
   push:
@@ -7,43 +15,103 @@ on:
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
-permissions:
-  contents: write
+permissions: {}
 concurrency:
   group: housekeeping
   cancel-in-progress: false
 jobs:
-  refresh:
+  generate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.base.outputs.sha }}
     steps:
-      - uses: actions/checkout@v5
-        with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v5
+      # Full history: the timeline is built from git log, and check-docs compares HEAD with origin/main.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      # The commit the files are generated from, read before any repo code runs. push compares main with it.
+      - id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22 }
       # The MCP tool table is built by importing packages/mcp/tools/*.js, which needs the workspace packages.
       - run: npm ci --ignore-scripts --no-audit --no-fund
-        continue-on-error: true
-      # Each try starts from origin/main as it is now, regenerates, and pushes;
-      # a push rejected because main moved starts over, at most 3 times.
-      - name: Regenerate and push
+      # The token here can only read; the board scripts use it so GitHub's API does not rate-limit them.
+      - name: Regenerate
         env: { GITHUB_TOKEN: '${{ github.token }}' }
         run: |
+          set -euo pipefail
+          node scripts/readme-timeline.mjs
+          node scripts/generate-roadmap.mjs
+          node scripts/generate-heatmap.mjs
+          node scripts/check-docs.mjs --timeline-from-job
+          node packages/mcp/readme.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: housekeeping
+          path: |
+            README.md
+            docs/images/roadmap.svg
+            docs/images/conformance.svg
+            packages/mcp/README.md
+          if-no-files-found: error
+          retention-days: 1
+
+  push:
+    needs: generate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+          fetch-depth: 1
+      # Outside the checkout, so nothing in the artifact lands in the tree before it is checked.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: housekeeping
+          path: ${{ runner.temp }}/housekeeping
+      - name: Check the files, copy them onto main and push
+        env:
+          GEN: ${{ runner.temp }}/housekeeping
+          FROM: ${{ needs.generate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          FILES='README.md docs/images/conformance.svg docs/images/roadmap.svg packages/mcp/README.md'
+          DIRS='docs docs/images packages packages/mcp'
+          [[ "$FROM" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::generate gave no commit sha"; exit 1; }
+          # Exactly these files, each a regular file, under exactly these folders: nothing more, nothing else.
+          got=$(cd "$GEN" && find . -mindepth 1 ! -type d -printf '%P\n' | LC_ALL=C sort)
+          want=$(printf '%s\n' $FILES | LC_ALL=C sort)
+          [ "$got" = "$want" ] || { echo "::error::the artifact holds other paths than the generated files:"; printf '%s\n' "$got"; exit 1; }
+          got=$(cd "$GEN" && find . -mindepth 1 -type d -printf '%P\n' | LC_ALL=C sort)
+          want=$(printf '%s\n' $DIRS | LC_ALL=C sort)
+          [ "$got" = "$want" ] || { echo "::error::the artifact holds other folders:"; printf '%s\n' "$got"; exit 1; }
+          for f in $FILES; do
+            [ -f "$GEN/$f" ] && [ ! -L "$GEN/$f" ] || { echo "::error::$f in the artifact is not a regular file"; exit 1; }
+            [ -f "$f" ] && [ ! -L "$f" ] || { echo "::error::$f on main is not a regular file"; exit 1; }
+          done
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$FROM" ]; then
+            echo "::notice::main moved from $FROM to $head while generating; the run for the newer commit refreshes it"
+            exit 0
+          fi
+          for f in $FILES; do cp -- "$GEN/$f" "$f"; done
+          git add -- $FILES
+          git diff --cached --quiet && { echo "no change"; exit 0; }
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          for try in 1 2 3; do
-            git fetch -q origin main
-            git reset -q --hard origin/main
-            node scripts/readme-timeline.mjs
-            node scripts/generate-roadmap.mjs
-            node scripts/generate-heatmap.mjs
-            node scripts/check-docs.mjs --timeline-from-job
-            node packages/mcp/readme.mjs || echo '::warning::packages/mcp/readme.mjs failed; the MCP tool table is left as it was'
-            git add README.md docs/images/roadmap.svg docs/images/conformance.svg packages/mcp/README.md
-            git diff --cached --quiet && { echo "no change"; exit 0; }
-            git commit -q -m 'chore: refresh README timeline, roadmap and heatmap [skip ci]'
-            git push origin HEAD:main && exit 0
-            echo "::warning::push $try rejected (main moved): regenerating from origin/main"
-            sleep $((try * 5))
-          done
-          echo "::error::main kept moving; 3 pushes rejected"
+          git commit -q -m 'chore: refresh README timeline, roadmap and heatmap [skip ci]'
+          git push origin HEAD:main && exit 0
+          git fetch -q --depth=1 origin main
+          if [ "$(git rev-parse FETCH_HEAD)" != "$head" ]; then
+            echo "::notice::push rejected because main moved; the run for the newer commit refreshes it"
+            exit 0
+          fi
+          echo "::error::push to main failed and main has not moved"
           exit 1
