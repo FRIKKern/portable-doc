@@ -4,10 +4,11 @@
 
 import { anchor } from './heading-anchors.js';
 import { flavorOf, flavoredCallout } from './callout-flavors.js';
+import { CALLOUT_TONES, calloutHead, calloutTone } from './callout-tone.js';
 import { inlineText } from './inline.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
+import { asList, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -128,14 +129,11 @@ const orderedList = (b, ctx) => list({ ...b, ordered: true }, ctx);
 /** Set by round-trip mode on a callout it keeps in its own `> [!tone]` Markdown. */
 export const QUOTED = Symbol('a callout written as a > [!tone] quote');
 
-const CALLOUT_TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
-// toMarkdown's callouts: 'github': each tone's GitHub alert; info, neutral and peace are NOTE.
-const ALERTS = { success: 'TIP', warning: 'WARNING', danger: 'CAUTION', loss: 'CAUTION' };
-
 function callout(b, ctx) {
   if (ctx.md && b[QUOTED] === true) return marked(b, ctx);
-  const tone = CALLOUT_TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
-  const label = ctx.text(nonblank(b.title) || capitalize(tone), { oneLine: true });
+  const tone = calloutTone(b);
+  // Its tone's label, then its title (callout-tone.js): `Warning — Back up first`.
+  const label = calloutHead(b).map((s) => ctx.text(s, { oneLine: true })).join(' — ');
   const content = ctx.inline(body(b));
   // callouts: 'mkdocs' or 'docusaurus': that site's admonition (callout-flavors.js).
   if (flavorOf(ctx)) return flavoredCallout(b, ctx, tone, content, isMap(b.slots) ? asList(b.slots.body) : []);
@@ -145,7 +143,7 @@ function callout(b, ctx) {
   // A GitHub alert: its marker alone on the first line, the title in bold under it, then text and body.
   if (ctx.md && ctx.options.callouts === 'github') {
     const title = ctx.bold(ctx.text(nonblank(b.title), { oneLine: true }));
-    return quote(paras([`[!${ALERTS[tone] ?? 'NOTE'}]`, title].filter(Boolean).join('\n'), within.wrap(content), rest));
+    return quote(paras([`[!${CALLOUT_TONES[tone].github}]`, title].filter(Boolean).join('\n'), within.wrap(content), rest));
   }
   const head = ctx.md ? `**${label}:**` : `${label}:`;
   const after = (inner) => (inner === '' ? head.replace(/:(\**)$/, '$1') : /\n/.test(inner) ? `${head}\n\n${inner}` : `${head} ${inner}`);

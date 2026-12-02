@@ -3,7 +3,8 @@
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
+import { calloutHead, calloutTone } from './callout-tone.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 
@@ -34,7 +35,8 @@ const S = {
   callout: `border:1px solid ${RULE};border-radius:12px;padding:18px 22px 20px;color:${INK};margin:20px 0`,
   calloutHead: `font-size:11px;font-weight:600;letter-spacing:0.09em;text-transform:uppercase;color:${MUTED};margin:0 0 6px`,
 };
-const TONES = { info: '#2d5e8f', success: '#1e6b52', warning: '#8a6420', danger: '#a63a2e', loss: '#a63a2e', neutral: '#4a544f', peace: '#4a544f' };
+// Each tone's colour, the dot before its label; the label is callout-tone.js's.
+const TONE_COLORS = { info: '#2d5e8f', success: '#1e6b52', warning: '#8a6420', danger: '#a63a2e', loss: '#a63a2e', neutral: '#4a544f', peace: '#4a544f' };
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (s) => str(s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -144,11 +146,12 @@ function quote(b) {
 }
 
 function callout(b, depth) {
-  const tone = Object.hasOwn(TONES, str(b.tone)) ? str(b.tone) : 'info';
-  const label = escapeHtml(nonblank(b.title) || capitalize(tone));
+  const tone = calloutTone(b);
+  // Its tone's label, then its title (callout-tone.js): Warning — Back up first.
+  const label = calloutHead(b).map(escapeHtml).join(' &#8212; ');
   const text = inline(body(b));
   const rest = blocks(isMap(b.slots) ? asList(b.slots.body) : [], depth + 1);
-  const head = tag('div', S.calloutHead, `<span style="color:${TONES[tone]}">&#9679;</span>&nbsp; ${label}`);
+  const head = tag('div', S.calloutHead, `<span style="color:${TONE_COLORS[tone]}">&#9679;</span>&nbsp; ${label}`);
   return tag('div', S.callout, head + (text ? tag('p', S.p, text) : '') + rest);
 }
 

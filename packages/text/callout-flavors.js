@@ -6,21 +6,20 @@
 //   docusaurus   :::note[Title]  body  :::  (an outer one takes more colons than any inside)
 //                <Tabs><TabItem value label> body </TabItem></Tabs>, a blank line around each body
 
+import { CALLOUT_TONES } from './callout-tone.js';
 import { slug } from './heading-anchors.js';
 import { indent, maxOf, nonblank, paras, parasOf } from './util.js';
 
 /** Whether toMarkdown writes callouts and tabs for MkDocs or Docusaurus. */
 export const flavorOf = (ctx) => (ctx.md && (ctx.options.callouts === 'mkdocs' || ctx.options.callouts === 'docusaurus') ? ctx.options.callouts : null);
 
-// Each tone's admonition type; info, neutral and peace are note, loss is danger.
-const TYPES = { success: 'tip', warning: 'warning', danger: 'danger', loss: 'danger' };
-
 // A title or label on one line, in MkDocs' double quotes, which it cannot escape.
 const quoted = (ctx, raw) => `"${ctx.text(raw, { oneLine: true }).replace(/"/g, "'")}"`;
 
 /** A callout as an admonition: `tone` its tone, `content` its rendered text, `blocks` its body's blocks. */
 export function flavoredCallout(b, ctx, tone, content, blocks) {
-  const type = TYPES[tone] ?? 'note';
+  // Each tone's admonition type (callout-tone.js): info, neutral and peace are note, loss is danger.
+  const type = CALLOUT_TONES[tone].admonition;
   const title = nonblank(b.title);
   if (flavorOf(ctx) === 'mkdocs') {
     const inner = ctx.narrow(4);
