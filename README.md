@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 153 changes · import reads an Evernote .enex export: one doc per note with its title, tags and dates, its ENML as blocks, checklists from en-todo and its attachments written beside it ([#1087](https://github.com/FRIKKern/portable-doc/pull/1087))
+- **Today** · 154 changes · Every writer gives the same bytes for the same doc: EPUBs stamp the docs' date, never the clock, and a test holds every text and binary writer to it ([#1090](https://github.com/FRIKKern/portable-doc/pull/1090))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
