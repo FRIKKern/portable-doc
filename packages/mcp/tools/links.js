@@ -4,6 +4,7 @@
 
 import { byAddress } from '../../cli/commands/links.js';
 import { allLinks } from '../../cli/wikilinks.js';
+import { MAX_LINK_DOCS, checkDocs, linkCheck } from '../links-fix.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 150;
@@ -18,18 +19,50 @@ export const schema = {
     "Gives { links: [{ href, text, path }] } in document order: href the address, text its words (the link text, an image's alt, an action's label), path the JSON pointer of the block that holds it, such as /blocks/2/slots/action/0. " +
     "A wikilink is listed as href [[target]] with kind 'wikilink' and its target. " +
     'A doc without links gives { links: [] }. Check each address before publishing, then fix a dead or unsafe one with one apply_ops edit to the block at its path. ' +
-    'With by_address: true it gives { addresses: [{ href, count, paths }] } instead, as portable-doc links --by-address groups them: each distinct address once, most used first (ties: first seen), paths the JSON pointers using it, so each address is checked once.',
+    'With by_address: true it gives { addresses: [{ href, count, paths }] } instead, as portable-doc links --by-address groups them: each distinct address once, most used first (ties: first seen), paths the JSON pointers using it, so each address is checked once. ' +
+    `check: true gives { missing: [{ name, href, path, near }], checked, skipped } instead, as portable-doc links --check --json does: each #anchor that is no heading anchor or block id of its doc, each relative .json address that names no doc sent (or no #anchor in it), and each [[target]] that names no doc's title or file name, near the closest real address within 2 edits or null. Send docs, 1 to ${MAX_LINK_DOCS} { name, doc } entries named by relative .json paths such as guide/setup.json (as graph takes them), instead of doc to check links between them; a lone doc has no name, so its rows have none and its relative addresses are skipped. ` +
+    'fix: true (with check) also rewrites each one with exactly one clear match (one nearest within 2 edits, none tied), the #anchor kept when only the doc moved, as portable-doc links --check --fix does, and gives { docs: [{ name, doc }], fixed: [{ name, path, from, to }], left: [{ name, href, path, near }] }, docs only the changed ones (with doc: { doc, fixed, left }); a doc that would no longer validate is left as sent, its rows in left. ' +
+    'Web addresses (http:, https:, //host), /paths, mailto:, tel:, data: and relative addresses to other files are never checked or fetched; they count as skipped.',
   inputSchema: {
     type: 'object',
-    properties: { doc: DOC, by_address: { type: 'boolean', default: false, description: 'true lists each distinct address once with its count and paths' } },
-    required: ['doc'],
+    properties: {
+      doc: DOC,
+      docs: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MAX_LINK_DOCS,
+        items: {
+          type: 'object',
+          properties: { name: { type: 'string', minLength: 1, description: "The doc's relative file name, such as guide/setup.json; links resolve against it" }, doc: DOC },
+          required: ['name', 'doc'],
+          additionalProperties: false,
+        },
+        description: 'Instead of doc, with check: the docs whose links are looked up against each other',
+      },
+      by_address: { type: 'boolean', default: false, description: 'true lists each distinct address once with its count and paths' },
+      check: { type: 'boolean', default: false, description: 'true lists each #anchor, relative .json address or [[target]] that resolves to nothing, with its near match' },
+      fix: { type: 'boolean', default: false, description: 'with check, true also rewrites each dead link that has one clear match and gives the changed docs' },
+    },
+    required: [],
     additionalProperties: false,
   },
 };
 
 export function handler(args, size) {
-  checkDoc(args.doc, size);
-  if (Object.hasOwn(args, 'by_address') && typeof args.by_address !== 'boolean') throw bad('by_address must be true or false');
+  const [one, many] = [Object.hasOwn(args, 'doc'), Object.hasOwn(args, 'docs')];
+  if (one && many) throw bad('doc and docs cannot be used together: send one doc, or the docs as { name, doc } entries');
+  if (!one && !many) throw bad('links needs doc, or docs with check');
+  for (const key of ['by_address', 'check', 'fix']) if (Object.hasOwn(args, key) && typeof args[key] !== 'boolean') throw bad(`${key} must be true or false`);
+  if (args.fix === true && args.check !== true) throw bad('fix works only with check: true');
+  if (many && args.check !== true) throw bad('docs works only with check: true');
+  if (args.by_address === true && args.check === true) throw bad('by_address and check cannot be used together');
+  if (many) checkDocs(args.docs, (doc, name) => checkDoc(doc, size, name));
+  else checkDoc(args.doc, size);
+  if (args.check === true) {
+    const out = linkCheck(many ? args.docs : [{ doc: args.doc }], args.fix === true);
+    if (args.fix !== true || many) return result(out, false, 'links');
+    return result({ doc: out.docs[0]?.doc ?? args.doc, fixed: out.fixed, left: out.left }, false, 'links');
+  }
   const found = allLinks(Array.isArray(args.doc) ? args.doc : args.doc.blocks);
   if (args.by_address !== true) return result({ links: found }, false, 'links');
   return result({ addresses: byAddress([{ links: found }]).map((g) => ({ href: g.href, count: g.count, paths: g.places.map((p) => p.path) })) }, false, 'links');

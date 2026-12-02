@@ -25,11 +25,11 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('links is listed after get, local, read-only and idempotent, and takes doc', () => {
+test('links is listed after get, local, read-only and idempotent, and takes doc or docs', () => {
   assert.equal(TOOLS[TOOLS.findIndex((t) => t.name === 'get') + 1]?.name, 'links');
   const tool = TOOLS.find((t) => t.name === 'links');
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['doc']);
+  assert.deepEqual(tool.inputSchema.required, []); // doc, or docs with check: the handler asks for one
 });
 
 test('links tool returns href, words and pointer for a paragraph link and a card action', async () => {
