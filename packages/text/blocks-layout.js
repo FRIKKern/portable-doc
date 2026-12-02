@@ -8,6 +8,7 @@ import { body, bodyOf, linked } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
+import { diffFence, terminalFence } from './fence-types.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -22,6 +23,9 @@ function section(b, ctx) {
 const columns = (b, ctx) => ctx.blocks(asList(b.columns).flatMap((col) => asList(col)));
 
 function terminal(b, ctx) {
+  // Commands alone: the ```console fence import reads back as this terminal.
+  const asFence = ctx.md ? terminalFence(b) : null;
+  if (asFence) return asFence;
   const live = b.live === true || b.live === 'true' || b.live === 'live';
   const title = [ctx.text(str(b.title), { oneLine: true }), live ? '(live)' : ''].filter(Boolean).join(' ');
   return paras(title && ctx.bold(title), ctx.blocks(asList(fieldOf(b, 'children'))), ctx.text(str(b.footer)));
@@ -210,6 +214,9 @@ const filetree = (b, ctx) => paras(verbatim(ctx, str(b.text), ''), ctx.text(str(
 const diffOp = (line) => (/^(\+\+\+ |--- |diff --git |index )/.test(line) ? '' : line[0] === '+' || line[0] === '-' ? line[0] : '');
 
 function diff(b, ctx) {
+  // Markdown: the ```diff fence import reads back as this diff, when its file and language read back.
+  const asFence = ctx.md ? diffFence(b) : null;
+  if (asFence) return asFence;
   const file = str(b.file).trim();
   const lang = str(b.lang).trim();
   const source = str(b.diff);

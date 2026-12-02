@@ -18,6 +18,7 @@ import { details } from './details-import.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { alertTitle } from './alert-title.js';
+import { fenceType } from './fence-types.js';
 import { toneOf } from './admonition-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
@@ -437,6 +438,10 @@ function code(node, state) {
   // The display equation toMarkdown writes; a blank one stays an empty code block.
   if (lang === 'math' && source.trim() !== '') return [{ type: 'equation', tex: source, display: true }];
   if (lang === 'portabledoc') return fence(source, node, state);
+  // A ```diff fence is a diff block, a ```console one a terminal of its commands (fence-types.js),
+  // the terminal only while its code blocks fit a level down, as a callout's body would.
+  const typed = node.type === 'fence' && fenceType(lang, source, node.tok.info, state.depth + 1 < MAX_DEPTH && state.level + 3 <= MAX_VALUE_DEPTH);
+  if (typed) return [typed];
   // A Hugo {{< highlight >}} read as a fence names the options it drops (shortcode-import.js).
   for (const n of highlightNotices(node.tok)) state.splits.push({ code: n.code, ...whereOf(node, state), ...n });
   return [codeBlock(source, lang)];

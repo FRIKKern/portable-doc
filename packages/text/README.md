@@ -499,12 +499,23 @@ stays as written, with one `{ code: 'shortcode_kept_as_text', path, line,
 lines, name }` (`SHORTCODE_KEPT_AS_TEXT`) naming it.
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
-or indented code they stay code. Three fences do more:
+or indented code they stay code. Five fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
 - ` ```math ` is a display `equation` block of its TeX (a blank ` ```math `
   fence stays an empty code block), and a paragraph that is only a `` $`tex`$ `` span is an
   inline one; such a span among other words stays inline code.
+- ` ```diff ` or ` ```patch ` is a `diff` block of its lines: its `file` from
+  a `+++ b/` header line (else `--- a/`), its `lang` from that file's
+  extension (`x.js` is `javascript`). A `title="x"` on the fence names the file
+  instead. A blank one stays an empty code block.
+- ` ```console ` or ` ```shell-session `, and ` ```sh `, ` ```bash ` or
+  ` ```zsh ` whose first non-empty line is a `$ ` prompt, is a `terminal`
+  block: one `code` child per command, each from its `$ ` or `> ` line to the
+  next, its output with it, in the fence's language. A `title="x"` on the fence
+  is the terminal's `title`. A plain script stays code. Both Markdown modes
+  write a diff whose file and language its fence gives, and a terminal of
+  commands alone (no footer, no live mark), back as these fences.
 - ` ```portabledoc ` holds a JSON array of up to 50 blocks, spliced in when
   every block in it is of a fence type (`FENCE_TYPES`, listed under
   [Round trip](#round-trip)) and its blocks fit where they would sit (under
@@ -847,7 +858,7 @@ back and compares, never by a list of types.
 The round trip is lossless only for blocks of these types, and only where import accepts the block:
 
 - in their own Markdown or a portabledoc fence: `callout`, `chart`, `code`, `diagram`, `divider`, `eyebrow`, `heading`, `heatmap`, `list`, `paragraph`, `pullquote`, `stat`, `stats`, `table`;
-- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `equation`.
+- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `diff`, `equation`.
 <!-- round-trip-types:end -->
 
 Round-trip mode reads the Markdown back once per block and once for the whole.
