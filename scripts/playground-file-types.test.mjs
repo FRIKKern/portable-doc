@@ -1,12 +1,12 @@
 // The playground's one table of file types (file-types.js): a small file of each ending with a browser
 // importer goes in by Open file or a drop as the doc `portable-doc import` makes of it, its notices in the
-// status; an .epub or .docx names the command instead; Open file's accept list is the table's; and the
-// importers bundle with no Node built-in.
+// status (AsciiDoc, reStructuredText and wikitext too); an .epub or .docx names the command instead;
+// Open file's accept list is the table's; and the importers bundle with no Node built-in.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromConfluence, fromLatex } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromLatex, fromRst, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -29,6 +29,11 @@ const FILES = [
   { name: 'sales.ipynb', from: 'the notebook', text: NOTEBOOK, cli: (t) => readNotebook(t, { images: 'sales' }) },
   { name: 'notes.org', from: 'the Org file', text: '#+TITLE: Sales\n\n* Q1\n\nSome /words/.\n', cli: (t) => convertOrg(t) },
   { name: 'paper.tex', from: 'the LaTeX', text: '\\documentclass{article}\n\\title{Sales}\n\\begin{document}\n\\section{Q1}\nSome \\emph{words}.\n\\end{document}\n', cli: (t) => convertOrg(t, false, fromLatex) },
+  { name: 'notes.adoc', from: 'the AsciiDoc', text: '= Sales\n\n== Q1\n\nSome _words_.\n\nifdef::env-github[]\n', cli: (t) => convertOrg(t, false, fromAsciiDoc), first: 'asciidoc_kept_as_text at line 7' },
+  { name: 'notes.asciidoc', from: 'the AsciiDoc', text: '= Sales\n\nSome *words*.\n', cli: (t) => convertOrg(t, false, fromAsciiDoc) },
+  { name: 'notes.rst', from: 'the reStructuredText', text: 'Sales\n=====\n\nSome *words*.\n\n.. list-table::\n\n   * - Bean\n     - Water early.\n\n       Shade at noon.\n', cli: (t) => convertOrg(t, false, fromRst), first: 'rst_kept_as_text at line 6' },
+  { name: 'Sales.wiki', from: 'the wikitext', text: "= Sales =\n\nSome ''words'' and {{lang|fr|bonjour}}.\n", cli: (t) => convertOrg(t, false, fromWikitext), first: 'wikitext_template_kept at line 3' },
+  { name: 'Sales.MEDIAWIKI', from: 'the wikitext', text: "== Q1 ==\n\nSome '''words'''.\n", cli: (t) => convertOrg(t, false, fromWikitext) },
   { name: 'counts.csv', from: 'the table', text: 'Name,Count\nA,1\nB\n', cli: (t) => readCsv(t, 'counts.csv'), first: 'csv_rows_padded at line 3' },
   { name: 'counts.tsv', from: 'the table', text: 'Name\tCount\nA\t1\n', cli: (t) => readCsv(t, 'counts.tsv') },
   { name: 'page.confluence', from: 'the Confluence page', text: CONFLUENCE, cli: (t) => convertOrg(t, false, fromConfluence) },
@@ -74,17 +79,19 @@ test('an .epub or .docx names the command line import, even over the cap, and th
 test("Open file's accept list and label are the table's endings with a browser importer", () => {
   const ends = FILE_TYPES.filter((type) => !type.cli).flatMap((type) => type.ends);
   assert.deepEqual(ACCEPT.split(',').filter((a) => a.startsWith('.')), ends.map((end) => `.${end}`));
-  for (const end of ['.json', '.md', '.mdx', '.html', '.ipynb', '.org', '.tex', '.csv', '.tsv', '.xml']) assert.ok(ACCEPT.split(',').includes(end), end);
+  for (const end of ['.json', '.md', '.mdx', '.html', '.ipynb', '.org', '.tex', '.adoc', '.asciidoc', '.rst', '.wiki', '.mediawiki', '.csv', '.tsv', '.xml']) assert.ok(ACCEPT.split(',').includes(end), end);
   assert.doesNotMatch(ACCEPT, /\.epub|\.docx/);
   assert.match(OPEN_LABEL, /^Open a \.json, \.md, .* or \.\w+ file$/);
 });
 
-test('the CSV reader the playground bundles imports no Node built-in, and the bundle builds', () => {
-  const source = fs.readFileSync(new URL('../packages/cli/csv-read.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /from\s+['"]node:|\bBuffer\b|\bprocess\./);
+test('the CSV, AsciiDoc, reStructuredText and wikitext readers the playground bundles import no Node built-in, and the bundle builds', () => {
+  for (const file of ['cli/csv-read.js', 'text/asciidoc-import.js', 'text/rst-import.js', 'text/wikitext-import.js']) {
+    const source = fs.readFileSync(new URL(`../packages/${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /from\s+['"]node:|\bBuffer\b|\bprocess\./, file);
+  }
   // A browser build cannot resolve a node: import, so the bundle building at all is the proof.
   const bundle = bundlePlayground().toString('utf8');
-  for (const code of ['csv_rows_padded', 'mdx_esm_dropped']) assert.ok(bundle.includes(code), `${code} is in the bundle`);
+  for (const code of ['csv_rows_padded', 'mdx_esm_dropped', 'asciidoc_kept_as_text', 'rst_kept_as_text', 'wikitext_template_kept']) assert.ok(bundle.includes(code), `${code} is in the bundle`);
 });
 
 const pages = [];

@@ -2,7 +2,7 @@
 // table: Open file's accept list and the file way in (ways-in.js) both come from it. An ending whose
 // importer needs Node is in the table as `cli`, and the playground names the command for it.
 // Plain functions, so the tests run them without a browser.
-import { fromConfluence, fromLatex, fromOrg, readHtml, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, fromWikitext, readHtml, readMdx } from '@portable-doc/text';
 import { csvDoc } from '../../packages/cli/csv-read.js';
 import { docFromMarkdown, docFromNotebook } from './outputs.js';
 import { tidyJson } from './parse.js';
@@ -45,6 +45,9 @@ export const FILE_TYPES = Object.freeze([
   { ends: ['ipynb'], from: 'the notebook', read: (text) => docFromNotebook(text) },
   { ends: ['org'], from: 'the Org file', read: (text) => docOfImport(fromOrg(text), 'the Org file') },
   { ends: ['tex'], from: 'the LaTeX', read: (text) => docOfImport(fromLatex(text), 'the LaTeX') },
+  { ends: ['adoc', 'asciidoc'], from: 'the AsciiDoc', read: (text) => docOfImport(fromAsciiDoc(text), 'the AsciiDoc') },
+  { ends: ['rst'], from: 'the reStructuredText', read: (text) => docOfImport(fromRst(text), 'the reStructuredText') },
+  { ends: ['wiki', 'mediawiki'], from: 'the wikitext', read: (text) => docOfImport(fromWikitext(text), 'the wikitext') },
   { ends: ['csv', 'tsv'], from: 'the table', read: (text, name) => docOfImport(csvDoc(text, stem(name), /\.tsv$/i.test(name)), 'the table') },
   {
     ends: ['xml', 'confluence'],
