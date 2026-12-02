@@ -45,7 +45,7 @@ function argsOf(raw) {
 }
 
 /** Where a line's inline code spans run, as [start, end) pairs: a run of backticks to the next run as long. */
-function codeSpans(s) {
+export function codeSpans(s) {
   const runs = [...s.matchAll(/`+/g)];
   const next = [];
   const seen = new Map();
