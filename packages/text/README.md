@@ -39,7 +39,8 @@ its target instead.
   `{ markdown, lost }`. Every block import accepts comes back the same, and the
   rest are written readably and reported in `lost`. The types it keeps are
   listed under [Round trip](#round-trip). A doc's string title and meta (meta
-  also lists of strings, `true`, `false` and numbers) open it as front matter (`---` lines), which `readMarkdown`, `fromMarkdown` and
+  also lists of strings, `true`, `false` and numbers) open it as front matter (`---` lines, or
+  Hugo's `+++` TOML or JSON when meta `frontMatterForm` names it), which `readMarkdown`, `fromMarkdown` and
   `portable-doc import` leave out of the blocks; a value it cannot write so is
   in `lost` with reason `front_matter`.
 
@@ -366,8 +367,36 @@ before a wikilink.
 default: `readMarkdown(text, { lineBytes: 4096 })` sets the line limit and
 keeps the budget. Text that opens with front matter whose keys are each
 `key: plain text` (or a list of it, `true`, `false` or a plain number) gives `front: { lines, keys }` and those lines are not
-blocks; other front matter gives `keys: null` and reads as Markdown. A fence
-that is not JSON stays code:
+blocks; other front matter gives `keys: null` and reads as Markdown.
+
+Hugo's two other forms read the same way. TOML between `+++` lines: `key =
+value` lines whose value is a `"basic"` or `'literal'` string, an integer or
+float, `true`, `false`, a date (kept as its text) or an inline list of those,
+and `[table]` headers whose keys read as `table.key`. And JSON: a first line `{`,
+then one object up to its matching `}`, each value a string, number, `true`,
+`false` or a list of those. Either gives `keys` with one more, the reserved
+`frontMatterForm: 'toml'` or `'json'`; the import puts it in the doc's meta, and
+no form reads it from a note. Anything else in them (a multi-line string, an
+inline table, `[[array]]`, a nested object, a repeated key) gives `keys: null`
+as above. Round-trip `toMarkdown` reads `frontMatterForm` and writes the same
+form back, top keys first and each table's under its header, so a Hugo note
+comes back as written where it can; any other value of it is in `lost`.
+
+```toml
++++
+title = "Setup"
+date = 2024-05-01T10:00:00Z
+draft = true
+tags = ["a", "b"]
+[params]
+x = "y"
++++
+```
+
+is the title `Setup` and the meta `{ date: '2024-05-01T10:00:00Z', draft: true,
+tags: ['a', 'b'], 'params.x': 'y', frontMatterForm: 'toml' }`.
+
+A fence that is not JSON stays code:
 
 ```js
 import { readMarkdown } from '@portable-doc/text';
