@@ -8,11 +8,12 @@
 // declares in its type declarations (`HTMLElementTagNameMap`), keyed `<package> <tag>.method`: a
 // writer names the one it runs as `method`. A writer exported as a property of an exported object
 // is not seen: fieldBlocks is the one known, and the field-and-embed HTML writer below covers it.
+// The email body and the chat messages are SENT_WRITERS: the word test runs them too.
 import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toConfluence, toLatex, toMan, toMarkdown, toPlainText } from '../../packages/text/index.js';
+import { fromMarkdown, toChatMessages, toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toPlainText } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -77,6 +78,19 @@ export const WRITERS = [
 ];
 
 /**
+ * The writers of a doc as it is sent: an email body, and chat messages joined one per line. The word
+ * test runs them over every shared case as it runs WRITERS; the tests that hold WRITERS to one
+ * form (depth, callout order, lists) do not read them.
+ */
+export const SENT_WRITERS = [
+  // Inline-styled HTML; a block with no email form is its plain text, escaped, as paragraphs.
+  { name: 'email', package: '@portable-doc/text', export: 'toEmailHtml', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) },
+  // Each message under the platform's limit; a block with no chat form is its plain text, escaped.
+  { name: 'Slack messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'text', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'slack' }).join('\n') }) },
+  { name: 'Discord messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'text', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'discord' }).join('\n') }) },
+];
+
+/**
  * Exported functions, and declared element methods returning a string, that are not writers of a
  * document, each with why. Keyed `<package> <export>` or `<package> <tag>.method`.
  */
@@ -113,8 +127,6 @@ export const NOT_A_WRITER = {
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
   '@portable-doc/text readHtml': 'reads an HTML page into blocks and notices',
   '@portable-doc/text readMarkdown': 'reads Markdown into blocks and notices',
-  '@portable-doc/text toChatMessages': "writes chat messages, a list of strings under a platform's limit, not one document string; a block it has no form for reads as its words",
-  '@portable-doc/text toEmailHtml': "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all",
   '@portable-doc/text toExcerpt': 'writes the first words of a document as a one-line preview; leaving the rest out is its job',
   '@portable-doc/validate compile': 'compiles a schema',
   '@portable-doc/validate validate': 'validates a document',

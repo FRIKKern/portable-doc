@@ -2,10 +2,15 @@
 // toEmailHtml: a PortableDoc document as HTML a mail app shows as written. Every element carries
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
+// Headings, paragraphs, lists, quotes, callouts, code, equations, images, figures, tables and
+// dividers have an email form; any other block is its plain text (toPlainText), escaped, as
+// paragraphs, as toConfluence writes it, so the word test holds this writer to the same words.
 
 import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
-import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
+import { body, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
+import { codeValue, leafText, nodeText, objectText } from './inline.js';
+import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -77,7 +82,6 @@ function inline(nodes, m = {}, depth = 0) {
   switch (str(n.type)) {
     case 'text': {
       const own = { ...m };
-      let text = str(n.value ?? n.text);
       for (const mark of asList(n.marks)) {
         const name = markName(mark);
         if (name === 'bold' || name === 'strong') own.bold = true;
@@ -89,20 +93,19 @@ function inline(nodes, m = {}, depth = 0) {
         else if (name === 'color' || name === 'textColor') {
           const c = markAttr(mark, 'color') || markAttr(mark, 'value');
           if (COLOR.test(c)) own.color = c;
-        } else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
-        else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+        }
       }
-      return wrapText(text, own);
+      return wrapText(leafText(n), own);
     }
     case 'strong': case 'bold': return kids({ bold: true });
     case 'em': case 'italic': return kids({ italic: true });
     case 'underline': return kids({ underline: true });
     case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-    case 'code': return wrapText(str(n.value ?? n.text), { ...m, code: true });
+    case 'code': return wrapText(codeValue(n), { ...m, code: true });
     case 'link': return kids(m.href ? {} : { href: emailHref(str(n.href)) });
-    case 'tag': return wrapText(`#${str(n.name)}`, m);
+    case 'wikilink': case 'blockref': case 'tag': case 'chip': case 'valueref': return wrapText(nodeText(n), m);
     case 'hardBreak': case 'break': return '<br>';
-    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : wrapText(str(n.text ?? n.value), m);
+    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : wrapText(objectText(n), m);
   }
 }
 
@@ -124,9 +127,7 @@ const paragraph = (b) => {
 };
 
 function listItem(item, depth) {
-  const head = inline(isMap(item) ? bodyOf(item, 'list.items[]') : item);
-  const kids = isMap(item) ? asList(item.children).filter((c) => isMap(c) && typeof c.type === 'string') : [];
-  return tag('li', S.li, `<span>${head}</span>${blocks(kids, depth + 1)}`);
+  return tag('li', S.li, `<span>${inline(itemContent(item))}</span>${blocks(listChildren(item), depth + 1)}`);
 }
 
 function list(b, depth, ordered = b.ordered === true) {
@@ -159,24 +160,40 @@ function code(b) {
 
 function image(b) {
   const src = emailHref(str(b.src), /^https?:/i);
-  if (src === null) return '';
+  // An image a mail app would not load is its words: its alt, and an address the plain text keeps.
+  if (src === null) return asText(b);
   const size = ['width', 'height'].map((k) => (Number.isInteger(b[k]) && b[k] > 0 ? ` ${k}="${b[k]}"` : '')).join('');
   return `<img src="${escapeHtml(src)}" alt="${escapeHtml(str(b.alt))}" style="${S.img}"${size}>`;
 }
 
-const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
-const cellInline = (c) => (isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
-const cell = (name, style, c, attrs = '') => tag(name, style, `<span>${inline(cellInline(c))}</span>`, attrs);
+const cell = (name, style, c, attrs = '') => tag(name, style, `<span>${inline(cellContent(c))}</span>`, attrs);
 
+// Keyed rows, merged cells and drawn columns (delta, spark) are the table's plain text.
 function table(b) {
-  let head = asList(fieldOf(b, 'head'));
-  let rows = asList(b.rows);
-  if (!head.length && rows.length && isMap(rows[0]) && rows[0].header === true) [head, rows] = [rowCells(rows[0]), rows.slice(1)];
-  if (!head.length && !rows.length) return '';
+  const parts = tableParts(b);
+  if (parts === null) return asText(b);
+  const { head, cells } = parts;
+  if (!head.length && !cells.length) return '';
   const thead = head.length ? `<thead><tr>${head.map((c) => cell('th', S.th, c, ' align="left"')).join('')}</tr></thead>` : '';
-  const tbody = `<tbody>${rows.map((r) => `<tr>${rowCells(r).map((c) => cell('td', S.td, c)).join('')}</tr>`).join('')}</tbody>`;
+  const tbody = `<tbody>${cells.map((r) => `<tr>${r.map((c) => cell('td', S.td, c)).join('')}</tr>`).join('')}</tbody>`;
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
+
+function equation(b) {
+  const tex = str(b.tex).trim();
+  return tex === '' ? '' : tag('pre', S.pre, `<code>${escapeHtml(tex)}</code>`);
+}
+
+// Text for an element's content: & < > escaped, adding no digit, so only heldText's own marks read as equations.
+const escText = (s) => str(s).replace(/[&<>]/g, (c) => ESC[c]);
+/** A block with no email form: its plain text, escaped, as paragraphs, each equation in it as its TeX. */
+const asText = (b) =>
+  heldText(b, escText, (tex) => `<code style="${S.code}">${escapeHtml(tex)}</code>`)
+    .split(/\n[ \t]*\n\s*/)
+    .map((p) => p.trim())
+    .filter((p) => p !== '')
+    .map((p) => tag('p', S.p, p.replace(/\n/g, '<br>')))
+    .join('');
 
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
@@ -194,8 +211,9 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
-    // A paragraph, and any other block with words of its own, reads as a paragraph.
-    default: return paragraph(b);
+    case 'equation': return equation(b);
+    case 'paragraph': case 'ingress': case 'eyebrow': return paragraph(b);
+    default: return asText(b);
   }
 }
 

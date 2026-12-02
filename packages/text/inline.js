@@ -53,9 +53,41 @@ const markAttr = (m, k) => {
 
 const hasLink = (marks) => marks.some((m) => m.url !== undefined);
 
+/**
+ * A text leaf's words: its value, or what a replacing mark (wikilink, blockref, tag, valueref) puts
+ * in its place. The marks are read last to first, so the first that replaces the text wins.
+ */
+export function leafText(node) {
+  let text = leafValue(node);
+  const raw = asList(node.marks);
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const m = raw[i];
+    switch (markName(m)) {
+      case 'wikilink': text = markAttr(m, 'alias') || text; break;
+      case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
+      case 'tag': text = `#${markAttr(m, 'name')}`; break;
+      case 'valueref': text = markAttr(m, 'fallback'); break;
+      default: break;
+    }
+  }
+  return text;
+}
+
+/** The words of an inline node read as one leaf (a wikilink, blockref, tag, chip, valueref, or one of no known kind). */
+export function nodeText(n) {
+  switch (str(n.type)) {
+    case 'wikilink': return (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
+    case 'blockref': return `^${str(n.anchor)}`;
+    case 'tag': return `#${str(n.name)}`;
+    case 'chip': return [str(n.text), str(n.note)].filter(Boolean).join(' — ');
+    case 'valueref': return typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback);
+    default: return objectText(n);
+  }
+}
+
 /** A text leaf's own marks, and the text a replacing mark (tag, blockref, …) puts in its place. */
 function leafMarks(node, inherited) {
-  let text = leafValue(node);
+  const text = leafText(node);
   let code = false;
   const own = [];
   const raw = asList(node.marks);
@@ -73,10 +105,6 @@ function leafMarks(node, inherited) {
         if (l && !hasLink(inherited)) own.unshift(l);
         break;
       }
-      case 'wikilink': text = markAttr(m, 'alias') || text; break;
-      case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
-      case 'tag': text = `#${markAttr(m, 'name')}`; break;
-      case 'valueref': text = markAttr(m, 'fallback'); break;
       default: break;
     }
   }

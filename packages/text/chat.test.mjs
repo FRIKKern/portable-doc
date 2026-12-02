@@ -96,6 +96,21 @@ test('text is escaped for each platform, and @everyone does not ping', () => {
   assert.deepEqual(toChatMessages([p(t('*c* @everyone'))], { flavor: 'discord' }), ['\\*c\\* @​everyone']);
 });
 
+test('tabs, steps and a footnote keep every word in both flavours, escaped for each', () => {
+  const doc = [
+    { type: 'tabs', tabs: [{ label: 'macOS', blocks: [p(t('brew install harbour'))] }, { label: 'Linux', blocks: [p(t('apt install lighthouse'))] }] },
+    { type: 'steps', steps: [{ title: 'Claim the berth', blocks: [p(t('Moor at <pier> & wait.'))] }, { title: 'Unload cargo' }] },
+    { type: 'footnote', notes: [{ id: 'fn1', text: 'The tide turns at noon.' }] },
+  ];
+  const words = ['macOS', 'brew', 'harbour', 'Linux', 'apt', 'lighthouse', 'Claim', 'berth', 'Moor', 'pier', 'wait', 'Unload', 'cargo', 'tide', 'noon'];
+  for (const flavor of ['slack', 'discord']) {
+    const text = toChatMessages(doc, { flavor }).join('\n');
+    for (const word of words) assert.ok(text.includes(word), `${flavor}: ${word}`);
+  }
+  assert.ok(toChatMessages(doc, { flavor: 'slack' }).join('\n').includes('&lt;pier&gt; &amp; wait'));
+  assert.ok(toChatMessages(doc, { flavor: 'discord' }).join('\n').includes('\\<pier\\> & wait'));
+});
+
 test('an empty doc gives no message; a flavor other than slack or discord is a TypeError', () => {
   assert.deepEqual(toChatMessages([], { flavor: 'slack' }), []);
   assert.deepEqual(toChatMessages({ blocks: [p(t(''))] }, { flavor: 'discord' }), []);

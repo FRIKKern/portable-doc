@@ -2,12 +2,15 @@
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
 // Headings become bold lines, tables aligned text in a code fence, images their alt and address.
 // The text is split between blocks into messages under the platform's limit, never inside a fence.
+// Any block with no chat form of its own is its plain text (toPlainText), escaped for the platform,
+// as toConfluence writes it, so the word test holds both flavours to the same words.
 
 import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
-import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
+import { body, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 import { emailHref } from './email-html.js';
-import { inlineText } from './inline.js';
+import { codeValue, leafText, nodeText, objectText, renderInline } from './inline.js';
+import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -65,31 +68,30 @@ function inline(f, nodes, m = {}, depth = 0) {
   switch (str(n.type)) {
     case 'text': {
       const own = { ...m };
-      let text = str(n.value ?? n.text);
+      const text = leafText(n);
       let href = null;
       for (const mark of asList(n.marks)) {
         const name = markName(mark);
         if (Object.hasOwn(MARKS, name)) own[MARKS[name]] = true;
         else if (name === 'link' && !href) href = markAttr(mark, 'href');
-        else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
-        else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
       }
       return href === null ? leaf(f, text, own) : linkTo(href, (extra = {}) => leaf(f, text, { ...own, ...extra }));
     }
     case 'strong': case 'bold': return kids({ bold: true });
     case 'em': case 'italic': return kids({ italic: true });
     case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-    case 'code': return leaf(f, str(n.value ?? n.text), { ...m, code: true });
+    case 'code': return leaf(f, codeValue(n), { ...m, code: true });
     case 'link': return linkTo(str(n.href), (extra = {}) => kids(extra));
-    case 'tag': return leaf(f, `#${str(n.name)}`, m);
+    case 'wikilink': case 'blockref': case 'tag': case 'chip': case 'valueref': return leaf(f, nodeText(n), m);
     case 'hardBreak': case 'break': return '\n';
-    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : leaf(f, str(n.text ?? n.value), m);
+    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : leaf(f, objectText(n), m);
   }
 }
 
 /* ── blocks: each is a string, or { fence, lines } for text that stays inside a code fence ── */
 
-const plain = (v) => (typeof v === 'string' ? v : inlineText(v)).replace(/\s+/g, ' ').trim();
+// Words with no marks, as the plain-text writer writes them: a heading's, a table cell's.
+const plain = (v) => (typeof v === 'string' ? v : renderInline(v, false)).replace(/\s+/g, ' ').trim();
 const quoted = (s) => s.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
 const HEADINGS = new Set(['heading', 'h1', 'h2', 'h3']);
 const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/g, 'ʼʼʼ')}\n\`\`\``;
@@ -100,25 +102,29 @@ function listOf(f, b, depth, ordered) {
   const start = ordered && Number.isInteger(b.start) ? b.start : 1;
   return asList(b.items).map((item, i) => {
     const marker = ordered ? `${start + i}.` : f.bullet;
-    const head = inline(f, isMap(item) ? bodyOf(item, 'list.items[]') : item).trim();
-    const kids = isMap(item) ? asList(item.children).map((c) => nestedText(block(f, c, depth + 1))).filter((k) => k !== '') : [];
+    const head = inline(f, itemContent(item)).trim();
+    const kids = listChildren(item).map((c) => nestedText(block(f, c, depth + 1))).filter((k) => k !== '');
     const nested = kids.map((k) => k.replace(/^/gm, '    ')).join('\n');
     return `${marker} ${head}${nested ? `\n${nested}` : ''}`;
   }).join('\n');
 }
 
+// Keyed rows, merged cells and drawn columns (delta, spark) are the table's plain text.
 function table(f, b) {
-  const cells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
-  const text = (c) => plain(isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
-  const rows = [asList(fieldOf(b, 'head')), ...asList(b.rows).map(cells)].filter((r) => r.length).map((r) => r.map(text));
+  const parts = tableParts(b);
+  if (parts === null) return asText(f, b);
+  const rows = [parts.head, ...parts.cells].filter((r) => r.length).map((r) => r.map((c) => plain(cellContent(c))));
   if (!rows.length) return '';
   const widths = [];
   for (const r of rows) r.forEach((c, i) => { widths[i] = Math.max(widths[i] ?? 0, [...c].length); });
   const line = (r) => r.map((c, i) => c + ' '.repeat(widths[i] - [...c].length)).join('  ').trimEnd();
   const lines = rows.map((r) => f.raw(line(r)));
-  if (asList(fieldOf(b, 'head')).length) lines.splice(1, 0, widths.map((w) => '-'.repeat(w)).join('  '));
+  if (parts.head.length) lines.splice(1, 0, widths.map((w) => '-'.repeat(w)).join('  '));
   return { fence: '', lines };
 }
+
+/** A block with no chat form: its plain text, escaped, each equation in it as its TeX in a code span. */
+const asText = (f, b) => heldText(b, f.esc, (tex) => `\`${f.raw(tex.replace(/`/g, 'ʼ'))}\``).trim();
 
 function block(f, b, depth = 0) {
   if (!isMap(b) || depth >= MAX_DEPTH) return '';
@@ -146,16 +152,23 @@ function block(f, b, depth = 0) {
     case 'divider': return '──────────';
     case 'image': {
       const src = emailHref(str(b.src), /^https?:/i);
-      const alt = plain(str(b.alt));
-      return [f.esc(alt), src && `<${f.url(src)}>`].filter(Boolean).join(' ');
+      // An image with no http or https address is its plain text: its alt, and an address it keeps.
+      if (src === null) return asText(f, b);
+      return [f.esc(plain(str(b.alt))), `<${f.url(src)}>`].filter(Boolean).join(' ');
     }
     case 'figure': {
       const child = block(f, b.child, depth + 1);
       const caption = plain(str(b.caption));
-      return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
+      // A fenced child (code, a table) is written out in place, so the caption follows it.
+      return caption === '' ? child : [nestedText(child), f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
-    default: return inline(f, body(b)).trim();
+    case 'equation': {
+      const tex = str(b.tex).trim();
+      return tex === '' ? '' : { fence: '', lines: f.raw(tex).split('\n') };
+    }
+    case 'paragraph': case 'ingress': case 'eyebrow': return inline(f, body(b)).trim();
+    default: return asText(f, b);
   }
 }
 

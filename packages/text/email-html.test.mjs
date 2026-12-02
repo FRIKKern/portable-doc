@@ -64,6 +64,22 @@ test('text is escaped, and an empty or odd doc is the bare column', () => {
   for (const odd of [[], null, 'text', { blocks: 'no' }, [null, 3, { type: 'paragraph' }]]) assert.equal(toEmailHtml(odd), empty);
 });
 
+// Blocks with no email form of their own, and words that hold markup.
+const UNSTYLED = [
+  { type: 'tabs', tabs: [{ label: 'macOS', blocks: [{ type: 'paragraph', text: 'brew install harbour' }] }, { label: 'Linux', blocks: [{ type: 'paragraph', text: 'apt install lighthouse' }] }] },
+  { type: 'steps', steps: [{ title: 'Claim the berth', blocks: [{ type: 'paragraph', text: 'Moor at <pier> & wait.' }] }, { title: 'Unload cargo' }] },
+  { type: 'footnote', notes: [{ id: 'fn1', text: 'The tide turns at noon.' }] },
+];
+
+test('tabs, steps and a footnote keep every word, escaped, in paragraphs', () => {
+  const out = toEmailHtml(UNSTYLED);
+  for (const word of ['macOS', 'brew', 'harbour', 'Linux', 'apt', 'lighthouse', 'Claim', 'berth', 'Moor', 'pier', 'wait', 'Unload', 'cargo', 'tide', 'noon']) assert.ok(out.includes(word), word);
+  assert.ok(out.includes('&lt;pier&gt; &amp; wait'), out);
+  assert.doesNotMatch(out, /<pier>/);
+  assert.ok(out.includes(`<p style="${styleOf(golden, 'p')}">`), out);
+  assert.doesNotMatch(out, /\sclass=/);
+});
+
 test('render --format email prints the column, with --section and -o as for html', () => {
   const bin = path.join(root, 'packages', 'cli', 'bin', 'portable-doc.mjs');
   const input = JSON.stringify({

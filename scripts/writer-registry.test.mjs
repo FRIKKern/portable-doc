@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
-import { BUILT_ELSEWHERE, NOT_A_WRITER, WRITERS } from './lib/writers.mjs';
+import { BUILT_ELSEWHERE, NOT_A_WRITER, SENT_WRITERS, WRITERS } from './lib/writers.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -55,7 +55,7 @@ const isMethodKey = (key) => / <[^>]+>\./.test(key);
 test('every function a package exports is a writer in the registry, or named with why it is not one', async () => {
   const { found, problems } = await exportedFunctions();
   assert.deepEqual(problems, []);
-  const writers = new Set(WRITERS.map((w) => `${w.package} ${w.export}`));
+  const writers = new Set([...WRITERS, ...SENT_WRITERS].map((w) => `${w.package} ${w.export}`));
   assert.deepEqual([...found].filter((k) => !writers.has(k) && !(k in NOT_A_WRITER)), [], 'exported, but neither a writer in scripts/lib/writers.mjs nor in its NOT_A_WRITER');
   assert.deepEqual([...writers, ...Object.keys(NOT_A_WRITER).filter((k) => !isMethodKey(k))].filter((k) => !found.has(k)), [], 'named in scripts/lib/writers.mjs, but no package exports it');
   assert.deepEqual([...writers].filter((k) => k in NOT_A_WRITER), [], 'both a writer and not one');
@@ -98,8 +98,6 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text fromMarkdown', 'reads Markdown into blocks'],
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
-  ['@portable-doc/text toChatMessages', "writes chat messages, a list of strings under a platform's limit, not one document string; a block it has no form for reads as its words"],
-  ['@portable-doc/text toEmailHtml', "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all"],
   ['@portable-doc/text toExcerpt', 'writes the first words of a document as a one-line preview; leaving the rest out is its job'],
   ['@portable-doc/validate compile', 'compiles a schema'],
   ['@portable-doc/validate validate', 'validates a document'],
@@ -153,6 +151,17 @@ test('the registry holds these eleven writers, each writing a string of its kind
   const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: 'one word' }] }];
   for (const w of WRITERS) {
     assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'html'].includes(w.writes), w.name);
+    const { output } = w.write(blocks);
+    assert.equal(typeof output, 'string', w.name);
+    assert.match(output, /one word/, w.name);
+  }
+});
+
+test('the registry holds the email and both chat flavours as sent writers, each writing a string of its kind', () => {
+  assert.deepEqual(SENT_WRITERS.map((w) => w.name), ['email', 'Slack messages', 'Discord messages']);
+  const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: 'one word' }] }];
+  for (const w of SENT_WRITERS) {
+    assert.ok(['text', 'html'].includes(w.writes), w.name);
     const { output } = w.write(blocks);
     assert.equal(typeof output, 'string', w.name);
     assert.match(output, /one word/, w.name);
