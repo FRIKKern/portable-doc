@@ -871,8 +871,17 @@ and words are counted on the plain text, a matched block by a word diff. A
 commit where the file is not valid JSON or not a doc is listed with a note
 instead of counts. `--limit 10` keeps the ten newest, `--since 2026-11-01`
 takes any date `git log --since` takes, `--json` prints the rows and
-`--markdown` a table for a pull request. git runs without a shell. Exit 2
-outside a git repository or when no commit holds the file.
+`--markdown` a table for a pull request.
+
+`--section #install` (or a heading's id) tells one section's story: only
+the commits that changed that top-level heading and the blocks under it, cut
+as `section` cuts them, each with its author and the words added and
+removed in the section. The heading is followed back through renames, by its
+id, else by the closest heading text in the version before, down to the
+commit where the section first appears; a row names the heading when it read
+otherwise then. It reads at most 500 commits. git runs without a shell. Exit
+2 outside a git repository, when no commit holds the file, or when the newest
+commit has no such section.
 
 ## Blame
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc history <file>`: each git commit that changed a doc, newest first, renames followed,
 // with the words added and removed and the top-level blocks added, removed, moved and changed,
-// blocks matched as diff matches them (../diff-match.js). git runs directly, with no shell.
+// blocks matched as diff matches them (../diff-match.js); with --section, only the commits that changed one
+// section (../history-section.js). git runs directly, with no shell.
 
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { toPlainText } from '@portable-doc/text';
 import { MAX_VALUE_DEPTH, walkDepth } from '@portable-doc/validate';
 import { asDoc, diffDocs, wordDiff } from '../diff-core.js';
 import { matchBlocks } from '../diff-match.js';
+import { MAX_SECTION_COMMITS, sectionHistory } from '../history-section.js';
 import { parseJson } from '../json.js';
 import { UsageError, jsonText, parseArgs, utf8Text } from '../shared.js';
 import { shown } from '../words.js';
@@ -16,19 +18,25 @@ import { shown } from '../words.js';
 export const order = 4.1;
 export const synopsis = '<file>';
 export const summary = 'list the git commits that changed a doc, with words and blocks added and removed';
-export const usage = `Usage: portable-doc history <file.json> [--limit N] [--since <date>] [--json | --markdown]
+export const usage = `Usage: portable-doc history <file.json> [--section <#anchor | id>] [--limit N] [--since <date>] [--json | --markdown]
 
 Each git commit that changed the doc, newest first, following renames (git log --follow): its
 short hash, date, subject, words added and removed, and top-level blocks added (+), removed (-),
 moved (>) and changed (~) against the commit before, blocks matched as diff matches them (by id,
 else by content). A commit where the file is not valid JSON or not a doc gets a note instead.
+  --section <key>   list only the commits that changed that top-level heading's section (cut as
+                    section cuts it), with words added and removed in it and the commit's author,
+                    following the heading back through renames (by id, else by its closest text)
+                    to the commit where it first appears; at most ${MAX_SECTION_COMMITS} commits are read
   --limit N         list at most the N newest commits
   --since <date>    list only commits since the date (anything git log --since takes)
-  --json            print a JSON list of { commit, short, date, subject, path, words, blocks, note }
+  --json            print a JSON list of { commit, short, date, subject, path, words, blocks, note };
+                    with --section, { commit, short, date, author, subject, path, heading, words, note }
   --markdown        print a Markdown table for a pull request
-Exit: 0 listed, 2 usage error, not in a git repository or no commit holds the file.`;
+Exit: 0 listed, 2 usage error, not in a git repository, no commit holds the file or, with --section,
+the newest commit has no such section.`;
 
-export const flags = { '--limit': 'limit=', '--since': 'since=', '--json': 'json', '--markdown': 'markdown' };
+export const flags = { '--section': 'section=', '--limit': 'limit=', '--since': 'since=', '--json': 'json', '--markdown': 'markdown' };
 const RS = '\x1e';
 const US = '\x1f';
 
@@ -41,16 +49,16 @@ function git(args, cwd) {
   }
 }
 
-/** The commits that changed `file`, newest first: [{ commit, short, date, subject, path }], path from the repository's root. */
+/** The commits that changed `file`, newest first: [{ commit, short, date, author, subject, path }], path from the repository's root. */
 function commits(file, dir, since) {
-  const out = git(['log', '--follow', '--name-only', `--format=${RS}%H${US}%h${US}%as${US}%s`, ...(since ? [`--since=${since}`] : []), '--', `./${path.basename(file)}`], dir);
+  const out = git(['log', '--follow', '--name-only', `--format=${RS}%H${US}%h${US}%as${US}%an${US}%s`, ...(since ? [`--since=${since}`] : []), '--', `./${path.basename(file)}`], dir);
   if (out === null) return null;
   let newer = null; // a commit that names no path (a merge) holds the file under the newer row's path
   return out.toString().split(RS).filter(Boolean).map((record) => {
     const [head, ...names] = record.split('\n');
-    const [commit, short, date, subject] = head.split(US);
+    const [commit, short, date, author, subject] = head.split(US);
     newer = names.find((n) => n !== '') ?? newer;
-    return { commit, short, date, subject, path: newer };
+    return { commit, short, date, author, subject, path: newer };
   });
 }
 
@@ -101,7 +109,8 @@ export function wordDelta(a, b) {
 /** One history row: the commit with its words and blocks against the commit before, or a note. */
 function measure(row, before, dir) {
   const [a, b] = [docAt(before, dir), docAt(row, dir)];
-  const out = { ...row, words: null, blocks: null, note: null };
+  const { commit, short, date, subject, path: at } = row;
+  const out = { commit, short, date, subject, path: at, words: null, blocks: null, note: null };
   if (b.note) return { ...out, note: `${b.note} at this commit` };
   if (a.note) return { ...out, note: `${a.note} at the commit before` };
   const { added, removed, moved, changed } = diffDocs(a, b).summary;
@@ -117,6 +126,17 @@ function markdown(rows) {
     const [words, blocks] = r.note ? [mdCell(r.note), ''] : [`+${r.words.added} -${r.words.removed}`, `+${r.blocks.added} -${r.blocks.removed} >${r.blocks.moved} ~${r.blocks.changed}`];
     lines.push(`| \`${r.short}\` | ${r.date} | ${mdCell(r.subject)} | ${words} | ${blocks} |`);
   }
+  return `${lines.join('\n')}\n`;
+}
+
+/** The --section rows as text, a Markdown table or JSON: each line names the heading when it was another. */
+function sectionOut({ rows, heading: now }, opts) {
+  if (opts.json) return jsonText(rows);
+  const words = (r) => (r.note ? `(${r.note})` : `words +${r.words.added} -${r.words.removed}`);
+  const as = (r) => (r.heading === null || r.heading === now ? '' : `as "${shown(r.heading)}"`);
+  if (!opts.markdown) return rows.map((r) => `${[r.short, r.date, shown(r.author), shown(r.subject), words(r), as(r)].filter(Boolean).join('  ')}\n`).join('');
+  const lines = ['| Commit | Date | Author | Subject | Heading | Words |', '|---|---|---|---|---|---|'];
+  for (const r of rows) lines.push(`| \`${r.short}\` | ${r.date} | ${mdCell(r.author)} | ${mdCell(r.subject)} | ${mdCell(r.heading ?? '')} | ${r.note ? mdCell(r.note) : `+${r.words.added} -${r.words.removed}`} |`);
   return `${lines.join('\n')}\n`;
 }
 
@@ -139,6 +159,13 @@ export async function run(args, io) {
   }
   // Each row is measured against the next older one, so --since is asked of git apart and the full list kept.
   const since = opts.since === undefined ? null : new Set((commits(file, dir, opts.since) ?? []).map((r) => r.commit));
+  if (opts.section !== undefined) {
+    const keep = (row) => since === null || since.has(row.commit);
+    const limit = opts.limit === undefined ? Infinity : Number(opts.limit);
+    const found = sectionHistory(all, opts.section, { at: (row) => docAt(row, dir), delta: wordDelta, keep, limit });
+    if (found.rows) return io.stdout(sectionOut(found, opts)), 0;
+    return io.stderr(`${shown(file)}: no section ${shown(opts.section)} at the newest commit${found.near === undefined ? '' : `\nDid you mean ${shown(found.near)}?`}\n`), 2;
+  }
   const picked = all.map((_, i) => i).filter((i) => since === null || since.has(all[i].commit));
   const rows = picked.slice(0, opts.limit === undefined ? undefined : Number(opts.limit)).map((i) => measure(all[i], all[i + 1], dir));
   if (opts.json) io.stdout(jsonText(rows));
@@ -165,5 +192,14 @@ and words are counted on the plain text, a matched block by a word diff. A
 commit where the file is not valid JSON or not a doc is listed with a note
 instead of counts. \`--limit 10\` keeps the ten newest, \`--since 2026-11-01\`
 takes any date \`git log --since\` takes, \`--json\` prints the rows and
-\`--markdown\` a table for a pull request. git runs without a shell. Exit 2
-outside a git repository or when no commit holds the file.`;
+\`--markdown\` a table for a pull request.
+
+\`--section #install\` (or a heading's id) tells one section's story: only
+the commits that changed that top-level heading and the blocks under it, cut
+as \`section\` cuts them, each with its author and the words added and
+removed in the section. The heading is followed back through renames, by its
+id, else by the closest heading text in the version before, down to the
+commit where the section first appears; a row names the heading when it read
+otherwise then. It reads at most 500 commits. git runs without a shell. Exit
+2 outside a git repository, when no commit holds the file, or when the newest
+commit has no such section.`;
