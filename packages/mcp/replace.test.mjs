@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+// The replace tool rewrites words in one call, as portable-doc replace --write does, and lists each change as --json does.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { main } from '../cli/index.js';
+import { TOOLS, callTool } from './tools.js';
+
+const text = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
+const para = (...content) => ({ type: 'paragraph', content });
+const doc = {
+  title: 'Notes',
+  blocks: [
+    { id: 'gh', type: 'heading', level: 1, content: [text('Github notes')] },
+    para(text('Push to Github, then '), { type: 'link', href: 'https://example.com/Github', children: [text('the repo')] }, text(' and run '), { type: 'code', value: 'git push Github' }),
+  ],
+};
+
+const replace = async (args) => (await callTool({}, 'replace', args)).structuredContent;
+const invalid = (pattern) => (e) => {
+  assert.equal(e.code, ErrorCode.InvalidParams, e.message);
+  assert.match(e.message, pattern);
+  return true;
+};
+
+// portable-doc replace --json on `input` piped to stdin: its rows without their file.
+async function cli(args, input) {
+  let stdout = '';
+  const io = { stdout: (t) => void (stdout += t), stderr: () => {}, readStdin: async () => JSON.stringify(input), stdinIsTTY: false };
+  const status = await main(['replace', ...args, '-', '--json'], io);
+  return { status, rows: JSON.parse(stdout).map(({ file, ...row }) => row) };
+}
+
+test('replace is listed, local, read-only and idempotent, and takes doc, old, new, ignore_case, word, regex and type', () => {
+  const tool = TOOLS.find((t) => t.name === 'replace');
+  assert.ok(tool);
+  assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
+  assert.deepEqual(tool.inputSchema.required, ['doc', 'old', 'new']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'old', 'new', 'ignore_case', 'word', 'regex', 'type']);
+  assert.equal(tool.inputSchema.additionalProperties, false);
+});
+
+test('Github becomes GitHub in the heading and the paragraph, the link href and the code span untouched, as replace --json lists it', async () => {
+  const before = structuredClone(doc);
+  const reply = await callTool({}, 'replace', { doc, old: 'Github', new: 'GitHub' });
+  assert.equal(reply.isError, undefined);
+  const got = reply.structuredContent;
+  assert.deepEqual(got.changes, [
+    { path: '/blocks/0', before: 'Github notes', after: 'GitHub notes' },
+    { path: '/blocks/1', before: 'Push to Github, then ', after: 'Push to GitHub, then ' },
+  ]);
+  assert.equal(got.count, 2);
+  assert.equal(got.split, 0);
+  assert.deepEqual(got.doc.blocks[0].content, [text('GitHub notes')]);
+  const [lead, link, , code] = got.doc.blocks[1].content;
+  assert.deepEqual(lead, text('Push to GitHub, then '));
+  assert.equal(link.href, 'https://example.com/Github');
+  assert.deepEqual(code, { type: 'code', value: 'git push Github' });
+  assert.equal(got.doc.title, 'Notes');
+  assert.equal(got.doc.blocks[0].id, 'gh');
+  assert.deepEqual(doc, before, 'the doc sent is not changed');
+  const shell = await cli(['Github', 'GitHub'], doc);
+  assert.equal(shell.status, 1);
+  assert.deepEqual(shell.rows, got.changes);
+});
+
+test('ignore_case matches any case; without it nothing changes and the doc comes back as sent', async () => {
+  assert.equal((await replace({ doc, old: 'github', new: 'GitHub', ignore_case: true })).count, 2);
+  assert.deepEqual(await replace({ doc, old: 'github', new: 'GitHub' }), { doc, changes: [], count: 0, split: 0 });
+});
+
+test('word matches whole words only', async () => {
+  const got = await replace({ doc: [para(text('cat and catalog and concat'))], old: 'cat', new: 'dog', word: true });
+  assert.deepEqual(got.doc, [para(text('dog and catalog and concat'))]);
+  assert.deepEqual(got.changes, [{ path: '/blocks/0', before: 'cat and catalog and concat', after: 'dog and catalog and concat' }]);
+});
+
+test('regex fills $1 into each match, one change row per match', async () => {
+  const sent = { blocks: [para(text('see v2.x and v3.x'))] };
+  const got = await replace({ doc: sent, old: 'v(\\d+)\\.x', new: 'v$1.0', regex: true });
+  assert.deepEqual(got.doc.blocks[0].content, [text('see v2.0 and v3.0')]);
+  assert.deepEqual(got.changes, [
+    { path: '/blocks/0', before: 'see v2.x and v3.x', after: 'see v2.0 and v3.x' },
+    { path: '/blocks/0', before: 'see v2.x and v3.x', after: 'see v2.x and v3.0' },
+  ]);
+  assert.equal(got.count, 2);
+  assert.deepEqual((await cli(['--regex', 'v(\\d+)\\.x', 'v$1.0'], sent)).rows, got.changes);
+});
+
+test('type heading, or its alias h2, changes only headings', async () => {
+  for (const type of ['heading', 'h2']) {
+    const got = await replace({ doc, old: 'Github', new: 'GitHub', type });
+    assert.deepEqual(got.changes, [{ path: '/blocks/0', before: 'Github notes', after: 'GitHub notes' }], type);
+    assert.deepEqual(got.doc.blocks[1], doc.blocks[1], type);
+  }
+});
+
+test('a match split across marks is counted in split, not changed', async () => {
+  const sent = [para(text('Git'), text('hub', ['bold']))];
+  assert.deepEqual(await replace({ doc: sent, old: 'Github', new: 'GitHub' }), { doc: sent, changes: [], count: 0, split: 1 });
+});
+
+test('an empty old, old equal to new, word with regex, a bad or empty-matching pattern and an unknown type are InvalidParams naming it', async () => {
+  await assert.rejects(callTool({}, 'replace', { doc, old: '', new: 'x' }), invalid(/old must be the words to replace/));
+  await assert.rejects(callTool({}, 'replace', { doc, old: 'Github', new: 'Github' }), invalid(/old and new are the same/));
+  await assert.rejects(callTool({}, 'replace', { doc, old: 'a', new: 'b', word: true, regex: true }), invalid(/word cannot go with regex/));
+  await assert.rejects(callTool({}, 'replace', { doc, old: '(', new: 'b', regex: true }), invalid(/regex: old "\(" is not a regular expression/));
+  await assert.rejects(callTool({}, 'replace', { doc, old: 'a*', new: 'b', regex: true }), invalid(/matches empty text/));
+  await assert.rejects(callTool({}, 'replace', { doc, old: 'a', new: 'b', type: 'headng' }), invalid(/unknown block type "headng"; Did you mean "heading"\?/));
+  await assert.rejects(callTool({}, 'replace', { doc: { title: 'x' }, old: 'a', new: 'b' }), invalid(/doc must be/));
+});
