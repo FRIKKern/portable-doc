@@ -78,6 +78,11 @@ export interface TextOptions {
    */
   baseUrl?: string;
   /**
+   * toMarkdown only: each [[target]] wikilink this gives an address is written [words](address),
+   * so a site follows it; one it gives null or undefined stays [[target]]. Round-trip mode refuses it.
+   */
+  resolveWikilink?: (target: string) => string | null | undefined;
+  /**
    * toMarkdown only. 'round-trip' writes Markdown that fromMarkdown reads back as the same
    * blocks, for each block import accepts, and returns { markdown, lost } instead of a string. The default is readable
    * Markdown, one way.
