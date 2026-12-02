@@ -605,6 +605,29 @@ paragraphs. `readHtml` gives `{ blocks, notices, title }`, `title` the page's
 `<title>`; elements nested more than 64 deep keep their words only, with one
 `nesting_kept_as_text` notice. Neither throws, and the blocks pass `validate`.
 
+## From reStructuredText
+
+```js
+import { fromRst } from '@portable-doc/text';
+
+fromRst('Guide\n=====\n\n.. note:: Back up first.\n');
+// { doc: { title: 'Guide', blocks: [{ type: 'callout', tone: 'info', content: [...] }] }, notices: [] }
+```
+
+A Sphinx page's common subset: section titles by their underline (and
+overline), levels in the order first seen, a lone first title the doc's
+`title`; paragraphs; bullet and enumerated lists nested by indent (`#.`
+numbered, a start kept); literal blocks after `::` and `code-block` / `code`
+with their language; simple and grid tables with a header row; `note`, `tip`,
+`warning`, `danger`, `important`, `caution`, `attention`, `hint`, `error` and
+`admonition` as callouts in the tones `> [!type]` uses; `image` and `figure`
+with `:alt:`, `:width:` and a caption; `**strong**`, `*emphasis*`,
+``` ``literal`` ```, `` `words <url>`_ `` and named targets; `.. _label:` the
+next block's id and `` :ref:`label` `` a `#label` link named by its section. A
+field list at the top is `meta`. Any other directive, role or substitution
+keeps its words, with one `rst_kept_as_text` notice per kind. `portable-doc
+import guide.rst` reads a `.rst` file this way.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
