@@ -29,6 +29,7 @@ function makeCtx(md, options, depth, state, width = 0) {
   const bare = state.excerpt === true;
   // The baseUrl option: each relative address written full against it.
   const base = state.base ?? null;
+  const wiki = state.wiki ?? null;
   const ctx = {
     md,
     options,
@@ -37,7 +38,7 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, wiki }),
     text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base }),
     // A string as one line that starts a line: escaped so it cannot open a block.
     line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base }),
@@ -195,6 +196,18 @@ function baseUrlOf(options, name) {
   return u.href;
 }
 
+/** The `resolveWikilink` option: absent (null), or a function from a wikilink's target to an address, else a TypeError.
+ * What it returns that is not a non-empty string leaves the wikilink as it was. */
+function resolveWikilinkOf(options, name) {
+  const v = isMap(options) ? options.resolveWikilink : undefined;
+  if (v === undefined) return null;
+  if (typeof v !== 'function') throw new TypeError(`${name}: resolveWikilink must be a function`);
+  return (target) => {
+    const href = v(target);
+    return typeof href === 'string' && href !== '' ? href : null;
+  };
+}
+
 /** Markdown's `callouts` option: absent or 'label' (the default), or 'github', else a TypeError. */
 function calloutsOf(options) {
   const v = isMap(options) ? options.callouts : undefined;
@@ -214,7 +227,8 @@ function render(doc, md, options, width = 0, references = false) {
   const opts = isMap(options) ? options : {};
   // A section's headings keep the anchors the whole doc gives them: the blocks before it take theirs first, unwritten.
   if (anchors && from > 0) renderBlocks(all.slice(0, from), makeCtx(md, opts, 0, { open: [], expanded: 0, refs: null, anchors, omit }, width));
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base };
+  const wiki = resolveWikilinkOf(options, md ? 'toMarkdown' : 'toPlainText');
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wiki };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -263,6 +277,9 @@ export { fromMarkdown, readMarkdown } from './heading-attrs.js';
  * /img/c.png, ?tab=2) in links, images, actions, cards, video and reference links is written as
  * the full address new URL gives; #anchors and full addresses stay. toPlainText takes it too. Not an
  * absolute http or https address is a TypeError; round-trip mode refuses it.
+ * With `{ resolveWikilink: (target) => address }` each wikilink it gives an address is written as
+ * a link, [words](address), its words kept; one it gives null stays [[target]]. toPlainText takes
+ * it too. Not a function is a TypeError; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -295,6 +312,8 @@ export const toMarkdown = (doc, options) => {
   if (options.omitTypes !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take omitTypes');
   // Import would keep the full addresses, not the doc's own relative ones.
   if (base) throw new TypeError('toMarkdown: round-trip mode cannot take a baseUrl');
+  // Import would read the link back as a link, not as the wikilink.
+  if (options.resolveWikilink !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take resolveWikilink');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));

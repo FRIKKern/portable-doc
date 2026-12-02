@@ -15,6 +15,7 @@ import { zip } from '../zip.js';
 import { images } from './images.js';
 import { isRelative, target } from './links.js';
 import { outline } from './outline.js';
+import { missLines, wikiPages, wikiResolver, wikilinkHtml } from '../wikilinks.js';
 
 export const order = 3.2;
 export const synopsis = '<file or folder> -o <out.epub>';
@@ -138,8 +139,12 @@ export async function run(args, io) {
   if (css === null) return io.stderr('portable-doc book: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
   const packed = new Map();
   const chapters = [];
+  // Each [[Target]] naming a doc of the book links to its chapter (by title, file name or Target#heading).
+  const pages = wikiPages(docs);
   for (const [i, { file, doc }] of docs.entries()) {
-    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true });
+    const wiki = wikiResolver(pages, pages[i], (p) => `chapter-${pages.indexOf(p) + 1}.xhtml`);
+    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true, wikilink: wikilinkHtml(wiki.resolve) });
+    io.stderr(missLines(shown(file), wiki.misses()));
     if (r.missing) return io.stderr(`portable-doc book: ${r.missing}\n`), 2;
     const name = `chapter-${i + 1}.xhtml`;
     const title = titleOf(doc, file);
@@ -210,6 +215,10 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - The book's title is \`--title\`, else the doc's \`title\` (for a folder, the
   folder's name); each chapter's is its doc's \`title\`, else its file name. The
   language is the first doc's \`meta.lang\`, else \`en\`.
+- Each \`[[Target]]\` naming a doc of the book (by title, file name or
+  \`Target#heading\`, as \`links --check\` matches them) links to its chapter,
+  words kept; one that matches none stays as written and is listed on stderr
+  with the nearest name.
 - Local images (\`./img/map.png\`) are packed into the book; web images stay
   links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
   named on stderr and left as it was.

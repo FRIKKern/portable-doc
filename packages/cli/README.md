@@ -365,6 +365,12 @@ $ cat notes.json | npx portable-doc render --format text
   after it up to the next heading of its level or higher, in any format and
   with `-o` or `--round-trip`. A name no heading has exits 2 and names the
   closest section and every section there is.
+- `--wikilinks notes/` turns each `[[Target]]` naming a `.json` doc under
+  `notes/` (by title, file name or `Target#heading`, as `links --check`
+  matches them) into a link to that doc's output beside this one, words kept:
+  `guide.html#install` for html, `guide.md#install` for markdown,
+  `guide.txt` for text. One that matches no doc stays as written and is listed
+  on stderr with the nearest name. Not for email or `--round-trip`.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
@@ -385,6 +391,10 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - The book's title is `--title`, else the doc's `title` (for a folder, the
   folder's name); each chapter's is its doc's `title`, else its file name. The
   language is the first doc's `meta.lang`, else `en`.
+- Each `[[Target]]` naming a doc of the book (by title, file name or
+  `Target#heading`, as `links --check` matches them) links to its chapter,
+  words kept; one that matches none stays as written and is listed on stderr
+  with the nearest name.
 - Local images (`./img/map.png`) are packed into the book; web images stay
   links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
   named on stderr and left as it was.
