@@ -1026,12 +1026,14 @@ quote or passthrough block its blocks, one `asciidoc_kept_as_text` notice per ki
 Section titles are underlined (or overlined too); their levels follow the order each adornment
 is first seen, and a first title no other shares an adornment with is the doc's `title`. A field
 list at the top (`:author: A. Writer`) goes under `meta`. `.. _label:` before a block is its `id`,
-and `` :ref:`label` `` a `#label` link with the section's words. `-`, `*`, `+`, `1.`, `#.` and
+its case kept, and `` :ref:`label` `` a `#label` link with the section's words. `-`, `*`, `+`, `1.`, `#.` and
 `(1)` lists nest by indent, a first number other than 1 their `start`. A paragraph ending in `::`
-and `.. code-block:: lang` (`.. code::`, `.. sourcecode::`) give code, grid and simple tables a
-table with the rows above `+===+` (or between the first two borders) its head, `.. note::`, `tip`,
-`warning`, `danger`, `important`, `caution`, `attention`, `hint`, `error` and
-`.. admonition:: Title` callouts in the tones `> [!type]` uses, and `.. image::` and
+and `.. code-block:: lang` (`.. code::`, `.. sourcecode::`) give code (`text`, as `toRst` writes
+code with no language, none), grid and simple tables a table with the rows above `+===+` (or
+between the first two borders) its head, `.. list-table::` a table with its first row the head
+under `:header-rows:`, `.. note::`, `tip`, `warning`, `danger`, `important`, `caution`,
+`attention`, `hint`, `error` and `.. admonition:: Title` callouts in the tones `> [!type]` uses (a
+bold first paragraph with more after it the title, as `toRst` writes one), and `.. image::` and
 `.. figure::` an image (`:alt:`, `:width:`) or a figure with its caption. `**bold**`, `*italic*`
 and ` ``code`` ` are marks; `` `words <url>`_ `` and `name_` with a `.. _name: url` target links.
 Anything else keeps its words (another directive such as `toctree` its entries, a role its text),
