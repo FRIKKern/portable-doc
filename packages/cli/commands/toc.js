@@ -42,7 +42,7 @@ export function tocItems(blocks) {
 }
 
 /** The first toc block under `blocks`, nested ones too, and its path: { block, path }, or null. */
-function findToc(blocks) {
+export function findToc(blocks) {
   let found = null;
   eachBlock(blocks, (b, path) => {
     if (!found && b.type === 'toc') found = { block: b, path };
