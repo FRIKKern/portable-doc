@@ -333,6 +333,8 @@ const HANDLERS = {
   terminal: (b, c) => join([nonblank(b.title) && bold(str(b.title), c), blocks(asList(fieldOf(b, 'children')), c), atStart(esc(oneLine(str(b.footer))))]),
   equation: (b) => math(b.tex, b.display === true),
   expandable: (b, c) => join([nonblank(b.summary) && bold(str(b.summary), c), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  // Each tab its label in bold over its blocks: at the top a heading in a tab stays a section.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && bold(str(t.label), c), blocks(asList(t.blocks), c)]))),
   image: (b, c) => image(b, c),
   figure: (b, c) => (isMap(b.child) && b.child.type === 'image' ? image(b.child, c, str(b.caption)) : join([isMap(b.child) ? blocks([b.child], c) : '', nonblank(b.caption) && render([{ t: oneLine(str(b.caption)), s: 'i' }], c)])),
   table,

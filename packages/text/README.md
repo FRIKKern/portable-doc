@@ -56,6 +56,11 @@ its target instead.
   math is its TeX in a ` ```math ` fence or a `` $`…`$ `` span (import reads
   both back as equations), images are
   Markdown images with their alt text, dividers `---`.
+- **Outline.** Every text writer keeps the doc's headings in order, the ones in
+  a tab, a callout or an expandable too: a tab is its label in bold over its
+  blocks, so a heading in it stays a heading. Where a format cannot say a
+  heading or its level (plain text, a man page's two, a heading inside an Org
+  or AsciiDoc block, an rst rubric), `writers-keep-headings.test.mjs` says why.
 - **Number columns.** A table column of type `num` or `delta` (from `cols`
   or `columns`) is right-aligned, as the renderer shows it: `---:` under its
   head in Markdown, its cells padded on the left in plain text.

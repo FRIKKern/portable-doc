@@ -248,7 +248,9 @@ const HANDLERS = {
   diff: (b) => join([para(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code(str(b.diff), 'diff')]),
   terminal: (b, c) => join([bold(b.title), blocks(asList(fieldOf(b, 'children')), c), para(esc(str(b.footer)))]),
   equation: (b) => math(b.tex, b.display === true),
-  expandable: (b, c) => join([bold(b.summary), blocks(asList(fieldOf(b, 'blocks')), c)]),
+  expandable: (b, c) => join([bold(b.summary), inPlace(asList(fieldOf(b, 'blocks')), c)]),
+  // Each tab its label in bold over its blocks.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), inPlace(asList(t.blocks), c)]))),
   image: (b) => image(b),
   figure: (b, c) => (isMap(b.child) && b.child.type === 'image' ? image(b.child, str(b.caption)) : join([isMap(b.child) ? blocks([b.child], c) : '', para(wrap('/', esc(oneLine(str(b.caption)))))])),
   table,
@@ -271,6 +273,11 @@ function block(b, c) {
 function blocks(list, c) {
   const inner = { ...c, depth: c.depth + 1, nested: true };
   return join(asList(list).map((b) => block(b, inner)));
+}
+
+/** The blocks of a block written in its place, as a tab's or an expandable's: at the top a heading among them stays a heading. */
+function inPlace(list, c) {
+  return c.nested ? blocks(list, c) : join(asList(list).map((b) => block(b, { ...c, depth: c.depth + 1 })));
 }
 
 // A meta value as one line: a string, or a list of strings or of { name }.

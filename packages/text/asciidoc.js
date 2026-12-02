@@ -389,6 +389,8 @@ const HANDLERS = {
   equation: (b, c) => math(b.tex, b.display === true, c),
   // A collapsible block, its summary the title.
   expandable: (b, c) => delimited('=', blocks(asList(fieldOf(b, 'blocks')), c), [blockTitle(nonblank(b.summary)), '[%collapsible]']),
+  // Each tab its label in bold over its blocks: at the top a heading in a tab stays a section.
+  tabs: (b, c) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), c.nested ? blocks(asList(t.blocks), c) : joined(asList(t.blocks), { ...c, depth: c.depth + 1 })]))),
   image: (b) => image(b),
   figure: (b, c) => (isMap(b.child) && b.child.type === 'image' ? image(b.child, str(b.caption)) : join([isMap(b.child) ? blocks([b.child], c) : '', para(wrap('_', esc(oneLine(str(b.caption)))))])),
   table,
