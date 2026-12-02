@@ -839,6 +839,13 @@ the changes too with `--verbose`. `--json` prints `{ file, same, hunks:
 [{ line, before, after, notice }] }` (`notice` null for other), a folder's as
 `{ ok, files: [...] }`. The exit is 0, or 1 with `--strict` when a note is not the same.
 
+`import data.csv -o data.json` (or a `.tsv` file) reads RFC 4180 rows (quoted fields,
+doubled quotes, line breaks in quotes, a BOM, CRLF) into a doc titled `data` with one
+table, the first row its head. A column whose every filled cell is a number is typed
+`num`, so it right-aligns, and keeps each cell's text as written. Short rows are padded
+with empty cells (one `csv_rows_padded` notice); past 10000 rows or 200000 cells the
+import stops there with a `csv_rows_cut` notice. `get --format csv` writes a table back.
+
 ## Outline
 
 ```console
@@ -1189,6 +1196,9 @@ chains it into `set` or `tree` without parsing JSON; with `--format` it is a usa
 Several keys (`get guide.json intro '#setup' /blocks/4`) print each block in key order, the doc read once:
 JSON as a list, `--path` a line each, other formats apart by a blank line; a key that names nothing
 is named on stderr with its nearest, the rest still print, and the exit is 1.
+`--format csv` (`get data.json /blocks/0 --format csv`) writes a table or sheet block as CSV, its head
+first, CRLF line ends; a text cell starting with `=`, `+`, `-`, `@` or a tab gets a leading `'` as other CSV
+output does, and a cell that reads as a number is written bare. Any other block is a usage error, exit 2.
 
 ## Section
 

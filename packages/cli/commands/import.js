@@ -6,6 +6,7 @@ import path from 'node:path';
 import { readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { checkFolder, reportCheck } from '../import-check.js';
+import { isCsv, readCsv } from '../csv-import.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
@@ -30,6 +31,7 @@ on stdout, one notice); HTML outputs are left out with a notice. Its title is th
 else the first # heading.
 An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, code, dividers, images and
 figures with their marks and links, as fromHtml reads them; its <title> is the doc's title.
+A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled by the file name, its first row the head.
 An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.com blob page through its raw
 form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
 and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
@@ -63,7 +65,7 @@ Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is 
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose' };
-const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
+const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file);
 
 /** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
 export function convert(text, ids = false) {
@@ -185,7 +187,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml : convert)(input.text, opts.ids);
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : (isHtml(files[0]) ? convertHtml : convert)(input.text, opts.ids));
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output));
     if (error) return fail(shown(output), error, { output: shown(output) });
@@ -284,4 +286,11 @@ or under \`other\`. A folder (\`import notes/ -o docs/ --report\`) prints one
 row per Markdown note, \`notes/a.md: same\` or \`notes/b.md: 3 changes\`, and
 the changes too with \`--verbose\`. \`--json\` prints \`{ file, same, hunks:
 [{ line, before, after, notice }] }\` (\`notice\` null for other), a folder's as
-\`{ ok, files: [...] }\`. The exit is 0, or 1 with \`--strict\` when a note is not the same.`;
+\`{ ok, files: [...] }\`. The exit is 0, or 1 with \`--strict\` when a note is not the same.
+
+\`import data.csv -o data.json\` (or a \`.tsv\` file) reads RFC 4180 rows (quoted fields,
+doubled quotes, line breaks in quotes, a BOM, CRLF) into a doc titled \`data\` with one
+table, the first row its head. A column whose every filled cell is a number is typed
+\`num\`, so it right-aligns, and keeps each cell's text as written. Short rows are padded
+with empty cells (one \`csv_rows_padded\` notice); past 10000 rows or 200000 cells the
+import stops there with a \`csv_rows_cut\` notice. \`get --format csv\` writes a table back.`;

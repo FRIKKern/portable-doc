@@ -45,5 +45,5 @@ test('get --format pdf exits 2 naming html among the formats', () => {
   const r = run(['get', file, 'intro', '--format', 'pdf']);
   assert.equal(r.status, 2);
   assert.equal(r.stdout, '');
-  assert.match(r.stderr, /json, markdown, text or html/);
+  assert.match(r.stderr, /json, markdown, text, html or csv/);
 });

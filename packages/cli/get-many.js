@@ -3,6 +3,7 @@
 
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { jsonText, renderHtml } from './shared.js';
+import { tableCsv } from './csv-import.js';
 
 const ended = (text) => (text.endsWith('\n') ? text : `${text}\n`);
 
@@ -14,6 +15,7 @@ async function blockText({ block, path }, format, asPath) {
     return r.missing ? { missing: r.missing } : { text: r.html };
   }
   if (format === 'json') return { text: jsonText(block) };
+  if (format === 'csv') return { text: tableCsv(block) };
   return { text: ended(format === 'markdown' ? toMarkdown([block]) : toPlainText([block])) };
 }
 
