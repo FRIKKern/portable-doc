@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 9 changes · stats --readability gives each doc and section its sentences, average and longest sentence, and a Flesch or LIX score ([#717](https://github.com/FRIKKern/portable-doc/pull/717))
+- **Today** · 10 changes · portable-doc book makes an EPUB 3 e-book from a doc or a folder of docs, with a contents list from the headings ([#719](https://github.com/FRIKKern/portable-doc/pull/719))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
