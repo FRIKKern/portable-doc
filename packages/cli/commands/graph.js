@@ -2,10 +2,12 @@
 // `portable-doc graph <folder>`: which docs link to which, each doc's backlinks, and the docs no
 // doc links to. Relative links are resolved as links --check does, [[wikilinks]] as wikilinks.js does.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { isFolder, jsonFiles } from '../check.js';
+import { mapDoc, mermaid } from '../graph-map.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
+import { UsageError, closest, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
 import { allLinks, wikiPages } from '../wikilinks.js';
 import { shown } from '../words.js';
 import { isRelative, target } from './links.js';
@@ -13,7 +15,7 @@ import { isRelative, target } from './links.js';
 export const order = 8.52;
 export const synopsis = '<folder or file...>';
 export const summary = 'map which docs link to which, with backlinks and orphans';
-export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | --orphans [--root-doc <doc>]] [--dot | --json]
+export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | --orphans [--root-doc <doc>]] [--dot | --mermaid | --doc [-o <file>] | --json]
 
 Reads every doc once and collects an edge for each link from one doc to another among them: a relative
 address (./guide.json, ../a.json#install; the #name is ignored) and a [[wikilink]] naming a doc by its title
@@ -23,11 +25,17 @@ outgoing and incoming counts.
   --orphans         the docs no other doc links to; exit 1 when there are any
   --root-doc <doc>  with --orphans, a doc (an index or README) that is no orphan without links to it
   --dot             write the graph as Graphviz dot
+  --mermaid         write the graph as a Mermaid flowchart: a node per doc named by its title (else file
+                    name), an edge per linking pair (|n| when n links make it), orphans dashed; over 200
+                    docs, a subgraph per folder
+  --doc             write a map doc: a heading, a diagram block of that flowchart, a table of each doc
+                    with its counts and a relative link to it, and the orphans; ids on every block
+  -o, --output <file>  with --doc, write the map to this file (links relative to it), not stdout
   --json            print { nodes: [{ file, out, in }], edges: [{ from, to, href, path, text }] }
                     (with --to the backlinks, with --orphans the orphan files)
 Exit: 0 listed, 1 --orphans found one, 2 usage error, a file that is not a doc, or a --to doc not in the graph.`;
 
-const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--json': 'json' };
+const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--json': 'json' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
@@ -72,11 +80,16 @@ export async function run(args, io) {
   const { files: given, opts } = parseArgs(flags, args);
   if (!given.length) throw new UsageError('give a folder or files');
   if (given.includes('-')) throw new UsageError('graph reads files, not stdin: links between docs need their names');
-  if (opts.dot && opts.json) throw new UsageError('--dot and --json cannot be used together');
+  const forms = ['dot', 'mermaid', 'doc', 'json'].filter((k) => opts[k]).map((k) => `--${k}`);
+  if (forms.length > 1) throw new UsageError(`${forms[0]} and ${forms[1]} cannot be used together`);
   if (opts.to !== undefined && opts.orphans) throw new UsageError('--to and --orphans cannot be used together');
-  if (opts.dot && (opts.to !== undefined || opts.orphans)) throw new UsageError(`--dot cannot be used with ${opts.orphans ? '--orphans' : '--to'}`);
+  const drawn = forms.find((f) => f !== '--json');
+  if (drawn && (opts.to !== undefined || opts.orphans)) throw new UsageError(`${drawn} cannot be used with ${opts.orphans ? '--orphans' : '--to'}`);
+  if (opts.output !== undefined && !opts.doc) throw new UsageError('-o works only with --doc');
+  const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (opts.rootDoc !== undefined && !opts.orphans) throw new UsageError('--root-doc works only with --orphans');
   const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f])))];
+  if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
   const docs = [];
   let failed = false;
   for (const file of inputs) {
@@ -103,8 +116,20 @@ export async function run(args, io) {
     else io.stdout(orphans.length ? orphans.map((f) => `${shown(f)}\n`).join('') : 'no orphans\n');
     return failed ? 2 : orphans.length ? 1 : 0;
   }
-  if (opts.dot) {
-    io.stdout(dot(files, list));
+  if (opts.dot || opts.mermaid) {
+    io.stdout(opts.dot ? dot(files, list) : mermaid(docs, list));
+    return failed ? 2 : 0;
+  }
+  if (opts.doc) {
+    const map = jsonText(mapDoc(docs, list, path.resolve(output === null ? '.' : path.dirname(output))));
+    if (output === null) io.stdout(map);
+    else {
+      try {
+        fs.writeFileSync(output, map);
+      } catch (error) {
+        return io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`), 2;
+      }
+    }
     return failed ? 2 : 0;
   }
   const nodes = files.map((file) => ({ file, out: list.filter((e) => e.from === file).length, in: list.filter((e) => e.to === file).length }));
@@ -137,5 +162,11 @@ lists that doc's backlinks: the linking doc, the block path and the link's words
 \`--orphans\` lists the docs no other doc links to and exits 1 when there are any;
 \`--root-doc index.json\` exempts the index or README every reader starts from.
 \`--dot\` writes Graphviz (\`graph docs/ --dot | dot -Tsvg > docs.svg\`) and
-\`--json\` prints \`{ nodes, edges }\`. Exit 2 for a file that is not a doc or a \`--to\`
+\`--json\` prints \`{ nodes, edges }\`. \`--mermaid\` writes a Mermaid flowchart that
+GitHub and every PortableDoc renderer draw: a node per doc named by its title,
+an edge per linking pair (\`|2|\` when two links make it) and the orphans dashed;
+over 200 docs it groups each folder in a subgraph. \`--doc -o docs/map.json\`
+writes a map doc: that flowchart in a diagram block, a table of each doc with
+its counts and a link to it, and a list of the orphans, so \`render\` and
+\`preview\` show the folder as one page. Exit 2 for a file that is not a doc or a \`--to\`
 doc not in the graph.`;
