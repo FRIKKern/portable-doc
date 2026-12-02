@@ -85,20 +85,46 @@ export const plainPasteKey = (event) => Boolean(event.shiftKey && (event.ctrlKey
 const hasHtml = (html) => typeof html === 'string' && /<[a-z]/i.test(html);
 const plural = (n, word) => `${n} ${n === 1 ? word : `${word}s`}`;
 
+// Plain text a code editor copies from JSON: a whole doc or value that parses, or a piece of one that opens an object.
+function looksLikeJson(plain) {
+  const text = String(plain ?? '').replace(/^\uFEFF/, '').trim();
+  if (text.startsWith('{')) return true;
+  if (!text.startsWith('[')) return false;
+  try {
+    return typeof JSON.parse(text) === 'object';
+  } catch {
+    return false;
+  }
+}
+
+// Whether offset `caret` in `text` (JSON that parses) sits inside a string, between its quotes.
+function inString(text, caret) {
+  if (caret === null) return false;
+  let inside = false;
+  let escaped = false;
+  for (const ch of String(text).slice(0, caret)) {
+    if (escaped) escaped = false;
+    else if (inside && ch === '\\') escaped = true;
+    else if (ch === '"') inside = !inside;
+  }
+  return inside;
+}
+
 /**
- * What pasting the clipboard's `html` does to the editor's text `current`, the caret at offset
- * `caret` (null: at the end): null when it pastes as text, as before (no HTML, HTML with no
- * blocks, or JSON with no blocks list to add to); { newDoc: true } when the editor is empty, so the
+ * What pasting the clipboard's `html` (its plain text `plain`) does to the editor's text `current`,
+ * the caret at offset `caret` (null: at the end): null when it pastes as text, as before (no HTML,
+ * HTML with no blocks, JSON with no blocks list to add to, plain text that is JSON as a code
+ * editor copies it, or a caret inside a JSON string); { newDoc: true } when the editor is empty, so the
  * HTML makes a new doc (the html way in); else { text, at, status } with the blocks after the top
  * block the caret is in or after (`at` the first one's path), laid out as the text was, or { error } over `limit`.
  */
-export function pastedHtml(html, current, caret = null, limit = MAX_DOC_BYTES) {
-  if (!hasHtml(html)) return null;
+export function pastedHtml(html, current, caret = null, limit = MAX_DOC_BYTES, plain = '') {
+  if (!hasHtml(html) || looksLikeJson(plain)) return null;
   if (String(current ?? '').trim() === '') return blocksFromClipboard(html).blocks.length ? { newDoc: true } : null;
   const parsed = parseJson(current);
   const doc = parsed.ok ? parsed.value : null;
   const list = Array.isArray(doc) ? doc : doc && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : null;
-  if (!list) return null;
+  if (!list || inString(current, caret)) return null;
   const taken = new Set();
   eachBlock(list, (b) => typeof b.id === 'string' && taken.add(b.id));
   const { blocks, notices } = blocksFromClipboard(html, taken);

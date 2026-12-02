@@ -253,7 +253,7 @@ export function MarkdownBox({ onDoc, onHtml, onClose }) {
         onPaste={(event) => {
           const html = plain.current ? '' : (event.clipboardData?.getData('text/html') ?? '');
           plain.current = false;
-          if (!pastedHtml(html, '')) return;
+          if (!pastedHtml(html, '', null, undefined, event.clipboardData?.getData('text/plain') ?? '')) return;
           event.preventDefault();
           onHtml(html);
         }}

@@ -342,13 +342,13 @@ function App({ examples, initial }) {
   };
   // HTML on the clipboard (a web page, Google Docs) goes in as blocks after the block the caret is
   // in, or as a new doc in an empty editor, through the browser's own edit so Undo takes it back.
-  // Plain text, and Shift+paste, paste as text as before.
+  // Plain text, JSON copied from a code editor, a paste inside a JSON string, and Shift+paste paste as text as before.
   const pasteHtml = (event) => {
     const plain = plainPaste.current;
     plainPaste.current = false;
     const area = event.currentTarget;
     const html = plain ? '' : (event.clipboardData?.getData('text/html') ?? '');
-    const pasted = pastedHtml(html, area.value, area.selectionStart);
+    const pasted = pastedHtml(html, area.value, area.selectionStart, undefined, event.clipboardData?.getData('text/plain') ?? '');
     if (!pasted) return;
     event.preventDefault();
     if (pasted.newDoc) return fromHtml(html);
