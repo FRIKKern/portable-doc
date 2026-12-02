@@ -103,7 +103,10 @@ test('a numbered id never takes another heading\'s anchor, and a page that start
 });
 
 test('60,000 headings with the same words are numbered in linear time: each base remembers its next free number, still skipping another heading\'s anchor', () => {
-  const { blocks } = underBudget(1000, () => readHtml('<h2>a</h2>'.repeat(60_000), { wholePage: true }));
+  // The budget is on 30,000 (counting from 2 each time took about 26 s there, 105 s at 60,000), so a slow CI
+  // runner parsing the HTML itself has room; 60,000 is read whole to check the last anchor.
+  underBudget(1000, () => readHtml('<h2>a</h2>'.repeat(30_000), { wholePage: true }));
+  const { blocks } = underBudget(3000, () => readHtml('<h2>a</h2>'.repeat(60_000), { wholePage: true }));
   assert.equal(blocks.length, 60_000);
   assert.deepEqual([blocks[0].id, blocks[1].id, blocks[2].id, blocks.at(-1).id], [undefined, 'a-2', 'a-3', 'a-60000']);
   // A heading whose words are literally a-2, before or after the repeats, keeps a-2; the repeats skip it.
