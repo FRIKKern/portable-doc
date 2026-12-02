@@ -132,7 +132,7 @@ export function missingLinks(file, doc, cache = new Map(), root = undefined) {
   return { missing, checked: own.length + near.length, skipped: all.length - own.length - near.length };
 }
 
-// The wikiPages of the .json docs (not portable-doc.json) in the folder of `file`, not below it, read once per folder; none for stdin.
+// The wikiPages of the readable .json docs (not portable-doc.json) in the folder of `file`, not below it, read once per folder; none for stdin.
 function folderPages(file, cache) {
   if (file === '-') return [];
   const dir = path.dirname(path.resolve(file));
@@ -140,8 +140,15 @@ function folderPages(file, cache) {
     const docs = [];
     for (const name of isFolder(dir) ? fs.readdirSync(dir).sort() : []) {
       const at = path.join(dir, name);
-      if (!/\.json$/i.test(name) || name === 'portable-doc.json' || !fs.statSync(at).isFile()) continue;
-      const parsed = parseDoc(at, fs.readFileSync(at, 'utf8'));
+      if (!/\.json$/i.test(name) || name === 'portable-doc.json') continue;
+      let text;
+      try {
+        if (!fs.statSync(at).isFile()) continue;
+        text = fs.readFileSync(at, 'utf8');
+      } catch {
+        continue; // a dangling symlink (an editor's .# lock) or an unreadable file is no page
+      }
+      const parsed = parseDoc(at, text);
       if (!parsed.failure) docs.push({ file: at, doc: parsed.doc });
     }
     cache.set(dir, wikiPages(docs));
