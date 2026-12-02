@@ -39,6 +39,21 @@ export function closest(word, names) {
 }
 
 /**
+ * The one item in `items` whose name is nearest to `word`, within 2 edits, case ignored; undefined when none is
+ * that close or two items with different keys (their names, case ignored, by default) are equally near.
+ */
+export function clearest(word, items, nameOf = (x) => x, keyOf = (x) => nameOf(x).toLowerCase()) {
+  let best = [];
+  let bestDistance = 3;
+  for (const item of items) {
+    const d = distance(word.toLowerCase(), nameOf(item).toLowerCase());
+    if (d < bestDistance) [best, bestDistance] = [[item], d];
+    else if (d === bestDistance && !best.some((b) => keyOf(b) === keyOf(item))) best.push(item);
+  }
+  return best.length === 1 ? best[0] : undefined;
+}
+
+/**
  * Split a command's arguments into { files, opts }, or throw UsageError. `flags` maps each
  * flag to its option name, with a trailing "=" when the flag takes a value. A value option
  * given twice (under any of its flags) is a usage error; a repeated boolean flag is harmless.

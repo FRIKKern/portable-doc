@@ -1356,6 +1356,22 @@ instead, `near` the did-you-mean address or `null`, so a script or a bot can pos
 each dead link where it is; a file that cannot be read adds `errors: [{ file,
 message }]` and exits 2.
 
+```console
+$ npx portable-doc links --check --fix docs
+docs/notes.json: relinked ./setup.json -> ./set-up.json at /blocks/2
+docs/notes.json: relinked #instal -> #install at /blocks/3
+2 relative or #name links checked, 0 missing; 0 other links skipped (URLs, /paths, mailto:, tel:, data:)
+```
+
+`--check --fix` first rewrites, in place, each missing relative `.json` address,
+`#name` or `[[target]]` that has one nearest real one within two edits, none tied,
+as `relink --write` writes it, keeping a moved file's `#name`, and prints a
+`relinked` line for each; the rest are listed as missing, and the run exits 0
+only when none is left. A `.md` note, or a doc the rewrite would leave invalid,
+is not written. `--dry-run` prints `would relink` lines and writes nothing;
+`--json` prints `{ fixed: [{ file, path, from, to }], left: [{ file, href, path,
+near }] }`. `check --fix` relinks them the same way.
+
 ## Graph
 
 ```console

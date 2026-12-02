@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import { upgraded } from './commands/upgrade.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix.js';
-import { isRenderable, jsonText, parseDoc, read, writeWords } from './shared.js';
+import { fixLinks } from './links-fix.js';
+import { isRenderable, jsonText, load, parseDoc, read, writeWords } from './shared.js';
 import { shown } from './words.js';
 
 /**
@@ -42,4 +43,17 @@ export async function fixFiles(files, io, say, skip = new Set(), terms = undefin
     say(`${input.name}: fixed ${total} (upgrade ${changed.length}, lint ${fixes.length})\n`);
   }
   return failed;
+}
+
+/**
+ * After fixFiles: each dead relative link, #name or [[target]] of `files` with one clear near address rewritten in
+ * place, as links --check --fix does, each named with `say`. Returns true when a fixed file could not be written.
+ */
+export async function fixLinkFiles(files, io, say) {
+  const docs = [];
+  for (const file of files) {
+    const input = await load(file, io);
+    if (!input.failure && isRenderable(input.doc)) docs.push({ file, name: input.name, doc: input.doc });
+  }
+  return fixLinks(docs, io, say).failed;
 }

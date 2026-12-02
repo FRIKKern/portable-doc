@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
-import { fixFiles } from '../check-fix.js';
+import { fixFiles, fixLinkFiles } from '../check-fix.js';
 import { sarifLog } from '../check-sarif.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
@@ -40,6 +40,8 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --fix    first rewrite each doc in place as upgrade --write and lint --fix do, naming each
            file it changed (file: fixed 3 (upgrade 1, lint 2)), then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named
+           on stderr; then, unless links is skipped, each dead link with one clear near address is
+           relinked as links --check --fix does (file: relinked <from> -> <to> at <block path>)
   --staged the staged version of each added, copied, modified or renamed .json doc, as validate
            --staged reads it; the files given are git pathspecs. Cannot go with --fix
   --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
@@ -127,6 +129,8 @@ export async function run(args, io) {
   const unread = []; // under --json or --sarif, a file it cannot read or parse, as a row
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or SARIF log.
   let failed = opts.fix ? await fixFiles(inputs, io, opts.json || opts.sarif ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms) : false;
+  // Then each dead link with one clear near address, as links --check --fix, unless links is skipped.
+  if (opts.fix && !skip.has('links') && (await fixLinkFiles(inputs, io, opts.json || opts.sarif ? io.stderr : io.stdout))) failed = true;
   for (const [i, file] of inputs.entries()) {
     const input = preloaded ? preloaded[i] : await load(file, io);
     sources.set(input.name, file);

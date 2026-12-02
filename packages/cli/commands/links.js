@@ -5,18 +5,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
 import { anchorsOf } from '../doc-anchors.js';
-import { links } from '../link-list.js';
+import { addresses, links } from '../link-list.js';
 import { checkJson, missingRows } from '../links-check-json.js';
 import { externalLinks, isWeb } from '../links-external.js';
+import { fixLinks } from '../links-fix.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
-import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
+import { UsageError, clearest, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
 
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>]]] [--by-address]
+export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>] | --fix [--dry-run]]] [--by-address]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
@@ -45,12 +46,18 @@ A note is read as import reads it, so block paths in the output are its imported
            'warning' instead and do not fail. With --json the dead ones join missing with a status, the warnings
            are listed under warnings, and asked counts the addresses.
   --timeout <s>  with --external, seconds to wait for each address; default 10.
+  --fix    with --check, first rewrite in place each missing relative .json address or #name, and each
+           [[target]], that has one nearest address within 2 edits, none tied (a moved file keeps its #name),
+           as relink writes it, printing '<file>: relinked <from> -> <to> at <block path>'; the rest are listed
+           as missing. A .md note, or a doc the rewrite would leave invalid, is not written. With --json:
+           { fixed: [{ file, path, from, to }], left: [{ file, href, path, near }] }. Exit 0 when none is left.
+  --dry-run  with --fix, print 'would relink' and list what would be left, writing no file; exit 1 when any is.
   --by-address  each distinct address once, most used first: its count, the address and the files using it;
            with --json a list of { href, count, places: [{ file, path }] }, with --csv rows of href, count, files. Not with --check.
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=' };
+const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix': 'fix', '--dry-run': 'dryRun' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -115,6 +122,21 @@ function suggested(file, href, names, cache, root) {
 }
 
 /**
+ * What --fix rewrites a dead relative address or #name to: as suggested, but only a .json file for a missing file,
+ * and only when one #name or file is nearest, none tied; the ?query and #name of a moved file are kept.
+ */
+export function clearNear(file, href, names, cache) {
+  if (href.startsWith('#')) return hashed('', clearest(fragment(href), names));
+  if (!isRelative(href)) return undefined;
+  const at = resolved(file, href);
+  const part = href.replace(/[?#][\s\S]*$/, '');
+  if (fs.existsSync(at)) return hashed(part, clearest(fragment(href), fileAnchors(at, cache) ?? []));
+  if (!/\.json$/i.test(at)) return undefined;
+  const near = clearest(path.basename(at), isFolder(path.dirname(at)) ? fs.readdirSync(path.dirname(at)).filter((n) => /\.json$/i.test(n)) : []);
+  return near === undefined ? undefined : part.slice(0, part.lastIndexOf('/') + 1) + near + href.slice(part.length);
+}
+
+/**
  * One doc's relative addresses looked up from the folder of `file`, and its #name links against its own anchors
  * and block ids: { missing: [{ href, path, near }], checked, skipped }, missing in document order;
  * near is the closest real address (#anchor or file) within 2 edits, else undefined.
@@ -122,19 +144,25 @@ function suggested(file, href, names, cache, root) {
  * A doc read from stdin ('-') with a relative address is a usage error: it has no folder.
  */
 export function missingLinks(file, doc, cache = new Map(), root = undefined) {
-  const all = links(blocksOf(doc));
+  const { dead, names, checked, skipped } = deadLinks(file, doc, cache, root);
+  return { missing: dead.map((l) => ({ href: l.href, path: l.path, near: suggested(file, l.href, names, cache, root) })), checked, skipped };
+}
+
+/** As missingLinks, but each missing one is its address (link-list.js, with its writers): { dead, names, checked, skipped }, names the doc's own. */
+export function deadLinks(file, doc, cache = new Map(), root = undefined) {
+  const all = addresses(blocksOf(doc));
   const own = all.filter((l) => l.href.startsWith('#'));
   const fromRoot = (href) => root !== undefined && href.startsWith('/') && !href.startsWith('//');
   const near = all.filter((l) => isRelative(l.href) || fromRoot(l.href));
   if (file === '-' && near.some((l) => isRelative(l.href))) throw new UsageError('--check cannot look up relative links in a doc read from stdin: give its file');
   const names = own.length ? anchorsOf(doc) : new Set();
   const ok = (l) => (l.href.startsWith('#') ? fragment(l.href) === '' || names.has(fragment(l.href)) : found(file, l.href, cache, root));
-  const missing = all.filter((l) => (l.href.startsWith('#') || near.includes(l)) && !ok(l)).map((l) => ({ href: l.href, path: l.path, near: suggested(file, l.href, names, cache, root) }));
-  return { missing, checked: own.length + near.length, skipped: all.length - own.length - near.length };
+  const dead = all.filter((l) => (l.href.startsWith('#') || near.includes(l)) && !ok(l));
+  return { dead, names, checked: own.length + near.length, skipped: all.length - own.length - near.length };
 }
 
 // The wikiPages of the readable .json docs (not portable-doc.json) in the folder of `file`, not below it, read once per folder; none for stdin.
-function folderPages(file, cache) {
+export function folderPages(file, cache) {
   if (file === '-') return [];
   const dir = path.dirname(path.resolve(file));
   if (!cache.has(dir)) {
@@ -158,10 +186,13 @@ function folderPages(file, cache) {
 }
 
 /** --check: each relative address looked up from its doc's folder, each #name in its doc; exit 1 when one is missing. */
-async function check(inputs, io, json, root, external) {
+async function check(inputs, io, json, root, external, fix) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
   const [cache, rows, errors, web, loaded, folders] = [new Map(), [], [], [], [], new Map()];
   for (const file of inputs) loaded.push({ file, input: await load(file, io, { markdown: true }) });
+  // --fix rewrites the docs in memory (and on disk unless --dry-run), so the check below lists what is left.
+  const fixes = fix ? fixLinks(loaded.filter((l) => !l.input.failure).map((l) => ({ file: l.file, name: l.input.name, doc: l.input.doc })), io, json ? () => {} : io.stdout, { root, dryRun: fix.dryRun }) : undefined;
+  if (fixes?.failed) failed = true;
   const pages = wikiPages(loaded.filter((l) => !l.input.failure).map((l) => ({ file: l.file, doc: l.input.doc })));
   let wiki = 0;
   for (const { file, input } of loaded) {
@@ -185,13 +216,14 @@ async function check(inputs, io, json, root, external) {
   const s = (n, word, plural = 's') => `${n} ${word}${n === 1 ? '' : plural}`;
   const out = external ? await externalLinks(web, { fetch: io.fetch ?? globalThis.fetch, timeout: external.timeout }) : undefined;
   if (out) skipped -= web.length;
-  if (json) io.stdout(jsonText(out ? { ...checkJson([...rows, ...out.dead.map((r) => ({ ...r, near: null }))], checked, skipped, errors), warnings: out.warnings, asked: out.asked } : checkJson(rows, checked, skipped, errors)));
+  if (json && fixes) io.stdout(jsonText({ fixed: fixes.fixed, left: rows, ...(errors.length ? { errors } : {}) }));
+  else if (json) io.stdout(jsonText(out ? { ...checkJson([...rows, ...out.dead.map((r) => ({ ...r, near: null }))], checked, skipped, errors), warnings: out.warnings, asked: out.asked } : checkJson(rows, checked, skipped, errors)));
   else {
     if (out) for (const [word, list] of [['dead', out.dead], ['warning', out.warnings]]) for (const r of list) io.stdout(`${r.file}: ${word} ${shown(r.href)} at ${shown(r.path)} (${r.status})\n`);
     io.stdout(`${s(checked, wiki ? 'relative, #name or wikilink' : 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, ${root === undefined ? '/paths' : '//hosts'}, mailto:, tel:, data:)\n`);
     if (out) io.stdout(`${s(out.asked, 'web address', 'es')} asked for ${s(web.length, 'link')}, ${out.dead.length} dead, ${s(out.warnings.length, 'warning')}\n`);
   }
-  return failed ? 2 : missing || out?.dead.length ? 1 : 0;
+  return failed ? 2 : missing || out?.dead.length || (fix?.dryRun && fixes.fixed.length) ? 1 : 0;
 }
 
 /** --by-address: each distinct address once, with the places using it, most used first (ties: first seen). */
@@ -216,7 +248,7 @@ const files = (g) => {
 };
 const grouped = (g) => `${g.count}  ${g.href === '' ? '(no address)' : shown(g.href)}  ${files(g)}\n`;
 
-const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
+export const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -225,13 +257,17 @@ export async function run(args, io) {
   if (opts.root !== undefined && !opts.check) throw new UsageError('--root works only with --check');
   if (opts.external && !opts.check) throw new UsageError('--external works only with --check');
   if (opts.timeout !== undefined && !opts.external) throw new UsageError('--timeout works only with --external');
+  if (opts.fix && !opts.check) throw new UsageError('--fix works only with --check');
+  if (opts.fix && opts.external) throw new UsageError('--fix and --external cannot be used together');
+  if (opts.dryRun && !opts.fix) throw new UsageError('--dry-run works only with --fix');
+  if (opts.fix && (!files.length || files.includes('-'))) throw new UsageError('--fix rewrites files, so it needs files, not stdin');
   const timeout = opts.timeout === undefined ? 10 : Number(opts.timeout);
   if (!(timeout > 0) || !Number.isFinite(timeout)) throw new UsageError(`--timeout ${shown(opts.timeout)} is not a number of seconds above 0`);
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
-  if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined);
+  if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined, opts.fix ? { dryRun: Boolean(opts.dryRun) } : undefined);
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
   const docs = [];
   let failed = false;
@@ -336,4 +372,20 @@ resolve (\`dns\`), so a page that is gone fails the run too; \`403\` and \`429\`
 \`--check --json\` prints \`{ missing: [{ file, href, path, near }], checked, skipped }\`
 instead, \`near\` the did-you-mean address or \`null\`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds \`errors: [{ file,
-message }]\` and exits 2.`;
+message }]\` and exits 2.
+
+\`\`\`console
+$ npx portable-doc links --check --fix docs
+docs/notes.json: relinked ./setup.json -> ./set-up.json at /blocks/2
+docs/notes.json: relinked #instal -> #install at /blocks/3
+2 relative or #name links checked, 0 missing; 0 other links skipped (URLs, /paths, mailto:, tel:, data:)
+\`\`\`
+
+\`--check --fix\` first rewrites, in place, each missing relative \`.json\` address,
+\`#name\` or \`[[target]]\` that has one nearest real one within two edits, none tied,
+as \`relink --write\` writes it, keeping a moved file's \`#name\`, and prints a
+\`relinked\` line for each; the rest are listed as missing, and the run exits 0
+only when none is left. A \`.md\` note, or a doc the rewrite would leave invalid,
+is not written. \`--dry-run\` prints \`would relink\` lines and writes nothing;
+\`--json\` prints \`{ fixed: [{ file, path, from, to }], left: [{ file, href, path,
+near }] }\`. \`check --fix\` relinks them the same way.`;
