@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromOutliner, isOutliner } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -83,4 +84,11 @@ test('isOutliner: a plain Markdown list, prose or front matter is not an outline
   assert.equal(isOutliner('# Notes\n\nSome words.\n\n- a\n- b\n'), false);
   assert.equal(isOutliner('---\ntitle: x\n---\n- TODO a\n- DONE b\n'), false);
   assert.equal(isOutliner(''), false);
+});
+
+test('a block named by many ((refs)) has its first words read once: 10,000 refs to a 50 kB line finish in under 1 s', () => {
+  const page = `- ${'w '.repeat(25_000)}\n  id:: 6500000a-0000\n- ${'((6500000a-0000)) '.repeat(10_000)}\n`;
+  const { doc } = underBudget(1000, () => fromOutliner(page));
+  assert.equal(doc.blocks[1].content.filter((n) => n.type === 'link').length, 10_000);
+  assert.deepEqual(doc.blocks[1].content[0].children, [{ type: 'text', value: 'w w w w w w' }]);
 });

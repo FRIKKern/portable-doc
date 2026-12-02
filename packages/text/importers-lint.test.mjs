@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { headings, lint } from '../cli/lint-core.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { goldenBlocks } from './golden-reads.mjs';
 import { fromConfluence, fromLatex, readHtml, readMarkdown, readMdx, toConfluence, toEmailHtml, toLatex, toMarkdown } from './index.js';
 import { EMPTY_PARAGRAPHS_DROPPED, HEADING_ANCHORS_NUMBERED, HEADING_LEVELS_MOVED } from './from-html.js';
@@ -99,6 +100,23 @@ test('a numbered id never takes another heading\'s anchor, and a page that start
   const plain = readHtml('<h2>Plan</h2><p>one</p><h3>Step</h3><p>two</p><h2>Done</h2>', { wholePage: true });
   assert.deepEqual(plain.blocks.map((b) => b.level), [2, undefined, 3, undefined, 2]);
   assert.deepEqual(plain.notices, []);
+});
+
+test('60,000 headings with the same words are numbered in linear time: each base remembers its next free number, still skipping another heading\'s anchor', () => {
+  // The budget is on 30,000 (counting from 2 each time took about 26 s there, 105 s at 60,000), so a slow CI
+  // runner parsing the HTML itself has room; 60,000 is read whole to check the last anchor.
+  underBudget(1000, () => readHtml('<h2>a</h2>'.repeat(30_000), { wholePage: true }));
+  const { blocks } = underBudget(3000, () => readHtml('<h2>a</h2>'.repeat(60_000), { wholePage: true }));
+  assert.equal(blocks.length, 60_000);
+  assert.deepEqual([blocks[0].id, blocks[1].id, blocks[2].id, blocks.at(-1).id], [undefined, 'a-2', 'a-3', 'a-60000']);
+  // A heading whose words are literally a-2, before or after the repeats, keeps a-2; the repeats skip it.
+  for (const html of ['<h2>a-2</h2><h2>a</h2><h2>a</h2><h2>a</h2>', '<h2>a</h2><h2>a</h2><h2>a</h2><h2>a-2</h2>']) {
+    const ids = readHtml(html, { wholePage: true }).blocks.map((b) => b.id);
+    assert.deepEqual(ids.filter(Boolean).sort(), ['a-3', 'a-4'], html);
+    assert.deepEqual(problems(readHtml(html, { wholePage: true }).blocks), [], html);
+  }
+  // A numbered id that a later repeat of another base would take is skipped there too.
+  assert.deepEqual(readHtml('<h2>a</h2><h2>a</h2><h2>a-2</h2><h2>a-2</h2>', { wholePage: true }).blocks.map((b) => b.id), [undefined, 'a-3', undefined, 'a-2-2']);
 });
 
 test('a page whose first heading is h4 moves up to h2, its sections with it; a heading inside an expandable counts in its place', () => {

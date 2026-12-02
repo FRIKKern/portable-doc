@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 226 changes · The playground's Find pane gets Replace and Replace all, with Match case, Whole word and Regex, matching as portable-doc replace does ([#1264](https://github.com/FRIKKern/portable-doc/pull/1264))
+- **Today** · 228 changes · Importers share one work budget and read in linear time: Pandoc, AsciiDoc, RST, LaTeX, Wikitext, MDX, office HTML, anchors ([#1188](https://github.com/FRIKKern/portable-doc/pull/1188))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { readMdx } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -135,4 +136,18 @@ test('front matter stays the title, and a word that only starts with import is p
   assert.deepEqual(front.keys, { title: 'Guide' });
   assert.deepEqual(blocks, [p('import the file first.')]);
   assert.deepEqual(notices, []);
+});
+
+test('lines that start with import or export but are no ESM are read once each: 20,000 of them finish in under 1 s', () => {
+  for (const line of ['import a\n', 'export (\n', 'import {\n', 'export {\n']) {
+    const { blocks } = underBudget(1000, () => readMdx(line.repeat(20_000)));
+    assert.deepEqual(validate({ blocks }), { ok: true }, line);
+  }
+  // The same statements still go where they are ESM: a multi-line export whose brackets close past a blank line, then prose.
+  const esm = readMdx("import a from 'a';\nexport const x = {\n\n  y: 1,\n};\nimport b from 'b';\n\nimport\n  the file.\n\nexport (\nmore\n");
+  assert.deepEqual(esm.blocks, [p('import the file.'), p('export ( more')]);
+  assert.deepEqual(esm.notices, [{ code: 'mdx_esm_dropped', path: '/blocks', line: 1, count: 3 }]);
+  // An import whose from comes many lines down, and one whose brackets never close, which reads to the blank line.
+  const far = readMdx(`import {\n${'  a,\n'.repeat(5000)}} from 'x';\n\ntext\n\nexport const y = (\n1\n\nafter\n`);
+  assert.deepEqual(far.blocks, [p('text'), p('after')]);
 });
