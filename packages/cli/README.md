@@ -252,6 +252,22 @@ each one paragraph, `Write this section.`. The title is the source's unless
 source with no headings exits 2 and says so; `--from` with `--template` is
 a usage error.
 
+```console
+$ npx portable-doc new release-2.json --like release-1.json --title "Release 2"
+```
+
+`--like` starts from a page shape a team writes again and again (a runbook,
+an RFC, a release note) with no template to keep: each of the source's
+headings at its level with its text, each `toc` block, and each callout and
+checklist with placeholder words (`Write this note.`, one open `Write this
+step.` per item). Every other block is left out, and every block gets a new
+id, headings a slug of their text as `ids` gives. The title is the source's
+unless `--title` is given, which also replaces a heading reading the
+source's title. `--keep-text` keeps paragraphs, and callout and checklist
+words, as a starting point. The result passes `validate`, and its
+placeholders are words, so `lint` finds no empty paragraph. A source with no
+headings exits 2; `--like` with `--from` or `--template` is a usage error.
+
 ## Format
 
 ```console
