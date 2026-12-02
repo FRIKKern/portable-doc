@@ -1770,7 +1770,8 @@ each dead link with one clear match as `links --check --fix` does, a line each
 (`content/old.json: fixed #instal -> #install at /blocks/5`), then runs the
 checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
-is and named on stderr. With `--json` the fixed files are named on stderr;
+is and named on stderr. With `--skip links` the links are left as written.
+With `--json` the fixed files are named on stderr;
 with `--github` what is left is still annotated.
 
 ```console

@@ -46,7 +46,8 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --max-words <n>   the most words a paragraph may hold, as lint --max-words (default 150)
   --fix    first rewrite each doc in place as upgrade --write, lint --fix and links --check --fix do, naming each
            file it changed (file: fixed 3 (upgrade 1, lint 2)) and each link it mended, then check what is left; a doc
-           whose repeated key or inexact number a rewrite would change is left as it is, named
+           whose repeated key or inexact number a rewrite would change is left as it is, named;
+           with --skip links, links are left as written
   --staged the staged version of each added, copied, modified or renamed .json doc, as validate
            --staged reads it; the files given are git pathspecs. Cannot go with --fix
   --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
@@ -135,7 +136,7 @@ export async function run(args, io) {
   const sources = new Map(); // under --sarif, --junit or --gitlab, each shown name's file
   const unread = []; // under --json, --sarif, --junit or --gitlab, a file it cannot read or parse, as a row
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
-  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms) : false;
+  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links')) : false;
   for (const [i, file] of inputs.entries()) {
     const input = preloaded ? preloaded[i] : await load(file, io);
     sources.set(input.name, file);
@@ -219,7 +220,8 @@ each dead link with one clear match as \`links --check --fix\` does, a line each
 (\`content/old.json: fixed #instal -> #install at /blocks/5\`), then runs the
 checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
-is and named on stderr. With \`--json\` the fixed files are named on stderr;
+is and named on stderr. With \`--skip links\` the links are left as written.
+With \`--json\` the fixed files are named on stderr;
 with \`--github\` what is left is still annotated.
 
 \`\`\`console

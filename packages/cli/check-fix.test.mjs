@@ -88,3 +88,14 @@ test('check --fix with --github still annotates what is left', async () => {
   assert.ok(!r.stdout.includes('heading-jump'), r.stdout);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('check --fix --skip links leaves a dead #instal link as written', async () => {
+  const linked = { type: 'paragraph', content: [{ type: 'text', value: 'the install steps', marks: [{ type: 'link', href: '#instal' }] }] };
+  const dir = folder({ 'guide.json': JSON.stringify({ blocks: [heading(1, 'Install'), linked] }) });
+  const file = path.join(dir, 'guide.json');
+  const r = await call(['check', dir, '--fix', '--skip', 'links']);
+  assert.ok(r.status < 2, r.stdout + r.stderr);
+  assert.ok(!r.stdout.includes('#install'), r.stdout);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).blocks[1].content[0].marks[0].href, '#instal');
+  fs.rmSync(dir, { recursive: true });
+});
