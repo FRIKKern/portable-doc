@@ -8,12 +8,14 @@ import { budgetWrong } from './budget.js';
 import { HEADING_CASES } from './lint-case.js';
 import { RULES } from './lint-core.js';
 import { termsWrong } from './lint-terms.js';
-import { UsageError } from './shared.js';
+import { UsageError, closest } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-const KEYS = ['lint', 'exclude', 'format', 'budget'];
-const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
+/** The keys the reader takes, at the top, in lint and in format; config-schema.js builds the file's JSON Schema from them. */
+export const KEYS = ['lint', 'exclude', 'format', 'budget'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
+export const FORMAT_KEYS = ['canonical'];
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -64,46 +66,66 @@ export function readConfig(from = process.cwd()) {
 /**
  * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget },
  * or a UsageError starting `name: `. A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
+ * The error's `at` is the path of keys to the value at fault (deepest known), and `near`, for an unknown key, the closest one.
  */
 export function parseConfig(data, name = 'config', file = null) {
-  const bad = (what) => new UsageError(`${name}: ${what}`);
+  const bad = (what, at = [], near) => Object.assign(new UsageError(`${name}: ${what}`), { at, near });
+  const unknown = (key, at, keys) => bad(`unknown key "${[...at, shown(key)].join('.')}"; the ${at.length ? `${at[0]} ` : ''}keys: ${keys.join(', ')}`, [...at, key], closest(key, keys));
   if (!isMap(data)) throw bad('must be an object such as { "lint": { "ignore": [] }, "exclude": [] }');
-  for (const key of Object.keys(data)) if (!KEYS.includes(key)) throw bad(`unknown key "${shown(key)}"; the keys: ${KEYS.join(', ')}`);
+  for (const key of Object.keys(data)) if (!KEYS.includes(key)) throw unknown(key, [], KEYS);
   const lint = data.lint ?? {};
-  if (!isMap(lint)) throw bad('"lint" must be an object');
-  for (const key of Object.keys(lint)) if (!LINT_KEYS.includes(key)) throw bad(`unknown key "lint.${shown(key)}"; the lint keys: ${LINT_KEYS.join(', ')}`);
+  if (!isMap(lint)) throw bad('"lint" must be an object', ['lint']);
+  for (const key of Object.keys(lint)) if (!LINT_KEYS.includes(key)) throw unknown(key, ['lint'], LINT_KEYS);
   for (const key of ['ignore', 'only']) {
     if (lint[key] === undefined) continue;
-    if (!strings(lint[key])) throw bad(`"lint.${key}" must be a list of rule names`);
-    for (const rule of lint[key]) if (!RULES.includes(rule)) throw bad(`unknown rule "${shown(rule)}" in lint.${key}; the rules: ${RULES.join(', ')}`);
+    if (!strings(lint[key])) throw bad(`"lint.${key}" must be a list of rule names`, ['lint', key]);
+    lint[key].forEach((rule, i) => {
+      if (!RULES.includes(rule)) throw bad(`unknown rule "${shown(rule)}" in lint.${key}; the rules: ${RULES.join(', ')}`, ['lint', key, String(i)], closest(rule, RULES));
+    });
   }
-  if (lint.ignore !== undefined && lint.only !== undefined) throw bad('give lint.ignore or lint.only, not both');
-  if (lint.maxWords !== undefined && !(Number.isInteger(lint.maxWords) && lint.maxWords >= 20)) throw bad('"lint.maxWords" must be a whole number from 20');
-  if (lint.maxSentenceWords !== undefined && !(Number.isInteger(lint.maxSentenceWords) && lint.maxSentenceWords >= 10)) throw bad('"lint.maxSentenceWords" must be a whole number from 10');
-  if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"');
+  if (lint.ignore !== undefined && lint.only !== undefined) throw bad('give lint.ignore or lint.only, not both', ['lint', 'only']);
+  if (lint.maxWords !== undefined && !(Number.isInteger(lint.maxWords) && lint.maxWords >= 20)) throw bad('"lint.maxWords" must be a whole number from 20', ['lint', 'maxWords']);
+  if (lint.maxSentenceWords !== undefined && !(Number.isInteger(lint.maxSentenceWords) && lint.maxSentenceWords >= 10)) throw bad('"lint.maxSentenceWords" must be a whole number from 10', ['lint', 'maxSentenceWords']);
+  if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;
     if (typeof terms === 'string' && file) {
       try {
         terms = JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), terms), 'utf8'));
       } catch (error) {
-        throw bad(`lint.terms file ${shown(lint.terms)} cannot be read as JSON (${error.message})`);
+        throw bad(`lint.terms file ${shown(lint.terms)} cannot be read as JSON (${error.message})`, ['lint', 'terms']);
       }
     }
     const wrong = termsWrong(terms);
-    if (wrong) throw bad(shown(`"lint.terms" ${wrong}`));
+    if (wrong) throw bad(shown(`"lint.terms" ${wrong}`), ['lint', 'terms']);
     data = { ...data, lint: { ...lint, terms } };
   }
   const format = data.format ?? {};
-  if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }');
-  for (const key of Object.keys(format)) if (key !== 'canonical') throw bad(`unknown key "format.${shown(key)}"; the format keys: canonical`);
-  if (format.canonical !== undefined && typeof format.canonical !== 'boolean') throw bad('"format.canonical" must be true or false');
+  if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }', ['format']);
+  for (const key of Object.keys(format)) if (!FORMAT_KEYS.includes(key)) throw unknown(key, ['format'], FORMAT_KEYS);
+  if (format.canonical !== undefined && typeof format.canonical !== 'boolean') throw bad('"format.canonical" must be true or false', ['format', 'canonical']);
   const budget = data.budget ?? null;
   const budgetBad = budget === null ? null : budgetWrong(budget, true);
-  if (budgetBad) throw bad(shown(budgetBad));
+  if (budgetBad) throw bad(shown(budgetBad), budgetAt(budget, budgetBad));
   const exclude = data.exclude ?? [];
-  if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]');
+  if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]', ['exclude']);
   return { lint: data.lint ?? lint, exclude, format, budget };
+}
+
+// The keys to what budgetWrong found at fault in `budget`: the first quoted "budget..." it names, walked down
+// the budget's own keys (a paths folder may hold dots); as deep as they reach.
+function budgetAt(budget, wrong) {
+  const named = /"(budget(?:\.[^"]*)?)"/.exec(wrong)?.[1] ?? 'budget';
+  const at = ['budget'];
+  let rest = named.slice('budget'.length);
+  for (let node = budget; rest.startsWith('.') && isMap(node); ) {
+    const key = Object.keys(node).filter((k) => rest === `.${k}` || rest.startsWith(`.${k}.`)).sort((a, b) => b.length - a.length)[0];
+    if (key === undefined) break;
+    at.push(key);
+    rest = rest.slice(key.length + 1);
+    node = node[key];
+  }
+  return at;
 }
 
 /**

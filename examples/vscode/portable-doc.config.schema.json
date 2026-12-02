@@ -1,0 +1,184 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "portable-doc.json",
+  "type": "object",
+  "description": "A team's PortableDoc choices, read from the nearest portable-doc.json up to the git root.",
+  "properties": {
+    "lint": {
+      "type": "object",
+      "description": "Lint's choices, as the lint flags give them.",
+      "properties": {
+        "ignore": {
+          "type": "array",
+          "description": "Lint rules to leave out; not with only. The --ignore flag replaces it.",
+          "items": {
+            "enum": [
+              "heading-jump",
+              "image-alt",
+              "link-words",
+              "empty-paragraph",
+              "duplicate-anchor",
+              "bare-url",
+              "long-paragraph",
+              "alt-filename",
+              "link-vague",
+              "table-head",
+              "long-sentence",
+              "repeated-word",
+              "link-ambiguous",
+              "heading-empty",
+              "heading-case",
+              "insecure-link",
+              "alt-long",
+              "terms"
+            ]
+          }
+        },
+        "only": {
+          "type": "array",
+          "description": "The only lint rules to run; not with ignore. The --only flag replaces it.",
+          "items": {
+            "enum": [
+              "heading-jump",
+              "image-alt",
+              "link-words",
+              "empty-paragraph",
+              "duplicate-anchor",
+              "bare-url",
+              "long-paragraph",
+              "alt-filename",
+              "link-vague",
+              "table-head",
+              "long-sentence",
+              "repeated-word",
+              "link-ambiguous",
+              "heading-empty",
+              "heading-case",
+              "insecure-link",
+              "alt-long",
+              "terms"
+            ]
+          }
+        },
+        "maxWords": {
+          "type": "integer",
+          "minimum": 20,
+          "description": "The most words a paragraph may hold before long-paragraph warns."
+        },
+        "maxSentenceWords": {
+          "type": "integer",
+          "minimum": 10,
+          "description": "The most words a sentence may hold before long-sentence warns."
+        },
+        "terms": {
+          "description": "The team's words, each word to avoid mapped to the one to use, or the path of a JSON file holding them, from this file's folder.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "headingCase": {
+          "enum": [
+            "sentence",
+            "title"
+          ],
+          "description": "The case heading-case holds headings to."
+        }
+      },
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "ignore",
+          "only"
+        ]
+      }
+    },
+    "exclude": {
+      "type": "array",
+      "description": "Globs, from this file's folder, of files and folders the commands that walk folders leave out.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "format": {
+      "type": "object",
+      "description": "Format's choices.",
+      "properties": {
+        "canonical": {
+          "type": "boolean",
+          "description": "Format and the language server write canonical JSON (format --canonical)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "budget": {
+      "type": "object",
+      "description": "Check's size limits, each a whole number from 1.",
+      "properties": {
+        "docWords": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most words a doc may hold."
+        },
+        "docMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most reading minutes a doc may take."
+        },
+        "sectionWords": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most words a top-level section may hold."
+        },
+        "sectionMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most reading minutes a top-level section may take."
+        },
+        "paths": {
+          "type": "object",
+          "description": "A folder, from this file's folder, mapped to its own limits, which win over the budget's for the docs under it.",
+          "additionalProperties": {
+            "type": "object",
+            "description": "The limits for the docs under this folder.",
+            "properties": {
+              "docWords": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The most words a doc may hold."
+              },
+              "docMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The most reading minutes a doc may take."
+              },
+              "sectionWords": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The most words a top-level section may hold."
+              },
+              "sectionMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The most reading minutes a top-level section may take."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

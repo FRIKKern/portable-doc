@@ -1,5 +1,6 @@
 {
   "json.schemas": [
-    { "fileMatch": ["**/*.pdoc.json"], "url": "./portable-doc.schema.json" }
+    { "fileMatch": ["**/*.pdoc.json"], "url": "./portable-doc.schema.json" },
+    { "fileMatch": ["portable-doc.json"], "url": "./portable-doc.config.schema.json" }
   ]
 }

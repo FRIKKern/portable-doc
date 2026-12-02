@@ -62,7 +62,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
-| [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
+| [`schema [--config] [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`graph <folder or file...>`](#graph) | map which docs link to which, with backlinks and orphans |
 | [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
@@ -187,6 +187,7 @@ $ npx portable-doc init
 config: wrote portable-doc.json
 hook: wrote .git/hooks/pre-commit
 schema: wrote portable-doc.schema.json
+config-schema: wrote portable-doc.config.schema.json
 editor: wrote .vscode/settings.json
 doc: wrote docs/index.json
 ```
@@ -194,16 +195,17 @@ doc: wrote docs/index.json
 Sets a repo up in one step: a `portable-doc.json` with the default lint,
 exclude and format choices (see [A config file](#a-config-file)); the
 pre-commit hook `hook install --check` writes (see [Hook](#hook)); the
-schema `portable-doc schema` prints, as `portable-doc.schema.json`, and a
-`json.schemas` entry in `.vscode/settings.json` mapping every `.json` file
-under the docs folder to it; and a starter doc, `index.json`, as `new`
+schema `portable-doc schema` prints, as `portable-doc.schema.json`, and the
+one `schema --config` prints, as `portable-doc.config.schema.json`, with
+`json.schemas` entries in `.vscode/settings.json` mapping every `.json` file
+under the docs folder to the first and `portable-doc.json` to the second; and a starter doc, `index.json`, as `new`
 writes, when the docs folder is missing or empty. `--docs <folder>` names the
 docs folder (default `docs`); a folder argument sets up that folder instead of
 the working one.
 
 Each step prints what it wrote, or why it skipped: a second run skips every
 one. Nothing is overwritten without `--yes`, which rewrites
-`portable-doc.json` and the schema file and adds our lines to the end of a
+`portable-doc.json` and the schema files and adds our lines to the end of a
 pre-commit hook that is not ours. An existing `.vscode/settings.json` keeps
 its other keys; one that is not plain JSON (VS Code also reads comments) is
 refused, saying so on stderr, and `init` exits 1. Outside git the hook step
@@ -1806,6 +1808,12 @@ gives the type it stands for, and an unknown type exits 2 naming the closest.
 and `Block`, one interface per block type keyed by type, so a misspelt field or
 an unknown type is a type error; with `--type` it prints that interface alone.
 
+`--config -o portable-doc.config.schema.json` writes the schema for
+`portable-doc.json` instead, built from the config reader's own key tables:
+every key, rule name and value it takes, and no other. Map the file to it in
+`json.schemas` (`{ "fileMatch": ["portable-doc.json"], "url": "./portable-doc.config.schema.json" }`)
+and an editor completes its keys and flags a typo before a command fails on it.
+
 ## Links
 
 ```console
@@ -2402,7 +2410,11 @@ every `validate` error as an Error and every `lint` problem as a Warning, each
 at the line of the block it names, its code the reason code or the rule.
 `portable-doc.json` above the doc sets the lint rules as it does for `lint`.
 A `.json` file that is not a doc (no blocks, such as `package.json`) gets
-none, and closing a doc clears them. Hover on a block's `"type"` value shows
+none, and closing a doc clears them. An open `portable-doc.json` is read as
+every command reads it, as it is typed: its error (an unknown key, with the
+closest known one, a wrong value or an unknown rule name) is an Error with code
+`config` at the line of the key at fault. One of 1 MiB or more is not read.
+Hover on a block's `"type"` value shows
 that type's fields, as `portable-doc types <type>` prints them.
 
 Code actions fix what `lint --fix` fixes: a heading that jumps a level, an

@@ -5,12 +5,15 @@ type or field it does not know, while you type. Open this folder in VS Code and 
 [sample.pdoc.json](sample.pdoc.json) to see it.
 
 [.vscode/settings.json](.vscode/settings.json) maps every `*.pdoc.json` file to
-[portable-doc.schema.json](portable-doc.schema.json) beside it:
+[portable-doc.schema.json](portable-doc.schema.json) beside it, and `portable-doc.json`, the
+team's config, to [portable-doc.config.schema.json](portable-doc.config.schema.json), so its keys,
+rule names and values complete too and a typo is underlined before a command fails on it:
 
 ```json
 {
   "json.schemas": [
-    { "fileMatch": ["**/*.pdoc.json"], "url": "./portable-doc.schema.json" }
+    { "fileMatch": ["**/*.pdoc.json"], "url": "./portable-doc.schema.json" },
+    { "fileMatch": ["portable-doc.json"], "url": "./portable-doc.config.schema.json" }
   ]
 }
 ```
@@ -21,9 +24,10 @@ version you run and point `url` at it:
 
 ```console
 $ npx portable-doc schema -o portable-doc.schema.json
+$ npx portable-doc schema --config -o portable-doc.config.schema.json
 ```
 
-[scripts/example-vscode.test.mjs](../../scripts/example-vscode.test.mjs) checks the committed
+[scripts/example-vscode.test.mjs](../../scripts/example-vscode.test.mjs) checks each committed
 schema equals what the command prints, so it cannot drift, and that the sample validates.
 
 The schema catches shapes only. For validate's reason codes and lint's warnings as you type,

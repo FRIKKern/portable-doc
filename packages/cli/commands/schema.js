@@ -4,14 +4,15 @@
 
 import fs from 'node:fs';
 import { blockSchema } from '@portable-doc/validate';
+import { configSchema } from '../config-schema.js';
 import { tsFor } from '../schema-ts.js';
 import { UsageError, closest, jsonText, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 8.1;
-export const synopsis = '[-o file]';
+export const synopsis = '[--config] [-o file]';
 export const summary = 'print a JSON Schema for a whole doc, for editor autocompletion';
-export const usage = `Usage: portable-doc schema [-o file]
+export const usage = `Usage: portable-doc schema [--config] [-o file]
 
 Prints a draft-07 JSON Schema for a whole doc: a blocks array, or an object with
 blocks (title, meta and any other key beside it). Each block is the schema validate
@@ -20,10 +21,12 @@ types and field names and flag unknown types.
   --type <type>         the schema for one block of that type instead, for a CMS
                         field or a form (an alias such as h2 gives its type)
   --ts                  TypeScript declarations instead (with --type, one interface)
+  --config              the schema for portable-doc.json instead: every key, rule
+                        name and value the config reader takes, and no other
   -o, --output <file>   write there instead of stdout ("-" is stdout)
 Exit: 0 printed or written, 2 usage error, unknown type or file cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--type': 'type=', '--ts': 'ts' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--type': 'type=', '--ts': 'ts', '--config': 'config' };
 
 // The block schema sits under definitions.block; its other definitions move to the top, so
 // their refs still resolve, and its "#" refs (a nested block) point at definitions.block.
@@ -98,6 +101,10 @@ function typeFor(name) {
 }
 
 function textFor(opts) {
+  if (opts.config) {
+    if (opts.type !== undefined || opts.ts) throw new UsageError('--config prints the portable-doc.json schema; give it without --type or --ts');
+    return jsonText(configSchema());
+  }
   const type = opts.type === undefined ? undefined : typeFor(opts.type);
   if (opts.ts) return tsFor(blockDefinitions(), type);
   return jsonText(type === undefined ? docSchema() : blockTypeSchema(type));
@@ -146,4 +153,10 @@ gives the type it stands for, and an unknown type exits 2 naming the closest.
 
 \`--ts -o portable-doc.d.ts\` writes TypeScript instead: \`PortableDoc\`, \`Inline\`
 and \`Block\`, one interface per block type keyed by type, so a misspelt field or
-an unknown type is a type error; with \`--type\` it prints that interface alone.`;
+an unknown type is a type error; with \`--type\` it prints that interface alone.
+
+\`--config -o portable-doc.config.schema.json\` writes the schema for
+\`portable-doc.json\` instead, built from the config reader's own key tables:
+every key, rule name and value it takes, and no other. Map the file to it in
+\`json.schemas\` (\`{ "fileMatch": ["portable-doc.json"], "url": "./portable-doc.config.schema.json" }\`)
+and an editor completes its keys and flags a typo before a command fails on it.`;

@@ -33,14 +33,16 @@ test('init --docs docs writes a config the reader takes, a hook that calls porta
   const { dir, cli, read, init } = repo();
   const r = init('--docs', 'docs');
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, 'config: wrote portable-doc.json\nhook: wrote .git/hooks/pre-commit\nschema: wrote portable-doc.schema.json\neditor: wrote .vscode/settings.json\ndoc: wrote docs/index.json\n');
+  assert.equal(r.stdout, 'config: wrote portable-doc.json\nhook: wrote .git/hooks/pre-commit\nschema: wrote portable-doc.schema.json\nconfig-schema: wrote portable-doc.config.schema.json\neditor: wrote .vscode/settings.json\ndoc: wrote docs/index.json\n');
   const config = readConfig(dir);
   assert.deepEqual([config.lint, config.exclude, config.format], [{}, [], { canonical: false }]);
   const hook = read('.git/hooks/pre-commit');
   assert.match(hook, /^#!\/bin\/sh\n[\s\S]*npx portable-doc check --staged/);
   assert.ok(fs.statSync(path.join(dir, '.git/hooks/pre-commit')).mode & 0o100, 'the hook is executable');
-  assert.deepEqual(JSON.parse(read('.vscode/settings.json')), { 'json.schemas': [{ fileMatch: ['docs/**/*.json'], url: './portable-doc.schema.json' }] });
+  const configEntry = { fileMatch: ['portable-doc.json'], url: './portable-doc.config.schema.json' };
+  assert.deepEqual(JSON.parse(read('.vscode/settings.json')), { 'json.schemas': [{ fileMatch: ['docs/**/*.json'], url: './portable-doc.schema.json' }, configEntry] });
   assert.equal(JSON.parse(read('portable-doc.schema.json')).title, 'PortableDoc document');
+  assert.equal(JSON.parse(read('portable-doc.config.schema.json')).title, 'portable-doc.json');
   const v = cli('validate', 'docs/index.json');
   assert.equal(v.status, 0, v.stdout + v.stderr);
 });
@@ -48,12 +50,12 @@ test('init --docs docs writes a config the reader takes, a hook that calls porta
 test('a second run skips every step and changes nothing', () => {
   const { dir, read, init } = repo();
   assert.equal(init().status, 0);
-  const files = ['portable-doc.json', '.git/hooks/pre-commit', 'portable-doc.schema.json', '.vscode/settings.json', 'docs/index.json'];
+  const files = ['portable-doc.json', '.git/hooks/pre-commit', 'portable-doc.schema.json', 'portable-doc.config.schema.json', '.vscode/settings.json', 'docs/index.json'];
   const before = files.map(read);
   const r = init('--json');
   assert.equal(r.status, 0, r.stderr);
   const { steps } = JSON.parse(r.stdout);
-  assert.deepEqual(steps.map((s) => [s.step, s.done]), ['config', 'hook', 'schema', 'editor', 'doc'].map((s) => [s, 'skipped']));
+  assert.deepEqual(steps.map((s) => [s.step, s.done]), ['config', 'hook', 'schema', 'config-schema', 'editor', 'doc'].map((s) => [s, 'skipped']));
   for (const s of steps) assert.ok(s.why, `${s.step} says why it skipped`);
   assert.deepEqual(files.map(read), before);
   assert.deepEqual(fs.readdirSync(path.join(dir, 'docs')), ['index.json']);
@@ -65,7 +67,7 @@ test('an existing settings.json keeps its other keys; one that is not plain JSON
   const other = { fileMatch: ['*.foo'], url: './foo.json' };
   fs.writeFileSync(path.join(kept.dir, '.vscode/settings.json'), JSON.stringify({ 'editor.tabSize': 2, 'json.schemas': [other] }));
   assert.equal(kept.init('--docs', 'content').status, 0);
-  assert.deepEqual(JSON.parse(kept.read('.vscode/settings.json')), { 'editor.tabSize': 2, 'json.schemas': [other, { fileMatch: ['content/**/*.json'], url: './portable-doc.schema.json' }] });
+  assert.deepEqual(JSON.parse(kept.read('.vscode/settings.json')), { 'editor.tabSize': 2, 'json.schemas': [other, { fileMatch: ['content/**/*.json'], url: './portable-doc.schema.json' }, { fileMatch: ['portable-doc.json'], url: './portable-doc.config.schema.json' }] });
   assert.ok(fs.existsSync(path.join(kept.dir, 'content/index.json')));
 
   const jsonc = repo();

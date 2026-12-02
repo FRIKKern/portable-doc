@@ -17,8 +17,10 @@ A Language Server Protocol server on stdin and stdout, for an editor's LSP clien
 Each open .json doc gets diagnostics as it is typed: bad JSON at its line and column,
 every validate error as an Error and every lint problem as a Warning (with portable-doc.json's
 lint choices, found from the doc's folder), each at the block it names, its code the reason
-code or rule. A file that is not a doc gets none; closing a doc clears them. Hover on a
-block's "type" value shows that type's fields, as portable-doc types <type> prints them.
+code or rule. A file that is not a doc gets none; closing a doc clears them. An open
+portable-doc.json is read as the commands read it, its error (an unknown key with the closest,
+a wrong value, a bad rule name) an Error at that key's line; one of 1 MiB or more is not read.
+Hover on a block's "type" value shows that type's fields, as portable-doc types <type> prints them.
 Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
@@ -82,7 +84,11 @@ every \`validate\` error as an Error and every \`lint\` problem as a Warning, ea
 at the line of the block it names, its code the reason code or the rule.
 \`portable-doc.json\` above the doc sets the lint rules as it does for \`lint\`.
 A \`.json\` file that is not a doc (no blocks, such as \`package.json\`) gets
-none, and closing a doc clears them. Hover on a block's \`"type"\` value shows
+none, and closing a doc clears them. An open \`portable-doc.json\` is read as
+every command reads it, as it is typed: its error (an unknown key, with the
+closest known one, a wrong value or an unknown rule name) is an Error with code
+\`config\` at the line of the key at fault. One of 1 MiB or more is not read.
+Hover on a block's \`"type"\` value shows
 that type's fields, as \`portable-doc types <type>\` prints them.
 
 Code actions fix what \`lint --fix\` fixes: a heading that jumps a level, an

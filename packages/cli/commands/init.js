@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_FILE } from '../config.js';
+import { configSchema } from '../config-schema.js';
 import { UsageError, jsonText, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { hookFile, isOurs, writeHook } from './hook.js';
@@ -21,13 +22,15 @@ what it wrote, or why it skipped: already there.
   config   portable-doc.json with the default lint, exclude and format choices
   hook     the pre-commit hook "hook install --check" writes; outside git it skips
   schema   portable-doc.schema.json, what "portable-doc schema" prints
-  editor   a json.schemas entry in .vscode/settings.json mapping the docs' .json files to that
-           schema, kept beside the file's other keys; a file that is not plain JSON is refused
+  config-schema  portable-doc.config.schema.json, what "portable-doc schema --config" prints
+  editor   json.schemas entries in .vscode/settings.json mapping the docs' .json files and
+           portable-doc.json to those schemas, kept beside the file's other keys; a file that
+           is not plain JSON is refused
   doc      a starter doc, index.json, when the docs folder is missing or empty
   --docs <folder>   the docs folder, inside the folder (default docs)
   --no-hook         skip the hook
-  --no-editor       skip the schema and the editor setting
-  --yes             overwrite portable-doc.json and the schema file, and add our lines to the
+  --no-editor       skip the schemas and the editor setting
+  --yes             overwrite portable-doc.json and the schema files, and add our lines to the
                     end of a pre-commit hook that is not ours
   --json            print { steps: [{ step, file, done, why }] }, done wrote, skipped or refused
 Exit: 0 each step wrote or skipped, 1 a step was refused, 2 usage error or a file that cannot be written.`;
@@ -36,6 +39,7 @@ export const flags = { '--docs': 'docs=', '--no-hook': 'noHook', '--no-editor': 
 
 export const DEFAULTS = { lint: {}, exclude: [], format: { canonical: false } };
 const SCHEMA_FILE = 'portable-doc.schema.json';
+const CONFIG_SCHEMA_FILE = 'portable-doc.config.schema.json';
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Write `text` to `file` unless it is there; with `yes`, overwrite it. */
@@ -57,7 +61,7 @@ function hookStep(dir, yes) {
 }
 
 function editorStep(file, docs) {
-  const entry = { fileMatch: [`${docs}/**/*.json`], url: `./${SCHEMA_FILE}` };
+  const entries = [{ fileMatch: [`${docs}/**/*.json`], url: `./${SCHEMA_FILE}` }, { fileMatch: [CONFIG_FILE], url: `./${CONFIG_SCHEMA_FILE}` }];
   let settings = {};
   if (fs.existsSync(file)) {
     try {
@@ -68,9 +72,10 @@ function editorStep(file, docs) {
     if (!isMap(settings) || !(settings['json.schemas'] === undefined || Array.isArray(settings['json.schemas']))) return { done: 'refused', why: 'not an object with a json.schemas list; add the entry by hand' };
   }
   const list = settings['json.schemas'] ?? [];
-  if (list.some((e) => isMap(e) && e.url === entry.url && Array.isArray(e.fileMatch) && e.fileMatch.includes(entry.fileMatch[0]))) return { done: 'skipped', why: 'already there' };
+  const missing = entries.filter((entry) => !list.some((e) => isMap(e) && e.url === entry.url && Array.isArray(e.fileMatch) && e.fileMatch.includes(entry.fileMatch[0])));
+  if (!missing.length) return { done: 'skipped', why: 'already there' };
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify({ ...settings, 'json.schemas': [...list, entry] }, null, 2)}\n`);
+  fs.writeFileSync(file, `${JSON.stringify({ ...settings, 'json.schemas': list.concat(missing) }, null, 2)}\n`);
   return { done: 'wrote' };
 }
 
@@ -96,6 +101,7 @@ export async function run(args, io) {
     ...(opts.noHook ? [] : [['hook', () => hookStep(dir, opts.yes)]]),
     ...(opts.noEditor ? [] : [
       ['schema', () => ({ file: path.join(dir, SCHEMA_FILE), ...writeOnce(path.join(dir, SCHEMA_FILE), jsonText(docSchema()), opts.yes) })],
+      ['config-schema', () => ({ file: path.join(dir, CONFIG_SCHEMA_FILE), ...writeOnce(path.join(dir, CONFIG_SCHEMA_FILE), jsonText(configSchema()), opts.yes) })],
       ['editor', () => ({ file: path.join(dir, '.vscode', 'settings.json'), ...editorStep(path.join(dir, '.vscode', 'settings.json'), docs) })],
     ]),
     ['doc', () => docStep(path.join(dir, docs))],
@@ -123,6 +129,7 @@ $ npx portable-doc init
 config: wrote portable-doc.json
 hook: wrote .git/hooks/pre-commit
 schema: wrote portable-doc.schema.json
+config-schema: wrote portable-doc.config.schema.json
 editor: wrote .vscode/settings.json
 doc: wrote docs/index.json
 \`\`\`
@@ -130,16 +137,17 @@ doc: wrote docs/index.json
 Sets a repo up in one step: a \`portable-doc.json\` with the default lint,
 exclude and format choices (see [A config file](#a-config-file)); the
 pre-commit hook \`hook install --check\` writes (see [Hook](#hook)); the
-schema \`portable-doc schema\` prints, as \`portable-doc.schema.json\`, and a
-\`json.schemas\` entry in \`.vscode/settings.json\` mapping every \`.json\` file
-under the docs folder to it; and a starter doc, \`index.json\`, as \`new\`
+schema \`portable-doc schema\` prints, as \`portable-doc.schema.json\`, and the
+one \`schema --config\` prints, as \`portable-doc.config.schema.json\`, with
+\`json.schemas\` entries in \`.vscode/settings.json\` mapping every \`.json\` file
+under the docs folder to the first and \`portable-doc.json\` to the second; and a starter doc, \`index.json\`, as \`new\`
 writes, when the docs folder is missing or empty. \`--docs <folder>\` names the
 docs folder (default \`docs\`); a folder argument sets up that folder instead of
 the working one.
 
 Each step prints what it wrote, or why it skipped: a second run skips every
 one. Nothing is overwritten without \`--yes\`, which rewrites
-\`portable-doc.json\` and the schema file and adds our lines to the end of a
+\`portable-doc.json\` and the schema files and adds our lines to the end of a
 pre-commit hook that is not ours. An existing \`.vscode/settings.json\` keeps
 its other keys; one that is not plain JSON (VS Code also reads comments) is
 refused, saying so on stderr, and \`init\` exits 1. Outside git the hook step
