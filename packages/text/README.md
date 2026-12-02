@@ -1070,7 +1070,8 @@ paragraphs, marks and links; an `ac:link` to an `ri:page` a wikilink to that pag
 row of `th` is its head. The `code` macro is code in its `language` (`latex` an equation),
 its CDATA body as written; `info`, `tip`, `note`, `warning` and `panel` are callouts with
 their `title`; `expand` is an expandable and `toc` a toc block. An `ac:image` with `ri:url`
-is an image, and with `ri:attachment` one at `./<file>`, with a notice to copy it beside the
+is an image when `safeImageUrl` keeps the address (a safe one, or a path with no scheme), else
+only its words, and with `ri:attachment` one at `./<file>`, with a notice to copy it beside the
 doc. Any other macro keeps its body's words, one notice per macro name. What `toConfluence`
 writes reads back to the same block types.
 

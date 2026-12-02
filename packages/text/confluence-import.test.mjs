@@ -80,3 +80,30 @@ test('every golden block toConfluence writes in its own form reads back as the s
   const { doc } = fromConfluence(toConfluence({ blocks }));
   assert.deepEqual(doc.blocks.map((b) => b.type), blocks.map((b) => b.type));
 });
+
+test('an image address safeUrl refuses (a tab, a control character or an entity inside javascript:) gives no link or image with it', async () => {
+  const { safeImageUrl, safeUrl } = await import('./util.js');
+  const BAD = ['java&#9;script:alert(1)', '&#1;javascript:alert(1)', '\u0001javascript:alert(1)', 'java&#10;script:alert(1)', 'JaVa&#x09;ScRiPt:alert(1)', 'vb&#13;script:msgbox(1)', 'da&#9;ta:text/html,x', '&#x20;javascript:alert(1)', 'java\u0000script:x', '//evil.example/x.png', '\\\\evil\\x.png'];
+  const addresses = (v, out = []) => {
+    if (Array.isArray(v)) v.forEach((x) => addresses(x, out));
+    else if (v && typeof v === 'object') {
+      // A link's address as safeUrl keeps it; an image's as safeImageUrl does (a path with no scheme too).
+      if (typeof v.href === 'string' && safeUrl(v.href) !== v.href) out.push(v.href);
+      if (typeof v.src === 'string' && safeImageUrl(v.src) !== v.src) out.push(v.src);
+      Object.values(v).forEach((x) => addresses(x, out));
+    }
+    return out;
+  };
+  for (const value of BAD) {
+    const image = `<ac:image ac:alt="click"><ri:url ri:value="${value}"/></ac:image>`;
+    for (const page of [`<p>${image}</p>`, `<p>see ${image} here</p>`, `<p><a href="https://e.com">x ${image}</a></p>`, `<ul><li>${image} y</li></ul>`, `<table><tr><td>${image} z</td></tr></table>`]) {
+      const { doc } = fromConfluence(page);
+      assert.deepEqual(addresses(doc.blocks), [], `${page} ${JSON.stringify(doc.blocks)}`);
+      assert.ok(!JSON.stringify(doc.blocks).toLowerCase().replace(/[\u0000- ]/g, '').match(/"(?:href|src)":"(?:javascript|vbscript|data):/), page);
+    }
+  }
+  // A path with no scheme is still kept, as toConfluence writes one; in a paragraph's words, its link reads as ./path.
+  assert.deepEqual(fromConfluence('<ac:image><ri:url ri:value="pics/a.png"/></ac:image>').doc.blocks, [{ type: 'image', src: 'pics/a.png' }]);
+  const inPara = fromConfluence('<p>see <ac:image ac:alt="a"><ri:url ri:value="pics/a.png"/></ac:image></p>').doc.blocks[0].content;
+  assert.ok(inPara.some((n) => n.type === 'link' && safeUrl(n.href) !== null), JSON.stringify(inPara));
+});

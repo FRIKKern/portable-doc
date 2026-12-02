@@ -6,7 +6,7 @@
 // its words stay in the one above, with one notice.
 
 import { merge, parser, text } from './from-markdown-inline.js';
-import { safeUrl } from './util.js';
+import { barePath, safeImageUrl, safeUrl } from './util.js';
 
 const LIMIT = 32;
 const NS = 'xmlns:ac="http://atlassian.com/content" xmlns:ri="http://atlassian.com/resource/identifier"';
@@ -165,7 +165,9 @@ function inlineNode(n, c, st) {
     const label = (n.attrs.get('ac:alt') ?? '').replace(WS, ' ').trim() || (img?.src ?? '');
     if (!label) return [];
     st.space = false;
-    return img === null || st.link ? [text(label)] : [{ type: 'link', href: img.src, children: [text(label)] }];
+    // Its link: the address as safeUrl keeps it, a path with no scheme as ./path.
+    const href = img === null ? null : safeUrl(img.src) ?? (barePath(img.src) ? safeUrl(`./${img.src}`) : null);
+    return href === null || st.link ? [text(label)] : [{ type: 'link', href, children: [text(label)] }];
   }
   if (n.name === 'ac:emoticon') return put(n.attrs.get('ac:emoji-fallback') ?? '', st);
   if (n.name === 'ac:structured-macro') {
@@ -213,8 +215,9 @@ function image(n, c) {
   let src = null;
   if (url) {
     const v = (url.attrs.get('ri:value') ?? '').trim();
-    // A path with no scheme is kept as written, as toConfluence writes one.
-    src = safeUrl(v) ?? (v === '' || /^[a-z][a-z0-9+.-]*:|^[/\\]/i.test(v) ? null : v);
+    // A safe address, or a path with no scheme kept as written, as toConfluence writes one: never
+    // one safeUrl refuses (a tab or control character inside javascript: included).
+    src = safeImageUrl(v);
   } else if (file && !/^[a-z][a-z0-9+.-]*:|^[/\\]/i.test(file)) {
     src = `./${file.replace(/ /g, '%20')}`;
     if (!c.seen.has(`file ${file}`)) notice(c, 'confluence_attachment_relative', `file ${file}`, n.line, `copy the attachment ${file} beside the doc`);
