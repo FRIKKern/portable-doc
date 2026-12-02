@@ -13,6 +13,7 @@ import { pageLang } from '../page-lang.js';
 import { shown } from '../words.js';
 import { zip } from '../zip.js';
 import { bookModified, chapterPages, epubEntries } from '../epub.js';
+import { imageSize } from '../image-size.js';
 import { checkEpub } from '../epub-check.js';
 import { images } from './images.js';
 import { isRelative, target } from './links.js';
@@ -23,12 +24,19 @@ import { htmlWikilink, unmatchedLines, wikiResolver } from '../wikilink-links.js
 export const order = 3.2;
 export const synopsis = '<file or folder> -o <out.epub>';
 export const summary = 'make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings';
-export const usage = `Usage: portable-doc book <file | folder> -o <out.epub> [--title <text>] [--force] [--verify]
+export const usage = `Usage: portable-doc book <file | folder> -o <out.epub> [--title <text>] [--cover <image>] [--author <name>]...
+                         [--lang <tag>] [--date <date>] [--force] [--verify]
        portable-doc book --check <book.epub>
 
 A folder stands for every .json doc under it, in file-name order, one chapter each.
   -o, --output <file>   the EPUB to write; never the input file
   --title <text>        the book's title; else the doc's title, or for a folder its name
+  --cover <image>       a png or jpeg, the cover-image and a cover page first; else the first doc's
+                        meta.cover, a path from that doc
+  --author <name>       a writer, one dc:creator each; give it again for more; else the first doc's
+                        meta.author or meta.authors
+  --lang <tag>          the book's language, as nb or pt-BR; else the first doc's meta.lang, else en
+  --date <date>         the book's date, as 2026-12-01; else the first doc's meta.date
   --force               make the book even when a doc fails validation
   --verify              check the book just written, as --check does
   --check               check an EPUB instead of writing one: mimetype first, stored and exact; the
@@ -45,7 +53,54 @@ Exit: 0 written (or checked sound), 1 a doc is invalid (without --force) or the 
 2 usage error, unreadable file, bad JSON, html asked for before @portable-doc/react is built,
 or an output that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--title': 'title=', '--force': 'force', '--verify': 'verify', '--check': 'check' };
+const flags = { '--output': 'output=', '-o': 'output=', '--title': 'title=', '--cover': 'cover=', '--author': 'author=', '--lang': 'lang=', '--date': 'date=', '--force': 'force', '--verify': 'verify', '--check': 'check' };
+
+// Every --author <name> (or --author=<name>) before --, taken out of `args` in order: { rest, authors }.
+function takeAuthors(args) {
+  const rest = [];
+  const authors = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') {
+      rest.push(...args.slice(i));
+      break;
+    }
+    if (arg !== '--author' && !arg.startsWith('--author=')) {
+      rest.push(arg);
+      continue;
+    }
+    const value = arg === '--author' ? args[++i] : arg.slice('--author='.length);
+    if (value === undefined || value.trim() === '') throw new UsageError('--author needs a name');
+    if (arg === '--author' && value.startsWith('-')) throw new UsageError(`--author needs a name; for a name that starts with -, write --author=${shown(value)}`);
+    authors.push(value.trim());
+  }
+  return { rest, authors };
+}
+
+const LANG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
+// A date or date-time as dc:date takes it: 2026, 2026-12, 2026-12-01, or with a time and a zone.
+const DATE = /^\d{4}(?:-\d{2}(?:-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?)?)?$/;
+const COVER_MEDIA = { png: 'image/png', jpeg: 'image/jpeg' };
+
+// The writers meta names: meta.authors or meta.author, a name or a list of names or of { name }.
+function metaAuthors(meta) {
+  const given = meta.authors ?? meta.author;
+  const list = Array.isArray(given) ? given : [given];
+  return list.map((a) => (typeof a === 'string' ? a : isMap(a) && typeof a.name === 'string' ? a.name : '').trim()).filter(Boolean);
+}
+
+// The cover image at `at`, read and sized: { name, data, media, width, height }, or a string saying why it is not one.
+function readCover(at) {
+  let data;
+  try {
+    data = fs.readFileSync(at);
+  } catch (error) {
+    return `cannot read: ${readWords(error)}`;
+  }
+  const size = imageSize(data);
+  if (!size || !COVER_MEDIA[size.type]) return 'is not a png or jpeg';
+  return { name: `images/cover.${size.type === 'png' ? 'png' : 'jpg'}`, data, media: COVER_MEDIA[size.type], width: size.width, height: size.height };
+}
 
 // The check's problems on stderr, each as "book.epub: file-in-book: what"; 1 when there is one, else 0.
 function report(name, bytes, io) {
@@ -56,7 +111,9 @@ function report(name, bytes, io) {
 }
 
 function check(files, opts, io) {
-  if (opts.output !== undefined || opts.title !== undefined || opts.force || opts.verify) throw new UsageError('--check reads a book; it takes no -o, --title, --force or --verify');
+  if (opts.output !== undefined || opts.title !== undefined || opts.cover !== undefined || opts.authors.length || opts.lang !== undefined || opts.date !== undefined || opts.force || opts.verify) {
+    throw new UsageError('--check reads a book; it takes no -o, --title, --cover, --author, --lang, --date, --force or --verify');
+  }
   if (files.length !== 1) throw new UsageError('book --check takes one EPUB file');
   if (files[0] === '-') throw new UsageError('book --check reads a file, not stdin');
   let bytes;
@@ -109,12 +166,18 @@ function packImages(doc, file, packed, io) {
 }
 
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  const { rest, authors } = takeAuthors(args);
+  const { files, opts } = parseArgs(flags, rest);
+  opts.authors = authors;
   if (opts.check) return check(files, opts, io);
   if (files.length !== 1) throw new UsageError('book takes one file or folder');
   if (files[0] === '-') throw new UsageError('book reads a file or folder, not stdin');
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the EPUB to write with -o <out.epub>');
   if (opts.title !== undefined && opts.title.trim() === '') throw new UsageError('--title takes some text');
+  if (opts.lang !== undefined && !LANG.test(opts.lang)) throw new UsageError(`--lang takes a language tag, as nb or pt-BR, not ${shown(opts.lang)}`);
+  if (opts.date !== undefined && !DATE.test(opts.date)) throw new UsageError(`--date takes a date, as 2026-12-01, not ${shown(opts.date)}`);
+  const flagCover = opts.cover === undefined ? undefined : readCover(opts.cover);
+  if (typeof flagCover === 'string') throw new UsageError(`--cover ${shown(opts.cover)} ${flagCover}`);
   const folder = isFolder(files[0]);
   const list = folder ? jsonFiles(files[0]) : files;
   if (list.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input file');
@@ -150,16 +213,31 @@ export async function run(args, io) {
   }
   const pages = chapterPages(chapters);
   const title = opts.title?.trim() || (folder ? path.basename(path.resolve(files[0])) : titleOf(docs[0].doc, files[0]));
-  const lang = pageLang(docs[0].doc).lang ?? 'en';
+  // What no flag gives comes from the first doc's meta, so a folder of docs with front matter needs no flags.
+  const first = docs[0];
+  const meta = isMap(first.doc) && isMap(first.doc.meta) ? first.doc.meta : {};
+  const { lang: docLang, dir } = pageLang(first.doc);
+  const lang = opts.lang ?? docLang ?? 'en';
+  const bookAuthors = opts.authors.length ? opts.authors : metaAuthors(meta);
+  const date = opts.date ?? (typeof meta.date === 'string' && DATE.test(meta.date.trim()) ? meta.date.trim() : undefined);
+  let cover = flagCover;
+  if (!cover && typeof meta.cover === 'string' && meta.cover.trim()) {
+    if (!isRelative(meta.cover.trim())) io.stderr(`${shown(first.file)}: cover ${shown(meta.cover)} is not a local file; the book has no cover\n`);
+    else {
+      const found = readCover(path.resolve(path.dirname(first.file), target(meta.cover.trim())));
+      if (typeof found === 'string') io.stderr(`${shown(first.file)}: cover ${shown(meta.cover)} ${found}; the book has no cover\n`);
+      else cover = found;
+    }
+  }
   const hash = crypto.createHash('sha256').update(title).update(pages.map((c) => c.data).join('\0')).digest('hex');
   const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-  const book = zip(epubEntries({ title, lang, uuid, modified: bookModified(docs.map((d) => d.doc), process.env.SOURCE_DATE_EPOCH), css, pages, images: [...packed.values()] }));
+  const book = zip(epubEntries({ title, lang, dir, uuid, authors: bookAuthors, date, cover, modified: bookModified(docs.map((d) => d.doc), process.env.SOURCE_DATE_EPOCH), css, pages, images: [...packed.values()] }));
   try {
     fs.writeFileSync(opts.output, book);
   } catch (error) {
     return io.stderr(`${shown(opts.output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
-  io.stderr(`${shown(opts.output)}: ${pages.length} chapter${pages.length === 1 ? '' : 's'}, ${packed.size} image${packed.size === 1 ? '' : 's'} packed\n`);
+  io.stderr(`${shown(opts.output)}: ${pages.length} chapter${pages.length === 1 ? '' : 's'}, ${packed.size} image${packed.size === 1 ? '' : 's'} packed${cover ? ', a cover' : ''}\n`);
   return opts.verify ? report(opts.output, book, io) : 0;
 }
 
@@ -168,6 +246,7 @@ export const readme = `## Book
 \`\`\`console
 $ npx portable-doc book guide.json -o guide.epub
 $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
+$ npx portable-doc book docs/ -o handbook.epub --cover cover.png --author "Kari Nordmann"
 \`\`\`
 
 - Writes an EPUB 3 e-book that reads offline on a phone or an e-reader: one
@@ -177,7 +256,13 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - A folder stands for every \`.json\` doc under it, in file-name order.
 - The book's title is \`--title\`, else the doc's \`title\` (for a folder, the
   folder's name); each chapter's is its doc's \`title\`, else its file name. The
-  language is the first doc's \`meta.lang\`, else \`en\`.
+  language is \`--lang\`, else the first doc's \`meta.lang\`, else \`en\`.
+- \`--cover cover.png\` (png or jpeg) puts the image on a cover page first in
+  the book, marked as its cover; \`--author\` names a writer, given again for
+  more; \`--date\` dates the book. Each not given comes from the first doc's
+  \`meta.cover\` (a path from that doc), \`meta.author\` or \`meta.authors\`
+  and \`meta.date\`, so a folder of docs with front matter needs no flags. A
+  cover that is not a png or jpeg is a usage error; no author is fine.
 - A \`[[Target]]\` wikilink that names one of the book's docs, as \`links
   --check\` matches it (its title or file name, \`[[Target#heading]]\` a
   heading or block id in it), links to that doc's chapter, its words kept, so
