@@ -1,15 +1,15 @@
 // No writer lets a doc's words turn into markup. Imported and pasted text holds other formats'
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
-// in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
+// in the registry (scripts/lib/writers.mjs), the email writer and the chunks' JSON lines write a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org and XML readers below for those), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, JSON.parse line by line for JSON lines, the small LaTeX, roff, wikitext, rst, Org and XML readers below for those), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
-import { fromAsciiDoc, fromHtml, fromMarkdown, toEmailHtml, toMarkdown } from './index.js';
+import { fromAsciiDoc, fromHtml, fromMarkdown, toChunks, toEmailHtml, toMarkdown } from './index.js';
 import { inlineText } from './inline.js';
 
 // Markup of every format, as words.
@@ -235,6 +235,8 @@ const READERS = {
   org: orgWords,
   asciidoc: (output) => blocksText(fromAsciiDoc(output).doc.blocks),
   html: (output) => blocksText(fromHtml(output)),
+  // JSON lines: each line parses on its own (no word ended a line or a string), read as its path and text.
+  jsonl: (output) => output.split('\n').filter(Boolean).map((line) => JSON.parse(line)).map((c) => [...c.path, c.text].join('\n')).join('\n'),
 };
 
 // Writers this test cannot read back, each with why.
@@ -242,8 +244,13 @@ const UNREAD = {
   'Slack messages': 'mrkdwn has no escape for * _ ~ or `, so its words cannot be read back as written',
   'Discord messages': 'no Discord Markdown reader here: packages/text/chat.test.mjs pins its escapes',
 };
-// The email writer is no registry writer (its blocks are the ones a mail app shows), but it writes HTML of a doc's words.
-const ALL = [...WRITERS.filter((w) => !Object.hasOwn(UNREAD, w.name)), { name: 'email HTML', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
+// The email writer is no registry writer (its blocks are the ones a mail app shows), but it writes HTML of a doc's words;
+// nor is render --format chunks (it writes objects), whose JSON lines are printed as formats.js prints them.
+const ALL = [
+  ...WRITERS.filter((w) => !Object.hasOwn(UNREAD, w.name)),
+  { name: 'email HTML', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) },
+  { name: 'chunks', writes: 'jsonl', write: (blocks) => ({ output: toChunks(blocks).map((c) => `${JSON.stringify(c)}\n`).join('') }) },
+];
 
 /** Each element of an HTML or XML output, as its name and its attributes' names, sorted. */
 const elements = (markup) =>

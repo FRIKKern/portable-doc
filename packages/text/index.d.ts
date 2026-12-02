@@ -275,6 +275,32 @@ export type SlackBlock =
  */
 export function toSlackBlocks(doc: Doc | unknown): { messages: { blocks: SlackBlock[] }[] };
 
+/** One section of a doc as toChunks writes it, for a search or embedding index. */
+export interface Chunk {
+  /** The heading texts from the top down to this section's; [] for the text before the first heading. */
+  path: string[];
+  /** The heading's anchor as render --heading-ids writes it; null before the first heading. */
+  anchor: string | null;
+  /** The heading's level, 1 to 6; 0 before the first heading. */
+  level: number;
+  /** The section's plain text as toPlainText writes it, code kept. */
+  text: string;
+  words: number;
+  /** The section's addresses (href, src, poster, url), each once, in order. */
+  links: string[];
+  /** Which part of a section split over maxWords, from 1, and how many parts it has; absent when it is whole. */
+  part?: number;
+  of?: number;
+}
+
+/**
+ * The document cut into sections for a search or embedding index: one Chunk per heading and the
+ * blocks after it up to the next heading, and one for the text before the first heading. A
+ * section over `maxWords` words (400 unless given, a whole number from 1 to 100000, else a
+ * TypeError) is split between blocks into parts. Nothing is fetched. [] for a doc with no blocks.
+ */
+export function toChunks(doc: Doc | unknown, options?: { maxWords?: number }): Chunk[];
+
 /**
  * The first `words` words of the document's readable text as one line, ending in "…" when it
  * cut: for a link preview, a search result or a page's meta description. With `chars`, the line,

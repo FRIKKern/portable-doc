@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toSlackBlocks } from '@portable-doc/text';
+import { toChatMessages, toChunks, toSlackBlocks } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { TEXT_FORMATS } from './text-formats.js';
@@ -16,7 +16,7 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
  * bytes), `mcp` (it may run in the MCP server: it reads no file and fetches nothing), `options` (the
  * MCP render arguments it takes besides doc, format and section), `flags` (the render flags it
  * takes besides --format, --section, -o and --force), `write(doc, o)` (the value under `key`;
- * docx gives { data, notes }; o holds name, manSection, language and base from the CLI) and
+ * docx gives { data, notes }; o holds name, manSection, language, maxWords and base from the CLI) and
  * `print` (that value as the CLI prints it, when it is not the value itself). html, markdown and
  * text are written where their many options are read: commands/render.js and mcp/local.js; slides by
  * commands/render.js through slides.js.
@@ -46,6 +46,11 @@ export const FORMATS = [
   {
     name: 'discord', writer: '@portable-doc/text toChatMessages', about: 'Discord Markdown chat messages, each under 2000 characters, as a JSON list', key: 'messages', ending: 'json', mcp: true, options: [], flags: [],
     write: (doc) => toChatMessages(doc, { flavor: 'discord' }), print: json,
+  },
+  {
+    // One JSON line per section, each string JSON-escaped, so no word of the doc can end a line or a field.
+    name: 'chunks', writer: '@portable-doc/text toChunks', about: 'JSON lines for a search or embedding index, one a section with its heading path, anchor, plain text, words and links', key: 'chunks', ending: 'jsonl', mcp: true, options: [], flags: ['--max-words'],
+    write: (doc, o = {}) => toChunks(doc, { maxWords: o.maxWords }), print: (chunks) => chunks.map((c) => `${JSON.stringify(c)}\n`).join(''),
   },
   {
     // A whole page, written by commands/render.js through slides.js; not in MCP yet.

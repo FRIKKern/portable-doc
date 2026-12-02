@@ -41,7 +41,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -75,6 +75,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --name <tool>         with --format man: the name in the page's header, else the doc's title
   --language <lang>     with --format ipynb: the notebook's language, whose code blocks are code
                         cells; else the doc's most common code language, else python
+  --max-words <n>       with --format chunks: split a section over n words between blocks into
+                        parts, 1 to 100000; 400 unless given
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -82,7 +84,7 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -108,6 +110,8 @@ export async function run(args, io) {
   if (opts.headingLevel !== undefined && !/^[1-6]$/.test(opts.headingLevel)) throw new UsageError(`--heading-level must be 1 to 6, not "${shown(opts.headingLevel)}"`);
   if (opts.language !== undefined && format !== 'ipynb') throw new UsageError('--language is for --format ipynb');
   if (opts.language !== undefined && !/^[A-Za-z][\w+#.-]*$/.test(opts.language)) throw new UsageError(`--language must be a language name, as python or r, not "${shown(opts.language)}"`);
+  if (opts.maxWords !== undefined && format !== 'chunks') throw new UsageError('--max-words is for --format chunks');
+  if (opts.maxWords !== undefined && !(/^[1-9][0-9]{0,5}$/.test(opts.maxWords) && Number(opts.maxWords) <= 100000)) throw new UsageError(`--max-words must be a whole number from 1 to 100000, not "${shown(opts.maxWords)}"`);
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
@@ -190,7 +194,7 @@ export async function run(args, io) {
     out = made.html;
   } else if (format !== 'markdown' && format !== 'text') {
     // Every other format is its row's writer (formats.js), printed as the row says.
-    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
+    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords: opts.maxWords === undefined ? undefined : Number(opts.maxWords), base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     if (row.binary) for (const note of value.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
     out = row.binary ? value.data : row.print ? row.print(value) : value;
   }
@@ -314,6 +318,16 @@ $ cat notes.json | npx portable-doc render --format text
   section, footnotes as a context block at the end. Each message holds at most
   50 blocks and each section 3000 characters, split between lines and never
   inside a code fence. Nothing is sent. \`-o\` and \`--section\` work as for html.
+- \`--format chunks\` prints the doc as JSON lines for a search or embedding
+  index, one object a section: each heading and the blocks after it up to the
+  next heading, and the text before the first heading as a chunk of its own.
+  Each holds \`path\` (the heading texts from the top), \`anchor\` (as
+  \`--heading-ids\` writes it), \`level\`, \`text\` (its plain text as
+  \`--format text\` writes it, code kept), \`words\` and \`links\` (its
+  addresses). A section over \`--max-words\` (400 unless given) is split
+  between blocks into parts, each with \`part\` and \`of\`. Every string is
+  JSON-escaped, so a line is one chunk. Nothing is fetched. \`-o\` and
+  \`--section\` work as for html.
 - \`--format man\` prints the doc as a roff man page for \`man\`: a \`.TH\` header
   with \`--name\` (else the title) upper-cased, \`--man-section\` (1 unless
   given), meta.date and meta.version; NAME from the first h1 (else the title)
