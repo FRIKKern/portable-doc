@@ -26,8 +26,33 @@ const CHECKBOX = /^\[([ xX-])\](?:[ \t]+|$)/;
 const CALLOUTS = new Set(['note', 'tip', 'warning', 'important', 'caution']);
 const META_KEYS = { author: 'author', date: 'date', language: 'lang' };
 
-// The line that closes a #+BEGIN_<kind> block (kind is word characters only).
-const endOf = (kind) => new RegExp(`^[ \\t]*#\\+end_${kind}[ \\t]*$`, 'i');
+// The line that closes a #+BEGIN_<kind> block, its kind lower-cased.
+const END = /^[ \t]*#\+end_(\w+)[ \t]*$/i;
+
+/**
+ * `closeAfter(kind, i)`: the first line after lines[i] that closes a #+BEGIN_<kind> block (kind
+ * ':end' for a drawer's :END:), or -1. Every closing line is found in one pass, so a file full
+ * of openers that never close costs linear time, not a scan of the rest of the file per opener.
+ */
+function closers(lines) {
+  const at = new Map();
+  lines.forEach((l, k) => {
+    const kind = DRAWER_END.test(l) ? ':end' : END.exec(l)?.[1].toLowerCase();
+    if (!kind) return;
+    if (!at.has(kind)) at.set(kind, []);
+    at.get(kind).push(k);
+  });
+  return (kind, i) => {
+    const ks = at.get(kind.toLowerCase()) ?? [];
+    let [lo, hi] = [0, ks.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ks[mid] > i) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo < ks.length ? ks[lo] : -1;
+  };
+}
 const blank = (l) => /^[ \t]*$/.test(l);
 const indentOf = (l) => /^[ \t]*/.exec(l)[0].replace(/\t/g, '        ').length;
 const text = (value) => ({ type: 'text', value });
@@ -130,6 +155,7 @@ function heading(stars, rest, numbers) {
  */
 function readBlocks(lines, first, at, numbers, notices) {
   const blocks = [];
+  const closeAfter = closers(lines);
   const notice = (code, i, extra = {}) => notices.push({ code, path: at(Math.max(blocks.length - 1, 0)), line: first + i, ...extra });
   let i = 0;
   while (i < lines.length) {
@@ -147,8 +173,7 @@ function readBlocks(lines, first, at, numbers, notices) {
     const begin = BEGIN.exec(line);
     if (begin) {
       const kind = begin[1].toLowerCase();
-      const close = endOf(kind);
-      const end = lines.findIndex((l, k) => k > i && close.test(l));
+      const end = closeAfter(kind, i);
       if (end !== -1) {
         const body = lines.slice(i + 1, end);
         if (kind === 'src' || kind === 'example') {
@@ -187,7 +212,7 @@ function readBlocks(lines, first, at, numbers, notices) {
       continue;
     }
     if (DRAWER.test(line)) {
-      const end = lines.findIndex((l, k) => k > i && DRAWER_END.test(l));
+      const end = closeAfter(':end', i);
       if (end !== -1) {
         notice('org_drawer_dropped', i, { lines: end - i + 1 });
         i = end + 1;
@@ -283,16 +308,12 @@ export function fromOrg(org) {
   // Footnote definitions and the file's own keywords, outside #+BEGIN blocks, read first, so a marker before its definition is numbered.
   const notes = [];
   const numbers = new Map();
-  let open = null;
+  const closeAfter = closers(lines);
   for (let i = 0; i < lines.length; i++) {
-    if (open) {
-      if (open.test(lines[i])) open = null;
-      continue;
-    }
     const begin = BEGIN.exec(lines[i]);
-    const close = begin && endOf(begin[1]);
-    if (close && lines.some((l, k) => k > i && close.test(l))) {
-      open = close;
+    const end = begin ? closeAfter(begin[1], i) : -1;
+    if (end !== -1) {
+      i = end;
       continue;
     }
     const kw = KEYWORD.exec(lines[i]);
