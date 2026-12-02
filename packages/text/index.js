@@ -275,6 +275,7 @@ export { aliasTable } from './read-aliases.js';
 export { BLOCK_ID_USED, COMMENTS_DROPPED, FENCE_KEPT_AS_CODE, HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED, LIST_ITEM_SPLIT, MAX_LINE_NOTICES, NESTING_KEPT_AS_TEXT, OLD_NAME_DROPPED, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED } from './from-markdown.js';
 export { fromMarkdown, readMarkdown } from './heading-attrs.js';
 export { fromHtml, readHtml } from './from-html.js';
+export { meterFor } from './import-work.js';
 export { fromOrg } from './org-import.js';
 export { fromLatex } from './latex-import.js';
 export { fromConfluence } from './confluence-import.js';
