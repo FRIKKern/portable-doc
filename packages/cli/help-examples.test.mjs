@@ -65,6 +65,7 @@ const FILES = {
   'guide.nb.xlf': { run: ['strings', 'export', 'guide.json', '--to', 'nb', '-o', 'guide.nb.xlf'] },
   'book.epub': { run: ['book', 'guide.json', '-o', 'book.epub'] },
   'notes.enex': '<?xml version="1.0" encoding="UTF-8"?>\n<en-export><note><title>Notes</title><content><![CDATA[<en-note><div>The fox jumps.</div></en-note>]]></content></note></en-export>\n',
+  'blog.rss': '<?xml version="1.0"?>\n<rss version="2.0"><channel><title>Blog</title><item><title>Notes</title><description>&lt;p&gt;The fox jumps.&lt;/p&gt;</description></item></channel></rss>\n',
 };
 
 // What a synopsis line's placeholders stand for, in the order they come (a list gives one per
@@ -82,6 +83,7 @@ const PLACEHOLDERS = {
   '<translation>': 'guide.nb.xlf',
   '<book.epub>': 'book.epub',
   '<notebook.enex>': 'notes.enex',
+  '<blog.rss>': 'blog.rss',
   '<path-or-id>': '/blocks/1',
   '<type>': 'heading',
   '<pattern>': 'fu.l',
