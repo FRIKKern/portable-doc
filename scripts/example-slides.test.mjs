@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { renderPortableDocument } from '@portable-doc/react';
 import { deck } from '../examples/slides/src/deck.mjs';
+import { deck as cliDeck } from '../packages/cli/slides.js';
 
 // The slides example's deck, run against the workspace packages so the example cannot rot.
 // Importing it writes nothing: only `npm start` in examples/slides writes an .html file.
@@ -51,4 +52,9 @@ test('a doc with no headings is one title slide; an empty doc is none', () => {
   const para = [{ type: 'paragraph', content: [{ type: 'text', value: 'only' }] }];
   assert.deepEqual(deck(para, { css: '' }).slides.map((s) => s.anchor), [null]);
   assert.equal(deck({ blocks: [] }, { css: '' }).slides.length, 0);
+});
+
+test('the example builds the deck render --format slides builds', () => {
+  assert.equal(deck, cliDeck);
+  assert.equal(deck(talk, { css }).html, cliDeck(talk).html);
 });
