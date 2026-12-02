@@ -233,7 +233,10 @@ tabs and diffs too, a source holding one form's `\end` written in the other; an
 equation `equation*` (display) or `$…$` with its TeX as written; links
 `\href`; images `\includegraphics` with the alt as a comment; figure captions
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
-marker the note of the doc's footnote block as `\footnote`. Any other block is
+marker the note of the doc's footnote block as `\footnote[n]`, numbered as the
+doc numbers it; a second marker to a note is `\footnotemark[n]`, and one in a
+heading or table cell is `\footnotemark[n]` with `\footnotetext[n]` after the
+heading or table. Any other block is
 its plain text, an equation in it kept as math. Every special character (`#
 $ % & _ { } ~ ^ \`) is escaped outside math and verbatim. `portable-doc render
 --format latex` prints it.
