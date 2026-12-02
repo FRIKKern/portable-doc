@@ -14,6 +14,7 @@
 // Anything else keeps its words as a paragraph (an example, sidebar or quote block its blocks), one notice per kind.
 
 import { toneOf } from './admonition-import.js';
+import { importMeta } from './import-meta.js';
 import { barePath, safeUrl } from './util.js';
 
 const DELIM = /^(-{4,}|\.{4,}|={4,}|\*{4,}|_{4,}|\+{4,}|\/{4,}|--|\|={3,})$/;
@@ -462,6 +463,6 @@ export function fromAsciiDoc(adoc) {
   }
 
   read(i, lines.length, top, 0);
-  const doc = { ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: top };
+  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: top });
   return { doc, notices };
 }

@@ -442,7 +442,7 @@ export interface AsciiDocNotice {
  * `*b*` `_i_` `` `c` `` marks, link:url[words], https://url[words] and `<<id,words>>` links. Never throws.
  */
 export function fromAsciiDoc(adoc: string): {
-  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
   notices: AsciiDocNotice[];
 };
 
@@ -463,7 +463,7 @@ export interface RstNotice {
  * callouts, `.. image::` and `.. figure::`, `**b**` `*i*` ``` ``c`` ``` marks and `` `words <url>`_ `` links. Never throws.
  */
 export function fromRst(rst: string): {
-  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
   notices: RstNotice[];
 };
 
@@ -760,3 +760,15 @@ export function readMdx(
   mdx: string,
   limits?: Partial<ImportLimits>,
 ): { blocks: Block[]; notices: (MdxNotice | ImportNotice)[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
+
+/**
+ * The doc with its title and meta in the one shape every importer gives: title trimmed, meta.lang a
+ * BCP 47 tag (Norwegian as nb), meta.author a string or list, meta.date ISO 8601 when it reads as a
+ * date (2 December 2026 as 2026-12-02), else as written, meta.tags a list; language, locale and
+ * dc:language as lang, authors and creator as author, keywords and tag as tags, revdate as date.
+ * Any other meta key stays as it was.
+ */
+export function importMeta<T extends { title?: unknown; meta?: unknown }>(doc: T): T;
+
+/** An HTML page's head as raw meta for importMeta: <html lang>, and author, date and keywords meta tags. */
+export function htmlMeta(html: string): { lang?: string; author?: string; date?: string; tags?: string };

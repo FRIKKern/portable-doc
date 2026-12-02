@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml } from '@portable-doc/text';
+import { importMeta, readHtml } from '@portable-doc/text';
 import { slug } from './anchors.js';
 import { fragment } from './commands/links.js';
 import { writeDataImages } from './data-images.js';
@@ -120,7 +120,7 @@ export function bookDocs(book, { stem, split = false }) {
     }
   });
   const meta = Object.keys(book.meta).length ? { meta: book.meta } : {};
-  const doc = (title, blocks) => ({ ...(title ? { title } : {}), ...meta, blocks });
+  const doc = (title, blocks) => importMeta({ ...(title ? { title } : {}), ...meta, blocks });
   const files = (base) => [...(pictures.get(base)?.values() ?? [])];
   if (split) return chapters.map((c, i) => ({ name: `${names[i]}.json`, doc: doc(c.title, c.blocks), notices: c.notices, pictures: files(names[i]) }));
   return [{ name: `${stem}.json`, doc: doc(book.title, chapters.flatMap((c) => c.blocks)), notices: chapters.flatMap((c) => c.notices), pictures: files(stem) }];

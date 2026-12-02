@@ -14,6 +14,7 @@
 // Anything else (other directives, roles, substitutions, footnotes, block quotes) keeps its words, one notice per kind.
 
 import { toneOf } from './admonition-import.js';
+import { importMeta } from './import-meta.js';
 import { barePath, safeImageUrl, safeUrl } from './util.js';
 
 const ADORN = /^([!-/:-@[-`{-~])\1{2,}$/;
@@ -347,6 +348,6 @@ export function fromRst(rst) {
     delete h.words;
   }
   const shift = title === undefined ? 0 : 1;
-  const doc = { ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: top };
+  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: top });
   return { doc, notices: notices.map(({ at, ...n }) => ({ ...n, path: `/blocks/${Math.max(0, at - shift)}` })) };
 }

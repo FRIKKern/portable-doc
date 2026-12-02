@@ -108,6 +108,8 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text fromMarkdown', 'reads Markdown into blocks'],
   ['@portable-doc/text fromOrg', 'reads an Org file into blocks and notices'],
   ['@portable-doc/text fromRst', 'reads a reStructuredText file into blocks and notices'],
+  ['@portable-doc/text htmlMeta', "reads an HTML page's head into meta fields for an importer"],
+  ['@portable-doc/text importMeta', "puts an imported doc's title and meta in one shape; it writes no format"],
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
   ['@portable-doc/text readMdx', 'reads MDX, Markdown with JSX, into blocks and notices'],
