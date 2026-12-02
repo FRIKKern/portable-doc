@@ -69,6 +69,7 @@ export const EXAMPLES = {
   import_notebook: { notebook: NOTEBOOK },
   links: { doc: TIDES },
   lint: { doc: TIDES },
+  move_section: { docs: DOCS, from: 'tides.json', section: 'berths', to: 'moorings.json' },
   new: { template: 'meeting', title: 'Harbour board', date: '2026-12-01' },
   outline: { doc: TIDES },
   relink: { doc: TIDES, from: './moorings.json', to: './berths/moorings.json' },
