@@ -27,6 +27,8 @@ const LINT = {
   'alt-filename': ['Alt text is a file name', 'Say in alt what the image shows.'],
   'link-vague': ['A link says only "click here", "read more" or the like', 'Give the link words that say where it goes.'],
   'table-head': ['A table of more than one row has no head row, so screen readers name no columns', 'Give the table a head row.'],
+  'long-sentence': ['A sentence of prose holds more words than --max-sentence-words (35 by default)', 'Split the sentence.'],
+  'repeated-word': ['A word is twice in a row, as "the the"', 'Take one out; lint --fix does.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };

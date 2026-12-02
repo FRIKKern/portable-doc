@@ -35,13 +35,10 @@ export function syllables(word) {
 export const isEnglish = (lang) => typeof lang !== 'string' || /^en(?:-|$)/i.test(lang);
 
 /**
- * The readability of the prose under `blocks` (code, terminal, tables and equations left out, and
- * headings, which are not sentences): { sentences, averageWords, longestWords, longestPath, measure,
- * score }. measure is 'Flesch' (reading ease, higher is easier) for English `lang`, else 'LIX' (lower
- * is easier), which reads Norwegian, Swedish and Danish. longestPath is the JSON pointer of the block
- * holding the longest sentence, its top index moved by `offset`; it and score are null with no sentence.
+ * Each sentence of the prose under `blocks`, in document order (code, terminal, tables and equations
+ * left out, and headings, which are not sentences): { text, words, path }, path the JSON pointer of its block.
  */
-export function readability(blocks, lang, offset = 0) {
+export function proseSentences(blocks) {
   const visited = [];
   eachBlock(blocks, (b, path) => visited.push({ b, path }));
   const left = [];
@@ -50,9 +47,20 @@ export function readability(blocks, lang, offset = 0) {
     if (NOT_PROSE.includes(b.type) || left.some((p) => path.startsWith(`${p}/`))) return void left.push(path);
     // A block holding blocks is read through them, so no sentence counts twice.
     if (visited[i + 1]?.path.startsWith(`${path}/`) || isHeading(b)) return;
-    const at = path.replace(/^\/blocks\/(\d+)/, (_, n) => `/blocks/${Number(n) + offset}`);
-    for (const s of sentencesOf(toPlainText([b]))) list.push({ words: wordsOf(s), at });
+    for (const s of sentencesOf(toPlainText([b]))) list.push({ text: s, words: wordsOf(s), path });
   });
+  return list;
+}
+
+/**
+ * The readability of the prose under `blocks` (code, terminal, tables and equations left out, and
+ * headings, which are not sentences): { sentences, averageWords, longestWords, longestPath, measure,
+ * score }. measure is 'Flesch' (reading ease, higher is easier) for English `lang`, else 'LIX' (lower
+ * is easier), which reads Norwegian, Swedish and Danish. longestPath is the JSON pointer of the block
+ * holding the longest sentence, its top index moved by `offset`; it and score are null with no sentence.
+ */
+export function readability(blocks, lang, offset = 0) {
+  const list = proseSentences(blocks).map(({ words, path }) => ({ words, at: path.replace(/^\/blocks\/(\d+)/, (_, n) => `/blocks/${Number(n) + offset}`) }));
   const english = isEnglish(lang);
   const measure = english ? 'Flesch' : 'LIX';
   if (!list.length) return { sentences: 0, averageWords: 0, longestWords: 0, longestPath: null, measure, score: null };

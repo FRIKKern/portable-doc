@@ -1554,6 +1554,8 @@ notes.json: long-paragraph at /blocks/11: the paragraph has 212 words, more than
 notes.json: alt-filename at /blocks/12: the alt text IMG_1234.jpg is a file name; say what the image shows
 notes.json: link-vague at /blocks/13: the link to https://example.com/tides says only "click here"; give it words that say where it goes
 notes.json: table-head at /blocks/14: the table has 4 rows and no head row, so screen readers name no columns; give it a head
+notes.json: long-sentence at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
+notes.json: repeated-word at /blocks/18: "the the" has the word twice in a row; remove one
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 ```
@@ -1571,7 +1573,11 @@ slash or an underscore before digits), a link whose words say nothing of
 where it goes (`click here`, `here`, `read more`, `more`, `this link`,
 `link`, and the Norwegian `her`, `les mer`, `trykk her`: the whole
 words, any case), a table of more than one row with no head row (screen
-readers then name no columns), and alt text of more than 150 characters
+readers then name no columns), a sentence of more than 35 words in prose
+(`--max-sentence-words 45` sets the most, a whole number from 10; headings,
+code, tables and terminals are left out), the same word twice in a row
+(`the the`, any case, across bold or italic too; numbers and pairs often
+meant, such as `that that` and `had had`, are left alone), and alt text of more than 150 characters
 (read in one breath; put the rest in a caption), and a word the team's
 terms list replaces. The list is `lint.terms` in `portable-doc.json`, such as
 `{ "e-mail": "email", "Github": "GitHub" }`, or the path of a JSON file
@@ -1594,12 +1600,14 @@ one file too.
 jumps becomes the level after the one before it (h2 then h4 gives h3), and
 the headings under it move up as much, until one at or above its old level;
 an empty paragraph is removed, nested ones too; a word the terms list
-replaces gets the team's word, and the marks on it (bold, a link) stay. Each fix is named on stderr,
+replaces gets the team's word, and the marks on it (bold, a link) stay; of a
+word twice in a row one is taken out, and the one with more marks (a bold
+`the`) stays. Each fix is named on stderr,
 `notes.json: fixed heading-jump at /blocks/3: h4 -> h3`. The fixed doc is
 printed (the problems left then go to stderr), written with `-o file`, or
 with `--write` each file that had a fix is rewritten. Then the fixed doc is
 linted, so the exit says what is left: alt text, link words and splitting a
-long paragraph need a person. `--ignore` leaves a rule unfixed too, and `--only` fixes just the rules it names. A doc whose repeated key or
+long paragraph or sentence need a person. `--ignore` leaves a rule unfixed too, and `--only` fixes just the rules it names. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.
 
 ## Check
@@ -2021,14 +2029,15 @@ The nearest `portable-doc.json` counts, from the working folder up to the git
 root (outside git, up to the file system's root). `lint` and `check` take its
 lint choices; its `exclude` holds for every command that walks a folder.
 `lint.ignore` and `lint.only` take rule names, as `--ignore` and `--only` do,
-one or the other; `lint.maxWords` is `--max-words`. `lint.terms` is the team's
+one or the other; `lint.maxWords` is `--max-words` and `lint.maxSentenceWords`
+`--max-sentence-words`. `lint.terms` is the team's
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
 the team's word in. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. A flag wins over the file: `--ignore`
-or `--only` replaces both rule lists, `--max-words` the number, and
+or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` their numbers, and
 `--no-config` on `lint`, `check` or `validate` leaves the file out. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 

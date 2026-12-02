@@ -12,7 +12,7 @@ import { validate } from '@portable-doc/validate';
 import { pointerOffsets } from './check-sarif.js';
 import { readConfig, withLint } from './config.js';
 import { errorOffset } from './json.js';
-import { ignored, lint, maxWords, only } from './commands/lint.js';
+import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint.js';
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
@@ -60,9 +60,9 @@ export const frame = (message) => {
 export function lintOptions(file) {
   try {
     const o = withLint({}, file ? readConfig(path.dirname(file)) : null);
-    return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), terms: o.terms };
+    return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms };
   } catch {
-    return { ignore: new Set(), maxWords: maxWords(undefined), terms: undefined };
+    return { ignore: new Set(), maxWords: maxWords(undefined), maxSentenceWords: maxSentenceWords(undefined), terms: undefined };
   }
 }
 
