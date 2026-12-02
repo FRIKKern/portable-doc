@@ -58,21 +58,33 @@ function skipped(value) {
   return new Set(names);
 }
 
-const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
+/** A problem row as check prints it, one line. */
+export const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
 const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
 /** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
 const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
 
-export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
-  if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
+/**
+ * What --skip, --ignore, --max-words and --no-config in `opts` ask for, with portable-doc.json's lint
+ * choices filled in: { checks, lintOptions, config }. A bad value is a usage error, as in check.
+ */
+export function plan(opts) {
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
   const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords) };
+  return { checks: CHECKS.filter((c) => !skip.has(c)), lintOptions, config };
+}
+
+/** One check's problems in a loaded doc `d` ({ file, name, doc }), as rows of { file, check, rule, path, message }. */
+export const problemsIn = (check, d, lintOptions) => RUN[check](d.file, d.doc, lintOptions).map((p) => ({ file: d.name, check, rule: p.rule, path: p.path, message: p.message }));
+
+export async function run(args, io) {
+  const { files, opts } = parseArgs(flags, args);
+  if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
+  const { checks, lintOptions, config } = plan(opts);
   if (!files.length || files.includes('-')) throw new UsageError('give a file or folder; check does not read stdin');
-  const checks = CHECKS.filter((c) => !skip.has(c));
   const inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
   const docs = [];
   const unread = []; // under --json, a file it cannot read or parse, as a row
@@ -90,9 +102,7 @@ export async function run(args, io) {
   }
   const problems = unread;
   for (const check of checks) {
-    for (const d of docs) {
-      for (const p of RUN[check](d.file, d.doc, lintOptions)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
-    }
+    for (const d of docs) for (const p of problemsIn(check, d, lintOptions)) problems.push(p);
   }
   const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
   if (opts.json) io.stdout(jsonText(problems));

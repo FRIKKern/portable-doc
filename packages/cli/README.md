@@ -58,6 +58,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
+| [`watch [folder]`](#watch) | check a folder, then recheck each doc as it is saved and print what changed |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
@@ -1367,6 +1368,26 @@ checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With `--json` the fixed files are named on stderr;
 with `--github` what is left is still annotated.
+
+## Watch
+
+```console
+$ npx portable-doc watch docs/
+total: no problems in 4 docs
+docs/guide.json: links missing at /blocks/2: ./setup.json is not there
+total: 1 problem in 1 of 4 docs
+docs/guide.json: clean now
+total: no problems in 4 docs
+```
+
+Runs `check` over a folder (this one when none is given) once, then watches
+it. Each time a `.json` doc under it is saved, the same checks run on that doc
+alone, 150 ms after its last save. Only a change is printed: the doc's problems
+when they differ from before, `file: clean now` when they went away, then a
+one-line total; a save that changes nothing prints nothing. Dot folders,
+`node_modules`, editor temp files and the config's `exclude` globs are left
+out. `--skip`, `--ignore`, `--max-words` and `--no-config` work as in
+`check`. Ctrl-C ends it with exit 0.
 
 ## Upgrade
 
