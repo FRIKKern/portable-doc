@@ -10,11 +10,12 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { calloutLabel } from './callout-tone.js';
-import { fieldOf, itemOf, readField } from './read-aliases.js';
+import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { barChart, chart, stat, stats } from './latex-data.js';
+import { cellContent, tableParts } from './confluence.js';
 
 const SPECIAL = { '\\': '\\textbackslash{}', '#': '\\#', $: '\\$', '%': '\\%', '&': '\\&', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
 /** Text with every LaTeX special character escaped. */
@@ -254,29 +255,14 @@ function figure(b, c) {
   return inner === '\\centering' ? '' : env('figure', inner, '[h]');
 }
 
-// A table cell's inline nodes, as the plain-text writer reads them.
-function cellContent(cell) {
-  if (isMap(cell) && typeof cell.text === 'string') return cell.text;
-  if (Array.isArray(cell)) return cell;
-  if (isMap(cell) && Array.isArray(cell.content)) return cell.content.flatMap((n) => (isMap(n) && Array.isArray(n.content) ? n.content : [n]));
-  return cell;
-}
-const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
 const ALIGN = { left: 'l', center: 'c', right: 'r' };
 
+// Its head and rows as the other text writers read them (tableParts): merged cells, drawn columns
+// (delta, spark) and keyed rows past the cell cap keep the plain-text writer's form.
 function table(b, c) {
-  let head = asList(fieldOf(b, 'head'));
-  let rows = asList(b.rows);
-  const columns = readField(b, 'columns').name === 'columns' ? asList(b.columns) : [];
-  const types = Array.from({ length: Math.max(columns.length, asList(b.cols).length) }, (_, j) => [columns[j], asList(b.cols)[j]].map((x) => (isMap(x) ? str(x.type) : '')).find(Boolean) ?? '');
-  const keyed = columns.length && columns.every(isMap) && !columns.every((x) => typeof x.text === 'string') && columns.every((x) => typeof x.key === 'string' && x.key !== '');
-  const spans = asList(b.spans).some((s) => isMap(s) && (Number(s.colspan) > 1 || Number(s.rowspan) > 1));
-  // Keyed rows, merged cells and drawn columns (delta, spark) keep the plain-text writer's form.
-  if (keyed || spans || types.some((t) => t === 'delta' || t === 'spark')) return fallback(b, c);
-  if (!head.length && columns.length && columns.every(isMap)) head = columns.map((x) => itemOf(x, 'table.columns[]', 'text') ?? str(x.key));
-  else if (!head.length && rows.length && isMap(rows[0]) && (rows[0].header || rowCells(rows[0]).every((x) => isMap(x) && !!x.header))) [head, rows] = [rowCells(rows[0]), rows.slice(1)];
-  const cells = rows.map(rowCells);
-  const n = cells.reduce((m, r) => Math.max(m, r.length), head.length);
+  const parts = tableParts(b);
+  if (parts === null) return fallback(b, c);
+  const { head, cells, n, types } = parts;
   if (n === 0) return '';
   const align = Array.from({ length: n }, (_, j) => {
     const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) ? ALIGN[str(x.align)] : undefined)).find(Boolean);
