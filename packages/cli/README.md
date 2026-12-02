@@ -68,7 +68,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`rename <old.json> <new.json> [--root <folder>] [--dry-run]`](#rename) | move a doc to a new path and rewrite every link to it across the folder |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
-| [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
+| [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
@@ -2087,6 +2087,36 @@ problem where it is; it cannot go with `--json`. Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
 
+```json
+{ "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }
+```
+
+```console
+$ npx portable-doc check content/
+content/guide.json: budget doc-words at (root): the doc has 4120 words, over the budget of 3000 (docWords)
+content/guide.json: budget section-minutes at /blocks/14: the section "Setup" takes 9 min to read, over the budget of 8 (sectionMinutes)
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+budget: 2 problems
+```
+
+A `budget` in `portable-doc.json` adds a fourth check, `budget`, so a doc
+that has grown past what anyone reads fails CI: `docWords` and
+`docMinutes` limit a whole doc, `sectionWords` and `sectionMinutes` each
+top-level section, each optional and a whole number from 1. Words and minutes
+are counted as `stats` and `stats --sections` count them (230 words a
+minute, rounded up; sections cut at the shallowest heading level, blocks before
+the first heading the intro), and each problem names the count, the limit and
+its key, a section by its heading and first block. `paths` gives a folder,
+from the config's folder, its own limits, which win over the budget's for
+every doc under it (the deeper folder winning). Its rules are
+`doc-words`, `doc-minutes`, `section-words` and `section-minutes`, in
+every output form (`budget/doc-words` in `--sarif` and `--gitlab`).
+Without a budget the check does not run and prints no count; `--skip budget`
+or `--no-config` leaves it out. An unknown key or a wrong value is a config
+error, exit 2. MCP `check` takes the same limits as its `budget` argument.
+
 ```console
 $ npx portable-doc check content/ --fix
 content/old.json: fixed 3 (upgrade 1, lint 2)
@@ -2561,7 +2591,9 @@ named on the command line is still read. A flag wins over the file: `--ignore`
 or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` their numbers, and
 `--no-config` on `lint`, `check` or `validate` leaves the file out.
 `"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`
-does. The file is checked strictly: bad JSON, an
+does. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
+limits `check` holds each doc and top-level section to, with `paths` for a
+folder's own; see Check above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
 ## In a pre-commit hook or CI

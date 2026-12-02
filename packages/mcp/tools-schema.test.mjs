@@ -50,7 +50,7 @@ const SAMPLES = {
   apply_ops: { base: { doc: DOC, ops: [] }, with: { view: { diff: true } } },
   blocks: { args: { type: ['paragraph'], field: ['src'] } },
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
-  check: { args: { terms: [{ 'e-mail': 'email' }] } },
+  check: { args: { terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }] } },
   concat: { base: { docs: [DOC, DOC] } },
   diff: { base: { a: DOC, b: DOC } },
   excerpt: { args: { section: ['start'] } },
