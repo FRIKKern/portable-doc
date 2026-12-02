@@ -31,6 +31,8 @@ export const LINT_RULES = {
   'repeated-word': ['A word is twice in a row, as "the the"', 'Take one out; lint --fix does.'],
   'link-ambiguous': ['Two links read the same but go to different places', 'Give each link words that say where it goes.'],
   'heading-empty': ['A heading has no words', 'Write the heading or remove it.'],
+  'heading-case': ['A heading is not in the case portable-doc.json lint.headingCase sets, sentence or title', 'Recase the heading; lint --fix does.'],
+  'insecure-link': ['An address starts http://, so readers go over an unencrypted connection', 'Use the https:// address if the site serves it.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };

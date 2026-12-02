@@ -1953,6 +1953,8 @@ notes.json: long-sentence at /blocks/17: the sentence "The boats leave the harbo
 notes.json: repeated-word at /blocks/18: "the the" has the word twice in a row; remove one
 notes.json: link-ambiguous at /blocks/20: the link to tides.json reads "the guide", as does the link to fuel.json at /blocks/19; give each words that say where it goes
 notes.json: heading-empty at /blocks/21: the h2 heading has no words; write some or remove it
+notes.json: heading-case at /blocks/22: the heading "Install The Tool" is not in sentence case; write "Install the tool"
+notes.json: insecure-link at /blocks/23: the address http://example.com/fuel is not encrypted; use https://example.com/fuel if the site serves it
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 ```
@@ -1978,7 +1980,17 @@ meant, such as `that that` and `had had`, are left alone), two links
 whose words are the same, any case and spacing, but whose addresses differ
 once an `#anchor` and a trailing slash are left off (a screen reader says
 the words, not the address; named once, at the second, with both addresses),
-a heading with no words (empty, or only whitespace), and alt text of more than 150 characters
+a heading with no words (empty, or only whitespace), a heading not in the
+case `lint.headingCase` in `portable-doc.json` sets, `"sentence"` or `"title"`
+(off when unset: sentence case flags a word after the first that starts
+with a capital, unless after a colon; title case flags a short word, such as
+`the`, `of` or `and`, left capitalised and a longer one left lower, the first
+and last words and the word after a colon always capitalised; a word in all
+caps such as `API`, with a capital past its first letter such as `GitHub`,
+or one the terms list puts in is left as it is; code is left out), an
+`http://` address in a link, an image's `src` or a card's action, with the
+`https://` form named (`localhost` and `127.0.0.1` left alone; nothing is
+fetched), and alt text of more than 150 characters
 (read in one breath; put the rest in a caption), and a word the team's
 terms list replaces. The list is `lint.terms` in `portable-doc.json`, such as
 `{ "e-mail": "email", "Github": "GitHub" }`, or the path of a JSON file
@@ -2003,7 +2015,8 @@ the headings under it move up as much, until one at or above its old level;
 an empty paragraph is removed, nested ones too; a word the terms list
 replaces gets the team's word, and the marks on it (bold, a link) stay; of a
 word twice in a row one is taken out, and the one with more marks (a bold
-`the`) stays. Each fix is named on stderr,
+`the`) stays; a heading not in `lint.headingCase`'s case is recased, word
+by word, and its marks stay. Each fix is named on stderr,
 `notes.json: fixed heading-jump at /blocks/3: h4 -> h3`. The fixed doc is
 printed (the problems left then go to stderr), written with `-o file`, or
 with `--write` each file that had a fix is rewritten. Then the fixed doc is
@@ -2509,7 +2522,8 @@ one or the other; `lint.maxWords` is `--max-words` and `lint.maxSentenceWords`
 `--max-sentence-words`. `lint.terms` is the team's
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
-the team's word in. `exclude` takes globs, from
+the team's word in. `lint.headingCase`, `"sentence"` or `"title"`, turns on
+`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. A flag wins over the file: `--ignore`

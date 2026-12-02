@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { HEADING_CASES } from './lint-case.js';
 import { RULES } from './lint-core.js';
 import { termsWrong } from './lint-terms.js';
 import { UsageError } from './shared.js';
@@ -11,7 +12,7 @@ import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
 const KEYS = ['lint', 'exclude', 'format'];
-const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms'];
+const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -41,7 +42,7 @@ function globRegex(glob) {
 }
 
 /**
- * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms? }, exclude: [glob], format: { canonical? } }, or null
+ * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase? }, exclude: [glob], format: { canonical? } }, or null
  * when there is no file. lint.terms is the team's words, given as { "e-mail": "email" } or as the path, from the
  * file's folder, of a JSON file holding them; it comes back as the words. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
@@ -69,6 +70,7 @@ export function readConfig(from = process.cwd()) {
   if (lint.ignore !== undefined && lint.only !== undefined) throw bad('give lint.ignore or lint.only, not both');
   if (lint.maxWords !== undefined && !(Number.isInteger(lint.maxWords) && lint.maxWords >= 20)) throw bad('"lint.maxWords" must be a whole number from 20');
   if (lint.maxSentenceWords !== undefined && !(Number.isInteger(lint.maxSentenceWords) && lint.maxSentenceWords >= 10)) throw bad('"lint.maxSentenceWords" must be a whole number from 10');
+  if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"');
   if (lint.terms !== undefined) {
     let terms = lint.terms;
     if (typeof terms === 'string') {
@@ -95,7 +97,7 @@ export function readConfig(from = process.cwd()) {
  * `opts` with the config's lint choices filled in where no flag gave one: --ignore or --only
  * on the command line replaces both of the file's rule lists, --max-words its maxWords and
  * --max-sentence-words its maxSentenceWords. Its terms
- * are taken as they are, as no flag gives them.
+ * and headingCase are taken as they are, as no flag gives them.
  */
 export function withLint(opts, config) {
   if (!config) return opts;
@@ -107,6 +109,7 @@ export function withLint(opts, config) {
   if (opts.maxWords === undefined && config.lint.maxWords !== undefined) out.maxWords = String(config.lint.maxWords);
   if (opts.maxSentenceWords === undefined && config.lint.maxSentenceWords !== undefined) out.maxSentenceWords = String(config.lint.maxSentenceWords);
   if (config.lint.terms) out.terms = config.lint.terms;
+  if (config.lint.headingCase) out.headingCase = config.lint.headingCase;
   return out;
 }
 
