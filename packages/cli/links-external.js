@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // `links --check --external`: each distinct http(s) address asked once, so a link to a page that is gone fails.
-// The fetch is passed in, so tests need no network.
+// Only public addresses are asked, every redirect too (public-address.js): a doc's link to localhost, a private
+// or link-local address (cloud metadata at 169.254.169.254) or a host that resolves to one is never requested,
+// and is reported 'refused', a warning. The fetch is passed in, so tests need no network.
+
+import { addressRefusal, hostRefusal, pinnedFetch } from './public-address.js';
 
 // What every web request sends and allows: links --check --external and import of a web address.
 export const USER_AGENT = 'portable-doc';
@@ -19,8 +23,11 @@ const REFUSED = new Set([405, 501]);
 // Answers that may only mean the server turns away scripts: a warning, not a dead link.
 const WARNED = new Set([403, 429]);
 
-/** 'ok', 'warning' (403, 429) or 'dead' (another 4xx or 5xx, or a word such as timeout, dns, unreachable). */
-export const verdict = (status) => (typeof status === 'string' || status >= 400 ? (WARNED.has(status) ? 'warning' : 'dead') : 'ok');
+/** 'ok', 'warning' (403, 429, or 'refused': an address that is not public, never asked) or 'dead' (another 4xx or 5xx, or a word such as timeout, dns, unreachable). */
+export const verdict = (status) => (status === 'refused' ? 'warning' : typeof status === 'string' || status >= 400 ? (WARNED.has(status) ? 'warning' : 'dead') : 'ok');
+
+// Whether `url` (a URL) may be asked: http or https, and a host that is not localhost or an address that is not public.
+const mayAsk = (url, refusal) => (url.protocol === 'http:' || url.protocol === 'https:') && !hostRefusal(url.hostname, refusal);
 
 async function request(fetch, url, method, signal) {
   const res = await fetch(url, { method, redirect: 'manual', signal, headers: { 'user-agent': USER_AGENT } });
@@ -30,9 +37,12 @@ async function request(fetch, url, method, signal) {
 
 /**
  * The answer to one address: its HTTP status after up to `redirects` redirects, else 'timeout' (no answer
- * within `timeout` seconds), 'dns' (the host does not resolve), 'redirects' (too many), 'invalid' or 'unreachable'.
+ * within `timeout` seconds), 'dns' (the host does not resolve), 'redirects' (too many), 'invalid', 'unreachable' or
+ * 'refused' (the address, or one it redirects to or resolves to, is not public: it is not asked).
+ * The default fetch, pinnedFetch, connects only to the addresses it looked up and checked. `refusal` and
+ * `lookup` are for tests.
  */
-export async function ask(href, { fetch = globalThis.fetch, timeout = TIMEOUT, redirects = REDIRECTS } = {}) {
+export async function ask(href, { refusal = addressRefusal, lookup, fetch = pinnedFetch({ refusal, ...(lookup ? { lookup } : {}) }), timeout = TIMEOUT, redirects = REDIRECTS } = {}) {
   let url;
   try {
     url = new URL(href).href;
@@ -43,6 +53,7 @@ export async function ask(href, { fetch = globalThis.fetch, timeout = TIMEOUT, r
   const timer = setTimeout(() => controller.abort(), timeout * 1000);
   try {
     for (let hop = 0; ; hop++) {
+      if (!mayAsk(new URL(url), refusal)) return 'refused';
       let res = await request(fetch, url, 'HEAD', controller.signal);
       if (REFUSED.has(res.status)) res = await request(fetch, url, 'GET', controller.signal);
       const to = res.headers.get('location');
@@ -53,6 +64,7 @@ export async function ask(href, { fetch = globalThis.fetch, timeout = TIMEOUT, r
   } catch (err) {
     if (controller.signal.aborted) return 'timeout';
     const code = err?.cause?.code ?? err?.code;
+    if (code === 'ERR_NOT_PUBLIC') return 'refused';
     return code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? 'dns' : 'unreachable';
   } finally {
     clearTimeout(timer);

@@ -60,20 +60,27 @@ const plain = (nodes) =>
 /**
  * Gives each heading whose anchor an earlier heading already has an id of its own, in place, as
  * `ids --dedupe` numbers a repeat: usage, usage-2, usage-3, never one another heading's anchor.
- * The numbered headings, as { block, path }.
+ * The numbered headings, as { block, path }. Each base remembers the next number to try, so n
+ * repeats cost n tries in all. `meter` is the import's (import-work.js): each number tried is
+ * charged its anchor's length.
  */
-export function numberAnchors(blocks) {
+export function numberAnchors(blocks, meter = null) {
   const list = headings(blocks).map((h) => ({ ...h, base: (typeof h.block.id === 'string' ? h.block.id.trim() : '') || slug(plain(h.block.content).trim()) || 'section' }));
   const taken = new Set(list.map((h) => h.base));
   const seen = new Set();
   const numbered = [];
+  // Each base's next number to try: one tried and taken stays taken, so a repeat starts where the last stopped.
+  const next = new Map();
   for (const h of list) {
     if (!seen.has(h.base)) {
       seen.add(h.base);
       continue;
     }
-    let n = 2;
-    while (seen.has(`${h.base}-${n}`) || taken.has(`${h.base}-${n}`)) n++;
+    let n = next.get(h.base) ?? 2;
+    let tried = 1;
+    for (; seen.has(`${h.base}-${n}`) || taken.has(`${h.base}-${n}`); tried++) n++;
+    next.set(h.base, n + 1);
+    meter?.spend(tried * (h.base.length + 8));
     const id = `${h.base}-${n}`;
     seen.add(id);
     h.block.id = id;

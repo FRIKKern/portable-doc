@@ -12,6 +12,7 @@
 
 import { readMarkdown } from './heading-attrs.js';
 import { COLON_OPEN } from './admonition-import.js';
+import { workMeter } from './import-work.js';
 
 export const MDX_ESM_DROPPED = 'mdx_esm_dropped';
 export const MDX_COMPONENT_KEPT_AS_TEXT = 'mdx_component_kept_as_text';
@@ -27,8 +28,10 @@ const TAG_LINES = 20;
 
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const ESM = /^(?:import|export)\b/;
-const IMPORT = /^import\s*(?:['"]|[\s\S]*?\bfrom\s*['"])/;
-const EXPORT = /^export\s+(?:const|let|var|function|async|class|default|\{|\*)/;
+// An import statement: import 'x', or import, then anything, then from 'x' (statements reads that one in one pass).
+const IMPORT_QUOTE = /import\s*['"]/y;
+const IMPORT_WORD = /import/y;
+const EXPORT = /export\s+(?:const|let|var|function|async|class|default|\{|\*)/y;
 const NAME = /^<(\/?)([A-Za-z][\w-]*(?:\.[\w-]+)*)/;
 const HEADING_ID = /^\{#[\w-]+\}\s*$/;
 
@@ -64,7 +67,79 @@ function bracketDepth(s) {
   return depth;
 }
 
-/** A JSX tag at `s[i]` as { close, name, attrs, self, end }, an attribute's value its string, or { expr } for {…}; else null. */
+/**
+ * For each line `from` and a bound `most`, the first index k at `from` or after whose `keys[k]`
+ * is at most `most`, else -1: a tree of minimums, each query O(log n).
+ */
+function firstAtMost(keys) {
+  let size = 1;
+  while (size < keys.length) size *= 2;
+  const min = new Float64Array(2 * size).fill(Infinity);
+  keys.forEach((v, k) => {
+    min[size + k] = v;
+  });
+  for (let k = size - 1; k > 0; k--) min[k] = Math.min(min[2 * k], min[2 * k + 1]);
+  const find = (node, lo, hi, from, most) => {
+    if (hi <= from || min[node] > most) return -1;
+    if (hi - lo === 1) return lo;
+    const mid = (lo + hi) >> 1;
+    const left = find(2 * node, lo, mid, from, most);
+    return left !== -1 ? left : find(2 * node + 1, mid, hi, from, most);
+  };
+  return (from, most) => find(1, 0, size, from, most);
+}
+
+/**
+ * The text's top-level import and export statements, read once: for the statement that may start
+ * at line i (its own text `src`), { end, esm }, as a scan from i through the next blank line (or
+ * past it while brackets stay open, when they close before the end) would find them. Built on
+ * the first call: each line's bracket depth, the depths summed, where each run of lines ends, and
+ * every `from '` an import's words may reach; so a page of lines that only look like ESM costs
+ * one pass, not one rescan to the next blank line per line.
+ */
+function statements(lines) {
+  const n = lines.length;
+  const sum = [0];
+  for (const l of lines) sum.push(sum.at(-1) + bracketDepth(l));
+  const runEnd = new Array(n);
+  for (let k = n - 1; k >= 0; k--) runEnd[k] = k + 1 < n && lines[k + 1].trim() !== '' ? runEnd[k + 1] : k;
+  // A line before a blank one may end a statement, when the brackets opened from its start are closed by then.
+  const first = firstAtMost(lines.map((_, k) => (k + 1 < n && lines[k + 1].trim() === '' ? sum[k + 1] : Infinity)));
+  const offset = [0];
+  for (const l of lines) offset.push(offset.at(-1) + l.length + 1);
+  const text = lines.join('\n');
+  const froms = [...text.matchAll(/\bfrom\s*['"]/g)].map((m) => [m.index, m.index + m[0].length]);
+  const sticky = (re, at, end) => {
+    re.lastIndex = at;
+    const m = re.exec(text);
+    return m !== null && re.lastIndex <= end;
+  };
+  return (i, src) => {
+    const open = bracketDepth(src);
+    let end = first(i, sum[i + 1] - open);
+    if (end === -1) end = open + sum[n] - sum[i + 1] > 0 ? runEnd[i] : n - 1;
+    const [from, to] = [offset[i], offset[end] + lines[end].length];
+    // IMPORT and EXPORT on the lines from i to end: import 'x', import … from 'x', export const (and the rest).
+    let esm = sticky(IMPORT_QUOTE, from, to) || sticky(EXPORT, from, to);
+    if (!esm && sticky(IMPORT_WORD, from, to)) {
+      let lo = 0;
+      let hi = froms.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (froms[mid][0] < from + 6) lo = mid + 1;
+        else hi = mid;
+      }
+      esm = lo < froms.length && froms[lo][1] <= to;
+    }
+    return { end, esm, chunk: () => text.slice(from, to) };
+  };
+}
+
+/**
+ * A JSX tag at `s[i]` as { close, name, attrs, self, end }, an attribute's value its string, or
+ * { expr } for {…}; else null when it is no tag, or undefined when the text ends before the tag
+ * does (an attribute, a quote or a brace still open), so more lines may finish it.
+ */
 function tagAt(s, i) {
   const m = NAME.exec(s.slice(i));
   if (!m) return null;
@@ -76,13 +151,13 @@ function tagAt(s, i) {
   };
   for (;;) {
     space();
-    if (j >= s.length) return null;
+    if (j >= s.length) return undefined;
     if (s[j] === '>') return { close, name: m[2], attrs, self: false, end: j + 1 };
     if (s.startsWith('/>', j)) return close ? null : { close, name: m[2], attrs, self: true, end: j + 2 };
     if (close) return null;
     if (s[j] === '{') {
       const e = braceEnd(s, j);
-      if (e < 0) return null;
+      if (e < 0) return undefined;
       j = e;
       continue;
     }
@@ -94,14 +169,15 @@ function tagAt(s, i) {
     if (s[j] === '=') {
       j++;
       space();
+      if (j >= s.length) return undefined;
       if (s[j] === '"' || s[j] === "'") {
         const e = s.indexOf(s[j], j + 1);
-        if (e < 0) return null;
+        if (e < 0) return undefined;
         value = s.slice(j + 1, e);
         j = e + 1;
       } else if (s[j] === '{') {
         const e = braceEnd(s, j);
-        if (e < 0) return null;
+        if (e < 0) return undefined;
         const src = s.slice(j + 1, e - 1).trim();
         const lit = /^(["'`])([^"'`]*)\1$/.exec(src);
         value = lit ? lit[2] : { expr: src };
@@ -119,9 +195,11 @@ const itemLabels = (v) => (v && typeof v === 'object' ? [...v.expr.matchAll(/(["
 
 /**
  * MDX as { markdown, from, notices }: the Markdown the import reads, `from[k]` the source line
- * (1-based) of its line k + 1, and the notices of what was left out or kept as text.
+ * (1-based) of its line k + 1, and the notices of what was left out or kept as text. `meter` is
+ * the import's (import-work.js): the indent a tab adds is charged on it, and where it runs out the
+ * rest stays as written and `meter.stop` is its first line in `markdown`.
  */
-export function mdxToMarkdown(mdx) {
+export function mdxToMarkdown(mdx, meter = null) {
   const lines = mdx.split(/\r?\n/);
   const out = [];
   const from = [];
@@ -132,12 +210,16 @@ export function mdxToMarkdown(mdx) {
   let fence = null;
   let comment = false;
   let esm = null;
+  let statement = null;
   let expressions = null;
 
   const pad = () => '    '.repeat(tabDepth);
+  // A tab's indent is charged on the import's meter: up to MAX_OPEN × 4 columns a line, the bytes this pass adds.
   const emit = (s, at) => {
-    out.push(s.trim() === '' ? '' : pad() + s);
+    const blank = s.trim() === '';
+    out.push(blank ? '' : pad() + s);
     from.push(at + 1);
+    if (!blank && tabDepth) meter?.spend(4 * tabDepth);
   };
   const notice = (name, at) => {
     if (named.has(name)) return;
@@ -274,10 +356,19 @@ export function mdxToMarkdown(mdx) {
       } else if (t[0] === '<' && isComponent(NAME.exec(t)?.[2] ?? '')) {
         let joined = t;
         let tag = tagAt(joined, 0);
-        for (let k = 1; !tag && k <= TAG_LINES && at + used + k < lines.length; k++) {
-          joined += `\n${lines[at + used + k]}`;
-          tag = tagAt(joined, 0);
-          if (tag) used += k;
+        // Only a tag the line ends inside of may close on a later line: one that is no tag never does.
+        // The next TAG_LINES lines are read once, joined: a tag that closes in them closes as it would
+        // with only the lines up to its end joined, and its line is the last one taken.
+        if (tag === undefined && at + used + 1 < lines.length) {
+          const more = lines.slice(at + used + 1, at + used + 1 + TAG_LINES);
+          const all = `${t}\n${more.join('\n')}`;
+          meter?.spend(all.length);
+          tag = tagAt(all, 0);
+          if (tag) {
+            const k = all.slice(0, tag.end).split('\n').length - 1;
+            joined = [t, ...more.slice(0, k)].join('\n');
+            used += k;
+          }
         }
         if (!tag) break;
         const before = out.length;
@@ -305,7 +396,7 @@ export function mdxToMarkdown(mdx) {
     const end = lines.findIndex((l, k) => k > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(l));
     for (; end > 0 && i <= end; i++) emit(lines[i], i);
   }
-  for (; i < lines.length; i++) {
+  for (; i < lines.length && !meter?.over; i++) {
     let src = lines[i];
     if (fence) {
       const body = strip(src);
@@ -325,16 +416,11 @@ export function mdxToMarkdown(mdx) {
     }
     if (!stack.length && ESM.test(src)) {
       // Through the next blank line, or past it while brackets stay open, when they close before the end.
-      let blank = i;
-      while (blank + 1 < lines.length && lines[blank + 1].trim() !== '') blank++;
-      let end = i;
-      let depth = bracketDepth(src);
-      while (end + 1 < lines.length && (lines[end + 1].trim() !== '' || depth > 0)) depth += bracketDepth(lines[++end]);
-      if (depth > 0) end = blank;
-      const chunk = lines.slice(i, end + 1).join('\n');
-      if (IMPORT.test(chunk) || EXPORT.test(chunk)) {
+      statement ??= statements(lines);
+      const { end, esm: isEsm, chunk } = statement(i, src);
+      if (isEsm) {
         esm ??= { code: MDX_ESM_DROPPED, path: '/blocks', line: i + 1, count: 0 };
-        esm.count += chunk.split(/\n(?=(?:import|export)\b)/).length;
+        esm.count += chunk().split(/\n(?=(?:import|export)\b)/).length;
         for (; i <= end; i++) emit('', i);
         i = end;
         continue;
@@ -352,6 +438,14 @@ export function mdxToMarkdown(mdx) {
     if (callout) callout.height = Math.max(callout.height, colons[1].length - 2);
     i += line(src, i);
   }
+  if (i < lines.length) {
+    // The meter ran out: the rest as written, each line its own, and the parse keeps it as plain text from here.
+    meter.stop = out.length;
+    for (; i < lines.length; i++) {
+      out.push(lines[i]);
+      from.push(i + 1);
+    }
+  }
   // A callout never closed is no callout: its opener is left out and its body kept.
   for (const s of stack) if (s.kind === 'callout') out[s.open] = '';
   if (esm) notices.unshift(esm);
@@ -365,13 +459,28 @@ export function mdxToMarkdown(mdx) {
  */
 export function readMdx(mdx, limits) {
   const text = typeof mdx === 'string' ? mdx : '';
-  let pass;
+  // One meter for the whole import, the MDX pass and the Markdown read after it; readMarkdown
+  // reads the limits again where it catches, should reading them throw here.
+  let meter;
   try {
-    pass = mdxToMarkdown(text);
+    meter = workMeter(limits);
   } catch {
     return readMarkdown(text, limits);
   }
-  const read = readMarkdown(pass.markdown, limits);
-  const back = (n) => (typeof n.line === 'number' && pass.from[n.line - 1] ? { ...n, line: pass.from[n.line - 1] } : n);
+  let pass;
+  try {
+    pass = mdxToMarkdown(text, meter);
+  } catch {
+    return readMarkdown(text, workMeter(meter.limits));
+  }
+  const read = readMarkdown(pass.markdown, meter);
+  // A notice's lines, as its first and last line of the MDX.
+  const back = (n) => {
+    const { from } = pass;
+    if (typeof n.line !== 'number' || !from[n.line - 1]) return n;
+    const line = from[n.line - 1];
+    const last = typeof n.lines === 'number' ? from[Math.min(n.line + n.lines - 2, from.length - 1)] : undefined;
+    return last >= line ? { ...n, line, lines: last - line + 1 } : { ...n, line };
+  };
   return { ...read, notices: [...pass.notices, ...read.notices.map(back)] };
 }
