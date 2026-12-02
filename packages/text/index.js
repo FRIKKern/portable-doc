@@ -241,6 +241,7 @@ export { toEmailHtml } from './email-html.js';
 export { toLatex } from './latex.js';
 export { toConfluence } from './confluence.js';
 export { toMan } from './man.js';
+export { toWikitext } from './wikitext.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';
 export { SLACK_BLOCK_LIMITS, toSlackBlocks } from './slack-blocks.js';
 export { aliasTable } from './read-aliases.js';

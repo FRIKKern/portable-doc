@@ -178,6 +178,16 @@ export function toConfluence(doc: Doc | unknown): string;
  */
 export function toMan(doc: Doc | unknown, options?: { name?: string; section?: string }): string;
 
+/**
+ * The document as MediaWiki wikitext: the title as a bold lead line (none with `title: false`, or
+ * when the first block is a heading saying it); headings as = signs by level; '' ''' <s> <code>;
+ * [url words], [[#anchor|words]] and [[Page|words]] for a relative .json link (`pagePrefix` before
+ * the page); * and # lists; wikitable tables; <syntaxhighlight>; callouts as a div, or the
+ * `calloutTemplate` named; [[File:…|thumb]] images; <ref> footnotes; <math>; ----. Text wikitext
+ * reads as markup is wrapped in <nowiki>.
+ */
+export function toWikitext(doc: Doc | unknown, options?: { title?: boolean; pagePrefix?: string; calloutTemplate?: string }): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

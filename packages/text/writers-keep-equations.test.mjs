@@ -121,6 +121,9 @@ function roffHolds(output, { tex, display }) {
 const charMap = (from, to) => Object.fromEntries([...from].map((c, i) => [c, [...to][i]]));
 const UNSCRIPT = { ...charMap('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ', '0123456789+-=()ni'), ...charMap('₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ', '0123456789+-=()aehijklmnoprstuvx') };
 const flat = (s) => [...s].map((c) => UNSCRIPT[c] ?? c).join('').replace(/[\s(){}^_/]/g, '');
+/** Wikitext: a <math> of the TeX as written, display="block" when displayed. */
+const wikitextHolds = (output, { tex, display }) => [...output.matchAll(/<math( display="block")?>([\s\S]*?)<\/math>/g)].some(([, block, inner]) => Boolean(block) === display && inner === tex);
+
 /** HTML: a <math> whose text reads as the symbols, display="block" when displayed and inline when not. */
 function htmlHolds(output, { tex, display }) {
   return [...output.matchAll(/<math( display="block")?>([\s\S]*?)<\/math>/g)].some(([, block, inner]) => Boolean(block) === display && flat(textOf(inner)) === flat(texText(tex)));
@@ -140,6 +143,7 @@ const HOLDS = {
   latex: latexHolds,
   xml: xmlHolds,
   roff: roffHolds,
+  wikitext: wikitextHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -154,7 +158,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

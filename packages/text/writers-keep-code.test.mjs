@@ -28,6 +28,7 @@ const EXCUSED = [
 const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its code is pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its code is pinned there first",
+  wikitext: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its code (<syntaxhighlight> with a lang it knows)',
 };
 // The formats that write a code block's language as written; LaTeX's listings and Confluence's
 // code macro name only languages from their own closed lists, and plain text and roff have no place.
