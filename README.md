@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 106 changes · MCP check runs validate, lint and the doc's own link check in one call with one ok ([#967](https://github.com/FRIKKern/portable-doc/pull/967))
+- **Today** · 107 changes · MCP find takes regex, word and type, outline anchors, get keys and import_markdown ids, and parity.json maps every CLI flag to its tool argument ([#978](https://github.com/FRIKKern/portable-doc/pull/978))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
