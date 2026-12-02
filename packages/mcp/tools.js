@@ -28,6 +28,7 @@ import { tocReply, tocTool } from './toc.js';
 import { relinkReply, relinkTool } from './relink.js';
 import { splitReply, splitTool } from './split.js';
 import { searchReply, searchTool } from './search.js';
+import { checkReply, checkTool } from './check.js';
 
 export const MAX_OPS = 100;
 
@@ -326,6 +327,7 @@ export const TOOLS = [
   relinkTool(DOC, LOCAL),
   splitTool(DOC, LOCAL),
   searchTool(DOC, LOCAL),
+  checkTool(VALIDATE_DOC, LOCAL),
 ];
 
 const catalog = loadCatalog();
@@ -540,6 +542,7 @@ export function handlers(config) {
       return result({ error: `${reply.structuredContent.error}; the split has ${value.parts.length} parts, so cut at another level or send part of the doc` }, true, 'split');
     },
     search: (args, size) => result(searchReply(args, (doc, name) => checkDoc(doc, size, name)), false, 'search'),
+    check: (args) => result(checkReply(args), false, 'check'),
   };
 }
 
