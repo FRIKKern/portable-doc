@@ -52,3 +52,11 @@ test('a doc with no headings is one title slide; an empty doc is none', () => {
   assert.deepEqual(deck(para, { css: '' }).slides.map((s) => s.anchor), [null]);
   assert.equal(deck({ blocks: [] }, { css: '' }).slides.length, 0);
 });
+
+test('the example builds the CLI deck: render --format slides cuts and pages a doc the same way', async () => {
+  const react = await import('@portable-doc/react');
+  const { deck: cliDeck } = await import('../packages/cli/slides.js');
+  assert.equal(deck(talk, { css }).html, cliDeck(talk, { react, css }).html);
+  assert.match(deck(talk, { css: '' }).html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/);
+  assert.equal(deck(talk, { css: '', level: 3 }).slides.length, 5, 'the level 3 heading starts its own slide');
+});

@@ -189,12 +189,19 @@ function htmlMissing() {
 
 /** { html } or { missing }: why the React renderer cannot load. `headingIds` gives headings their anchors; `wikilink` is the renderer's wikilink option. */
 export async function renderHtml(doc, { headingIds = false, wikilink } = {}) {
+  const { react, blocks: kinds, missing } = await htmlRenderer();
+  if (missing) return { missing };
+  const blocks = Array.isArray(doc) ? doc : doc.blocks;
+  const html = react.renderPortableDocument(blocks, { blocks: kinds, ...(headingIds ? { headingIds: true } : {}), ...(wikilink ? { wikilink } : {}) });
+  return { html: `<div class="bp-paper-surface">${html}</div>\n` };
+}
+
+/** { react, blocks }: the loaded renderer and the field and embed blocks html renders with; or { missing }. */
+export async function htmlRenderer() {
   const missing = htmlMissing();
   if (missing) return { missing };
   const [react, fields, embeds] = await Promise.all([import('@portable-doc/react'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
-  const blocks = Array.isArray(doc) ? doc : doc.blocks;
-  const html = react.renderPortableDocument(blocks, { blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, ...(headingIds ? { headingIds: true } : {}), ...(wikilink ? { wikilink } : {}) });
-  return { html: `<div class="bp-paper-surface">${html}</div>\n` };
+  return { react, blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() } };
 }
 
 /** The stylesheet the built renderer ships: @portable-doc/react/paper-surface.css, i.e. its dist/paper-surface.css; null when it is not there. */

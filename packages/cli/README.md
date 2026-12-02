@@ -394,6 +394,17 @@ $ cat notes.json | npx portable-doc render --format text
   `WARNING`, `[[file:x.png]]` images with a caption, `[fn:n]` notes and
   `\[…\]` equations. Text Org would read as markup gets a zero-width space.
   `-o` and `--section` work as for html.
+- `--format slides -o talk.html` writes the doc as one offline HTML deck to
+  present: each top-level heading starts a slide holding it and the blocks
+  under it, and blocks before the first heading make a title slide;
+  `--heading-level 3` makes every heading of level 3 or higher start one.
+  `paper-surface.css` and one small script are inline, and the page's
+  Content-Security-Policy runs only that script, by its hash. Arrow keys,
+  space and Page Up/Down move, Home and End jump, and the slide number is the
+  URL hash (`talk.html#3`), so a link opens that slide. Printing gives one
+  slide per page. `lang` and `dir` come from meta as for `--standalone`.
+  A slide of more than 120 words is kept whole, not cut, and named on stderr.
+  `--section` works as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
