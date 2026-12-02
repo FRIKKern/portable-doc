@@ -329,6 +329,22 @@ Markdown modes write a wikilink back as `[[target]]`, or `[[target|words]]`
 when its words (its `alias`, else its children) differ; plain text and
 excerpts write its words.
 
+Obsidian and Bear notes carry three more things. A `#tag` (letters, digits,
+`_`, `-` and `/` for nesting, at least one of them no digit) after a space or
+at a line's start is a `tag` node: `see #project/alpha and #2024` is the text
+`see `, `{ type: 'tag', name: 'project/alpha' }` and the text ` and #2024`. In
+a link's words, code, an address, a heading's `{: #id}` or after a backslash
+it stays text, and `# Heading` stays a heading; front matter `tags` are read
+as before. A paragraph or heading whose source ends in ` ^name` (letters,
+digits and `-`) has that id, the ` ^name` taken off its text, when no block
+before it has it; else it stays text with a `block_id_used` notice. So
+`[[Note#^name]]`, kept as its target, names the block, as `links --check`
+and the renderers find it. A `%% comment %%` in a paragraph, or a block from
+a line opening with `%%` to the line ending with it, is dropped, with one
+`comments_dropped` notice whose `count` says how many. Both Markdown modes
+write a tag back as `#name`, and a `#` or `%%` in text that would read so as
+`\#` or `\%%`; round-trip mode writes a paragraph's id as ` ^id`.
+
 Obsidian embeds read the same way. A paragraph that is only an image embed,
 `![[name.png]]` (png, jpg, jpeg, gif, webp, svg or avif), is an `image` block
 whose `src` is the name, spaces as `%20`, and whose `alt` is the file name

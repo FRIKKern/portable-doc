@@ -462,9 +462,9 @@ function block(node, state) {
     case 'heading': {
       // Inline content under the canonical name, marks and links kept, as a paragraph's.
       const content = inline(node.children, state.level + 1, state.past);
-      return blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }];
+      return blockId(node, state, blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }]);
     }
-    case 'paragraph': return loneImage(node) ?? loneEmbed(node) ?? loneMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? paragraph(inline(node.children, state.level + 1, state.past));
+    case 'paragraph': return loneImage(node) ?? loneEmbed(node) ?? loneMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? blockId(node, state, paragraph(inline(node.children, state.level + 1, state.past)));
     case 'bullet_list': case 'ordered_list': {
       const notes = [];
       const out = list(node, state.depth, notes, state.base, state.level, state.ids);
@@ -528,6 +528,35 @@ function htmlTableBlock(node, i, state) {
   if (blocks.length && read.why) state.splits.push({ code: HTML_TABLE_KEPT_AS_TEXT, ...where, why: read.why });
   else if (read.spread) state.splits.push({ code: HTML_TABLE_SPANS_SPREAD, ...where });
   return { blocks, end: i };
+}
+
+/** The code of the notice that a paragraph's or heading's ` ^name` names an id an earlier block has: it stays text. */
+export const BLOCK_ID_USED = 'block_id_used';
+/** The code of the one notice that the import dropped Obsidian %%comments%%: `count` of them, in `line` to `line + lines - 1`. */
+export const COMMENTS_DROPPED = 'comments_dropped';
+// Obsidian's block id: a paragraph's or heading's source ending in ' ^name', letters, digits and -.
+const BLOCK_ID = /[ \t]\^([A-Za-z0-9-]+)$/;
+const ID_TAIL = /[ \t]+\^([A-Za-z0-9-]+)$/;
+
+// `blocks`, the one block read from `node`, with its trailing ^name as its id, taken off its
+// text, when no block before it has that id (fences, and other ^names); else as read, with one
+// BLOCK_ID_USED notice. A ^name in code, a link or after a backslash ends no source so.
+function blockId(node, state, blocks) {
+  const m = BLOCK_ID.exec(str(node.children[0]?.tok.content));
+  const b = blocks[0];
+  if (!m || blocks.length !== 1 || !Array.isArray(b.content) || Object.hasOwn(b, 'id')) return blocks;
+  const last = b.content.at(-1);
+  const tail = last?.type === 'text' ? ID_TAIL.exec(last.value) : null;
+  if (tail?.[1] !== m[1]) return blocks;
+  const value = last.value.slice(0, tail.index);
+  const content = value === '' ? b.content.slice(0, -1) : [...b.content.slice(0, -1), text(value)];
+  if (blank(content)) return blocks;
+  if (state.ids.has(m[1])) {
+    state.splits.push({ code: BLOCK_ID_USED, ...whereOf(node, state), id: m[1] });
+    return blocks;
+  }
+  state.ids.add(m[1]);
+  return [{ ...b, id: m[1], content }];
 }
 
 // A node's place for a notice: the block's path, its first source line (from 1) and how many.
@@ -694,13 +723,14 @@ function readBody(md, given) {
 export function readPlan(plan, limits) {
   const state = readState();
   const net = { work: 0, budget: limits.budget };
+  const comments = { count: 0 };
   const blocks = [];
   // The paths of the paragraphs notices start at, and only those: a text can cut a great many lines.
   const paths = {};
   const lineStarts = new Set(plan.notices.filter((n) => n.rule === 'line').map((n) => n.line));
   for (const part of plan.parts) {
     state.base = part.line;
-    if (part.read !== undefined) convert(tree(parser.parse(part.read, { net, base: part.line }), state.count), state, blocks, net);
+    if (part.read !== undefined) convert(tree(parser.parse(part.read, { net, base: part.line, comments }), state.count), state, blocks, net);
     else {
       if (part.rule !== 'line' || lineStarts.has(part.line + 1)) paths[`${part.rule}:${part.line + 1}`] ??= `/blocks/${blocks.length}`;
       blocks.push({ type: 'paragraph', content: [text(part.plain)] });
@@ -712,6 +742,10 @@ export function readPlan(plan, limits) {
     return runs === undefined ? notice : { ...notice, runs, cut };
   });
   for (const split of state.splits) notices.push(split); // a loop: a spread of this many arguments overflows the stack
+  if (comments.count) {
+    const line = comments.first ?? 0;
+    notices.push({ code: COMMENTS_DROPPED, path: '/blocks', line: line + 1, lines: Math.max(1, (comments.end ?? line + 1) - line), count: comments.count });
+  }
   if (net.fired) notices.push({ code: limits.notice, rule: 'net', path: net.path ?? `/blocks/${Math.max(0, blocks.length - 1)}`, line: net.line, lines: net.lines });
   return { blocks, notices, parsed: net.work, count: state.count, pathKeys: Object.keys(paths).length };
 }

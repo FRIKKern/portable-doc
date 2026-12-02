@@ -124,13 +124,16 @@ export function escInline(s) {
   });
 }
 
+/** Whether `name` is a tag's name as import reads #name: letters, digits, _, - and / (nesting, not last), one of them no digit. */
+export const isTagName = (name) => /^[\p{L}\p{N}_-][\p{L}\p{N}_\-/]*$/u.test(name) && !name.endsWith('/') && /[\p{L}_-]/u.test(name);
+
 /** Escape what would start a block at the head of a line: headings, quotes,
  * list markers, setext underlines. Leading spaces go (they could open code). */
 export function escLineStart(line) {
   const l = line.replace(/^\s+/, '');
   if (/^[=-]+\s*$/.test(l)) return '\\' + l;
   if (/\|/.test(l) && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l)) return '\\' + l; // a GFM table delimiter row
-  if (/^[#>]/.test(l)) return '\\' + l;
+  if (/^(?:#{1,6}(?:[ \t]|$)|>)/.test(l)) return '\\' + l; // #name with no space is no heading: a tag
   if (/^[-+](\s|$)/.test(l)) return '\\' + l;
   return l.replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
 }

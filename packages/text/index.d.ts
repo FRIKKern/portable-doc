@@ -493,7 +493,31 @@ export interface ShortcodeOptionsDroppedNotice {
   options: string;
 }
 
-export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice;
+/** The code of the notice that a paragraph's or heading's trailing ` ^name` names an id an earlier block has: it stays text. */
+export const BLOCK_ID_USED: 'block_id_used';
+
+/** A trailing Obsidian ` ^name` kept as text: `id` is the name an earlier block has. */
+export interface BlockIdUsedNotice {
+  code: 'block_id_used';
+  path: string;
+  line: number;
+  lines: number;
+  id: string;
+}
+
+/** The code of the one notice that the import dropped Obsidian %%comments%%. */
+export const COMMENTS_DROPPED: 'comments_dropped';
+
+/** Obsidian %%comments%% dropped: `count` of them, in `line` to `line + lines - 1`. `path` is '/blocks'. */
+export interface CommentsDroppedNotice {
+  code: 'comments_dropped';
+  path: string;
+  line: number;
+  lines: number;
+  count: number;
+}
+
+export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice | BlockIdUsedNotice | CommentsDroppedNotice;
 
 /**
  * fromMarkdown, with what it noticed: { blocks, notices, work }. `work` is the import's count

@@ -5,7 +5,7 @@
 // neighbouring leaves that share a mark share one `**…**` or one link.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, mdUrl, safeUrl, str } from './util.js';
+import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
 
 const STRONG = { key: 'strong' };
@@ -115,7 +115,7 @@ function flatten(nodes, marks, out, depth) {
       return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), target: str(n.target).trim(), embed: n.embed === true });
     }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
-    case 'tag': return leaf(`#${str(n.name)}`);
+    case 'tag': return void out.push({ text: `#${str(n.name)}`, marks, code: false, tag: isTagName(str(n.name)) });
     case 'chip': return leaf([str(n.text), str(n.note)].filter(Boolean).join(' — '));
     case 'valueref': return leaf(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default:
@@ -134,6 +134,13 @@ const wikiSource = (target, words) => {
 };
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
+
+// Text import would read otherwise is escaped: a # that would open a tag (from-markdown-inline.js
+// isTagName), and a %% that would open a comment.
+const escText = (s) =>
+  escInline(s)
+    .replace(/(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu, (m, space, name) => (isTagName(name.replace(/\/+$/, '')) ? `${space}\\#${name}` : m))
+    .replaceAll('%%', '\\%%');
 
 // A "!" with an even run of backslashes before it is bare: before a [ it would open an image, and
 // before [[ an Obsidian embed, so it is escaped. Read back from the end only: a regex on all of the
@@ -190,7 +197,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink) {
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : escInline(core);
+    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : escText(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());

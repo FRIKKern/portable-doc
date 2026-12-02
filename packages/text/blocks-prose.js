@@ -28,8 +28,8 @@ export function body(b) {
   return Array.isArray(b.content) && b.content.length ? b.content : str(b.text);
 }
 
-/** Set by round-trip mode on a heading it keeps in its own Markdown with its id as ` {#id}`. */
-export const NAMED = Symbol('a heading written with its id as {#id}');
+/** Set by round-trip mode on a heading it keeps in its own Markdown with its id as ` {#id}`, and a paragraph with it as ` ^id`. */
+export const NAMED = Symbol('a heading written with its id as {#id}, a paragraph as ^id');
 
 function heading(b, ctx) {
   const t = ctx.inline(body(b), { oneLine: true });
@@ -48,7 +48,11 @@ function heading(b, ctx) {
 
 const headingAt = (level) => (b, ctx) => heading({ ...b, level }, ctx);
 
-const paragraph = (b, ctx) => ctx.wrap(ctx.inline(body(b)));
+function paragraph(b, ctx) {
+  const t = ctx.wrap(ctx.inline(body(b)));
+  // Obsidian's block id, which import reads back as the paragraph's id.
+  return ctx.md && b[NAMED] === true && t !== '' ? `${t} ^${b.id}` : t;
+}
 
 function pullquote(b, ctx) {
   const t = ctx.inline(body(b));
