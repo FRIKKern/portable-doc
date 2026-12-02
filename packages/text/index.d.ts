@@ -142,6 +142,19 @@ export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
  */
 export function toEmailHtml(doc: Doc | unknown): string;
 
+/** Each chat platform's message cap: Slack 4000, Discord 2000. */
+export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
+
+/**
+ * The document as chat messages: Slack mrkdwn (*bold*, _italic_, ~strike~, <url|words>) or
+ * Discord Markdown. Headings become bold lines, lists keep their bullets and numbers, code keeps
+ * its fence, a table becomes aligned text in a code fence, an image its alt and address. The
+ * text is split between blocks into messages under the platform's limit; a fence is never cut,
+ * a long one is closed and opened again. [] when the doc has nothing to say. Throws a TypeError
+ * when flavor is not 'slack' or 'discord'.
+ */
+export function toChatMessages(doc: Doc | unknown, options: { flavor: 'slack' | 'discord' }): string[];
+
 /**
  * The first `words` words of the document's readable text as one line, ending in "…" when it
  * cut: for a link preview, a search result or a page's meta description. With `chars`, the line,
