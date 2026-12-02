@@ -63,6 +63,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
+| [`anchors <file-or-folder>...`](#anchors) | list heading anchors and block ids, or those no doc links to |
 | [`graph <folder or file...>`](#graph) | map which docs link to which, with backlinks and orphans |
 | [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
@@ -1827,6 +1828,28 @@ doc the rewrite would make invalid, is not written. `--dry-run` prints `would
 fix` lines and writes nothing. `--json` prints `{ fixed: [{ file, path, from,
 to }], left: [{ file, href, path, near }] }`. `check --fix` runs it too, after
 `lint --fix`.
+
+## Anchors
+
+```console
+$ npx portable-doc anchors --unused docs
+docs/guide.json:
+  h2 #berths  Berths
+  id #piers  section
+```
+
+Every heading anchor (as `render --heading-ids` writes it) and block id in each
+doc, one line each in document order: `h<level> #anchor` and the heading's words,
+or `id #name` and the block's type. A folder stands for every doc and note under it.
+`--unused` keeps only those no doc given links to, so a team sees the sections
+reached only by scrolling: grouped by doc, top-level headings first, then block ids.
+A link counts as `links --check` resolves it: a `#name` in the same doc,
+`./guide.json#install` from the doc's folder, or a `[[Guide#Install]]` wikilink;
+a toc block links to each heading it shows (within its `depth`), unless
+`--ignore-toc`. `--min-level 2` leaves out h1s. `--json` prints `[{ file,
+anchors: [{ anchor, text, level }] }]`, `level` `null` for a block id, or with
+`--unused` `[{ file, unused: [...] }]` for the docs that have one. It reads at
+most 10,000 docs, each at most 32 MiB; an unreadable file or bad JSON exits 2.
 
 ## Graph
 

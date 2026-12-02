@@ -1,0 +1,24 @@
+{
+  "description": "anchors <folder> --json: each doc's heading anchors and block ids; with --unused only the docs with one no doc links to",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file"],
+    "properties": {
+      "file": {"type": "string"},
+      "anchors": {
+        "type": "array",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["anchor", "text", "level"],
+          "properties": {"anchor": {"type": "string"}, "text": {"type": "string"}, "level": {"type": ["integer", "null"]}}
+        }
+      },
+      "unused": {
+        "type": "array",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["anchor", "text", "level"],
+          "properties": {"anchor": {"type": "string"}, "text": {"type": "string"}, "level": {"type": ["integer", "null"]}}
+        }
+      }
+    }
+  }
+}

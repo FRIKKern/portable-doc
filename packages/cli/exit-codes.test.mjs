@@ -95,6 +95,7 @@ const CASES = [
   ['set', 'no such block', [clean, 'no-such-id', 'text=x'], /no such block/],
   ...read('diff', [], [laid]),
   ['diff', 'docs differ', [clean, other], /they differ/],
+  ...read('anchors', ['--unused']),
   ...read('links', [], [], ['missing', 'json']),
   ['links', 'dead link', ['--check', deadLink], /is missing/],
   ...read('images'),

@@ -61,6 +61,24 @@ export function wikiPages(docs) {
 }
 
 /**
+ * Where one wikilink `target` (in the doc `file`) points among `pages` (wikiPages), as links --check resolves it:
+ * { cut, page, heading, hit, anchor }. hit is the page named (this doc for [[#heading]]; else, when no given page
+ * matches, `nearby()`'s by file name, then title), undefined when none; anchor is the hit's heading anchor or block
+ * id the #heading names, case ignored or as its slug, undefined when it names none or there is no #heading.
+ */
+export function wikiTarget(file, target, pages, nearby = () => []) {
+  const cut = target.indexOf('#');
+  const page = (cut < 0 ? target : target.slice(0, cut)).trim();
+  const heading = cut < 0 ? '' : target.slice(cut + 1).trim();
+  const key = page.toLowerCase();
+  const local = () => nearby().find((p) => p.base === key) ?? nearby().find((p) => p.keys.has(key));
+  const hit = page === '' ? pages.find((p) => p.file === file) : (pages.find((p) => p.keys.has(key)) ?? local());
+  const named = (want) => hit.anchors.find((a) => a.toLowerCase() === want);
+  const anchor = hit === undefined || heading === '' ? undefined : (named(heading.toLowerCase()) ?? named(slug(heading)));
+  return { cut, page, heading, hit, anchor };
+}
+
+/**
  * One doc's wikilinks resolved against `pages` (wikiPages), case ignored: [[Guide]] is a doc whose title or
  * file name is Guide, [[Guide#install]] a heading anchor or block id in it, [[#install]] one in this doc.
  * When no given doc matches, `nearby()` (wikiPages of the .json docs in this doc's folder) is asked: file name, then title.
@@ -71,19 +89,13 @@ export function missingWikilinks(file, doc, pages, nearby = () => [], pick = clo
   const list = wikilinks(blocksOf(doc));
   const missing = [];
   for (const l of list) {
-    const cut = l.target.indexOf('#');
-    const page = (cut < 0 ? l.target : l.target.slice(0, cut)).trim();
-    const heading = cut < 0 ? '' : l.target.slice(cut + 1).trim();
-    const key = page.toLowerCase();
-    const local = () => nearby().find((p) => p.base === key) ?? nearby().find((p) => p.keys.has(key));
-    const hit = page === '' ? pages.find((p) => p.file === file) : (pages.find((p) => p.keys.has(key)) ?? local());
+    const { cut, page, heading, hit, anchor } = wikiTarget(file, l.target, pages, nearby);
     let near;
     if (hit === undefined) {
       const found = page === '' ? undefined : pick(page, [...pages, ...nearby()].flatMap((p) => p.names));
       near = found === undefined ? undefined : `[[${found}${cut < 0 ? '' : `#${heading}`}]]`;
     } else if (heading !== '') {
-      const lower = hit.anchors.map((a) => a.toLowerCase());
-      if (lower.includes(heading.toLowerCase()) || lower.includes(slug(heading))) continue;
+      if (anchor !== undefined) continue;
       const found = pick(heading, hit.anchors);
       near = found === undefined ? undefined : `[[${page}#${found}]]`;
     } else continue;
