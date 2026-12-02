@@ -33,7 +33,7 @@ export const schema = {
     'Gives { ok, counts: { validate, lint, links }, problems: [{ check, rule, path, message }], links: "this doc only" }: validate errors (rule the code), lint problems (rule the lint rule), ' +
     'and as links rule missing each #anchor link and each [[target]] wikilink that names no heading anchor or block id of this doc (addresses to other files and the web are not judged). ' +
     'ok is true when no check found a problem. A doc that does not validate skips lint and links, and skipped names each with why; fix the validate rows first. ' +
-    `skip leaves checks out (${CHECKS.join(', ')}). ignore, only, max_words (default ${MAX_WORDS}), max_sentence_words (default ${MAX_SENTENCE_WORDS}) and terms set lint as the lint tool takes them. ` +
+    `skip leaves checks out (${CHECKS.join(', ')}). ignore and only name lint rules (${RULES.join(', ')}). ignore, only, max_words (default ${MAX_WORDS}), max_sentence_words (default ${MAX_SENTENCE_WORDS}) and terms set lint as the lint tool takes them. ` +
     'fix: true fixes what lint fix fixes on a copy and gives { doc, fixed } first, then the checks of the fixed doc. Fix each problem with one apply_ops edit to the block at its path.',
   inputSchema: {
     type: 'object',

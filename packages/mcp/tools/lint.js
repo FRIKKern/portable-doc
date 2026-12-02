@@ -28,7 +28,7 @@ export const schema = {
       max_words: { type: 'integer', minimum: MIN_WORDS, default: MAX_WORDS, description: `the most words a paragraph may hold before long-paragraph flags it, a whole number from ${MIN_WORDS}, as portable-doc lint --max-words` },
       max_sentence_words: { type: 'integer', minimum: MIN_SENTENCE_WORDS, default: MAX_SENTENCE_WORDS, description: `the most words a sentence of prose may hold before long-sentence flags it, a whole number from ${MIN_SENTENCE_WORDS}, as portable-doc lint --max-sentence-words` },
       terms: { type: 'object', additionalProperties: { type: 'string', minLength: 1 }, description: 'the team\'s words, each word to flag to the word to use instead, such as { "e-mail": "email", "Github": "GitHub" }, as portable-doc.json lint.terms' },
-      heading_case: { type: 'string', enum: HEADING_CASES, description: 'the case headings keep, sentence or title, as portable-doc.json lint.headingCase; heading-case runs only with it' },
+      heading_case: { type: 'string', enum: HEADING_CASES, description: 'the case headings keep: sentence or title, as portable-doc.json lint.headingCase; heading-case runs only with it' },
       fix: { type: 'boolean', default: false, description: 'true gives the doc with heading jumps, empty paragraphs, terms, repeated words and, with heading_case, heading case fixed, as portable-doc lint --fix, with each fix' },
     },
     required: ['doc'],

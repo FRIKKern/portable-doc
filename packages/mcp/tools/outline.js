@@ -8,7 +8,7 @@ import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 export const order = 90;
 export const help = 'list the headings with their levels and block paths';
 export const flow = 'packages/cli/commands/outline.js outline ─► { headings: [{ level, text, path, id }] }';
-export const readme = '| `outline` | `doc` | `{ headings: [{ level, text, path, id }] }`, the list `portable-doc outline --json` prints: every heading, nested ones too (in a section, a callout\'s body, a tab), in document order, `level` 1 to 6, `text` its plain text, `path` its JSON pointer and `id` its block id or `null`, so an agent finds the section to read with `section` or edit with `apply_ops` without reading the whole doc; a doc without headings gives `{ headings: [] }`; a `doc` that is not a doc is `InvalidParams` |';
+export const readme = '| `outline` | `doc`, `anchors` (optional, default `false`: `true` adds each heading\'s anchor) | `{ headings: [{ level, text, path, id }] }`, the list `portable-doc outline --json` prints: every heading, nested ones too (in a section, a callout\'s body, a tab), in document order, `level` 1 to 6, `text` its plain text, `path` its JSON pointer and `id` its block id or `null`, so an agent finds the section to read with `section` or edit with `apply_ops` without reading the whole doc; a doc without headings gives `{ headings: [] }`; a `doc` that is not a doc is `InvalidParams` |';
 
 export const schema = {
   annotations: LOCAL,

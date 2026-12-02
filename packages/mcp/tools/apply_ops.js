@@ -35,9 +35,9 @@ export const schema = {
     type: 'object',
     properties: {
       doc: DOC,
-      ops: { type: 'array', maxItems: MAX_OPS, items: { type: 'object' } },
+      ops: { type: 'array', maxItems: MAX_OPS, items: { type: 'object' }, description: `the edits, at most ${MAX_OPS}, applied in order, all or nothing; each an object with op and the fields that op takes, as the tool description lists them` },
       diff: { type: 'boolean', default: false, description: 'true adds changes and summary, the diff tool reply between the doc sent and the doc returned' },
-      view: { type: 'string', enum: VIEWS, default: 'rows', description: 'with diff: true, rows (the change rows), text, markdown or html: what portable-doc diff --text, --markdown or --html prints, as { same, text | markdown | html }' },
+      view: { type: 'string', enum: VIEWS, default: 'rows', description: 'with diff: true; rows (the change rows), text, markdown or html: what portable-doc diff --text, --markdown or --html prints, as { same, text | markdown | html }' },
     },
     required: ['doc', 'ops'],
     additionalProperties: false,
