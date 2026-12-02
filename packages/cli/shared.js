@@ -224,7 +224,7 @@ const standalonePolicy = `default-src 'none'; script-src 'sha256-${crypto.create
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir }) => `<!doctype html>
+export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '' }) => `<!doctype html>
 <html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
@@ -232,7 +232,7 @@ export const standalonePage = ({ title, css, body, lang = 'en', dir }) => `<!doc
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${escHtml(title)}</title>
-<style>
+${head ? `${head}\n` : ''}<style>
 ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 </style>
 <style>

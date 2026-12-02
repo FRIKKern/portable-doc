@@ -351,14 +351,25 @@ $ cat notes.json | npx portable-doc render --format text
   else `en`) and `meta.dir` (`ltr`, `rtl` or `auto`). It
   opens offline in any browser:
   `npx portable-doc render notes.json --format html --standalone -o notes.html`.
-  With any other format it is a usage error (exit 2).
+  With any other format it is a usage error (exit 2). The page's `<head>`
+  carries Open Graph and Twitter card tags, so a shared link shows a card:
+  `og:title`, `og:description` and `twitter:description` (the
+  doc's first 160 characters), `og:type` article, `og:image` and
+  `twitter:image` from `meta.image` or else the first image block,
+  `og:locale` from `meta.lang`, and `twitter:card`
+  `summary_large_image` with an image, else `summary`. `--base-url
+  https://example.org/docs/` adds `og:url` (the base and the `-o` file
+  name) and makes a relative image src whole; without it such an image is
+  left out. A value the doc has not is not written.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
   `{{dir}}` (as `--standalone` reads them), `{{description}}` (the
-  doc's first 160 characters), `{{date}}` (`meta.date`) and
-  `{{meta.key}}` for each string meta value. Every value but body and
-  contents is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
+  doc's first 160 characters), `{{date}}` (`meta.date`),
+  `{{social}}` (the tags `--standalone` writes; `--social` puts them
+  before `</head>` in a template with no `{{social}}`) and
+  `{{meta.key}}` for each string meta value. Every value but body,
+  contents and social is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
   lists the names there are. It works with `--section` and `-o`, not with
   `--standalone`; [templates/page.html](templates/page.html) is a start.
 - `--format html --heading-ids` (with or without `--standalone`) gives each
