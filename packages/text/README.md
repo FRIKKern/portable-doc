@@ -299,8 +299,18 @@ sign is kept: `[!note]-` gives `collapsible: true, collapsed: true`, and
 the `</details>` block that closes it (paired by depth), is an `expandable`:
 the summary's words its `summary`, `<details open>` gives `open: true`, and
 the Markdown between read as its `blocks`; one on one line keeps its inner
-words as one paragraph, and one never closed reads as other HTML. Three
-fences do more:
+words as one paragraph, and one never closed reads as other HTML.
+MkDocs and Docusaurus admonitions are callouts, their type the tone as a
+marker's word is: `!!! warning "Careful"` with a body indented four columns
+is a warning callout with title `Careful`, `??? note` adds `collapsible:
+true, collapsed: true` and `???+ note` `collapsible: true`; `:::tip[Fast]`
+or `:::tip Fast` up to a line of as many colons or more is a success callout
+titled `Fast` (an outer one with more colons holds an inner one; one never
+closed stays text). The body's first paragraph is the `content` and the rest
+its `slots.body`, read as a quote's callout body is, limits and notices alike.
+A run of MkDocs content tabs, `=== "npm"` each with a body indented four
+columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
+or indented code they stay code. Three fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
 - ` ```math ` is a display `equation` block of its TeX (a blank ` ```math `

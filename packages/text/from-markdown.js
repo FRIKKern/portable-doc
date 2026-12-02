@@ -16,6 +16,7 @@ import { loneMath } from './math-import.js';
 import { details } from './details-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { alertTitle } from './alert-title.js';
+import { toneOf } from './admonition-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -26,8 +27,6 @@ export const FENCE_TYPES = new Set([
   'heading', 'paragraph', 'list', 'code', 'table', 'callout', 'divider', 'diagram',
   'chart', 'stat', 'stats', 'heatmap', 'pullquote', 'eyebrow',
 ]);
-const TONES = new Set(['info', 'success', 'warning', 'danger', 'neutral']);
-const TONE_ALIASES = { note: 'info', important: 'info', tip: 'success', warn: 'warning', caution: 'danger', error: 'danger' };
 const LISTS = new Set(['bullet_list', 'ordered_list']);
 
 const codeBlock = (value, lang) => (lang ? { type: 'code', value, lang } : { type: 'code', value });
@@ -204,8 +203,7 @@ function calloutMarker(content) {
   const first = content[0];
   const m = first?.type === 'text' ? /^\[!(\w+)\]([+-]?)[ \t]*(.*)$/s.exec(first.value) : null;
   if (!m) return null;
-  const raw = m[1].toLowerCase();
-  const tone = TONES.has(raw) ? raw : Object.hasOwn(TONE_ALIASES, raw) ? TONE_ALIASES[raw] : 'info';
+  const tone = toneOf(m[1]);
   const fold = m[2] === '-' ? { collapsible: true, collapsed: true } : m[2] === '+' ? { collapsible: true } : {};
   return { tone, fold, rest: merge([text(m[3]), ...content.slice(1)]) };
 }
@@ -240,10 +238,12 @@ function citeOf(node) {
  * A callout MAX_DEPTH - 1 deep keeps its body as text too, joined to its content, as a list
  * that deep does: the doc stays within the depth validate allows, and the callout gets a
  * NESTING_KEPT_AS_TEXT notice (convert). Each child's text is read once, and a callout's body
- * only as blocks, so no part of the tree is read twice.
+ * only as blocks, so no part of the tree is read twice. An admonition (admonition-import.js)
+ * comes with its `head`, { tone, fold, title }: a callout whose content is its first paragraph,
+ * when it opens with one, and the rest its body.
  */
-function quote(node, state) {
-  const children = node.children;
+function quote(node, state, head = undefined) {
+  const children = head ? node.children.filter((c) => c.type !== 'admonition_title') : node.children;
   // A child as the quote's text. A quote holds no blocks: a portabledoc fence in it is inline code,
   // and it or a fence in a child read as text adds one notice, `reason` (`place`, or `depth` in a
   // callout as deep as validate allows, whose body is its text).
@@ -260,26 +260,31 @@ function quote(node, state) {
     if (fences.length) noted = true;
     return out;
   };
-  const first = children.length ? read(children[0], 'place') : [];
-  const marker = calloutMarker(first);
+  const lead = head && children[0]?.type !== 'paragraph' ? 0 : 1; // the children read as `first`
+  const first = lead && children.length ? read(children[0], 'place') : [];
+  const marker = head ?? calloutMarker(first);
   if (marker && state.depth + 1 < MAX_DEPTH) {
     // A GitHub alert's bold title (alertTitle): the paragraph after it is the content.
-    const title = alertTitle(children[0]);
-    const next = title !== null && children[1]?.type === 'paragraph' ? 1 : 0;
-    const content = title === null ? marker.rest : next ? read(children[1], 'place') : [];
+    const title = head ? head.title : alertTitle(children[0]);
+    const next = !head && title !== null && children[1]?.type === 'paragraph' ? 1 : 0;
+    const content = head ? first : title === null ? marker.rest : next ? read(children[1], 'place') : [];
     const { at, blocks } = state;
     state.depth++;
     state.level += 3; // the callout's slots, its body, and the body's blocks
     state.blocks = `${at}/slots/body`;
-    const body = convert(children.slice(1 + next), state);
+    const body = convert(children.slice(lead + next), state);
     state.blocks = blocks;
     state.level -= 3;
     state.depth--;
     const callout = { type: 'callout', tone: marker.tone, ...(title !== null && { title }), ...marker.fold, content };
     return [body.length ? { ...callout, slots: { body } } : callout];
   }
-  const parts = [first, ...children.slice(1).map((child) => read(child, marker ? 'depth' : 'place'))];
+  const parts = [...(lead ? [first] : []), ...children.slice(lead).map((child) => read(child, marker ? 'depth' : 'place'))];
   const content = joined(parts);
+  if (head) {
+    if (children.length > lead) state.past.past = true;
+    return [{ type: 'callout', tone: head.tone, ...(head.title !== null && { title: head.title }), ...head.fold, content }];
+  }
   if (marker) {
     if (children.length > 1) state.past.past = true;
     return [{ type: 'callout', tone: marker.tone, ...marker.fold, content: calloutMarker(content).rest }];
@@ -463,6 +468,8 @@ function block(node, state) {
     }
     case 'fence': case 'code_block': return code(node, state);
     case 'blockquote': return quote(node, state);
+    case 'admonition': return quote(node, state, node.tok.meta);
+    case 'tabs': return tabs(node, state);
     case 'table': return [table(node, state.past, state.level)];
     case 'hr': return [{ type: 'divider' }];
     case 'html_block': {
@@ -475,6 +482,34 @@ function block(node, state) {
       return paragraph(visible ? [text(visible)] : []);
     }
   }
+}
+
+/**
+ * Content tabs (admonition-import.js) as a tabs block: each tab's label, and its body read as
+ * blocks, as a callout's body is. As deep as validate allows, its words are one paragraph, with a
+ * NESTING_KEPT_AS_TEXT notice, as a callout that deep keeps its body.
+ */
+function tabs(node, state) {
+  if (state.depth + 1 >= MAX_DEPTH) {
+    const fences = [];
+    const words = flattenText([node], state.count, { fences }).trim();
+    if (!words) return [];
+    for (const n of flatFences(fences, state.base, state.at, 'depth')) state.splits.push(n);
+    state.past.past = true;
+    return [{ type: 'paragraph', content: [text(words)] }];
+  }
+  const { at, blocks } = state;
+  state.depth++;
+  state.level += 4; // the tabs, a tab, its blocks, and their blocks
+  const out = node.children.filter((c) => c.type === 'tab').map((tab, i) => {
+    state.blocks = `${at}/tabs/${i}/blocks`;
+    return { label: tab.tok.meta.label, blocks: convert(tab.children.filter((c) => c.type !== 'tab_label'), state) };
+  });
+  state.blocks = blocks;
+  state.level -= 4;
+  state.depth--;
+  state.at = at;
+  return [{ type: 'tabs', tabs: out }];
 }
 
 // A raw HTML <table> as { blocks, end } (table-import.js), or null when it is none. One kept as its

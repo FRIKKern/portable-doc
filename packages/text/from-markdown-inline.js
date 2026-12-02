@@ -6,6 +6,7 @@
 
 import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
@@ -27,6 +28,8 @@ export const parser = new MarkdownIt('default', { html: true, linkify: true, typ
 // Every link is parsed, and its URL kept as written; util.js safeUrl decides which become links.
 parser.validateLink = () => true;
 parser.normalizeLink = (url) => url;
+// MkDocs and Docusaurus admonitions and content tabs (admonition-import.js).
+parser.use(admonitions);
 
 // A wikilink, as Barkdown and Obsidian notes write one: [[Target]], [[Target|words]] or
 // [[Target#Heading]], on one line, with no bracket inside. It is read before links, so the
@@ -240,7 +243,7 @@ export function merge(nodes) {
   return out;
 }
 
-const BLOCK = new Set(['paragraph', 'heading', 'list_item', 'blockquote', 'th', 'td', 'fence', 'code_block', 'html_block']);
+const BLOCK = new Set(['paragraph', 'heading', 'list_item', 'blockquote', 'th', 'td', 'fence', 'code_block', 'html_block', 'admonition_title', 'tab_label']);
 const SEP = Symbol('separator');
 // Where a container's children end in flattenText (a link's is its LinkEnd).
 const LEAVE = Symbol('leave');
