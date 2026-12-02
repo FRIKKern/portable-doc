@@ -12,7 +12,7 @@ import * as importCommand from './import.js';
 import * as renderCommand from './render.js';
 
 // The formats each side takes, and the endings that name them.
-const FROM = { markdown: ['.md', '.markdown'], html: ['.html', '.htm'], ipynb: ['.ipynb'], csv: ['.csv', '.tsv'], epub: ['.epub'], json: ['.json'] };
+const FROM = { markdown: ['.md', '.markdown'], html: ['.html', '.htm'], ipynb: ['.ipynb'], csv: ['.csv', '.tsv'], epub: ['.epub'], org: ['.org'], json: ['.json'] };
 const TO = { markdown: ['.md', '.markdown'], text: ['.txt'], html: ['.html', '.htm'], email: [], latex: ['.tex'], confluence: ['.xml'], man: ['.1', '.2', '.3', '.4', '.5', '.6', '.7', '.8', '.9'], docx: ['.docx'], ipynb: ['.ipynb'], json: ['.json'] };
 
 // Each option convert passes on: its flag, the side that takes it, whether it takes a value, and the formats it is for (all when none).
@@ -28,13 +28,13 @@ const flags = { '--from': 'from=', '--to': 'to=', ...Object.fromEntries(PASSED.m
 export const order = 6.5;
 export const synopsis = '<input> <output>';
 export const summary = 'import a file and render it in another format, by the file endings';
-export const usage = `Usage: portable-doc convert <input> <output> [--from markdown|html|ipynb|csv|epub|json] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [import and render options]
+export const usage = `Usage: portable-doc convert <input> <output> [--from markdown|html|ipynb|csv|epub|org|json] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [import and render options]
        portable-doc convert <folder> <folder> --to <format> [import and render options]
 
 Imports the input as import does, then renders the doc as render does, into the output: convert notes.md notes.tex.
-The formats come from the endings: .md and .markdown, .html and .htm, .ipynb, .csv and .tsv, .epub and .json (a doc,
-not imported) on the way in; .md, .txt, .html, .tex, .xml (Confluence), .1 to .9 (a man page in that section),
-.docx, .ipynb and .json (the doc, not rendered) on the way out. --from and --to name them instead.
+The formats come from the endings: .md and .markdown, .html and .htm, .ipynb, .csv and .tsv, .epub, .org (Emacs Org)
+and .json (a doc, not imported) on the way in; .md, .txt, .html, .tex, .xml (Confluence), .1 to .9 (a man page in
+that section), .docx, .ipynb and .json (the doc, not rendered) on the way out. --from and --to name them instead.
   --from <f>            the input's format, whatever its ending
   --to <f>              the output's format, whatever its ending; needed for a folder or "-" (stdout)
 Import options: --ids, --allow-svg, --keep-data-images, --whole-page (html), --all-cells (ipynb).
@@ -162,8 +162,8 @@ Goes from one format to another in one step: it imports the input as
 through the same code, so \`convert a.md a.tex\` writes what \`import a.md -o
 a.json\` and then \`render a.json --format latex -o a.tex\` would. The formats
 come from the endings: \`.md\` and \`.markdown\`, \`.html\` and \`.htm\`,
-\`.ipynb\`, \`.csv\` and \`.tsv\`, \`.epub\` and \`.json\` (a doc, rendered as
-it is) on the way in; \`.md\`, \`.txt\`, \`.html\`, \`.tex\`, \`.xml\`
+\`.ipynb\`, \`.csv\` and \`.tsv\`, \`.epub\`, \`.org\` (Emacs Org) and \`.json\`
+(a doc, rendered as it is) on the way in; \`.md\`, \`.txt\`, \`.html\`, \`.tex\`, \`.xml\`
 (Confluence storage format), \`.1\` to \`.9\` (a man page in that section),
 \`.docx\`, \`.ipynb\` and \`.json\` (the doc, not rendered) on the way out.
 \`--from\` and \`--to\` name a format instead; an ending neither knows is a

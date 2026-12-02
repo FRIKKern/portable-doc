@@ -111,3 +111,22 @@ test('--from reads a file under another ending, and .1 writes a man page in sect
   assert.equal(r.status, 0, r.stderr);
   assert.match(text(at('seven/tool.1')), /^\.TH "TOOL" "1"/m);
 });
+
+const ORG = '#+TITLE: Trip\n\n* Plan\n\nPack *light*.\n\n- train\n- boat\n';
+
+test('convert a.org a.md writes what import then render markdown writes, and a folder converts its .org notes with its .md ones', async () => {
+  const org = put('eight/a.org', ORG);
+  const r = await call(['convert', org, at('eight/a.md')]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal((await call(['import', org, '-o', at('eight/b.json')])).status, 0);
+  assert.equal((await call(['render', at('eight/b.json'), '--format', 'markdown', '-o', at('eight/b.md')])).status, 0);
+  assert.equal(text(at('eight/a.md')), text(at('eight/b.md')));
+  assert.match(text(at('eight/a.md')), /Plan/);
+  put('mixed/a.md', NOTE);
+  put('mixed/b.org', ORG);
+  const f = await call(['convert', at('mixed'), at('mixed-site'), '--to', 'html']);
+  assert.equal(f.status, 0, f.stderr);
+  assert.match(text(at('mixed-site/a.html')), /Tides/);
+  assert.match(text(at('mixed-site/b.html')), /Plan/);
+  assert.match(f.stdout, /b\.org -> .*b\.html\n/);
+});
