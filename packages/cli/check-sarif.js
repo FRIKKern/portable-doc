@@ -15,8 +15,8 @@ import { codeDetail } from './commands/codes.js';
 const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
 const SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json';
 
-/** Each lint rule: what it flags, and the fix. */
-const LINT = {
+/** Each lint rule: what it flags, and the fix; the docs site's Lint rules page reads them too. */
+export const LINT_RULES = {
   'heading-jump': ['A heading level skips one, as h2 then h4', 'Make the heading one level below the one before it; lint --fix does.'],
   'image-alt': ['An image has no alt text', 'Say in alt what the image shows.'],
   'link-words': ['A link has no words', 'Give the link text that says where it goes.'],
@@ -40,7 +40,7 @@ function rulesOf(checks) {
     const short = refusedWhen(code) || code;
     out.push({ check: 'validate', rule: code, short, help: codeDetail(code)?.fix ?? short });
   }
-  if (checks.includes('lint')) for (const rule of RULES) out.push({ check: 'lint', rule, short: LINT[rule]?.[0] ?? rule, help: LINT[rule]?.[1] ?? rule });
+  if (checks.includes('lint')) for (const rule of RULES) out.push({ check: 'lint', rule, short: LINT_RULES[rule]?.[0] ?? rule, help: LINT_RULES[rule]?.[1] ?? rule });
   if (checks.includes('links')) out.push({ check: 'links', rule: 'missing', short: 'A relative link goes to a file that is not there', help: 'Point the link at a file that is there, or add the file.' });
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
