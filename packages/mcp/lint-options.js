@@ -1,9 +1,10 @@
-// lint's options: ignore, only, max_words and fix, as portable-doc lint --ignore, --only,
-// --max-words and --fix take them. A wrong one is InvalidParams naming it.
+// lint's options: ignore, only, max_words, terms and fix, as portable-doc lint --ignore, --only,
+// --max-words, portable-doc.json's lint.terms and --fix take them. A wrong one is InvalidParams naming it.
 import { validate } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_WORDS, RULES } from '../cli/lint-core.js';
 import { fixDoc } from '../cli/lint-fix.js';
+import { termsWrong } from '../cli/lint-terms.js';
 import { lint } from '../cli/commands/lint.js';
 import { closest } from '../cli/shared.js';
 
@@ -36,15 +37,18 @@ function skipped(args) {
   return new Set(RULES.filter((r) => !only.includes(r)));
 }
 
-// The rules to leave out and the long-paragraph limit `args` asks for.
+// The rules to leave out, the long-paragraph limit and the team's terms `args` asks for.
 function options(args) {
   const skip = skipped(args);
   const maxWords = Object.hasOwn(args, 'max_words') ? args.max_words : MAX_WORDS;
   if (!Number.isInteger(maxWords) || maxWords < MIN_WORDS) throw bad(`max_words must be a whole number from ${MIN_WORDS}`);
-  return { skip, maxWords };
+  const terms = Object.hasOwn(args, 'terms') ? args.terms : undefined;
+  const wrong = terms === undefined ? null : termsWrong(terms);
+  if (wrong) throw bad(`terms ${[...wrong].slice(0, 200).join('')}`);
+  return { skip, maxWords, terms };
 }
 
-const problems = (doc, { skip, maxWords }) => lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords }).filter((p) => !skip.has(p.rule));
+const problems = (doc, { skip, maxWords, terms }) => lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords, terms }).filter((p) => !skip.has(p.rule));
 
 /** The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`. */
 export function lintProblems(args) {
@@ -57,10 +61,11 @@ export function fixing(args) {
   return args.fix === true;
 }
 
-// A fix row from lint --fix's message: h4 -> h3 for a heading, removed for an empty paragraph.
+// A fix row from lint --fix's message: h4 -> h3 for a heading, e-mail -> email for a term, removed for an empty paragraph.
 function row({ rule, path, message }) {
-  const [before, after] = message.split(' -> ');
-  return rule === 'heading-jump' ? { rule, path, before, after } : { rule, path, before: 'empty paragraph', after: null };
+  if (rule === 'empty-paragraph') return { rule, path, before: 'empty paragraph', after: null };
+  const cut = message.indexOf(' -> ');
+  return { rule, path, before: message.slice(0, cut), after: message.slice(cut + 4) };
 }
 
 /**
@@ -71,7 +76,7 @@ function row({ rule, path, message }) {
 export function lintFix(args) {
   const opts = options(args);
   const copy = structuredClone(args.doc);
-  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip);
+  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok

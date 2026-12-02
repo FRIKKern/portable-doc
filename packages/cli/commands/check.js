@@ -56,13 +56,13 @@ export const CHECKS = ['validate', 'lint', 'links'];
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
-/** Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords }. */
+/** Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, terms }. */
 export const RUN = {
   validate: (file, doc) => {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, terms: o.terms }).filter((p) => !o.ignore.has(p.rule)),
   links: (file, doc) => missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
 };
 
@@ -101,7 +101,7 @@ export async function run(args, io) {
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
-  const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords) };
+  const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), terms: o.terms };
   const changed = opts.staged || opts.since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
@@ -126,7 +126,7 @@ export async function run(args, io) {
   const sources = new Map(); // under --sarif, each shown name's file
   const unread = []; // under --json or --sarif, a file it cannot read or parse, as a row
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or SARIF log.
-  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || opts.sarif ? io.stderr : io.stdout, lintOptions.ignore) : false;
+  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || opts.sarif ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms) : false;
   for (const [i, file] of inputs.entries()) {
     const input = preloaded ? preloaded[i] : await load(file, io);
     sources.set(input.name, file);

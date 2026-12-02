@@ -28,6 +28,7 @@ const LINT = {
   'link-vague': ['A link says only "click here", "read more" or the like', 'Give the link words that say where it goes.'],
   'table-head': ['A table of more than one row has no head row, so screen readers name no columns', 'Give the table a head row.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
+  terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
 
 /** Every rule of `checks` (and of a file check cannot read), as { id, check, rule, short, help }. */

@@ -17,11 +17,11 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('the lint description names all eleven rules, and lint takes ignore, only, max_words and fix', () => {
+test('the lint description names all twelve rules, and lint takes ignore, only, max_words, terms and fix', () => {
   const tool = TOOLS.find((t) => t.name === 'lint');
-  assert.equal(RULES.length, 11);
+  assert.equal(RULES.length, 12);
   for (const rule of RULES) assert.ok(tool.description.includes(rule), rule);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'ignore', 'only', 'max_words', 'fix']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'ignore', 'only', 'max_words', 'terms', 'fix']);
   assert.deepEqual(tool.inputSchema.properties.ignore.items.enum, RULES);
   assert.equal(tool.inputSchema.properties.max_words.minimum, 20);
 });
@@ -43,7 +43,7 @@ test('max_words sets the long-paragraph limit', async () => {
 });
 
 test('an unknown rule in ignore, or a max_words that is not a whole number from 20, is InvalidParams', async () => {
-  await assert.rejects(callTool({}, 'lint', { doc, ignore: ['long-paragraf'] }), invalid(/unknown rule "long-paragraf" in ignore; the rules: heading-jump, .*alt-long\. Did you mean long-paragraph\?$/));
+  await assert.rejects(callTool({}, 'lint', { doc, ignore: ['long-paragraf'] }), invalid(/unknown rule "long-paragraf" in ignore; the rules: heading-jump, .*alt-long, terms\. Did you mean long-paragraph\?$/));
   await assert.rejects(callTool({}, 'lint', { doc, ignore: ['zzzzzzzz'] }), invalid(/unknown rule "zzzzzzzz" in ignore; the rules: [a-z, -]+$/));
   await assert.rejects(callTool({}, 'lint', { doc, ignore: 'long-paragraph' }), invalid(/ignore must be an array of rule names/));
   await assert.rejects(callTool({}, 'lint', { doc, ignore: [1] }), invalid(/ignore must hold rule names/));
@@ -65,4 +65,16 @@ test('a link that says click here, a table with no head row and alt text over 15
   for (const p of got) assert.match(p.message, /; (give it|keep what)/, p.rule);
   const quiet = (await callTool({}, 'lint', { doc: reader, ignore: ['link-vague', 'table-head'] })).structuredContent.problems;
   assert.deepEqual(quiet.map((p) => p.rule), ['alt-long']);
+});
+
+test('terms flags a word the team replaces, fix: true puts its word in with the marks kept, and a bad list is InvalidParams', async () => {
+  const mail = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'e-mail', marks: [{ type: 'bold' }] }] }, { type: 'code', value: 'e-mail' }] };
+  const terms = { 'e-mail': 'email' };
+  const got = (await callTool({}, 'lint', { doc: mail, terms })).structuredContent.problems;
+  assert.deepEqual(got.map((p) => [p.rule, p.path]), [['terms', '/blocks/0']]);
+  const fixed = (await callTool({}, 'lint', { doc: mail, terms, fix: true })).structuredContent;
+  assert.deepEqual(fixed.fixed, [{ rule: 'terms', path: '/blocks/0', before: 'e-mail', after: 'email' }]);
+  assert.deepEqual(fixed.doc.blocks[0].content[0], { type: 'text', value: 'email', marks: [{ type: 'bold' }] });
+  assert.equal(fixed.doc.blocks[1].value, 'e-mail');
+  await assert.rejects(callTool({}, 'lint', { doc: mail, terms: { email: 'email' } }), invalid(/terms gives "email" itself$/));
 });
