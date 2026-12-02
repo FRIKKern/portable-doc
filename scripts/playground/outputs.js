@@ -27,14 +27,14 @@ export const latexOf = (doc) => toLatex(doc);
 export const confluenceOf = (doc) => toConfluence(doc);
 
 /**
- * Markdown as a new doc for the editor (plain front matter as its title and meta, as
+ * Markdown (MDX with `read` readMdx) as a new doc for the editor (plain front matter as its title and meta, as
  * portable-doc import takes it), how many blocks it has, and readMarkdown's notices
  * (a fence kept as code, text cut by the budget, an old name dropped). Its JSON takes
  * the share links' path: laid out like the examples while that stays under `limit`
  * bytes, else as sent; a doc whose JSON alone passes `limit` is refused with { error }.
  */
-export function docFromMarkdown(markdown, limit = MAX_DOC_BYTES) {
-  const { blocks, notices, front } = readMarkdown(markdown);
+export function docFromMarkdown(markdown, limit = MAX_DOC_BYTES, read = readMarkdown) {
+  const { blocks, notices, front } = read(markdown);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
   const compact = JSON.stringify({ ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks });
