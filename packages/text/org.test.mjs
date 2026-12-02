@@ -143,16 +143,23 @@ test('inline code beside a letter, which Org reads as text and not verbatim, hol
   assert.equal(body([p(t('run '), t('src_sh{id}', ['code']))]).replaceAll(Z, ''), 'run ~src_sh{id}~\n');
 });
 
-test('an equation with a blank line or a line Org reads as its own element is LaTeX code, so nothing in it leaves the fragment (the review\'s case)', () => {
-  const tex = 'a\n\nsrc_sh{id}\n\n#+INCLUDE: "/etc/passwd"\n#+MACRO: x (eval (shell-command-to-string "id"))\n{{{x}}}';
+test('an equation over several lines is written on one line, so no line of it can end the paragraph and leave the rest live (the review cases, checked with Emacs 29.4 / Org 9.6.15)', () => {
+  const body = (doc) => toOrg(doc).replace(/^#\+OPTIONS: \^:\{\}\n\n/, '');
+  const eq = (tex, display = true) => body([{ type: 'equation', display, tex }]);
+  // A %%( diary sexp, a CLOCK: line and table.el rules each ended the paragraph, and the src_ after them ran.
+  // (The diary line holds a %, so that TeX is LaTeX code.)
+  assert.equal(eq('a\n%%(diary-date 1 1 2024)\nsrc_sh{echo PWNED-DIARY} x'), '#+BEGIN_SRC latex\na\n%%(diary-date 1 1 2024)\nsrc_sh{echo PWNED-DIARY} x\n#+END_SRC\n');
+  assert.equal(eq('a\nCLOCK: [2024-01-01 Mon 10:00]\nsrc_sh{echo PWNED-CLOCK} x', false), '\\(a CLOCK: [2024-01-01 Mon 10:00] src_sh{echo PWNED-CLOCK} x\\)\n');
+  assert.equal(eq('a\n+--+\n+--+\nsrc_sh{echo PWNED-TABLEEL} x'), '\\[a +--+ +--+ src_sh{echo PWNED-TABLEEL} x\\]\n');
+  // A blank line, #+INCLUDE: and #+MACRO lines join the same way, a \r too.
+  const tex = 'a\n\nsrc_sh{id}\r\n\n#+INCLUDE: "/etc/passwd"\n#+MACRO: x (eval (shell-command-to-string "id"))\n{{{x}}}';
   for (const display of [true, false]) {
-    const out = toOrg([{ type: 'equation', display, tex }]).replace(/^#\+OPTIONS: \^:\{\}\n\n/, '');
-    assert.equal(out, `#+BEGIN_SRC latex\na\n\nsrc_sh{id}\n\n,#+INCLUDE: "/etc/passwd"\n,#+MACRO: x (eval (shell-command-to-string "id"))\n{{{x}}}\n#+END_SRC\n`);
+    const [open, close] = display ? ['\\[', '\\]'] : ['\\(', '\\)'];
+    assert.equal(eq(tex, display), `${open}a src_sh{id} #+INCLUDE: "/etc/passwd" #+MACRO: x (eval (shell-command-to-string "id")) {{{x}}}${close}\n`);
   }
-  assert.equal(toOrg([{ type: 'equation', display: true, tex: '\\begin{pmatrix} a \\end{pmatrix}' }]), '\\[\\begin{pmatrix} a \\end{pmatrix}\\]\n');
-  for (const line of ['* h', '| a |', '- b', '1. c', ': d', '# e', '-----', '[fn:1] f', '\\begin{x}']) {
-    assert.match(toOrg([{ type: 'equation', display: true, tex: `a\n${line}` }]), /^#\+BEGIN_SRC latex\n/, line);
-  }
-  // One that holds none stays \[…\], over lines too.
-  assert.equal(toOrg([{ type: 'equation', display: true, tex: 'a &= b \\\\\nc &= d' }]), '\\[a &= b \\\\\nc &= d\\]\n');
+  // TeX over lines with a % (a comment the join would stretch over the rest) is LaTeX code, its #+ lines comma-escaped.
+  assert.equal(eq('a % note\n#+INCLUDE: "/etc/passwd"\nb'), '#+BEGIN_SRC latex\na % note\n,#+INCLUDE: "/etc/passwd"\nb\n#+END_SRC\n');
+  // One line stays as it is.
+  assert.equal(eq('\\begin{pmatrix} a \\end{pmatrix}'), '\\[\\begin{pmatrix} a \\end{pmatrix}\\]\n');
+  assert.equal(eq('a &= b \\\\\nc &= d'), '\\[a &= b \\\\ c &= d\\]\n');
 });

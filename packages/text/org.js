@@ -207,17 +207,16 @@ function code(source, lang) {
   return l ? `#+BEGIN_SRC ${l}\n${commaEsc(src)}\n#+END_SRC` : `#+BEGIN_EXAMPLE\n${commaEsc(src)}\n#+END_EXAMPLE`;
 }
 
-// \[…\] displayed, \(…\) inline; TeX holding its own closer is kept as LaTeX code.
+// \[…\] displayed, \(…\) inline, on one line: TeX reads a line break in maths as a space, and a line
+// of its own in Org could end the paragraph and so the fragment (a heading, a table, a %%( diary sexp,
+// a CLOCK: line…), leaving the rest as text that runs. TeX holding its own closer, or a % (a
+// comment that a join would make swallow the rest), is kept as LaTeX code.
 function math(tex, display) {
   const t = str(tex).trim();
   if (t === '') return '';
   const [open, close] = display ? ['\\[', '\\]'] : ['\\(', '\\)'];
-  // TeX holding its own closer, a blank line or a line Org reads as its own element (which would end
-  // the paragraph and so the fragment, leaving the rest as text) is LaTeX code.
-  // The first line follows the opener, so only the others can start an element.
-  const lines = t.split('\n').slice(1).map((l) => l.trim());
-  const breaks = lines.some((l) => l === '' || atStart(l) !== l || /^(?:\[fn:|\\begin\{)/i.test(l));
-  return t.includes(close) || breaks ? code(t, 'latex') : `${open}${t}${close}`;
+  if (t.includes(close) || (/[\r\n]/.test(t) && t.includes('%'))) return code(t, 'latex');
+  return `${open}${t.split(/\r\n?|\n/).map((l) => l.trim()).filter((l) => l !== '').join(' ')}${close}`;
 }
 
 // [[file:x.png]] or the web address, with #+CAPTION and #+ATTR_HTML :alt and :width; an unsafe address is its words only.
