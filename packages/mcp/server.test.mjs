@@ -119,9 +119,9 @@ describe('over stdio with the SDK client', () => {
     assert.equal(client.getServerVersion().version, version);
   });
 
-  test('lists seventeen tools, each with an input schema', async () => {
+  test('lists eighteen tools, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
-    assert.deepEqual(tools.map((t) => t.name), ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat']);
+    assert.deepEqual(tools.map((t) => t.name), ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images']);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
   });
 

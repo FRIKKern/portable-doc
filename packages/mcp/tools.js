@@ -22,6 +22,7 @@ import { MAX_WORDS, MIN_WORDS, RULES, lintProblems } from './lint-options.js';
 import { outline } from '../cli/commands/outline.js';
 import { byAddress, links as listLinks } from '../cli/commands/links.js';
 import { statsReply } from './stats-sections.js';
+import { MAX_ALT, imagesReply } from './images.js';
 
 export const MAX_OPS = 100;
 
@@ -286,6 +287,16 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'images',
+    annotations: LOCAL,
+    description:
+      'List every image a PortableDoc holds, nested blocks too, as portable-doc images --json does, and name the ones a reader would miss. ' +
+      "Gives { images: [{ path, type, src, alt, width, height, problems }] } in document order for each image, figure with a src and field-image: path the block's JSON pointer such as /blocks/2/child, alt its alt text (a figure's caption when it has no alt, a field-image's label), width and height null when unset. " +
+      `problems names each of no-alt (no alt text), alt-file-name (alt such as IMG_1.jpg), alt-too-long (over ${MAX_ALT} characters), no-size (no width or height, so the page jumps as it loads; a field-image holds none) and unsafe-src (not http, https, a relative or /path, or data:image). ` +
+      'A doc without images gives { images: [] }. Fix each problem with one apply_ops edit to the block at its path: say what the image shows in alt, set width and height, or replace the src.',
+    inputSchema: { type: 'object', properties: { doc: DOC }, required: ['doc'], additionalProperties: false },
+  },
 ];
 
 const catalog = loadCatalog();
@@ -479,6 +490,7 @@ export function handlers(config) {
       args.docs.forEach((doc, i) => checkDoc(doc, size, `docs[${i}]`));
       return result(concat(args.docs), false, 'concat');
     },
+    images: (args, size) => (checkDoc(args.doc, size), result(imagesReply(args.doc), false, 'images')),
   };
 }
 
