@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { budgetWrong } from './budget.js';
 import { HEADING_CASES } from './lint-case.js';
 import { RULES } from './lint-core.js';
 import { termsWrong } from './lint-terms.js';
@@ -11,7 +12,7 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-const KEYS = ['lint', 'exclude', 'format'];
+const KEYS = ['lint', 'exclude', 'format', 'budget'];
 const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
@@ -42,9 +43,10 @@ function globRegex(glob) {
 }
 
 /**
- * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase? }, exclude: [glob], format: { canonical? } }, or null
+ * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase? }, exclude: [glob], format: { canonical? }, budget }, or null
  * when there is no file. lint.terms is the team's words, given as { "e-mail": "email" } or as the path, from the
- * file's folder, of a JSON file holding them; it comes back as the words. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * file's folder, of a JSON file holding them; it comes back as the words. budget is check's size limits
+ * ({ docWords?, docMinutes?, sectionWords?, sectionMinutes?, paths? }, as budget.js reads them), null when unset. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
 export function readConfig(from = process.cwd()) {
   const file = findConfig(from);
@@ -88,9 +90,12 @@ export function readConfig(from = process.cwd()) {
   if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }');
   for (const key of Object.keys(format)) if (key !== 'canonical') throw bad(`unknown key "format.${shown(key)}"; the format keys: canonical`);
   if (format.canonical !== undefined && typeof format.canonical !== 'boolean') throw bad('"format.canonical" must be true or false');
+  const budget = data.budget ?? null;
+  const budgetBad = budget === null ? null : budgetWrong(budget, true);
+  if (budgetBad) throw bad(shown(budgetBad));
   const exclude = data.exclude ?? [];
   if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]');
-  return { file, dir: fs.realpathSync(path.dirname(file)), lint: data.lint ?? lint, exclude, format };
+  return { file, dir: fs.realpathSync(path.dirname(file)), lint: data.lint ?? lint, exclude, format, budget };
 }
 
 /**

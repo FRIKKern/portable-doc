@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc check`: the checks a docs folder needs in CI, in one run with one exit code:
-// validate (schema errors), lint (authoring problems) and links --check (relative links to missing files).
+// validate (schema errors), lint (authoring problems) and links --check (relative links to missing files),
+// then budget (docs and sections over portable-doc.json's word and reading-time limits) when it sets one.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
+import { limitsFor, overBudget } from '../budget.js';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { fixFiles } from '../check-fix.js';
 import { gitlabIssues } from '../check-gitlab.js';
@@ -19,13 +21,15 @@ import { missingLinks } from './links.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
-export const summary = 'run validate, lint and links --check over docs with one exit code';
+export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
 export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
-problems) and links (relative links to missing files, as links --check).
+problems) and links (relative links to missing files, as links --check), and a fourth, budget,
+when portable-doc.json sets one: each doc and top-level section over its word or reading-time
+limit, counted as stats and stats --sections count them.
 A folder stands for every .json file under it. Not for stdin.
 One line per problem: file: check rule at /block/path: message; then one line per check with its count.
   --json   print the problems as a JSON list of { file, check, rule, path, message }; a file
@@ -41,7 +45,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
            others major) and its file and line
   -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
-  --skip   leave these checks out, comma-separated: validate, lint, links
+  --skip   leave these checks out, comma-separated: validate, lint, links, budget
   --ignore leave these lint rules out (and unfixed with --fix), as lint --ignore
   --max-words <n>   the most words a paragraph may hold, as lint --max-words (default 150)
   --fix    first rewrite each doc in place as upgrade --write, lint --fix and links --check --fix do, naming each
@@ -53,18 +57,21 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
            and HEAD, as validate --since; deleted ones are skipped. Cannot go with --staged
            Links are still looked up in the working tree.
-  --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
+  --no-config  leave portable-doc.json out: its lint choices, budget and exclude globs (a flag given wins over it anyway)
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o file it cannot write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
 export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
 /** The checks, in the order they run. */
-export const CHECKS = ['validate', 'lint', 'links'];
+export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
-/** Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase }. */
+/**
+ * Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase }
+ * and budget's `budget`, the config's { budget, dir } (none: budget finds nothing).
+ */
 export const RUN = {
   validate: (file, doc) => {
     const result = validate(doc);
@@ -72,6 +79,7 @@ export const RUN = {
   },
   lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase }).filter((p) => !o.ignore.has(p.rule)),
   links: (file, doc) => missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
+  budget: (file, doc, o) => (o.budget ? overBudget(doc, limitsFor(o.budget.budget, o.budget.dir, file)) : []),
 };
 
 /** lint's options for RUN, from the flags in `opts` and portable-doc.json's lint choices (`config`, null for none). */
@@ -117,11 +125,13 @@ export async function run(args, io) {
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
   const lintOptions = lintOptionsOf(opts, config);
+  const options = { ...lintOptions, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null };
   const changed = opts.staged || opts.since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
-  const checks = CHECKS.filter((c) => !skip.has(c));
+  // budget runs only when portable-doc.json sets one.
+  const checks = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || options.budget));
   let inputs;
   let preloaded; // under --staged or --since, the changed docs as git gave them, read once
   if (changed) {
@@ -156,7 +166,7 @@ export async function run(args, io) {
   const problems = unread;
   for (const check of checks) {
     for (const d of docs) {
-      for (const p of RUN[check](d.file, d.doc, lintOptions)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
+      for (const p of RUN[check](d.file, d.doc, options)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
     }
   }
   const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
@@ -208,6 +218,36 @@ its file, titled \`check rule\` (validate as \`::error\`, lint and links as
 problem where it is; it cannot go with \`--json\`. Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
+
+\`\`\`json
+{ "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }
+\`\`\`
+
+\`\`\`console
+$ npx portable-doc check content/
+content/guide.json: budget doc-words at (root): the doc has 4120 words, over the budget of 3000 (docWords)
+content/guide.json: budget section-minutes at /blocks/14: the section "Setup" takes 9 min to read, over the budget of 8 (sectionMinutes)
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+budget: 2 problems
+\`\`\`
+
+A \`budget\` in \`portable-doc.json\` adds a fourth check, \`budget\`, so a doc
+that has grown past what anyone reads fails CI: \`docWords\` and
+\`docMinutes\` limit a whole doc, \`sectionWords\` and \`sectionMinutes\` each
+top-level section, each optional and a whole number from 1. Words and minutes
+are counted as \`stats\` and \`stats --sections\` count them (230 words a
+minute, rounded up; sections cut at the shallowest heading level, blocks before
+the first heading the intro), and each problem names the count, the limit and
+its key, a section by its heading and first block. \`paths\` gives a folder,
+from the config's folder, its own limits, which win over the budget's for
+every doc under it (the deeper folder winning). Its rules are
+\`doc-words\`, \`doc-minutes\`, \`section-words\` and \`section-minutes\`, in
+every output form (\`budget/doc-words\` in \`--sarif\` and \`--gitlab\`).
+Without a budget the check does not run and prints no count; \`--skip budget\`
+or \`--no-config\` leaves it out. An unknown key or a wrong value is a config
+error, exit 2. MCP \`check\` takes the same limits as its \`budget\` argument.
 
 \`\`\`console
 $ npx portable-doc check content/ --fix
