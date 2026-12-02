@@ -2387,6 +2387,12 @@ at the line of the block it names, its code the reason code or the rule.
 A `.json` file that is not a doc (no blocks, such as `package.json`) gets
 none, and closing a doc clears them. Hover on a block's `"type"` value shows
 that type's fields, as `portable-doc types <type>` prints them.
+Semantic tokens colour a doc by meaning, past the editor's JSON colours: each
+`"type"` value is a `type` (with `deprecated` when its block or node holds a
+field under an old name `upgrade` moves), each block `"id"` a `variable`, each
+`href`, `src` or wikilink `target` a `string` with `link` (and `resolved` when
+it is a `#anchor` the doc has), and each `value`, `text`, `title` or `alt` a
+`string` with `text`. Bad JSON, or a doc over 32 MiB, gets none.
 
 Code actions fix what `lint --fix` fixes: a heading that jumps a level, an
 empty paragraph and a word the terms list replaces each get a quick fix that

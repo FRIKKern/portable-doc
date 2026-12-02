@@ -44,6 +44,9 @@ Every doc under the workspace folder, open or not, gets the same checks from dis
 portable-doc.json's budget warnings and its exclude globs: pulled with workspace/diagnostic
 (unchanged docs reported unchanged by resultId), or, for a client that does not pull, pushed
 after initialized and again for each file changed on disk. At most 5,000 docs, 50 at a time.
+Semantic tokens colour a doc by meaning: each "type" value (deprecated when its object holds an
+old field name upgrade moves), each block id, each href, src or wikilink target (resolved when it is
+a #anchor this doc has) and each value, text, title or alt; bad JSON or a doc over 32 MiB gets none.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
