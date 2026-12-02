@@ -15,12 +15,12 @@ const doc = {
   ],
 };
 
-test('find is listed, local, read-only and idempotent, and takes doc and text', () => {
+test('find is listed, local, read-only and idempotent, and takes doc and text, regex, word or type', () => {
   const tool = TOOLS.find((t) => t.name === 'find');
   assert.ok(tool);
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['doc', 'text']);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'text']);
+  assert.deepEqual(tool.inputSchema.required, ['doc']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'text', 'regex', 'word', 'type']);
 });
 
 test('finds a nested list item block by a word', async () => {
@@ -63,4 +63,36 @@ test('an empty text is InvalidParams', async () => {
   await assert.rejects(callTool({}, 'find', { doc, text: 5 }), (e) => e.code === ErrorCode.InvalidParams && /text must be a string/.test(e.message));
   await assert.rejects(callTool({}, 'find', { doc }), (e) => e.code === ErrorCode.InvalidParams && /find needs text/.test(e.message));
   await assert.rejects(callTool({}, 'find', { doc: {}, text: 'x' }), (e) => e.code === ErrorCode.InvalidParams && /doc must be/.test(e.message));
+});
+
+const invalid = (pattern) => (e) => e.code === ErrorCode.InvalidParams && pattern.test(e.message);
+
+test('regex matches a pattern instead of the words, as portable-doc find --regex', async () => {
+  const phones = { blocks: [para('Call the dock at 555-0134 after six.', 'call'), para('Room 12 is free.')] };
+  const { matches } = (await callTool({}, 'find', { doc: phones, regex: '[0-9]{3}-[0-9]{4}' })).structuredContent;
+  assert.deepEqual(matches, [{ id: 'call', type: 'paragraph', path: '/blocks/0', snippet: 'Call the dock at 555-0134 after six.', section: null }]);
+  assert.deepEqual((await callTool({}, 'find', { doc: phones, regex: 'ROOM \\d+' })).structuredContent.matches.map((m) => m.path), ['/blocks/1']);
+  assert.deepEqual((await callTool({}, 'find', { doc: phones, regex: 'harbour' })).structuredContent, { matches: [] });
+});
+
+test('word matches the words only as a whole word', async () => {
+  const cats = { blocks: [para('A catalogue of boats.'), para('The cat sleeps.')] };
+  assert.deepEqual((await callTool({}, 'find', { doc: cats, text: 'cat' })).structuredContent.matches.map((m) => m.path), ['/blocks/0', '/blocks/1']);
+  assert.deepEqual((await callTool({}, 'find', { doc: cats, text: 'cat', word: true })).structuredContent.matches.map((m) => m.path), ['/blocks/1']);
+});
+
+test('type keeps only blocks of that type, and alone lists every one, as portable-doc find --type', async () => {
+  assert.deepEqual((await callTool({}, 'find', { doc, type: 'heading' })).structuredContent.matches.map((m) => [m.id, m.path]), [['intro', '/blocks/0']]);
+  assert.deepEqual((await callTool({}, 'find', { doc, text: 'pricing', type: 'paragraph' })).structuredContent.matches.map((m) => m.id), ['price']);
+  assert.deepEqual((await callTool({}, 'find', { doc, text: 'tide', type: 'heading' })).structuredContent.matches, []);
+});
+
+test("regex, word and type are refused as portable-doc find refuses them", async () => {
+  await assert.rejects(callTool({}, 'find', { doc, regex: '(' }), invalid(/regex: Invalid regular expression/));
+  await assert.rejects(callTool({}, 'find', { doc, regex: 'a*' }), invalid(/matches empty text/));
+  await assert.rejects(callTool({}, 'find', { doc, regex: 'a', text: 'a' }), invalid(/give text or regex, not both/));
+  await assert.rejects(callTool({}, 'find', { doc, regex: 'a', word: true }), invalid(/word cannot go with regex/));
+  await assert.rejects(callTool({}, 'find', { doc, type: 'image', word: true }), invalid(/word applies to text/));
+  await assert.rejects(callTool({}, 'find', { doc, text: 'a', word: 'yes' }), invalid(/word must be true or false/));
+  await assert.rejects(callTool({}, 'find', { doc, type: 'paragrap' }), invalid(/unknown block type "paragrap"; Did you mean "paragraph"\?/));
 });

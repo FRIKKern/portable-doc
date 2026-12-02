@@ -54,3 +54,12 @@ test('plain front matter gives the doc its title and meta, as portable-doc impor
   assert.equal(kept.doc.title, undefined);
   assert.equal(kept.notices[0].code, 'front_matter_kept');
 });
+
+test('ids gives every block an id with an id_added notice each, as portable-doc import --ids', async () => {
+  const { doc, notices } = (await callTool({}, 'import_markdown', { markdown: '# Install\n\nRun it.\n', ids: true })).structuredContent;
+  assert.deepEqual(doc.blocks.map((b) => b.id), ['install', 'paragraph-1']);
+  assert.deepEqual(notices, [{ code: 'id_added', path: '/blocks/0', id: 'install' }, { code: 'id_added', path: '/blocks/1', id: 'paragraph-1' }]);
+  assert.deepEqual(validate(doc), { ok: true });
+  assert.equal((await callTool({}, 'import_markdown', { markdown: '# Install\n', ids: false })).structuredContent.doc.blocks[0].id, undefined);
+  await assert.rejects(callTool({}, 'import_markdown', { markdown: '# x', ids: 'yes' }), (e) => e.code === ErrorCode.InvalidParams && /ids must be true or false/.test(e.message));
+});
