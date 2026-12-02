@@ -2,10 +2,14 @@
 // toEmailHtml: a PortableDoc document as HTML a mail app shows as written. Every element carries
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
+// A block with no form here is its plain text (toPlainText), escaped, as paragraphs, with an
+// equation kept as its TeX, as toConfluence does, so the word test holds this writer to the same words.
 
 import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
+import { codeValue, leafValue, renderInline } from './inline.js';
+import { heldText } from './confluence.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -77,7 +81,7 @@ function inline(nodes, m = {}, depth = 0) {
   switch (str(n.type)) {
     case 'text': {
       const own = { ...m };
-      let text = str(n.value ?? n.text);
+      let text = leafValue(n);
       for (const mark of asList(n.marks)) {
         const name = markName(mark);
         if (name === 'bold' || name === 'strong') own.bold = true;
@@ -91,6 +95,8 @@ function inline(nodes, m = {}, depth = 0) {
           if (COLOR.test(c)) own.color = c;
         } else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
         else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+        else if (name === 'blockref') text = `^${markAttr(mark, 'anchor')}`;
+        else if (name === 'valueref') text = markAttr(mark, 'fallback');
       }
       return wrapText(text, own);
     }
@@ -98,11 +104,13 @@ function inline(nodes, m = {}, depth = 0) {
     case 'em': case 'italic': return kids({ italic: true });
     case 'underline': return kids({ underline: true });
     case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-    case 'code': return wrapText(str(n.value ?? n.text), { ...m, code: true });
+    case 'code': return wrapText(codeValue(n), { ...m, code: true });
     case 'link': return kids(m.href ? {} : { href: emailHref(str(n.href)) });
     case 'tag': return wrapText(`#${str(n.name)}`, m);
     case 'hardBreak': case 'break': return '<br>';
-    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : wrapText(str(n.text ?? n.value), m);
+    // Nodes whose words the plain-text writer reads from their own fields.
+    case 'wikilink': case 'blockref': case 'chip': case 'valueref': return wrapText(renderInline(n, false), m);
+    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : wrapText(renderInline(n, false), m);
   }
 }
 
@@ -159,7 +167,8 @@ function code(b) {
 
 function image(b) {
   const src = emailHref(str(b.src), /^https?:/i);
-  if (src === null) return '';
+  // An image a mail app cannot load keeps its alt as a paragraph.
+  if (src === null) return nonblank(b.alt) ? tag('p', S.p, escapeHtml(nonblank(b.alt))) : '';
   const size = ['width', 'height'].map((k) => (Number.isInteger(b[k]) && b[k] > 0 ? ` ${k}="${b[k]}"` : '')).join('');
   return `<img src="${escapeHtml(src)}" alt="${escapeHtml(str(b.alt))}" style="${S.img}"${size}>`;
 }
@@ -169,6 +178,8 @@ const cellInline = (c) => (isMap(c) && typeof c.text === 'string' ? c.text : isM
 const cell = (name, style, c, attrs = '') => tag(name, style, `<span>${inline(cellInline(c))}</span>`, attrs);
 
 function table(b) {
+  // Columns that build the head or key the rows are read by the plain-text writer.
+  if (asList(b.columns).length) return asText(b);
   let head = asList(fieldOf(b, 'head'));
   let rows = asList(b.rows);
   if (!head.length && rows.length && isMap(rows[0]) && rows[0].header === true) [head, rows] = [rowCells(rows[0]), rows.slice(1)];
@@ -179,6 +190,13 @@ function table(b) {
 }
 
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
+const PROSE = new Set(['paragraph', 'ingress', 'eyebrow']);
+
+/** Plain text as paragraphs, each line break a <br>. */
+const paragraphs = (text) =>
+  text.split(/\n[ \t]*\n\s*/).map((p) => p.trim()).filter(Boolean).map((p) => tag('p', S.p, escapeHtml(p).replace(/\n/g, '<br>'))).join('');
+/** A block with no form of its own: its words as the plain-text writer gives them, each equation as its TeX. */
+const asText = (b) => heldText(b, paragraphs, (tex) => `<code style="${S.code}">${escapeHtml(tex)}</code>`);
 
 function block(b, depth) {
   if (!isMap(b) || depth >= MAX_DEPTH) return '';
@@ -194,8 +212,7 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
-    // A paragraph, and any other block with words of its own, reads as a paragraph.
-    default: return paragraph(b);
+    default: return PROSE.has(type) ? paragraph(b) : asText(b);
   }
 }
 

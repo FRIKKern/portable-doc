@@ -58,6 +58,26 @@ test('a link keeps only an http, https or mailto address; its words stay either 
   assert.doesNotMatch(toEmailHtml([{ type: 'image', src: 'javascript:alert(1)', alt: 'x' }]), /<img/);
 });
 
+// Blocks with no email form of their own: their words, as the plain-text writer gives them.
+const KINDS = [
+  { type: 'tabs', tabs: [{ label: 'Linux', blocks: [{ type: 'paragraph', text: 'Install with apt.' }] }, { label: 'Windows', blocks: [{ type: 'paragraph', text: 'Run the setup wizard.' }] }] },
+  { type: 'steps', steps: [{ title: 'Download', blocks: [{ type: 'paragraph', text: 'Fetch the archive.' }] }, { title: 'Unpack' }] },
+  { type: 'footnote', notes: [{ text: 'Tested on spring builds.' }] },
+];
+const KIND_WORDS = ['Linux', 'apt', 'Windows', 'wizard', 'Download', 'archive', 'Unpack', 'spring'];
+
+test('tabs, steps and a footnote keep every word, as styled paragraphs', () => {
+  const out = toEmailHtml(KINDS);
+  const shown = out.replace(/<[^>]*>/g, ' ');
+  for (const word of KIND_WORDS) assert.ok(shown.includes(word), word);
+  assert.ok(out.includes(`<p style="${styleOf(golden, 'p')}">`), out);
+  assert.doesNotMatch(out, /\sclass=/);
+});
+
+test('an image a mail app cannot load keeps its alt', () => {
+  assert.ok(toEmailHtml([{ type: 'image', src: 'images/a.png', alt: 'The harbour' }]).includes('>The harbour</p>'));
+});
+
 test('text is escaped, and an empty or odd doc is the bare column', () => {
   assert.ok(toEmailHtml([{ type: 'paragraph', text: '<script>alert("x")</script>' }]).includes('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;'));
   const empty = `<div style="${styleOf(golden, 'div')}"></div>`;

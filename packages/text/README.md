@@ -214,9 +214,10 @@ column, every element styled inline, with the style strings of
 [`goldens/email.html`](../../goldens/email.html), so a mail app with no
 stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
 code, dividers, images, tables, links and inline marks; another block reads as
-a paragraph of its words. Text is escaped; a link keeps only an http, https or
-mailto address, an image only http or https. `portable-doc render --format
-email` prints it.
+paragraphs of its words as `toPlainText` writes them, an equation as its TeX.
+Text is escaped; a link keeps only an http, https or mailto address, an image
+only http or https (else its alt). `portable-doc render --format email` prints
+it.
 
 ## LaTeX
 
@@ -286,9 +287,12 @@ written. `portable-doc render --format man` prints it.
 messages: Slack's mrkdwn (`*bold*`, `_italic_`, `~strike~`, `<url|words>`) or
 Discord's Markdown. Headings become bold lines, lists keep their bullets and
 numbers, code keeps its fence, a table becomes aligned text in a code fence and
-an image its alt and address. The messages are split between blocks under the
-platform's limit (`CHAT_LIMITS`: Slack 4000, Discord 2000); a code fence is
-never cut, a long one is closed and opened again.
+an image its alt and address; another block reads as its words as
+`toPlainText` writes them, an equation as its TeX in a code span. An address
+chat does not link (a relative one) is written after its words. The messages
+are split between blocks under the platform's limit (`CHAT_LIMITS`: Slack
+4000, Discord 2000); a code fence is never cut, a long one is closed and opened
+again.
 
 ## From Markdown
 

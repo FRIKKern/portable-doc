@@ -2,12 +2,15 @@
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
 // Headings become bold lines, tables aligned text in a code fence, images their alt and address.
 // The text is split between blocks into messages under the platform's limit, never inside a fence.
+// A block with no form here is its plain text (toPlainText), escaped, as paragraphs, with an
+// equation kept as its TeX in a code span, so the word test holds this writer to the same words.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 import { emailHref } from './email-html.js';
-import { inlineText } from './inline.js';
+import { codeValue, leafValue, renderInline } from './inline.js';
+import { heldText } from './confluence.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -59,13 +62,18 @@ function inline(f, nodes, m = {}, depth = 0) {
   const n = nodes;
   const kids = (extra) => inline(f, asList(n.children).length ? n.children : asList(n.content), { ...m, ...extra }, depth + 1);
   const linkTo = (href, words) => {
-    const url = m.href ? null : emailHref(href);
-    return url === null ? words() : f.link(f.url(url), words({ href: url }));
+    if (m.href) return words();
+    const url = emailHref(href);
+    if (url !== null) return f.link(f.url(url), words({ href: url }));
+    // An address chat does not link (a relative one) follows its words, as in plain text.
+    const other = safeUrl(href);
+    const said = words();
+    return other === null || other.startsWith('#') ? said : `${said} (${f.esc(other)})`;
   };
   switch (str(n.type)) {
     case 'text': {
       const own = { ...m };
-      let text = str(n.value ?? n.text);
+      let text = leafValue(n);
       let href = null;
       for (const mark of asList(n.marks)) {
         const name = markName(mark);
@@ -73,25 +81,34 @@ function inline(f, nodes, m = {}, depth = 0) {
         else if (name === 'link' && !href) href = markAttr(mark, 'href');
         else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
         else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+        else if (name === 'blockref') text = `^${markAttr(mark, 'anchor')}`;
+        else if (name === 'valueref') text = markAttr(mark, 'fallback');
       }
       return href === null ? leaf(f, text, own) : linkTo(href, (extra = {}) => leaf(f, text, { ...own, ...extra }));
     }
     case 'strong': case 'bold': return kids({ bold: true });
     case 'em': case 'italic': return kids({ italic: true });
     case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-    case 'code': return leaf(f, str(n.value ?? n.text), { ...m, code: true });
+    case 'code': return leaf(f, codeValue(n), { ...m, code: true });
     case 'link': return linkTo(str(n.href), (extra = {}) => kids(extra));
     case 'tag': return leaf(f, `#${str(n.name)}`, m);
     case 'hardBreak': case 'break': return '\n';
-    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : leaf(f, str(n.text ?? n.value), m);
+    // Nodes whose words the plain-text writer reads from their own fields.
+    case 'wikilink': case 'blockref': case 'chip': case 'valueref': return leaf(f, renderInline(n, false), m);
+    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : leaf(f, renderInline(n, false), m);
   }
 }
 
 /* ── blocks: each is a string, or { fence, lines } for text that stays inside a code fence ── */
 
-const plain = (v) => (typeof v === 'string' ? v : inlineText(v)).replace(/\s+/g, ' ').trim();
+/** Inline content as the plain-text writer writes it on one line. */
+const plain = (v) => renderInline(v, false, { oneLine: true }).replace(/\s+/g, ' ').trim();
 const quoted = (s) => s.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
 const HEADINGS = new Set(['heading', 'h1', 'h2', 'h3']);
+const PROSE = new Set(['paragraph', 'ingress', 'eyebrow']);
+/** A block with no form of its own: its words as the plain-text writer gives them, each equation as its TeX. */
+const asText = (f, b) =>
+  heldText(b, (text) => text.split(/\n[ \t]*\n\s*/).map((p) => f.esc(p.trim())).filter(Boolean).join('\n\n'), (tex) => `\`${f.raw(tex.replace(/`/g, 'ʼ'))}\``);
 const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/g, 'ʼʼʼ')}\n\`\`\``;
 /** A block nested in a list item or callout, a fence written out in place. */
 const nestedText = (k) => (typeof k === 'string' ? k : fenced(k.fence, k.lines));
@@ -108,6 +125,8 @@ function listOf(f, b, depth, ordered) {
 }
 
 function table(f, b) {
+  // Columns that build the head or key the rows are read by the plain-text writer.
+  if (asList(b.columns).length) return asText(f, b);
   const cells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
   const text = (c) => plain(isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
   const rows = [asList(fieldOf(b, 'head')), ...asList(b.rows).map(cells)].filter((r) => r.length).map((r) => r.map(text));
@@ -146,8 +165,10 @@ function block(f, b, depth = 0) {
     case 'divider': return '──────────';
     case 'image': {
       const src = emailHref(str(b.src), /^https?:/i);
+      // An address chat does not link (a relative one) is written as text, as in plain text.
+      const other = src === null ? safeUrl(str(b.src).trim()) : null;
       const alt = plain(str(b.alt));
-      return [f.esc(alt), src && `<${f.url(src)}>`].filter(Boolean).join(' ');
+      return [f.esc(alt), src ? `<${f.url(src)}>` : other && f.esc(other)].filter(Boolean).join(' ');
     }
     case 'figure': {
       const child = block(f, b.child, depth + 1);
@@ -155,7 +176,7 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
-    default: return inline(f, body(b)).trim();
+    default: return PROSE.has(type) ? inline(f, body(b)).trim() : asText(f, b);
   }
 }
 

@@ -96,6 +96,23 @@ test('text is escaped for each platform, and @everyone does not ping', () => {
   assert.deepEqual(toChatMessages([p(t('*c* @everyone'))], { flavor: 'discord' }), ['\\*c\\* @​everyone']);
 });
 
+test('tabs, steps and a footnote keep every word in both flavours', () => {
+  const doc = [
+    { type: 'tabs', tabs: [{ label: 'Linux', blocks: [{ type: 'paragraph', text: 'Install with apt.' }] }, { label: 'Windows', blocks: [{ type: 'paragraph', text: 'Run the setup wizard.' }] }] },
+    { type: 'steps', steps: [{ title: 'Download', blocks: [{ type: 'paragraph', text: 'Fetch the archive.' }] }, { title: 'Unpack' }] },
+    { type: 'footnote', notes: [{ text: 'Tested on spring builds.' }] },
+  ];
+  for (const flavor of ['slack', 'discord']) {
+    const out = toChatMessages(doc, { flavor }).join('\n\n');
+    for (const word of ['Linux', 'apt', 'Windows', 'wizard', 'Download', 'archive', 'Unpack', 'spring']) assert.ok(out.includes(word), `${flavor}: ${word}`);
+  }
+});
+
+test('an address chat does not link is written after its words', () => {
+  const doc = [p(t('the guide', [{ type: 'link', href: '/docs/guide' }])), { type: 'image', src: './a.png', alt: 'Map' }];
+  assert.deepEqual(toChatMessages(doc, { flavor: 'slack' }), ['the guide (/docs/guide)\n\nMap ./a.png']);
+});
+
 test('an empty doc gives no message; a flavor other than slack or discord is a TypeError', () => {
   assert.deepEqual(toChatMessages([], { flavor: 'slack' }), []);
   assert.deepEqual(toChatMessages({ blocks: [p(t(''))] }, { flavor: 'discord' }), []);
