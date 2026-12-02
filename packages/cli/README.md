@@ -39,7 +39,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
-| [`import [file]`](#import) | turn a Markdown file into a doc |
+| [`import [file]`](#import) | turn a Markdown or HTML file into a doc |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`toc <file...>`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
@@ -615,6 +615,7 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
 $ npx portable-doc import notes/ -o docs/
+$ npx portable-doc import page.html -o page.json
 ```
 
 Reads GFM Markdown and writes a doc, `{ "blocks": [...] }`, as pretty JSON
@@ -625,6 +626,11 @@ left out of the blocks: its `title:` becomes the doc's `title`, `{ "title":
 as `weight: 10`); else it imports as before, with a `front_matter_kept`
 notice. Notice lines still count from the note's first line. The rules, and what each Markdown form becomes, are
 `fromMarkdown`'s in [`@portable-doc/text`](../text/README.md#from-markdown).
+A `.html` or `.htm` file is read as an HTML page, a page saved from a browser,
+a CMS export or a Google Docs export, by `fromHtml`'s rules in
+[`@portable-doc/text`](../text/README.md#from-html): headings, lists, quotes,
+code, images, links and marks; its `<title>` is the doc's `title`. Piped text
+is always read as Markdown.
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot
 be read, or an output that cannot be written. `-o` works as in render.
 What the import keeps or changes is one notice each on stderr,
@@ -641,14 +647,14 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 
-Given a folder, import converts each `.md` and `.markdown` file under it,
+Given a folder, import converts each `.md`, `.markdown`, `.html` and `.htm` file under it,
 sorted, skipping dot folders and `node_modules` as `validate` does, into a
 `.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`
-becomes `docs/a/b.json`), front matter included. `-o` is then required; its
+or `notes/a/b.html` becomes `docs/a/b.json`), front matter included. `-o` is then required; its
 folder is made when missing and cannot be inside the input. Each file gets one
 line, `file -> doc`, and its notices on stderr start with its own name.
 `--json` prints `{ ok, files: [...] }`, one entry per note as above. A folder
-with no Markdown file is a usage error, exit 2. A relative link from one note to
+with no Markdown or HTML file is a usage error, exit 2. A relative link from one note to
 another note of the same import, `./setup.md` or `../guide/intro.markdown#start`,
 is renamed to the doc import writes for it, `./setup.json` or
 `../guide/intro.json#start` (the `#fragment` and any `?query` kept), so

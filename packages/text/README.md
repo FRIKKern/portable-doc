@@ -453,6 +453,37 @@ Where it differs from Barkpark, on purpose:
   the key it names was dropped, so it is not there, and the value that held it
   is.
 
+## From HTML
+
+```js
+import { fromHtml, readHtml } from '@portable-doc/text';
+
+fromHtml('<h2>Plan</h2><ul><li><input type="checkbox" checked> parse</li><li>ship</li></ul>');
+// [{ type: 'heading', level: 2, content: [{ type: 'text', value: 'Plan' }] },
+//  { type: 'list', ordered: false, task: true, items: [
+//    { content: [{ type: 'text', value: 'parse' }], checked: true },
+//    { content: [{ type: 'text', value: 'ship' }], checked: false } ] }]
+```
+
+A page saved from a browser, a CMS export or a Google Docs HTML export, read
+with no DOM: a small tokenizer closes tags as loosely as a browser does (an
+open `<p>` ends at the next block, an `<li>` at the next item). `<h1>`–`<h6>`
+are headings, `<p>` paragraphs, `<ul>` and `<ol>` lists (nested lists kept,
+`start` kept; an item with a checkbox `<input>` makes the list a checklist,
+`checked` read from it), `<blockquote>` a quote of its words, `<pre>` code (its
+`lang` from a `language-x` or `lang-x` class on its `<code>` or itself), `<hr>`
+a divider, an `<img>` alone in its paragraph an image (`alt`, `width`,
+`height` kept) and a `<figure>` with an `<img>` and a `<figcaption>` a
+`figure` block. Inline, `<b>`/`<strong>`, `<i>`/`<em>`, `<s>`/`<del>`/`<strike>`,
+`<code>` and `<a href>` are marks and links, `<br>` a new line, and an `<img>`
+among words a link to it labelled by its alt, as `fromMarkdown` reads one. An
+address is kept only when it is safe, as a Markdown link's. Whitespace
+collapses as a browser shows it. `<script>`, `<style>` and comments are left
+out; any other tag (a `<div>`, `<span>` or table) keeps only its text, each
+block-like one its own paragraph. `readHtml(html)` gives `{ blocks, title }`,
+`title` the page's `<title>` words when it has some. Neither throws; the blocks
+pass validate.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
