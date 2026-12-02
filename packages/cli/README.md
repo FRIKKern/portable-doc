@@ -48,6 +48,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF or PO for translation tools, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
@@ -973,6 +974,30 @@ score, snippet, blocks }`: `path` the heading's block path and `blocks` the
 paths of the section's blocks that hold a word. Exit 0 when a section holds a
 word, 1 when none does, 2 for an unreadable file, bad JSON or a file that is not
 a doc.
+
+## Tasks
+
+```console
+$ npx portable-doc tasks notes
+notes/standup.json
+  [ ] Book the room  (under Actions)  /blocks/3/items/0
+  [ ] Send the agenda  (under Actions)  /blocks/3/items/0/children/0/items/1
+```
+
+The checklist items still open across a folder of docs, so no doc has to be
+opened to see what is left. A checklist is a list with `task: true`; its items
+are found at any depth: in a section, a callout body, a tab or a nested list.
+Each line is the item's box, its words, `(under <heading>)` for the nearest
+heading before it and its block path, grouped by file. A folder stands for
+every `.json` file under it, with the same `portable-doc.json` skips as
+`check`; a doc with no checklist prints nothing. `--all` lists the done items
+too, as `[x]`. `--json` prints a list of `{ file, path, index, checked,
+text, under }`: `path` the list's block path and `index` the item's place in
+it. `--markdown` prints one checklist to paste into an issue, each item with its
+file and heading. `--count` prints each file's open and done count, as JSON
+with `--json`. Exit 0; with `--check` exit 1 while any item is open, for a
+release checklist in CI. Exit 2 for an unreadable file, bad JSON or a file that
+is not a doc.
 
 ## Words
 
