@@ -9,6 +9,7 @@ import { titled } from './blocks-layout.js';
 import { diffLines } from './diff.js';
 import { itemOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
+import { dollarBlock, dollarSpan } from './math-import.js';
 
 const one = (ctx, s) => ctx.text(s, { oneLine: true });
 const STATUS_WORD = { allowed: '✓ allowed', denied: '⊘ denied', canceled: '— canceled' };
@@ -197,8 +198,10 @@ function equation(b, ctx) {
   const tex = str(b.tex).trim();
   if (tex === '') return 'equation — no tex source';
   if (!ctx.md) return texText(tex);
-  // A ```math fence or a $`…`$ span: the TeX can never become HTML or markup.
-  return b.display === true ? fence(tex, 'math') : `$${ctx.code(tex)}$`;
+  // With math: 'dollar', $$tex$$ or $tex$ when import reads it back as this TeX.
+  const dollar = ctx.dollar ? (b.display === true ? dollarBlock(tex) : dollarSpan(tex)) : null;
+  // Else a ```math fence or a $`…`$ span: the TeX can never become HTML or markup.
+  return dollar ?? (b.display === true ? fence(tex, 'math') : `$${ctx.code(tex)}$`);
 }
 
 /* ── tasks ── */

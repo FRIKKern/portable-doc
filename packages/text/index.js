@@ -34,18 +34,21 @@ function makeCtx(md, options, depth, state, width = 0) {
   const embeds = md && isMap(options) && options.mode === 'round-trip';
   // The resolveWikilink option: a wikilink it gives an address is a Markdown link (inline.js).
   const wikilink = state.wikilink ?? null;
+  // The math: 'dollar' option (or the doc's meta): equations as $$tex$$ and $tex$ (blocks-apps.js, inline.js).
+  const dollar = md && isMap(options) && options.math === 'dollar';
   const ctx = {
     md,
+    dollar,
     options,
     depth,
     state,
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, dollar }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, dollar }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, dollar }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -208,6 +211,15 @@ function calloutsOf(options) {
   return v ?? 'label';
 }
 
+const MATHS = ['fence', 'dollar'];
+/** Markdown's options with `math` set: the option, else 'dollar' when the doc's meta asks, else 'fence'. A bad option is a TypeError. */
+function withMath(doc, options) {
+  const v = isMap(options) ? options.math : undefined;
+  if (v !== undefined && !MATHS.includes(v)) throw new TypeError("toMarkdown: math must be 'fence' or 'dollar'");
+  const meta = isMap(doc) && isMap(doc.meta) ? doc.meta.math : undefined;
+  return { ...(isMap(options) ? options : {}), math: v ?? (meta === 'dollar' ? 'dollar' : 'fence') };
+}
+
 function render(doc, md, options, width = 0, references = false) {
   const key = isMap(options) ? options.section : undefined;
   if (key !== undefined && typeof key !== 'string') throw new TypeError(`${md ? 'toMarkdown' : 'toPlainText'}: section must be a string`);
@@ -283,6 +295,10 @@ export { fromHtml, readHtml } from './from-html.js';
  * With `{ resolveWikilink: (target) => address or null }` each [[target]] it gives an address is
  * written [words](address), so a site follows it; one it gives none stays [[target]]. Not a
  * function is a TypeError; round-trip mode refuses it.
+ * With `{ math: 'dollar' }`, or a doc whose meta has `math: 'dollar'`, a display equation is
+ * written $$, its TeX on the lines between, $$, and an inline one $tex$, as Obsidian and Pandoc
+ * write them, each when import reads it back as the same TeX; 'fence' (the default) writes a
+ * ```math fence and $`tex`$. Any other value is a TypeError. Round-trip mode takes it too.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -296,8 +312,9 @@ export const toMarkdown = (doc, options) => {
   const base = baseUrlOf(options, 'toMarkdown');
   const wiki = isMap(options) ? options.resolveWikilink : undefined;
   if (wiki !== undefined && typeof wiki !== 'function') throw new TypeError('toMarkdown: resolveWikilink must be a function');
+  const opts = withMath(doc, options);
   if (!isMap(options) || options.mode !== 'round-trip') {
-    const out = render(doc, true, options, width, references);
+    const out = render(doc, true, opts, width, references);
     return withFront ? frontMatterOf(doc).text + out : out;
   }
   // Deeper headings would not read back as the same levels.
@@ -321,7 +338,7 @@ export const toMarkdown = (doc, options) => {
   if (wiki) throw new TypeError('toMarkdown: round-trip mode cannot take resolveWikilink');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
-  const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
+  const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, opts));
   return { markdown: front.text + markdown, lost: [...front.lost, ...lost] };
 };
 

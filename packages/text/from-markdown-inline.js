@@ -8,6 +8,7 @@ import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
+import { dollarMath } from './math-import.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
 import { asList, isMap, safeUrl, str } from './util.js';
@@ -34,6 +35,8 @@ parser.normalizeLink = (url) => url;
 parser.use(admonitions);
 // Hugo's {{< highlight >}} shortcode, as a fence (shortcode-import.js).
 parser.use(shortcodes);
+// $$tex$$ and $tex$ maths, as Obsidian and Pandoc write them (math-import.js).
+parser.use(dollarMath);
 
 // A wikilink, as Barkdown and Obsidian notes write one: [[Target]], [[Target|words]] or
 // [[Target#Heading]], on one line, with no bracket inside. It is read before links, so the
@@ -457,6 +460,8 @@ function inlineNode(node, level, past) {
     case 'em': return wrap('em');
     case 's': return wrap('strikethrough');
     case 'code_inline': return [{ type: 'code', value: str(node.tok.content) }];
+    // $tex$ or $$tex$$ among words: an inline equation, its TeX as written (math-import.js).
+    case 'math_inline': return [{ type: 'equation', tex: str(node.tok.content) }];
     // <code> in inline HTML (inline-html.js): its words as code, as `code` gives them.
     case 'code_html': {
       const value = flattenText(node.children, undefined, WORDS_ONLY);

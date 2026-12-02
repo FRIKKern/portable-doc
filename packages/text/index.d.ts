@@ -82,6 +82,8 @@ export interface TextOptions {
    * so a site follows it; one it gives null or undefined stays [[target]]. Round-trip mode refuses it.
    */
   resolveWikilink?: (target: string) => string | null | undefined;
+  /** toMarkdown only: 'dollar' writes equations as $$tex$$ and $tex$; 'fence' (the default) as a ```math fence and $`tex`$. */
+  math?: 'fence' | 'dollar';
   /**
    * toMarkdown only. 'round-trip' writes Markdown that fromMarkdown reads back as the same
    * blocks, for each block import accepts, and returns { markdown, lost } instead of a string. The default is readable

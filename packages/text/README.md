@@ -53,7 +53,8 @@ its target instead.
   level (1 to 6), code is fenced with the first word of its language (an
   empty code block is an empty fence), quotes and callouts are `>` blocks,
   math is its TeX in a ` ```math ` fence or a `` $`…`$ `` span (import reads
-  both back as equations), images are
+  both back as equations), or with `{ math: 'dollar' }` `$$ … $$` and `$…$`
+  (below), images are
   Markdown images with their alt text, dividers `---`.
 - **Number columns.** A table column of type `num` or `delta` (from `cols`
   or `columns`) is right-aligned, as the renderer shows it: `---:` under its
@@ -133,6 +134,13 @@ its target instead.
   `[[target]]` it gives an address as `[words](address)`, so a site follows
   it; one it gives `null` stays `[[target]]`. A function, else a TypeError,
   and round-trip mode refuses it.
+  `{ math: 'dollar' }` (Markdown), or a doc whose `meta` has `math: 'dollar'`,
+  writes a display equation as `$$`, its TeX on the lines between, `$$`, and
+  an inline one as `$tex$`, as Obsidian and Pandoc write them, so a vault
+  round-trips; each falls back to the default form when import would not read
+  it back as the same TeX. `'fence'` is the default; any other value is a
+  TypeError. Round-trip mode takes it too. In either form, a `$` in prose
+  that import would read as opening maths is written `\$`.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,
@@ -459,6 +467,15 @@ or indented code they stay code. Three fences do more:
   loses adds an `old_name_dropped` notice (`OLD_NAME_DROPPED`) with its fix,
   `write <current>`; a value that holds no text (a blank string, an empty
   array) adds none.
+
+Dollar maths, as GitHub, Obsidian, Jupyter and Pandoc notes write it, is read
+too. A paragraph that is only `$$ … $$`, on one line or across lines, is a
+display `equation` block of the TeX between, and one that is only `$tex$` an
+inline one. Among other words `$tex$` (and `$$tex$$`) is an inline
+`{ type: 'equation', tex }` node, by Pandoc's rule: the opening `$` has a
+non-space after it, the closing `$` a non-space before it and no digit after
+it, so `it costs $5 and $10` stays text. `\$` is a literal dollar, and code
+spans and fences come first, so `` `$x$` `` stays code.
 
 It never throws. The result always passes `@portable-doc/validate`; if the
 parser or the walk ever fails, the whole input comes back as one code block.

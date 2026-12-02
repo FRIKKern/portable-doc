@@ -7,6 +7,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
+import { dollarSpan, escDollars } from './math-import.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
@@ -35,12 +36,12 @@ export function inlineText(nodes, depth = 0) {
   if (typeof nodes === 'string' || typeof nodes === 'number') return str(nodes);
   if (Array.isArray(nodes)) return nodes.map((n) => inlineText(n, depth + 1)).join('');
   if (!isMap(nodes)) return '';
-  return leafValue(nodes) || inlineText(nodes.children, depth + 1);
+  return leafValue(nodes) || (nodes.type === 'equation' ? str(nodes.tex) : inlineText(nodes.children, depth + 1));
 }
 
-/** An inline object's display text: the first non-empty text, title, label, name, value. */
+/** An inline object's display text: the first non-empty text, title, label, name, value, tex (an equation's). */
 export function objectText(n) {
-  for (const k of ['text', 'title', 'label', 'name', 'value']) if (typeof n[k] === 'string' && n[k] !== '') return n[k];
+  for (const k of ['text', 'title', 'label', 'name', 'value', 'tex']) if (typeof n[k] === 'string' && n[k] !== '') return n[k];
   return '';
 }
 
@@ -109,6 +110,8 @@ function flatten(nodes, marks, out, depth) {
     case 'strike': case 's': case 'strikethrough': return kids(STRIKE);
     case 'underline': return kids(null);
     case 'code': return leaf(codeValue(n), true);
+    // An inline equation: its TeX, written as maths in Markdown (emit).
+    case 'equation': return void out.push({ text: str(n.tex), marks, code: false, math: true });
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
@@ -135,6 +138,9 @@ const wikiSource = (target, words) => {
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
+/** An inline equation's TeX in Markdown: $tex$ when `dollar` and import reads it back, else $`tex`$. */
+const mathSpan = (tex, dollar) => (dollar && dollarSpan(tex)) || `$${codeSpan(tex)}$`;
+
 // A "!" with an even run of backslashes before it is bare: before a [ it would open an image, and
 // before [[ an Obsidian embed, so it is escaped. Read back from the end only: a regex on all of the
 // text per link is quadratic in a long paragraph.
@@ -148,8 +154,9 @@ function escapeBang(out) {
 /** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL,
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
+ * An inline equation is $`tex`$ in Markdown, or $tex$ with `dollar` when import reads that back.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, dollar) {
   let out = '';
   let pending = '';
   const stack = [];
@@ -162,7 +169,8 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink) {
     const label = out.slice(m.start).trim();
     if (!url.startsWith('#') && label !== url && label !== url.replace(/^(mailto|tel):/i, '')) out += ref ? ` [${ref(url)}]` : ` (${url})`;
   };
-  for (const leaf of leaves) {
+  for (let i = 0; i < leaves.length; i++) {
+    const leaf = leaves[i];
     const marks = md ? leaf.marks : leaf.marks.filter((m) => m.url !== undefined);
     const core = leaf.text.trim();
     const lead = leaf.text.slice(0, leaf.text.length - leaf.text.trimStart().length);
@@ -188,9 +196,11 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink) {
     }
     // A note embed is ![[target]] in round-trip Markdown (`embeds`), and its link elsewhere.
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
-    if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
+    if (typeof href === 'string') out = `${escapeBang(out)}[${escDollars(escInline(core))}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : escInline(core);
+    // $tex$ reads back only with no $ before it and no digit after it.
+    else if (md && leaf.math) out += mathSpan(core, dollar && !out.endsWith('$') && !(trail === '' && /^[0-9]/.test(leaves[i + 1]?.text ?? '')));
+    else out += !md ? core : leaf.code ? codeSpan(core) : escDollars(escInline(core));
     pending = trail;
   }
   while (stack.length) close(stack.pop());
@@ -207,11 +217,12 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink) {
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
  * With `embeds` (round-trip mode), Markdown writes a note embed as ![[target]], else as [[target]].
  * With `wikilink` ((target) => address or null), Markdown writes a wikilink it gives an address as a link.
+ * With `dollar` (the math: 'dollar' option), Markdown writes an inline equation as $tex$.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, dollar = false } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, dollar).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;
