@@ -59,6 +59,7 @@
     "outline": { "tool": "outline", "flags": {
       "--anchors": "anchors", "--json": { "none": "format" }, "--markdown": { "none": "gap" }, "--numbered": { "none": "gap" }, "--depth": { "none": "gap" } } },
     "relink": { "tool": "relink", "flags": { "--prefix": "prefix", "--json": { "none": "format" }, "--write": { "none": "file" }, "--map": { "none": "gap" } } },
+    "rename": { "tool": "rename_doc", "flags": { "--root": { "none": "file" }, "--dry-run": { "none": "file" }, "--json": { "none": "format" } } },
     "replace": { "tool": "replace", "flags": {
       "--ignore-case": "ignore_case", "--word": "word", "--regex": "regex", "--type": "type", "--json": { "none": "format" }, "--write": { "none": "file" } } },
     "render": { "tool": "render", "flags": {

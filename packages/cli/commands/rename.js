@@ -54,6 +54,47 @@ function hrefTo(from, dest, part) {
   return bare.startsWith('../') || !/^\.\.?\//.test(part) ? bare : `./${bare}`;
 }
 
+/**
+ * Rewrites in place, in `docs` ([{ file, doc }], files absolute), for the move of `oldAbs` to `newAbs`: each
+ * relative address to it (its #fragment kept, made relative to each linking doc), each [[wikilink]] naming it
+ * by file name, and the moved doc's own relative addresses. Gives [{ file, after, doc, places: [{ path, from, to }] }]:
+ * each doc it rewrote, and the moved one always, `after` its path after the move. The MCP rename_doc tool shares it.
+ */
+export function rewriteLinks(docs, oldAbs, newAbs) {
+  const pages = wikiPages(docs);
+  const ownPage = pages.find((p) => p.file === oldAbs);
+  const own = docs.find((d) => d.file === oldAbs)?.doc;
+  const title = isMap(own) && typeof own.title === 'string' ? own.title.trim().toLowerCase() : '';
+  const newBase = baseOf(newAbs);
+
+  const edits = [];
+  for (const { file, doc } of docs) {
+    const after = file === oldAbs ? newAbs : file;
+    const places = [];
+    for (const a of addresses(blocksOf(doc))) {
+      if (!isRelative(a.href)) continue;
+      const at = path.resolve(path.dirname(file), target(a.href));
+      if (at !== oldAbs && file !== oldAbs) continue;
+      const part = a.href.replace(/[?#][\s\S]*$/, '');
+      const next = hrefTo(path.dirname(after), at === oldAbs ? newAbs : at, part);
+      const href = next === part ? null : moved(a.href, part, next);
+      if (href !== null) places.push({ path: a.path, from: a.href, to: href, set: (h) => a.sets.forEach((s) => s(h)) });
+    }
+    for (const w of wikilinks(blocksOf(doc))) {
+      const cut = w.target.indexOf('#');
+      const page = (cut < 0 ? w.target : w.target.slice(0, cut)).trim();
+      if (page === '' || page.toLowerCase() === title || page.toLowerCase() !== ownPage.base) continue;
+      if (wikiTarget(page, pages, undefined)?.page !== ownPage || newBase === page) continue;
+      const next = newBase + (cut < 0 ? '' : w.target.slice(cut));
+      places.push({ path: w.path, from: w.href, to: `[[${next}]]`, set: () => w.set(next) });
+    }
+    if (!places.length && file !== oldAbs) continue;
+    for (const p of places) p.set(p.to);
+    edits.push({ file, after, doc, places: places.map(({ path: at, from, to }) => ({ path: at, from, to })) });
+  }
+  return edits;
+}
+
 export async function run(args, io) {
   const { files: words, opts } = parseArgs(flags, args);
   if (words.length !== 2) throw new UsageError('give the doc and its new path: rename <old.json> <new.json>');
@@ -78,38 +119,8 @@ export async function run(args, io) {
     // A .json file that is not a doc (package.json, a bad one) holds no link to rewrite.
     if (!input.failure) docs.push({ file, doc: input.doc });
   }
-  const pages = wikiPages(docs);
-  const ownPage = pages.find((p) => p.file === oldAbs);
-  const title = isMap(own.doc) && typeof own.doc.title === 'string' ? own.doc.title.trim().toLowerCase() : '';
-
-  const changed = [];
-  const edits = [];
-  for (const { file, doc } of docs) {
-    const after = file === oldAbs ? newAbs : file;
-    const name = path.relative('.', after);
-    const places = [];
-    for (const a of addresses(blocksOf(doc))) {
-      if (!isRelative(a.href)) continue;
-      const at = path.resolve(path.dirname(file), target(a.href));
-      if (at !== oldAbs && file !== oldAbs) continue;
-      const part = a.href.replace(/[?#][\s\S]*$/, '');
-      const next = hrefTo(path.dirname(after), at === oldAbs ? newAbs : at, part);
-      const href = next === part ? null : moved(a.href, part, next);
-      if (href !== null) places.push({ path: a.path, from: a.href, to: href, set: (h) => a.sets.forEach((s) => s(h)) });
-    }
-    for (const w of wikilinks(blocksOf(doc))) {
-      const cut = w.target.indexOf('#');
-      const page = (cut < 0 ? w.target : w.target.slice(0, cut)).trim();
-      if (page === '' || page.toLowerCase() === title || page.toLowerCase() !== ownPage.base) continue;
-      if (wikiTarget(page, pages, undefined)?.page !== ownPage || baseOf(to) === page) continue;
-      const next = baseOf(to) + (cut < 0 ? '' : w.target.slice(cut));
-      places.push({ path: w.path, from: w.href, to: `[[${next}]]`, set: () => w.set(next) });
-    }
-    if (!places.length && file !== oldAbs) continue;
-    for (const p of places) p.set(p.to);
-    for (const p of places) changed.push({ file: name, path: p.path, from: p.from, to: p.to });
-    edits.push({ file, after, name, doc, rewrite: places.length > 0 });
-  }
+  const edits = rewriteLinks(docs, oldAbs, newAbs).map((e) => ({ ...e, name: path.relative('.', e.after), rewrite: e.places.length > 0 }));
+  const changed = edits.flatMap((e) => e.places.map((p) => ({ file: e.name, ...p })));
 
   // Nothing is written until every rewritten doc validates and keeps its values.
   for (const e of edits.filter((x) => x.rewrite)) {

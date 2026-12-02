@@ -67,6 +67,7 @@ const SAMPLES = {
   lint: { args: { terms: [{ 'e-mail': 'email' }] } },
   new: { args: { template: ['starter'], title: ['Harbour'], date: ['2026-12-01'] } },
   relink: { base: { doc: DOC, from: 'https://example.com/tides', to: 'https://example.org/tides' }, with: { prefix: { from: 'https://example.com/', to: 'https://example.org/' } } },
+  rename_doc: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', to: 'c.json' } },
   render: {
     args: { section: ['start'], omit_types: [['code']], name: ['harbour'], man_section: [1, '3p'] },
     with: {
