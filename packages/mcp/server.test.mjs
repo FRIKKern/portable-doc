@@ -119,9 +119,9 @@ describe('over stdio with the SDK client', () => {
     assert.equal(client.getServerVersion().version, version);
   });
 
-  test('lists twenty-one tools, each with an input schema', async () => {
+  test('lists twenty-two tools, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
-    assert.deepEqual(tools.map((t) => t.name), ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink', 'split']);
+    assert.deepEqual(tools.map((t) => t.name), ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink', 'split', 'check']);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
   });
 
@@ -294,7 +294,7 @@ describe('over stdio with the SDK client', () => {
   });
 
   test('the server still answers after every bad call', async () => {
-    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, 21);
+    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, 22);
   });
 });
 
@@ -541,7 +541,7 @@ describe('the bin run in a terminal', () => {
     const { status, stdout } = run('--help');
     assert.equal(status, 0);
     assert.match(stdout, /^Usage: portable-doc-mcp/m);
-    for (const word of ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink', 'split', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
+    for (const word of ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink', 'split', 'check', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
   });
 
   test('--version prints the package version and exits 0', () => {

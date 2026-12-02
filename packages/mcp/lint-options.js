@@ -37,8 +37,8 @@ function skipped(args) {
   return new Set(RULES.filter((r) => !only.includes(r)));
 }
 
-// The rules to leave out, the long-paragraph limit and the team's terms `args` asks for.
-function options(args) {
+/** The rules to leave out (skip), the long-paragraph limit and the team's terms `args` asks for; a wrong one is InvalidParams. */
+export function lintOptions(args) {
   const skip = skipped(args);
   const maxWords = Object.hasOwn(args, 'max_words') ? args.max_words : MAX_WORDS;
   if (!Number.isInteger(maxWords) || maxWords < MIN_WORDS) throw bad(`max_words must be a whole number from ${MIN_WORDS}`);
@@ -52,7 +52,7 @@ const problems = (doc, { skip, maxWords, terms }) => lint(Array.isArray(doc) ? d
 
 /** The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`. */
 export function lintProblems(args) {
-  return problems(args.doc, options(args));
+  return problems(args.doc, lintOptions(args));
 }
 
 /** Whether `args` asks for fix; anything but true or false is InvalidParams. */
@@ -74,7 +74,7 @@ function row({ rule, path, message }) {
  * A fixed doc the validator refuses is not given: the doc comes back as sent, with the reason.
  */
 export function lintFix(args) {
-  const opts = options(args);
+  const opts = lintOptions(args);
   const copy = structuredClone(args.doc);
   const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms);
   const checked = validate(copy);
