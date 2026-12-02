@@ -1,4 +1,4 @@
-// render's options: links, heading_offset, omit_types, callouts and body (latex), checked for the
+// render's options: links, heading_offset, omit_types, callouts, body (latex) and name and man_section (man), checked for the
 // format and mode they apply to, as toMarkdown and toPlainText take them, and section, cutting the doc before it is
 // rendered. A wrong one is InvalidParams naming it.
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
@@ -9,6 +9,8 @@ import { clip, missed, section } from './section.js';
 export const LINKS = { markdown: ['inline', 'reference'], text: ['inline', 'notes'] };
 export const MAX_HEADING_OFFSET = 5;
 export const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
+// A man page's section, as render --man-section takes it: 1 to 9, a letter or two after it such as 3p.
+export const MAN_SECTION = /^[1-9][a-z]*$/;
 // The formats omit_types applies to: each writes the doc's blocks as text, or docx as a Word file.
 export const OMIT_FORMATS = ['markdown', 'text', 'latex', 'confluence', 'docx'];
 
@@ -50,6 +52,22 @@ export function textOptions(args, format, mode) {
     if (typeof args.body !== 'boolean') throw bad('body must be true or false');
     if (args.body && format !== 'latex') throw bad(`body applies only to format latex, not ${format}`);
     if (format === 'latex') options.body = args.body;
+  }
+  return options;
+}
+
+/** The toMan options args ask for, as row.write takes them: { name?, manSection? }, as --name and --man-section give them. */
+export function manOptions(args, format) {
+  const options = {};
+  for (const key of ['name', 'man_section']) if (Object.hasOwn(args, key) && format !== 'man') throw bad(`${key} applies only to format man, not ${format}`);
+  if (Object.hasOwn(args, 'name')) {
+    if (typeof args.name !== 'string' || args.name.trim() === '') throw bad("name must be the page's name, such as portable-doc");
+    options.name = args.name;
+  }
+  if (Object.hasOwn(args, 'man_section')) {
+    const section = String(args.man_section);
+    if ((typeof args.man_section !== 'string' && !Number.isInteger(args.man_section)) || !MAN_SECTION.test(section)) throw bad(`man_section must be 1 to 9, as 1 or '3p', not ${JSON.stringify(clip(section))}`);
+    options.manSection = section;
   }
   return options;
 }
