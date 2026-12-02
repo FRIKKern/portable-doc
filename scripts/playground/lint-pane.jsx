@@ -1,15 +1,52 @@
 // The playground's Lint tab: each problem `portable-doc lint` finds, with its fix; a click selects
-// its block in the JSON. Follows the last good render, as the Blocks tab does.
-import { useMemo } from 'react';
-import { lintOf } from './lint.js';
+// its block in the JSON. Follows the last good render, as the Blocks tab does. When lint --fix can
+// repair some, a Fix button does (through `onFix`, one change the editor's Undo takes back) and the
+// rows it fixed stay above the problems left while the editor holds the fixed doc.
+import { useMemo, useState } from 'react';
+import { lintFixOf, lintOf } from './lint.js';
 
-export function Lint({ view, onJump }) {
+function Fixed({ done, json }) {
+  if (done === null || json !== done.text) return null;
+  if (done.error) return <p className="pg-round-trip" data-state="fix-refused">Not fixed: {done.error}.</p>;
+  return (
+    <>
+      <p className="pg-hint" data-state="fixed">
+        Fixed {done.fixes.length} {done.fixes.length === 1 ? 'problem' : 'problems'} as lint --fix does; Undo in the editor takes it back.
+      </p>
+      <ul className="pg-outline pg-lint" aria-label="Fixed">
+        {done.fixes.map((fix, index) => (
+          <li key={`${index}:${fix.path}`}>
+            <strong>{fix.rule}</strong> <code className="pg-error-path">{fix.path}</code> <span className="pg-error-text">{fix.before} → {fix.after}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export function Lint({ view, json, onJump, onFix }) {
   const found = useMemo(() => lintOf(view.doc), [view.doc]);
+  // Fix shows when lint --fix would repair something, or would but the fixed doc does not validate (a click then says why).
+  const fixable = useMemo(() => {
+    const preview = view.stale ? null : lintFixOf(view.doc);
+    return preview !== null && (preview.fixes.length !== 0 || preview.error !== undefined);
+  }, [view.doc, view.stale]);
+  // What the last Fix did: { text, fixes } with the editor text it left, or { text, error } with the text it refused.
+  const [done, setDone] = useState(null);
+  const fix = () => setDone(onFix?.() ?? null);
   const stale = view.stale ? <p className="pg-round-trip" data-state="stale">These are the problems in the last good render: the JSON in the editor now does not parse or draw.</p> : null;
-  if (found.list.length === 0) return <>{stale}<p className="pg-hint" data-state="no-problems">No problems: lint finds nothing to fix.</p></>;
+  const button = fixable && onFix ? (
+    <p>
+      <button type="button" title="Repair what portable-doc lint --fix repairs, as one change Undo takes back" onClick={fix}>Fix</button>
+    </p>
+  ) : null;
+  const fixed = <Fixed done={done} json={json} />;
+  if (found.list.length === 0) return <>{stale}{fixed}<p className="pg-hint" data-state="no-problems">No problems: lint finds nothing to fix.</p></>;
   return (
     <>
       {stale}
+      {fixed}
+      {button}
       <ul className="pg-outline pg-lint" aria-label="Problems">
         {found.list.map((problem, index) => (
           <li key={`${index}:${problem.path}`}>
