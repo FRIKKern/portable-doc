@@ -724,6 +724,7 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
 $ npx portable-doc import notes/ -o docs/
+$ npx portable-doc import https://example.org/repo/README.md -o readme.json
 ```
 
 Reads GFM Markdown and writes a doc, `{ "blocks": [...] }`, as pretty JSON
@@ -764,6 +765,16 @@ is renamed to the doc import writes for it, `./setup.json` or
 `links --check` on the docs still finds it; each rename is a `link_to_doc`
 notice, `{ code, path, href, to }`. URLs and links to files that are not among
 the notes stay as written, and `--keep-links` leaves every address as written.
+
+Given an `http` or `https` address, import fetches it as
+`links --check --external` asks (10 seconds, 5 redirects, the same user-agent),
+at most 10 MB, and imports it as a `.md` file is imported. A
+`github.com/…/blob/…` page is fetched through its raw file. An answer that is
+not `text/markdown` or `text/plain` (an image, an HTML page) is refused.
+Each relative link and image `src`, `./docs/setup.md` or `images/logo.png`,
+becomes a full address under the page, and `meta.source` is the address.
+`-o` is required, as there is no file name to name the doc for; a fetch that
+fails exits 2 with its status or error, `HTTP 404` or `no answer within 10 s`.
 
 `--ids` gives every block of the new doc an id, nested ones too, as
 [`ids`](#ids) does (a heading a slug of its text, `setup`, `setup-2`; any

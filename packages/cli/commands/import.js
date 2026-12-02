@@ -9,6 +9,8 @@ import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { relinkDoc } from '../import-links.js';
+import { fetchMarkdown, fullAddresses } from '../import-url.js';
+import { isWeb } from '../links-external.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -16,6 +18,7 @@ export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids]
+       portable-doc import <https address> -o <out> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
@@ -33,6 +36,9 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --check               with a folder: write nothing; name each note whose doc is missing or differs from what
                         import would write, with the first differing line (--json: each file's state)
   --keep-links          with a folder: leave links to other notes as written, not renamed to their .json docs
+An http or https address is fetched (10 s, 5 redirects, at most 10 MB; a github.com blob page through its raw
+file) and imported as a .md file is, when it is text/markdown or text/plain; each relative link and image becomes
+a full address under it and meta.source is the address. -o is then required.
 Each notice (text cut by the work budget or a line limit, the cut runs past the cap counted as one,
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
@@ -43,7 +49,7 @@ not be inside the input. One line per file, file -> doc, on stdout; --json print
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
 link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs,
-2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
+2 usage error (a folder with no Markdown too), unreadable file or address, or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks' };
 
@@ -111,11 +117,33 @@ async function runFolder(folder, outFolder, opts, io) {
   return ok ? 0 : 2;
 }
 
+/** A web address fetched and imported as a note, each relative address full under it, to the -o file. */
+async function runUrl(href, output, opts, io) {
+  if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
+  if (output === undefined) throw new UsageError('importing a web address needs -o naming the doc to write');
+  const fail = (said, error, extra = {}) => {
+    if (opts.json) io.stdout(jsonText({ ok: false, file: href, ...extra, error }));
+    else io.stderr(`${said}: ${error.message}\n`);
+    return 2;
+  };
+  const got = await fetchMarkdown(href, { fetch: io.fetch ?? globalThis.fetch });
+  if (got.error) return fail(shown(href), { kind: 'read', message: `cannot fetch: ${got.error}` });
+  const { doc, notices } = convert(got.text, opts.ids);
+  fullAddresses(doc, href);
+  doc.meta = { ...doc.meta, source: href };
+  const error = write(output, doc, false);
+  if (error) return fail(shown(output), error, { output: shown(output) });
+  if (opts.json) io.stdout(jsonText({ ok: true, file: href, output: shown(output), notices }));
+  else if (notices.length) io.stderr(notices.map((n) => noticeLine(shown(href), n)).join(''));
+  return 0;
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('import takes one file or folder');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe Markdown to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
+  if (files[0] !== undefined && isWeb(files[0])) return runUrl(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
@@ -147,6 +175,7 @@ export const readme = `## Import
 $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
 $ npx portable-doc import notes/ -o docs/
+$ npx portable-doc import https://example.org/repo/README.md -o readme.json
 \`\`\`
 
 Reads GFM Markdown and writes a doc, \`{ "blocks": [...] }\`, as pretty JSON
@@ -187,6 +216,16 @@ is renamed to the doc import writes for it, \`./setup.json\` or
 \`links --check\` on the docs still finds it; each rename is a \`link_to_doc\`
 notice, \`{ code, path, href, to }\`. URLs and links to files that are not among
 the notes stay as written, and \`--keep-links\` leaves every address as written.
+
+Given an \`http\` or \`https\` address, import fetches it as
+\`links --check --external\` asks (10 seconds, 5 redirects, the same user-agent),
+at most 10 MB, and imports it as a \`.md\` file is imported. A
+\`github.com/…/blob/…\` page is fetched through its raw file. An answer that is
+not \`text/markdown\` or \`text/plain\` (an image, an HTML page) is refused.
+Each relative link and image \`src\`, \`./docs/setup.md\` or \`images/logo.png\`,
+becomes a full address under the page, and \`meta.source\` is the address.
+\`-o\` is required, as there is no file name to name the doc for; a fetch that
+fails exits 2 with its status or error, \`HTTP 404\` or \`no answer within 10 s\`.
 
 \`--ids\` gives every block of the new doc an id, nested ones too, as
 [\`ids\`](#ids) does (a heading a slug of its text, \`setup\`, \`setup-2\`; any

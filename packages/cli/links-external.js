@@ -8,6 +8,11 @@ export const isWeb = (href) => /^https?:\/\/[^/]/i.test(href);
 // The address asked: its #fragment dropped, so page#a and page#b are asked once.
 export const asked = (href) => href.replace(/#[\s\S]*$/, '');
 
+// What every web ask uses: seconds to wait, redirects to follow, and the user-agent it names itself with.
+export const TIMEOUT = 10;
+export const REDIRECTS = 5;
+export const USER_AGENT = 'portable-doc';
+
 // HEAD answers a server may give when it does not take HEAD; the address is then asked with GET.
 const REFUSED = new Set([405, 501]);
 // Answers that may only mean the server turns away scripts: a warning, not a dead link.
@@ -17,7 +22,7 @@ const WARNED = new Set([403, 429]);
 export const verdict = (status) => (typeof status === 'string' || status >= 400 ? (WARNED.has(status) ? 'warning' : 'dead') : 'ok');
 
 async function request(fetch, url, method, signal) {
-  const res = await fetch(url, { method, redirect: 'manual', signal });
+  const res = await fetch(url, { method, redirect: 'manual', signal, headers: { 'user-agent': USER_AGENT } });
   await res.body?.cancel().catch(() => {});
   return res;
 }
@@ -26,7 +31,7 @@ async function request(fetch, url, method, signal) {
  * The answer to one address: its HTTP status after up to `redirects` redirects, else 'timeout' (no answer
  * within `timeout` seconds), 'dns' (the host does not resolve), 'redirects' (too many), 'invalid' or 'unreachable'.
  */
-export async function ask(href, { fetch = globalThis.fetch, timeout = 10, redirects = 5 } = {}) {
+export async function ask(href, { fetch = globalThis.fetch, timeout = TIMEOUT, redirects = REDIRECTS } = {}) {
   let url;
   try {
     url = new URL(href).href;
