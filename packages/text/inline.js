@@ -158,12 +158,15 @@ function escapeBang(out) {
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, page) {
   let out = '';
   let pending = '';
   const stack = [];
   const close = (m) => {
     if (m.url === undefined) return void (out += OPEN[m.key]);
+    // flavor: 'hugo': a link to a relative .json doc is Hugo's ref to its page.
+    const shortcode = md && page ? page(m.url) : null;
+    if (shortcode) return void (out += `](${shortcode})`);
     const url = fullUrl(m.url, base);
     if (md) return void (out += ref ? `][${ref(url)}]` : `](${mdUrl(url)})`);
     // `bare` (an excerpt) keeps a link's words and leaves its address out.
@@ -216,11 +219,12 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink) {
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
  * With `embeds` (round-trip mode), Markdown writes a note embed as ![[target]], else as [[target]].
  * With `wikilink` ((target) => address or null), Markdown writes a wikilink it gives an address as a link.
+ * With `page` ((href) => a link destination or null), Markdown writes a link it gives one there as is.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;

@@ -26,7 +26,7 @@ export const FORMATS = [
   },
   {
     name: 'markdown', writer: '@portable-doc/text toMarkdown', about: 'Markdown', key: 'markdown', mcp: true, options: ['mode', 'links', 'heading_offset', 'omit_types', 'callouts'],
-    flags: ['--links', '--images', '--front-matter', '--callouts', '--round-trip', '--wikilinks'], write: (doc) => toMarkdown(doc),
+    flags: ['--links', '--images', '--front-matter', '--callouts', '--flavor', '--round-trip', '--wikilinks'], write: (doc) => toMarkdown(doc),
   },
   { name: 'text', writer: '@portable-doc/text toPlainText', about: 'plain text', key: 'text', mcp: true, options: ['width', 'links', 'omit_types'], flags: ['--width', '--links', '--images'], write: (doc) => toPlainText(doc) },
   { name: 'email', writer: '@portable-doc/text toEmailHtml', about: 'an email body, HTML styled inline for mail apps', key: 'html', mcp: true, options: [], flags: [], write: (doc) => toEmailHtml(doc) },

@@ -223,12 +223,13 @@ const YAML = {
  * as { path, id: null, type: null, reason: 'front_matter' }. A meta FORM of 'toml' or 'json'
  * writes Hugo's +++ or JSON form instead (front-matter-forms.js), FORM itself not written; any other FORM is lost.
  */
-export function frontMatterOf(doc) {
+export function frontMatterOf(doc, forced) {
   const pairs = [];
   const lost = [];
   if (!isMap(doc)) return { text: '', lost };
   const miss = (path) => lost.push({ path, id: null, type: null, reason: 'front_matter' });
-  const form = isMap(doc.meta) && Object.hasOwn(doc.meta, FORM) ? doc.meta[FORM] : undefined;
+  // `forced` ('toml' or 'yaml', toMarkdown's frontMatter option) picks the form over the meta's FORM.
+  const form = forced ?? (isMap(doc.meta) && Object.hasOwn(doc.meta, FORM) ? doc.meta[FORM] : undefined);
   const writer = form === 'toml' || form === 'json' ? FORMS[form] : YAML;
   const add = (key, value, path) => {
     const text = key === undefined ? undefined : writer.value(key, value, path !== '/title');
@@ -239,9 +240,9 @@ export function frontMatterOf(doc) {
   if (isMap(doc.meta)) {
     for (const [k, v] of Object.entries(doc.meta)) {
       if (k !== FORM) add(k === 'title' ? undefined : k, v, `/meta/${pointer(k)}`);
-      else if (writer === YAML) miss(`/meta/${pointer(k)}`);
+      else if (writer === YAML && !forced) miss(`/meta/${pointer(k)}`);
     }
   } else if (Object.hasOwn(doc, 'meta')) miss('/meta');
   // A +++ or JSON doc keeps its form even with nothing else to write.
-  return { text: pairs.length || writer !== YAML ? writer.block(pairs) : '', lost };
+  return { text: pairs.length || (writer !== YAML && !forced) ? writer.block(pairs) : '', lost };
 }

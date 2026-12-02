@@ -44,9 +44,20 @@ export interface TextOptions {
   /**
    * toMarkdown only: open readable Markdown with the doc's title and string meta as front
    * matter, the same --- block round-trip mode writes; a value it cannot write is left out.
-   * A boolean (else a TypeError); default false. Round-trip mode always writes it.
+   * true, false, or 'toml' (Hugo's +++ form) or 'yaml' (---) to pick the form, else a TypeError;
+   * default false, 'toml' with flavor 'hugo'. Round-trip mode always writes it.
    */
-  frontMatter?: boolean;
+  frontMatter?: boolean | 'toml' | 'yaml';
+  /**
+   * toMarkdown only: 'hugo' writes a Hugo page: figures, YouTube and Vimeo videos and embeds and
+   * callouts as shortcodes, relative .json links as {{< ref "x.md" >}}, front matter as +++ TOML.
+   * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
+   */
+  flavor?: 'hugo';
+  /** With flavor 'hugo': the paired shortcode a callout is written as; default 'notice'. */
+  hugoNotice?: 'notice' | 'alert' | 'hint' | 'admonition' | 'callout';
+  /** With flavor 'hugo': code with a filename as {{< highlight lang "title=…" >}}; default false, a fence. */
+  hugoHighlight?: boolean;
   /**
    * Write only the top-level heading whose id is this (else whose anchor, as headingIds writes it,
    * with or without a leading #, else the top-level heading /blocks/<n> points at) and the blocks under it, up to the next heading of the same or a higher level, as the React

@@ -57,3 +57,14 @@ test('each flag where it does not apply exits 2', () => {
     assert.match(r.stderr, /--(front-matter|links|images)/, args.join(' '));
   }
 });
+
+test('render --flavor hugo opens with +++ TOML, and is a usage error off markdown, with --callouts or with another value', () => {
+  const r = run(['render', '--flavor', 'hugo', '--front-matter'], doc);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^\+\+\+\ntitle = "Harbour guide"\nlang = "en"\n\+\+\+\n/);
+  for (const args of [['--format', 'text', '--flavor', 'hugo'], ['--round-trip', '--flavor', 'hugo'], ['--flavor', 'hugo', '--callouts', 'github'], ['--flavor', 'jekyll']]) {
+    const bad = run(['render', ...args], doc);
+    assert.equal(bad.status, 2, args.join(' '));
+    assert.match(bad.stderr, /--flavor/, args.join(' '));
+  }
+});
