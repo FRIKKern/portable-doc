@@ -33,6 +33,8 @@ Tools:
   search           rank the heading sections of docs by a query, with snippet and #anchor
   strings          export a doc's words as XLIFF or PO, and put a translated file back
   graph            map which docs link to which, with backlinks, orphans and missing links
+  words            list each distinct word with its count and first block, for a spell check
+  excerpt          give a doc's first words on one line, for a meta description or feed
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)

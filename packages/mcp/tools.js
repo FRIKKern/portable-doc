@@ -30,6 +30,8 @@ import { splitReply, splitTool } from './split.js';
 import { searchReply, searchTool } from './search.js';
 import { stringsReply, stringsTool } from './strings.js';
 import { graphReply, graphTool } from './graph.js';
+import { wordsReply, wordsTool } from './words.js';
+import { excerptReply, excerptTool } from './excerpt.js';
 
 export const MAX_OPS = 100;
 
@@ -335,6 +337,8 @@ export const TOOLS = [
   searchTool(DOC, LOCAL),
   stringsTool(DOC, LOCAL),
   graphTool(DOC, LOCAL),
+  wordsTool(DOC, LOCAL),
+  excerptTool(DOC, LOCAL),
 ];
 
 const catalog = loadCatalog();
@@ -567,6 +571,8 @@ export function handlers(config) {
       return result(reply.value, !reply.ok, 'strings');
     },
     graph: (args, size) => result(graphReply(args, (doc, name) => checkDoc(doc, size, name)), false, 'graph'),
+    words: (args, size) => (checkDoc(args.doc, size), result(wordsReply(args), false, 'words')),
+    excerpt: (args, size) => (checkDoc(args.doc, size), result(excerptReply(args), false, 'excerpt')),
   };
 }
 
