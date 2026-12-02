@@ -242,6 +242,7 @@ export { BLOCK_ID_USED, COMMENTS_DROPPED, FENCE_KEPT_AS_CODE, HTML_TABLE_KEPT_AS
 export { fromMarkdown, readMarkdown } from './heading-attrs.js';
 export { fromHtml, readHtml } from './from-html.js';
 export { PAGE_PARTS_LEFT_OUT } from './from-html-content.js';
+export { OFFICE_HTML_READ } from './from-html-office.js';
 
 /**
  * The document as CommonMark with GFM tables, task lists and strikethrough: readable, one way.

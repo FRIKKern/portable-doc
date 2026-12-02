@@ -697,6 +697,19 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+A page saved by Word (Save as Web Page) or exported by Google Docs (a
+`generator` meta naming either, `mso-` styles, `lst-kix_` lists or the
+`docs-internal-guid` wrapper) keeps its structure in styles and classes, and
+is read for it: a span's `font-weight` of 600 or more, italic `font-style`,
+`line-through` and monospace `font-family`, inline or from a `.class` rule in
+the page's `<style>`, are bold, italic, strikethrough and code; `Title`,
+`Subtitle` and `Heading 1` to `6` classes (`p.title`, `p.MsoTitle`,
+`p.MsoHeading2`) are h1, h2 and h1 to h6, the Title's words the doc's title;
+Google's flat `ul.lst-kix_<id>-<level>` lists and Word's `mso-list: l0
+level2` paragraphs are nested lists, numbered or bulleted by tag or marker;
+empty `<o:p>` filler and Word's list markers are dropped. One
+`office_html_read` notice names the `generator`, `word` or `google-docs`.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

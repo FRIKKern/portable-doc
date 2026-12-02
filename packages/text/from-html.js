@@ -6,10 +6,12 @@
 // its words. Linear in the page; nesting past LIMIT elements keeps its words, with one notice.
 // A <table> is read by the Markdown import's own reader (table-import.js), a <details> as its
 // expandable and a rendered alert box (GitHub, Docusaurus, MkDocs) as its callout. Only the
-// page's article is read unless `wholePage` (from-html-content.js).
+// page's article is read unless `wholePage` (from-html-content.js). A Word or Google Docs page is
+// read for the marks, headings and lists it keeps in styles and classes first (from-html-office.js).
 
 import { toneOf } from './admonition-import.js';
 import { keepContent, leftOutNotice } from './from-html-content.js';
+import { readOffice } from './from-html-office.js';
 import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
@@ -461,7 +463,8 @@ function withPaths(blocks, named) {
  * notice; `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's
  * first h1 when the <title> holds it and more ("Post | Site"). A NESTING_KEPT_AS_TEXT notice says
  * nesting past the limit kept its words only; a table kept as its words or with its spans spread
- * adds the Markdown import's notice. Never throws.
+ * adds the Markdown import's notice. A Word or Google Docs page adds one OFFICE_HTML_READ notice,
+ * its Title paragraph the title. Never throws.
  */
 export function readHtml(html, options) {
   const s = str(html);
@@ -469,6 +472,8 @@ export function readHtml(html, options) {
   const { list: toks, title: pageTitle } = tokens(s);
   const ctx = { s, lineAt: lineCounter(s), named: [] };
   const root = tree(toks, notices, s);
+  const office = readOffice(s, root);
+  if (office) notices.push(office.notice);
   let nodes = root.children;
   let title = pageTitle;
   if (options?.wholePage !== true) {
@@ -479,6 +484,7 @@ export function readHtml(html, options) {
     if (title && said && title !== said && title.includes(said)) title = said;
     add(notices, leftOutNotice(kept, ctx.lineAt));
   }
+  if (office?.title) title = office.title;
   const blocks = flow(nodes, ctx);
   if (ctx.named.length) add(notices, withPaths(blocks, ctx.named));
   notices.sort((a, b) => a.line - b.line);
