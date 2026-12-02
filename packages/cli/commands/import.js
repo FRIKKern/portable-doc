@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml, readMarkdown } from '@portable-doc/text';
+import { fromAsciiDoc, readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { isEpub, runEpub } from '../epub-import.js';
@@ -209,7 +209,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : /\.(?:adoc|asciidoc)$/i.test(files[0] ?? '') ? [fromAsciiDoc(input.text)].map((r) => (opts.ids ? withIds(r.doc, r.notices) : r))[0] : convert(input.text, opts.ids));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));

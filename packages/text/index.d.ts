@@ -277,6 +277,33 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
   title?: string;
 };
 
+/** The code of the notice that a kind of AsciiDoc the import does not read kept its words. */
+export const ASCIIDOC_KEPT_AS_TEXT: 'asciidoc_kept_as_text';
+
+/** One notice per kind of AsciiDoc kept as text: the first one's place, and how many there were. */
+export interface AsciiDocKeptAsTextNotice {
+  code: 'asciidoc_kept_as_text';
+  path: string;
+  line: number;
+  kind: string;
+  count: number;
+  fix: string;
+}
+
+/**
+ * An AsciiDoc page as a doc: `= Title` its title, `:name: value` entries its meta (each `{name}`
+ * after the entry replaced), `==` to `======` headings, paragraphs, `*` and `.` lists nested by
+ * marker with `[start=N]`, `[source,lang]` `----` and `....` code, `|===` tables (`[cols]`, a head
+ * from options="header" or a first line followed by a blank line), NOTE:, TIP:, IMPORTANT:,
+ * WARNING:, CAUTION: and `[NOTE]` `====` callouts, `image::src[alt,width,height]` images and
+ * `[[id]]` or `[#id]` block ids; `*bold*`, `_italic_`, `` `code` ``, link:url[words],
+ * https://url[words] and `<<id,words>>` inline. Anything else keeps its words, one notice per kind.
+ */
+export function fromAsciiDoc(text: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: AsciiDocKeptAsTextNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared

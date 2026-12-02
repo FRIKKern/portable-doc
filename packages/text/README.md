@@ -638,6 +638,31 @@ Where it differs from Barkpark, on purpose:
   the key it names was dropped, so it is not there, and the value that held it
   is.
 
+## From AsciiDoc
+
+```js
+import { fromAsciiDoc } from '@portable-doc/text';
+
+fromAsciiDoc('= Guide\n:author: Ada\n\n== Setup\n\nWARNING: Back up first.');
+// { doc: { title: 'Guide', meta: { author: 'Ada' }, blocks: [heading, callout] }, notices: [] }
+```
+
+`fromAsciiDoc` reads the common AsciiDoc of Antora sites and Java docs into a
+doc: `= Title` and `:name: value` entries as its title and meta (each `{name}`
+after an entry replaced), `==` to `======` as headings 2 to 6, paragraphs, `*`
+and `.` lists nested by marker (`[start=N]` kept), `[source,lang]` `----` and
+`....` blocks as code, `|===` tables (`[cols]` counts the columns; a head from
+`options="header"` or a first line followed by a blank line), `NOTE:`, `TIP:`,
+`IMPORTANT:`, `WARNING:`, `CAUTION:` and `[NOTE]` `====` blocks as callouts in
+the tones `> [!type]` uses, `image::src[alt,width,height]` as images (a bare
+name as `./name`, under `:imagesdir:`) and `[[id]]` or `[#id]` as block ids.
+Inline, `*bold*`, `_italic_`, `` `code` ``, `link:url[words]`,
+`https://url[words]` and `<<id,words>>` are marks and links. Anything else
+(`ifdef::`, `include::`, a sidebar or passthrough block) keeps its words, with
+one `asciidoc_kept_as_text` notice per kind,
+`{ code, path, line, kind, count, fix }`. `portable-doc import guide.adoc`
+reads a `.adoc` or `.asciidoc` file so.
+
 ## From HTML
 
 ```js
