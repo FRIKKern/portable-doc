@@ -1,0 +1,32 @@
+{
+  "description": "report <folder> --json: the health summary, each doc, dead links and orphans", "type": "object",
+  "additionalProperties": false, "required": ["summary", "docs", "deadLinks", "orphans"],
+  "properties": {
+    "summary": {
+      "type": "object", "required": ["docs", "problems", "orphans", "deadLinks"],
+      "properties": {
+        "docs": {"type": "number"}, "problems": {"type": "object"}, "orphans": {"type": "number"},
+        "deadLinks": {"type": "number"}
+      }
+    },
+    "docs": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "title", "words", "minutes", "problems", "in", "out"],
+        "properties": {
+          "file": {"type": "string"}, "title": {"type": "string"}, "words": {"type": "number"},
+          "minutes": {"type": "number"}, "problems": {"type": "array"}, "in": {"type": "number"},
+          "out": {"type": "number"}
+        }
+      }
+    },
+    "deadLinks": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "message"],
+        "properties": {"file": {"type": "string"}, "message": {"type": "string"}}
+      }
+    },
+    "orphans": {"type": "array", "items": {"type": "string"}}
+  }
+}

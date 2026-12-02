@@ -1,0 +1,23 @@
+{
+  "description": "links <folder> --json: each doc's links", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file"],
+    "properties": {
+      "file": {"type": "string"},
+      "links": {
+        "type": "array",
+        "items": {
+          "type": "object", "required": ["href", "path"],
+          "properties": {"href": {"type": "string"}, "text": {"type": "string"}, "path": {"type": "string"}}
+        }
+      },
+      "error": {
+        "type": "object", "required": ["kind", "message"],
+        "properties": {
+          "kind": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "number"},
+          "column": {"type": "number"}
+        }
+      }
+    }
+  }
+}

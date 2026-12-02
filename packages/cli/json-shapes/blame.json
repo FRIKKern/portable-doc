@@ -1,0 +1,12 @@
+{
+  "description": "blame <file> --json: each top-level block with the commit that last changed it", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["path", "type", "words", "commit", "short", "author", "date", "subject"],
+    "properties": {
+      "path": {"type": "string"}, "type": {"type": "string"}, "words": {"type": "string"}, "commit": {"type": "string"},
+      "short": {"type": "string"}, "author": {"type": "string"}, "date": {"type": "string"},
+      "subject": {"type": "string"}
+    }
+  }
+}

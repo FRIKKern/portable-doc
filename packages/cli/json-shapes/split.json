@@ -1,0 +1,10 @@
+{
+  "description": "split <file> -o <folder> --dry-run --json: each part it would write", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file", "blocks", "words", "exists"],
+    "properties": {
+      "file": {"type": "string"}, "blocks": {"type": "number"}, "words": {"type": "number"},
+      "exists": {"type": "boolean"}
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "description": "relink <from> <to> <folder> --json: each link it would change; then {warnings} and {errors} rows when there are any",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": [],
+    "properties": {
+      "file": {"type": "string"}, "path": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
+      "relinked": {"type": "number"}, "warnings": {"type": "array"},
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "object", "required": ["file", "message"],
+          "properties": {"file": {"type": "string"}, "message": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

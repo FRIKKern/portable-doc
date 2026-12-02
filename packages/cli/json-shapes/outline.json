@@ -1,0 +1,19 @@
+{
+  "description": "outline <folder> --json: each doc's headings", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file", "headings"],
+    "properties": {
+      "file": {"type": "string"},
+      "headings": {
+        "type": "array",
+        "items": {
+          "type": "object", "required": ["level", "text", "path"],
+          "properties": {
+            "level": {"type": "number"}, "text": {"type": "string"}, "path": {"type": "string"},
+            "id": {"type": ["string", "null"]}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "description": "import --json, Markdown on stdin: the doc and notices; output in place of doc with -o; error when it fails",
+  "type": "object", "additionalProperties": false, "required": ["ok", "file"],
+  "properties": {
+    "ok": {"type": "boolean"}, "file": {"type": "string"},
+    "doc": {"type": "object", "required": ["blocks"], "properties": {"blocks": {"type": "array"}}},
+    "output": {"type": "string"},
+    "notices": {"type": "array", "items": {"type": "object", "required": ["code"], "properties": {"code": {"type": "string"}}}},
+    "error": {
+      "type": "object", "required": ["kind", "message"],
+      "properties": {
+        "kind": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "number"},
+        "column": {"type": "number"}
+      }
+    }
+  }
+}

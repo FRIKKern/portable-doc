@@ -2473,6 +2473,11 @@ npx portable-doc hook install
 - run: npx portable-doc validate --json -- content/*.json > validate.json
 ```
 
+Scripts and bots that read `--json` output can rely on its fields: each
+command's shape is a JSON Schema in [`json-shapes/`](json-shapes/), and
+`json-shapes.test.mjs` checks every command's real output against it, so a
+renamed or dropped field fails the tests before it reaches a caller.
+
 ## Adding a command
 
 Each command is one file in [`commands/`](commands/), named after it: its
@@ -2484,7 +2489,8 @@ built-in usage: a `help.js` there stops every command from loading, with an
 error naming the file. `portable-doc --help`, the dispatch and the sections above are
 built from that folder, so there is no other list to update. After adding or
 changing a command, run `node packages/cli/readme.mjs` to rewrite the
-sections; `npm run check` fails while they differ.
+sections; `npm run check` fails while they differ. A command whose usage names
+`--json` also needs its output's shape in [`json-shapes/`](json-shapes/).
 
 `node --test packages/cli/*.test.mjs` runs the bin against the fixtures and a live preview.
 The html render and preview tests need the built React renderer, so run

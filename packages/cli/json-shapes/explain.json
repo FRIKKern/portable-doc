@@ -1,0 +1,35 @@
+{
+  "description": "explain <folder> --json: validate's output, each error explained", "type": "object",
+  "additionalProperties": false, "required": ["ok", "files"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["file", "ok"],
+        "properties": {
+          "file": {"type": "string"}, "ok": {"type": "boolean"},
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["code", "path", "message"],
+              "properties": {
+                "code": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"},
+                "explanation": {"type": "string"}, "refusedWhen": {"type": "string"}
+              }
+            }
+          },
+          "more": {"type": "number"},
+          "error": {
+            "type": "object", "required": ["kind", "message"],
+            "properties": {
+              "kind": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "number"},
+              "column": {"type": "number"}
+            }
+          }
+        }
+      }
+    },
+    "summary": {"type": "object"}
+  }
+}

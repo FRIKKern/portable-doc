@@ -1,0 +1,26 @@
+{
+  "description": "apply <file> --json, ops on stdin: the new doc and its changes; {ok: false, op, error} or {ok: false, errors} when refused",
+  "type": "object", "additionalProperties": false, "required": ["ok"],
+  "properties": {
+    "ok": {"type": "boolean"}, "doc": {"type": ["object", "array"]},
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["kind", "type", "id", "from", "to", "fields"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["doc", "added", "removed", "moved", "changed"]},
+          "type": {"type": ["string", "null"]}, "id": {"type": ["string", "null"]}, "from": {"type": ["number", "null"]},
+          "to": {"type": ["number", "null"]}, "fields": {"type": "array"}
+        }
+      }
+    },
+    "imported": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["index", "op"],
+        "properties": {"index": {"type": "number"}, "op": {"type": "string"}}
+      }
+    },
+    "op": {"type": "number"}, "error": {"type": "object"}, "errors": {"type": "array"}
+  }
+}
