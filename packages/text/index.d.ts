@@ -299,6 +299,29 @@ export function fromOrg(org: string): {
   notices: OrgNotice[];
 };
 
+/** What fromRst kept as text: the first of each kind of other directive, role, substitution or footnote. */
+export interface RstNotice {
+  code: 'rst_directive_kept_as_text' | 'rst_role_kept_as_text' | 'rst_substitution_kept_as_text' | 'rst_footnote_kept_as_text';
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * A reStructuredText file (a Sphinx page) as a doc: section titles by their underline (and
+ * overline) characters, levels in the order first seen, the first lone title the doc's title; a
+ * field list at the top its meta (language as lang); paragraphs; - * + and 1. #. (1) lists nested
+ * by indent (start kept); :: literal blocks and code-block / code directives as code; grid and
+ * simple tables with a head row; note, tip, warning, danger, important, caution, attention, hint,
+ * error and admonition (titled) as callouts; image and figure (alt, width, height, caption);
+ * **strong**, *em*, ``code``, `words <url>`_ and named targets as links; a .. _label: before a
+ * section its id, :ref:`label` a #label link with the section's words.
+ */
+export function fromRst(rst: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: RstNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared

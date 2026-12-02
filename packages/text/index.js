@@ -247,6 +247,7 @@ export { BLOCK_ID_USED, COMMENTS_DROPPED, FENCE_KEPT_AS_CODE, HTML_TABLE_KEPT_AS
 export { fromMarkdown, readMarkdown } from './heading-attrs.js';
 export { fromHtml, readHtml } from './from-html.js';
 export { fromOrg } from './org-import.js';
+export { fromRst } from './rst-import.js';
 export { PAGE_PARTS_LEFT_OUT } from './from-html-content.js';
 
 /**

@@ -714,6 +714,26 @@ as `[1]`, their definitions one footnote block at the end. A drawer
 (`:PROPERTIES:` … `:END:`) and any other `#+KEYWORD` line are dropped, and
 `#+INCLUDE` kept as text, each with a notice.
 
+## From reStructuredText
+
+`fromRst(rst)` reads a reStructuredText file, a Sphinx or docutils page, into
+`{ doc, notices }`. Section titles are headings by their underline (and overline)
+characters, levels in the order each is first seen; the first title, when no other
+title uses its characters, is also the doc's `title`. A field list at the top
+(`:author:`, `:language:` as `lang`) goes under `meta`. Bullet and enumerated lists
+nest by indent (`#.` numbers on, a first number other than 1 kept as `start`). A
+paragraph ending in `::` and the indented block after it, `.. code-block:: lang` and
+`.. code:: lang` are code. Grid and simple tables are tables, the rows above `+===+`
+(or between the first two `===` rules) the head. `.. note::`, `tip`, `warning`,
+`danger`, `important`, `caution`, `attention`, `hint` and `error` are callouts with
+the tones `> [!type]` uses, `.. admonition:: Title` a titled one. `.. image::` and
+`.. figure::` keep `:alt:`, `:width:` and `:height:`, a figure's first paragraph its
+caption. `**strong**`, `*emphasis*`, ``` ``literal`` ```, `` `words <url>`_ `` and
+`` `name`_ `` through `.. _name: url` are marks and links. A `.. _label:` before a
+section is its `id`, and `` :ref:`label` `` a `#label` link showing the section's
+words. Any other directive, role, substitution or footnote keeps its words, with
+one notice for the first of each kind; comments are dropped.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
