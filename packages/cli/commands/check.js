@@ -3,11 +3,13 @@
 // validate (schema errors), lint (authoring problems) and links --check (relative links to missing files).
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { validate } from '@portable-doc/validate';
+import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { fixFiles } from '../check-fix.js';
 import { sarifLog } from '../check-sarif.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
-import { readConfig, withLint } from '../config.js';
+import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { ignored, lint, maxWords, only } from './lint.js';
@@ -17,6 +19,8 @@ export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint and links --check over docs with one exit code';
 export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+       portable-doc check --staged [-- pathspec...] [options]
+       portable-doc check --since <ref> [-- pathspec...] [options]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check).
@@ -36,10 +40,16 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --fix    first rewrite each doc in place as upgrade --write and lint --fix do, naming each
            file it changed (file: fixed 3 (upgrade 1, lint 2)), then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named
+  --staged the staged version of each added, copied, modified or renamed .json doc, as validate
+           --staged reads it; the files given are git pathspecs. Cannot go with --fix
+  --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
+           and HEAD, as validate --since; deleted ones are skipped. Cannot go with --staged
+           Links are still looked up in the working tree.
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
-Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON or an -o file it cannot write.`;
+Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o file it cannot write,
+--staged or --since outside a git checkout, or an unknown --since ref.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig' };
+const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links'];
 
@@ -64,6 +74,19 @@ export function skipped(value) {
   return new Set(names);
 }
 
+/** Whether a changed doc is left out as a folder walk leaves it out: portable-doc.json itself, or one the config excludes. */
+function left(config) {
+  const excluded = excluder(config);
+  return (file) => {
+    if (path.basename(file) === CONFIG_FILE) return true;
+    try {
+      return excluded(file);
+    } catch {
+      return false; // its folder is gone from the working tree (a staged doc deleted since)
+    }
+  };
+}
+
 export const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
 const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
 /** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
@@ -79,17 +102,33 @@ export async function run(args, io) {
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
   const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords) };
-  if (!files.length || files.includes('-')) throw new UsageError('give a file or folder; check does not read stdin');
+  const changed = opts.staged || opts.since !== undefined;
+  if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
+  if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
+  if (!changed && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
   const checks = CHECKS.filter((c) => !skip.has(c));
-  const inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
+  let inputs;
+  let preloaded; // under --staged or --since, the changed docs as git gave them, read once
+  if (changed) {
+    const got = opts.staged ? stagedDocs(files) : changedDocs(opts.since, files);
+    if (!got || got.error) {
+      io.stderr(`portable-doc check: ${got ? got.error : '--staged needs a git checkout, and this folder is not in one'}\n`);
+      return 2;
+    }
+    const out = left(config);
+    preloaded = (opts.staged ? got : got.docs).filter((d) => !out(d.name));
+    inputs = preloaded.map((d) => d.name);
+    // --fix rewrites these files, so they are read again after it.
+    if (opts.fix) preloaded = undefined;
+  } else inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   const docs = [];
   const sources = new Map(); // under --sarif, each shown name's file
   const unread = []; // under --json or --sarif, a file it cannot read or parse, as a row
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or SARIF log.
   let failed = opts.fix ? await fixFiles(inputs, io, opts.json || opts.sarif ? io.stderr : io.stdout, lintOptions.ignore) : false;
-  for (const file of inputs) {
-    const input = await load(file, io);
+  for (const [i, file] of inputs.entries()) {
+    const input = preloaded ? preloaded[i] : await load(file, io);
     sources.set(input.name, file);
     if (input.failure) {
       failed = true;
@@ -171,6 +210,25 @@ checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With \`--json\` the fixed files are named on stderr;
 with \`--github\` what is left is still annotated.
+
+\`\`\`console
+$ npx portable-doc check --github --since origin/main -- 'docs/*.json'
+::warning file=docs/notes.json,title=lint image-alt::/blocks/5: the image has no alt text; say what it shows in alt
+::notice title=check::validate: 0 problems; lint: 1 problem; links: 0 problems
+\`\`\`
+
+\`--staged\` and \`--since <ref>\` check only the docs that changed, picked as
+\`validate --staged\` and \`validate --since\` pick them: \`--staged\` the
+version in git's index of each added, copied, modified or renamed \`.json\`
+doc, so a half-staged file is checked as it will be committed, and \`--since\`
+each doc added or changed since the merge base of the ref and \`HEAD\`,
+uncommitted edits included, a deleted one skipped. Files given after \`--\` are
+git pathspecs. Every output form, \`--skip\` and \`portable-doc.json\` work
+as for files given; \`--fix\` goes with \`--since\` but not with
+\`--staged\`, as it rewrites the working tree. Links are still looked up in
+the working tree, so a changed doc that links to an unchanged one is fine.
+Outside a git checkout, or with an unknown ref, it exits 2. \`hook install
+--check\` puts \`check --staged\` in a pre-commit hook.
 
 \`\`\`yaml
 - run: npx portable-doc check content/ --sarif -o check.sarif

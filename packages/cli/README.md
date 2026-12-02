@@ -65,7 +65,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
+| [`hook <action> [--append] [--check]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -1428,6 +1428,25 @@ key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With `--json` the fixed files are named on stderr;
 with `--github` what is left is still annotated.
 
+```console
+$ npx portable-doc check --github --since origin/main -- 'docs/*.json'
+::warning file=docs/notes.json,title=lint image-alt::/blocks/5: the image has no alt text; say what it shows in alt
+::notice title=check::validate: 0 problems; lint: 1 problem; links: 0 problems
+```
+
+`--staged` and `--since <ref>` check only the docs that changed, picked as
+`validate --staged` and `validate --since` pick them: `--staged` the
+version in git's index of each added, copied, modified or renamed `.json`
+doc, so a half-staged file is checked as it will be committed, and `--since`
+each doc added or changed since the merge base of the ref and `HEAD`,
+uncommitted edits included, a deleted one skipped. Files given after `--` are
+git pathspecs. Every output form, `--skip` and `portable-doc.json` work
+as for files given; `--fix` goes with `--since` but not with
+`--staged`, as it rewrites the working tree. Links are still looked up in
+the working tree, so a changed doc that links to an unchanged one is fine.
+Outside a git checkout, or with an unknown ref, it exits 2. `hook install
+--check` puts `check --staged` in a pre-commit hook.
+
 ```yaml
 - run: npx portable-doc check content/ --sarif -o check.sarif
 - uses: github/codeql-action/upload-sarif@v3
@@ -1673,6 +1692,12 @@ it executable. `hook uninstall` removes only our lines, and the file too when
 nothing but `#!/bin/sh` is left. `hook status` prints `installed`, `not
 installed` or `foreign` (a pre-commit hook without our lines) and the file,
 exiting 0 only when installed. Outside a git checkout every action exits 2.
+
+`hook install --check` puts `npx portable-doc check --staged` in the hook
+instead, so a commit is also refused for a lint problem or a relative link to a
+missing file, in the docs it stages (see [Check](#check)). Both sit between
+the same lines, so `uninstall` and `status` find either; to switch, run
+`hook uninstall` and install again.
 
 ```console
 $ npx portable-doc hook status
