@@ -367,18 +367,23 @@ export function fromWikitext(wikitext, limits) {
   for (let k = 0; k < found.length; k++) if (seen.has(found[k].name) || !seen.add(found[k].name)) found[k] = null;
   for (let k = found.length - 1; k >= 0; k--) if (!found[k]) found.splice(k, 1);
   const refName = (attrs) => /\bname\s*=\s*["']?([^"'/>]+?)["']?\s*(?:\/|$|\s\w+=)/i.exec(attrs.replace(/\s+/g, ' '))?.[1]?.trim();
-  // <ref … /> (its / just before its first >) or <ref …>…</ref>, as /<ref\b([^>]*?)\/>|<ref\b([^>]*)>([\s\S]*?)<\/ref\s*>/gi.
-  const refs = (each) => replacePaired(src, /<(ref)\b/gi, /<\/(ref)\s*>/gi, (m, tag, attrs, body) => each(m, attrs, body), (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 4 ? each(src.slice(i, gt + 1), src.slice(i + 4, gt - 1)) : null));
+  // <ref … /> (its / just before its first >) or <ref …>…</ref>, as /<ref\b([^>]*?)\/>|<ref\b([^>]*)>([\s\S]*?)<\/ref\s*>/gi,
+  // read in one pass: each ref is held by its number in the text (a mark no text holds) until all
+  // are read, as the numbers depend on every ref's name.
+  const used = new Set();
+  for (let k = 0; k < src.length; k++) if (src.charCodeAt(k) >= 0xe005 && src.charCodeAt(k) <= 0xf8ff) used.add(src.charCodeAt(k));
+  let mark = 0xe005;
+  while (used.has(mark)) mark++;
+  const HOLD = String.fromCharCode(mark);
+  const found$ = [];
+  const hold = (m, attrs, body) => `${HOLD}${found$.push({ m, name: refName(attrs ?? ''), body }) - 1}${HOLD}`;
+  src = replacePaired(src, /<(ref)\b/gi, /<\/(ref)\s*>/gi, (m, tag, attrs, body) => hold(m, attrs, body), (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 4 ? hold(src.slice(i, gt + 1), src.slice(i + 4, gt - 1)) : null));
   // toWikitext names each note fn-n by its number: when every ref is so named, 1 to n with none
   // missing, each note keeps its number, though a later one is cited first; else notes count up as cited.
-  const nums = [];
-  refs((m, attrs) => {
-    nums.push(Number(/^fn-([1-9]\d*)$/.exec(refName(attrs ?? '') ?? '')?.[1]));
-    return m;
-  });
+  const nums = found$.map((r) => Number(/^fn-([1-9]\d*)$/.exec(r.name ?? '')?.[1]));
   const numbered = nums.length > 0 && nums.every((n) => n > 0) && new Set(nums).size === nums.reduce((a, b) => Math.max(a, b), 0);
-  src = refs((m, attrs, body) => {
-    const name = refName(attrs ?? '');
+  src = src.replace(new RegExp(`${HOLD}(\\d+)${HOLD}`, 'g'), (x, k) => {
+    const { m, name, body } = found$[Number(k)];
     let n = name && named.get(name);
     if (!n) {
       if (numbered) n = Number(name.slice(3));

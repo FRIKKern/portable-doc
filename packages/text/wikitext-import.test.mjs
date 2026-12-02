@@ -186,3 +186,11 @@ test('nested templates, many template names and unclosed tags are each read in o
   // A template's notice comes in the order the rounds met it: the inner ones first, then by place.
   assert.deepEqual(fromWikitext('{{outer|{{inner}}}} {{later}}').notices.map((x) => x.name), ['inner', 'later', 'outer']);
 });
+
+test('refs are read in one pass, their numbers after: many <ref> and one close, and the fn-n numbering, each in under 1 s', () => {
+  underBudget(1000, () => fromWikitext(`${'<ref>'.repeat(40_000)}a</ref>`));
+  underBudget(1000, () => fromWikitext(`${'<ref name="fn-1">'.repeat(20_000)}a</ref>`));
+  const { doc } = fromWikitext('b<ref name="fn-2">two</ref> a<ref name="fn-1">one</ref> x\n<references/>');
+  assert.deepEqual(doc.blocks.at(-1), { type: 'footnote', notes: [{ text: 'one' }, { text: 'two' }] });
+  assert.match(JSON.stringify(doc.blocks[0]), /b\[2\] a\[1\] x/);
+});
