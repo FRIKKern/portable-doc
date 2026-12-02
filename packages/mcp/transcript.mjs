@@ -26,6 +26,10 @@ const OPS = [
 
 const json = (value) => ['```json', JSON.stringify(value, null, 2), '```'].join('\n');
 
+// Step 0 shows only the tools the steps below call, so a new tool file leaves TRANSCRIPT.md as it is.
+export const STEP_TOOLS = ['validate', 'explain', 'apply_ops', 'render', 'blocks'];
+export const toolsStep = (names) => ['', '## 0. tools/list, the tools these steps call', '', json(STEP_TOOLS.filter((name) => names.includes(name)))];
+
 const FAKE_HEAD = [
   '# Transcript',
   '',
@@ -74,7 +78,7 @@ export async function transcript(live) {
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    lines.push('', '## 0. tools/list', '', json(tools.map((t) => t.name)));
+    for (const line of toolsStep(tools.map((t) => t.name))) lines.push(line);
     const checked = await call('1. Validate the sample', 'validate', { doc: SAMPLE });
     await call('2. Explain what is wrong', 'explain', { errors: checked.errors, doc: SAMPLE });
     const applied = await call('3. Apply ops that fix it', 'apply_ops', { doc: SAMPLE, ops: OPS });
