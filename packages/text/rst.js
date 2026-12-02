@@ -12,6 +12,7 @@ import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, indent, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
+import { toneOf } from './callout-tone.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 /* ── text ── */
@@ -239,11 +240,11 @@ function list(b, c, ordered = b.ordered === true) {
 
 // Sphinx's admonitions; another tone is the nearest of them.
 const ADMONITIONS = new Set(['attention', 'caution', 'danger', 'error', 'hint', 'important', 'note', 'tip', 'warning']);
-const TONES = { info: 'note', neutral: 'note', success: 'tip', check: 'tip', question: 'hint', warn: 'warning', alert: 'warning', critical: 'danger', failure: 'error', fail: 'error' };
+const TONES = { info: 'note', neutral: 'note', peace: 'note', loss: 'danger', success: 'tip', check: 'tip', question: 'hint', warn: 'warning', alert: 'warning', critical: 'danger', failure: 'error', fail: 'error' };
 // .. note:: and its kin: the title in bold, the content, then every block of the body, indented.
 function callout(b, c) {
   const tone = str(b.tone).trim().toLowerCase();
-  const kind = ADMONITIONS.has(tone) ? tone : TONES[tone] ?? 'note';
+  const kind = ADMONITIONS.has(tone) ? tone : TONES[tone] ?? TONES[toneOf(tone)] ?? 'note';
   const inner = { ...c, depth: c.depth + 1, top: false };
   const title = oneLine(nonblank(b.title));
   const parts = join([title && bold(title, c), para(body(b), c), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => block(k, inner))]);

@@ -11,6 +11,7 @@ import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, indent, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
+import { toneOf } from './callout-tone.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 const ZW = '\u200b';
@@ -166,10 +167,10 @@ function list(b, c, ordered = b.ordered === true) {
 }
 
 // Org's own special blocks; another tone takes the nearest.
-const KINDS = { note: 'NOTE', info: 'NOTE', tip: 'TIP', success: 'TIP', hint: 'TIP', warning: 'WARNING', warn: 'WARNING', important: 'IMPORTANT', caution: 'CAUTION', danger: 'CAUTION', error: 'CAUTION' };
+const KINDS = { note: 'NOTE', info: 'NOTE', tip: 'TIP', success: 'TIP', hint: 'TIP', warning: 'WARNING', warn: 'WARNING', important: 'IMPORTANT', caution: 'CAUTION', danger: 'CAUTION', loss: 'CAUTION', error: 'CAUTION' };
 function callout(b, c) {
   const tone = str(b.tone).trim().toLowerCase();
-  const kind = Object.hasOwn(KINDS, tone) ? KINDS[tone] : 'NOTE';
+  const kind = Object.hasOwn(KINDS, tone) ? KINDS[tone] : KINDS[toneOf(tone)] ?? 'NOTE';
   const title = oneLine(nonblank(b.title));
   const inner = join([para(inline(body(b), c)), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)]);
   return join([title && `#+CAPTION: ${esc(title)}`, `#+BEGIN_${kind}`, inner, `#+END_${kind}`], '\n');

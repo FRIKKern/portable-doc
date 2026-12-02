@@ -9,8 +9,10 @@
 // A body is read as blocks by markdown-it's own tokenize, so the import's depth and work limits
 // hold there as in a quote's (import-work.js counts the lines inside a ::: body one level deeper).
 
+import { TONE_ALIASES } from './callout-tone.js';
+
+// The tones an admonition's word names (callout-tone.js holds the aliases every writer reads too).
 const TONES = new Set(['info', 'success', 'warning', 'danger', 'neutral']);
-const TONE_ALIASES = { note: 'info', important: 'info', tip: 'success', warn: 'warning', caution: 'danger', error: 'danger' };
 /** A callout's tone from a marker's word, `> [!type]` and the admonitions alike: a tone, an alias of one, else info. */
 export function toneOf(word) {
   const raw = word.toLowerCase();
