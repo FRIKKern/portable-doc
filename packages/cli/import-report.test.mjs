@@ -39,7 +39,7 @@ put(lossy, [
   '',
   '{{< gist someone 123 >}}', //                                     9: an unknown shortcode, kept as typed
   '',
-  'Term', //                                                        11: a definition list, read as one paragraph
+  'Term', //                                                        11: a definition list, read as a list of bold terms
   ': The meaning.',
   '',
   'Middle.', //                                                     14
@@ -73,7 +73,7 @@ test('a table holding a list, a definition list and a reference link are three h
   const r = await call(['import', lossy, '--report']);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(r.stdout.startsWith(`${lossy}: 3 changes\n  html_table_kept_as_text\n    line 5\n      - <table>\n`), r.stdout);
-  assert.match(r.stdout, /\n {2}other\n {4}line 11\n {6}- Term\n {6}- : The meaning\.\n {6}\+ Term : The meaning\.\n {4}line 16\n/);
+  assert.match(r.stdout, /\n {2}other\n {4}line 11\n {6}- Term\n {6}- : The meaning\.\n {6}\+ - \*\*Term\*\* The meaning\.\n {4}line 16\n/);
   assert.equal((await call(['import', lossy, '--report', '--strict'])).status, 1);
 });
 

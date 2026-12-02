@@ -20,6 +20,7 @@ import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './t
 import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
+import { pandocToMarkdown } from './pandoc-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
@@ -448,15 +449,21 @@ function code(node, state) {
 // ── blocks ──────────────────────────────────────────────────────────────
 
 // A table at value level `level`: its head's cells are two levels down (head, cell), its rows' three
-// (rows, row, cell).
-function table(node, past, level) {
+// (rows, row, cell). A table read from Pandoc's (pandoc-import.js, `aligned`) keeps each column's
+// right or center align on its cells as { content, align }, one level more.
+function table(node, past, level, aligned = false) {
+  const cellOf = (c, at) => {
+    const align = aligned ? /text-align:(right|center)/.exec(attr(c, 'style'))?.[1] : undefined;
+    const content = inline(c.children, at + (align ? 1 : 0), past);
+    return align ? { content, align } : content;
+  };
   const rows = (section, cell) =>
     node.children
       .filter((c) => c.type === section)
       .flatMap((s) => s.children.filter((r) => r.type === 'tr'))
-      .map((r) => r.children.filter((c) => c.type === 'th' || c.type === 'td').map((c) => inline(c.children, cell, past)));
+      .map((r) => r.children.filter((c) => c.type === 'th' || c.type === 'td').map((c) => cellOf(c, cell)));
   // A header row of only blank cells is the one toMarkdown writes for a table with no head: no head.
-  const [head] = rows('thead', level + 2).filter((r) => r.some((c) => !blank(c)));
+  const [head] = rows('thead', level + 2).filter((r) => r.some((c) => !blank(Array.isArray(c) ? c : c.content)));
   return head ? { type: 'table', head, rows: rows('tbody', level + 3) } : { type: 'table', rows: rows('tbody', level + 3) };
 }
 
@@ -478,7 +485,7 @@ function block(node, state) {
     case 'blockquote': return quote(node, state);
     case 'admonition': return quote(node, state, node.tok.meta);
     case 'tabs': return tabs(node, state);
-    case 'table': return [table(node, state.past, state.level)];
+    case 'table': return [table(node, state.past, state.level, !!state.aligned?.has(lineOf(node.tok, 0, state.base)))];
     case 'hr': return [{ type: 'divider' }];
     case 'html_block': {
       // Its line wraps are soft: a "\n" in text would be a hard break.
@@ -676,7 +683,9 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, 
  * (media-import.js), and a paragraph of one Hugo shortcode kept as written one { code: SHORTCODE_KEPT_AS_TEXT, path, line, lines, name }
  * and one read without some arguments one { code: SHORTCODE_OPTIONS_DROPPED, path, line, lines, name, options } (shortcode-import.js),
  * in source order with the splits. Liquid tags (liquid-import.js) are read first: each tag name kept
- * as written adds one { code: LIQUID_TAG_KEPT_AS_TEXT, path, line, lines, name }, before every other notice. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
+ * as written adds one { code: LIQUID_TAG_KEPT_AS_TEXT, path, line, lines, name }, before every other notice. Pandoc's extras
+ * (pandoc-import.js) next: each div unwrapped adds one { code: PANDOC_DIV_UNWRAPPED, path, line, lines, classes }, and citations one
+ * { code: PANDOC_CITATIONS_KEPT, path, line, lines, keys }, after the Liquid notices and before the rest. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
  * notice and no other. Text that opens with front matter (`---` lines, or Hugo's +++ TOML or JSON) also gives
@@ -715,7 +724,23 @@ function readBody(md, given) {
   return { ...read, notices: [...pass.notices, ...read.notices.map(back)] };
 }
 
+// Pandoc's extras first (pandoc-import.js): its notices, then the import's, its lines the same.
+// One that falls back reads `md` as it is.
 function readText(md, given) {
+  let pass = null;
+  try {
+    pass = pandocToMarkdown(md);
+  } catch {
+    // read `md` as it is
+  }
+  if (pass) {
+    const read = readPlain(pass.markdown, given, pass.aligned);
+    if (!read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return { ...read, notices: [...pass.notices, ...read.notices] };
+  }
+  return readPlain(md, given);
+}
+
+function readPlain(md, given, aligned = undefined) {
   let plan = { work: 0, parts: [], notices: [] };
   try {
     // What the caller leaves out comes from IMPORT_WORK: a missing budget would never cut, and a missing notice code would name nothing.
@@ -728,7 +753,7 @@ function readText(md, given) {
       limits[key] = value;
     }
     plan = planText(md, limits);
-    const read = readPlan(plan, limits);
+    const read = readPlan(plan, limits, aligned);
     if (read) return { blocks: read.blocks, notices: read.notices, work: plan.work };
   } catch {
     // fall through: the text as one code block
@@ -744,10 +769,12 @@ function readText(md, given) {
  * part read is a fresh document for markdown-it; the net's count runs across them all. The
  * import-work test also reads a plan made with a wrong count here, to see the net catch it;
  * `parsed` is markdown-it's own count, `count` the read's (readState) and `pathKeys` how many
- * paragraph paths it kept for notices, for the tests.
+ * paragraph paths it kept for notices, for the tests. `aligned` holds the lines (from 0) of the
+ * tables read from Pandoc's, whose column aligns are kept (pandoc-import.js).
  */
-export function readPlan(plan, limits) {
+export function readPlan(plan, limits, aligned = undefined) {
   const state = readState();
+  state.aligned = aligned;
   const net = { work: 0, budget: limits.budget };
   const comments = { count: 0 };
   const blocks = [];
