@@ -15,7 +15,7 @@ import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortcutOf } from './editing.js';
 import { blockPathOf, setBlock, setField } from './block-form.js';
 import { outputsOf } from './outputs.js';
-import { headingsOf } from './outline.js';
+import { headingsOf, moveSectionIn } from './outline.js';
 import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
 import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
@@ -130,10 +130,34 @@ function Size({ view }) {
 
 // The doc's headings, indented by level; one click selects a heading's block in the JSON.
 // Follows the last good parse, so it stays put while the JSON is broken. Copy contents copies
-// them as a linked Markdown list, as `portable-doc outline --markdown` prints it.
-function Outline({ headings, onJump }) {
+// them as a linked Markdown list, as `portable-doc outline --markdown` prints it. A heading dragged
+// onto another of its level, or Move up and Move down (Alt+Up, Alt+Down), moves it with its section.
+function Outline({ headings, onJump, onMove }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [dragged, setDragged] = useState(null);
+  const list = useRef(null);
+  const refocus = useRef(null);
+  // The moved heading keeps the focus once the outline redraws, so Alt+Up and Alt+Down repeat.
+  useEffect(() => {
+    const button = refocus.current && list.current?.querySelector(`[data-path="${CSS.escape(refocus.current)}"]`);
+    if (button) {
+      button.focus({ preventScroll: true });
+      refocus.current = null;
+    }
+  }, [headings]);
+  const move = (path, to) => {
+    const moved = onMove?.(path, to);
+    if (!moved?.path) return;
+    setSelected(moved.path);
+    refocus.current = moved.path;
+  };
+  const keyDown = (event, path) => {
+    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    event.preventDefault();
+    move(path, event.key === 'ArrowUp' ? 'up' : 'down');
+  };
   if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
   const copy = async () => {
     const n = headings.length;
@@ -146,13 +170,47 @@ function Outline({ headings, onJump }) {
         <label title="Number each heading 1, 1.1, 1.2 as outline --numbered does"><input type="checkbox" data-state="outline-numbered" checked={numbered} onChange={(e) => setNumbered(e.target.checked)} /> Numbered</label>{' '}
         <span role="status" data-state="contents-copied">{copied}</span>
       </p>
-      <ul className="pg-outline">
+      <ul className="pg-outline" ref={list}>
         {headings.map((heading, index) => (
-          <li key={`${index}:${heading.path}`} style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}>
-            <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(heading.path)}>
+          <li
+            key={`${index}:${heading.path}`}
+            style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}
+            draggable={Boolean(onMove)}
+            onDragStart={(event) => {
+              setDragged(heading.path);
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('text/plain', heading.text);
+            }}
+            onDragOver={(event) => dragged && dragged !== heading.path && event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (dragged && dragged !== heading.path) move(dragged, heading.path);
+              setDragged(null);
+            }}
+            onDragEnd={() => setDragged(null)}
+          >
+            <button
+              type="button"
+              className="pg-jump"
+              data-path={heading.path}
+              title="Select it in the JSON; drag it onto a heading of its level, or Alt+Up and Alt+Down, to move its section"
+              aria-current={selected === heading.path ? 'true' : undefined}
+              onClick={() => {
+                setSelected(heading.path);
+                onJump(heading.path);
+              }}
+              onKeyDown={(event) => keyDown(event, heading.path)}
+            >
               {numbered ? `${heading.number} ` : null}
               {heading.text === '' ? <em>(no text)</em> : heading.text}
             </button>
+            {onMove && selected === heading.path ? (
+              <>
+                {' '}
+                <button type="button" title="Move this section above the one before it (Alt+Up)" onClick={() => move(heading.path, 'up')}>Move up</button>{' '}
+                <button type="button" title="Move this section below the one after it (Alt+Down)" onClick={() => move(heading.path, 'down')}>Move down</button>
+              </>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -431,6 +489,20 @@ function App({ examples, initial }) {
     setStatus(`Fixed ${fixed.fixes.length} lint ${fixed.fixes.length === 1 ? 'problem' : 'problems'}.`);
     return { text: next, fixes: fixed.fixes };
   };
+  // The Outline's section move: only the moved blocks' text changes places, through the browser's own
+  // edit so Undo takes it back as one change, and the editor selects the heading where it went.
+  const moveSection = (path, to) => {
+    const area = editor.current;
+    if (!area) return null;
+    const moved = moveSectionIn(area.value, path, to);
+    if (moved.error) return void setStatus(`Cannot move the section: ${moved.error}.`);
+    replaceRange(area, moved.start, moved.end, moved.replacement);
+    const range = rangeOfPointer(area.value, moved.path);
+    if (range) selectIn(area, range.start, range.end);
+    setFieldsPath(moved.path);
+    setStatus('Moved the section.');
+    return moved;
+  };
   // The Find pane's Replace: portable-doc replace's rewrite on the editor's doc, put in through the
   // browser's own edit so Undo takes back a whole Replace all as one change.
   const replaceWords = (from, to, opts) => {
@@ -585,7 +657,7 @@ function App({ examples, initial }) {
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
-            <Outline headings={view.outline ?? []} onJump={jump} />
+            <Outline headings={view.outline ?? []} onJump={jump} onMove={editingMarkdown ? undefined : moveSection} />
           </section>
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
