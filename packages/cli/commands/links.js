@@ -115,9 +115,9 @@ export function found(file, href, cache, root) {
 }
 
 // The address a missing link most likely meant: the nearest #name in the doc or the named .json file,
-// or the nearest file in the target's folder; undefined when nothing is within 2 edits.
+// or the nearest file in the target's folder; undefined when nothing is within 2 edits. The lsp's dead-link fixes use it too.
 const hashed = (part, n) => (n === undefined ? undefined : `${part}#${n}`);
-function suggested(file, href, names, cache, root, pick) {
+export function suggested(file, href, names, cache, root, pick) {
   if (href.startsWith('#')) return hashed('', pick(fragment(href), names));
   const at = resolved(file, href, root);
   const part = href.replace(/[?#][\s\S]*$/, '');
