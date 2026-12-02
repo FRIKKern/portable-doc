@@ -804,6 +804,20 @@ argument words, any other environment its blocks, one notice per name; `\input` 
 `\include` are not followed, a notice each. What `toLatex` writes reads back to the same
 block types.
 
+## From Confluence
+
+`fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
+into `{ doc, notices }`. A fragment is read inside a root that declares the `ac` and `ri`
+namespaces. `h1` to `h6` are headings; `p`, `strong`, `em`, `s`, `u`, `code` and `a href`
+paragraphs, marks and links; an `ac:link` to an `ri:page` a wikilink to that page's title.
+`ul` and `ol` are lists and `ac:task-list` a checklist (`complete` checked). A table's first
+row of `th` is its head. The `code` macro is code in its `language` (`latex` an equation),
+its CDATA body as written; `info`, `tip`, `note`, `warning` and `panel` are callouts with
+their `title`; `expand` is an expandable and `toc` a toc block. An `ac:image` with `ri:url`
+is an image, and with `ri:attachment` one at `./<file>`, with a notice to copy it beside the
+doc. Any other macro keeps its body's words, one notice per macro name. What `toConfluence`
+writes reads back to the same block types.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
