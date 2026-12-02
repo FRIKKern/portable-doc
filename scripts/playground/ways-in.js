@@ -5,7 +5,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { closestExample } from './near.js';
 import { tidyJson } from './parse.js';
-import { docFromMarkdown, docFromNotebook } from './outputs.js';
+import { docFromMarkdown } from './outputs.js';
+import { fileTypeOf, useCli } from './file-types.js';
 import { docFromHtml } from './paste-html.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
 import { draftAge, pageStorage, readDraft, readDraftAt, replaced, saveDraft, saveReplaced } from './draft.js';
@@ -43,11 +44,14 @@ export const WAYS_IN = Object.freeze({
   html: (html) => imported(docFromHtml(html), 'the pasted page'),
   /**
    * A file picked with Open file or dropped on the editor (a File, or anything with name, size and
-   * text()). A .json file goes in as it is; a .md or .markdown file is imported as pasted Markdown;
-   * an .ipynb file is imported as `portable-doc import` reads a notebook, its images inline;
-   * any other name is JSON when its text starts with { or [, else Markdown.
+   * text()), by its ending's entry in FILE_TYPES (file-types.js): a .json file goes in as it is; any
+   * other ending with an importer is read by it, as `portable-doc import` reads it (a notebook's images
+   * inline), its notices in the status as the Markdown way says them; an ending only the command line
+   * reads is refused with that command; a name not in the table is JSON when its text starts with { or [, else Markdown.
    */
   file: async (file) => {
+    const type = fileTypeOf(file.name);
+    if (type?.cli) return { error: useCli(file.name, type.cli) };
     const refused = { error: `${file.name} is too big for the editor (over ${MB} MB)` };
     if (overCap(file.size ?? 0)) return refused;
     let text;
@@ -57,15 +61,15 @@ export const WAYS_IN = Object.freeze({
       return { error: `Could not read ${file.name}` };
     }
     if (overCap(text)) return refused;
-    const named = /\.(json|md|markdown|ipynb)$/i.exec(file.name)?.[1].toLowerCase();
-    if (named === 'ipynb') {
-      const made = imported(docFromNotebook(text), 'the notebook');
-      return made.error ? { error: `${file.name}: ${made.error}` } : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
-    }
-    const json = named ? named === 'json' : /^\uFEFF?\s*[[{]/.test(text);
+    const json = type ? !type.read : /^\uFEFF?\s*[[{]/.test(text);
     if (json) return { text, status: `Opened ${file.name} as JSON.` };
-    const made = WAYS_IN.markdown(text);
-    return made.error ? made : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
+    if (!type) {
+      const made = WAYS_IN.markdown(text);
+      return made.error ? made : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
+    }
+    const read = type.read(text, file.name);
+    const made = imported(read, read.from ?? type.from);
+    return made.error ? { error: `${file.name}: ${made.error}` } : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
   },
   /** A share link in the page's hash, on load and on hashchange. */
   link: async (hash) => {

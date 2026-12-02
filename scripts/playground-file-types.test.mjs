@@ -1,0 +1,123 @@
+// The playground's one table of file types (file-types.js): a small file of each ending with a browser
+// importer goes in by Open file or a drop as the doc `portable-doc import` makes of it, its notices in the
+// status; an .epub or .docx names the command instead; Open file's accept list is the table's; and the
+// importers bundle with no Node built-in.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { after, test } from 'node:test';
+import { JSDOM } from 'jsdom';
+import { fromConfluence, fromLatex } from '@portable-doc/text';
+import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
+import { readCsv } from '../packages/cli/csv-import.js';
+import { readNotebook } from '../packages/cli/notebook-import.js';
+import { bundlePlayground } from './playground/build.mjs';
+import { ACCEPT, FILE_TYPES, OPEN_LABEL, fileTypeOf } from './playground/file-types.js';
+import { MAX_DOC_BYTES } from './playground/share.js';
+import { WAYS_IN, enter } from './playground/ways-in.js';
+
+const HTML = '<!doctype html><html><head><title>Sales</title></head><body><h1>Sales</h1><p>Some <em>words</em>.</p></body></html>';
+const CONFLUENCE = '<h1>Sales</h1><ac:structured-macro ac:name="info"><ac:rich-text-body><p>Look here.</p></ac:rich-text-body></ac:structured-macro>';
+const NOTEBOOK = JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [{ cell_type: 'markdown', metadata: {}, source: '# Sales\n\nSome *words*.' }] });
+
+// Each file, what the status says it was made from, and the { doc, notices } the command line makes of it.
+const FILES = [
+  { name: 'notes.md', from: 'the Markdown', text: '# Sales\n\nSome *words*.\n', cli: (t) => convert(t) },
+  { name: 'notes.markdown', from: 'the Markdown', text: '---\ntitle: Sales\n---\n\nSome *words*.\n', cli: (t) => convert(t) },
+  { name: 'notes.mdx', from: 'the MDX', text: "import Chart from './chart'\n\n# Sales\n\nSome *words*.\n", cli: (t) => convert(t, false, true), first: 'mdx_esm_dropped at line 1' },
+  { name: 'page.HTML', from: 'the page', text: HTML, cli: (t) => convertHtml(t) },
+  { name: 'page.htm', from: 'the page', text: HTML, cli: (t) => convertHtml(t) },
+  { name: 'sales.ipynb', from: 'the notebook', text: NOTEBOOK, cli: (t) => readNotebook(t, { images: 'sales' }) },
+  { name: 'notes.org', from: 'the Org file', text: '#+TITLE: Sales\n\n* Q1\n\nSome /words/.\n', cli: (t) => convertOrg(t) },
+  { name: 'paper.tex', from: 'the LaTeX', text: '\\documentclass{article}\n\\title{Sales}\n\\begin{document}\n\\section{Q1}\nSome \\emph{words}.\n\\end{document}\n', cli: (t) => convertOrg(t, false, fromLatex) },
+  { name: 'counts.csv', from: 'the table', text: 'Name,Count\nA,1\nB\n', cli: (t) => readCsv(t, 'counts.csv'), first: 'csv_rows_padded at line 3' },
+  { name: 'counts.tsv', from: 'the table', text: 'Name\tCount\nA\t1\n', cli: (t) => readCsv(t, 'counts.tsv') },
+  { name: 'page.confluence', from: 'the Confluence page', text: CONFLUENCE, cli: (t) => convertOrg(t, false, fromConfluence) },
+  { name: 'page.xml', from: 'the Confluence page', text: CONFLUENCE, cli: (t) => convertOrg(t, false, fromConfluence) },
+  { name: 'notes.xml', from: 'the Markdown', text: '# Sales\n', cli: (t) => convert(t) },
+];
+
+// The status the file way gives, as the Markdown way words it.
+function said(name, from, { doc, notices }) {
+  const n = doc.blocks.length;
+  const made = `Opened ${name}. Made a doc of ${n} ${n === 1 ? 'block' : 'blocks'} from ${from}.`;
+  const [first] = notices;
+  if (!first) return made;
+  return `${made} ${notices.length} ${notices.length === 1 ? 'notice' : 'notices'}, the first ${first.code}${first.cell ? ` in cell ${first.cell}` : ''}${first.line ? ` at line ${first.line}` : ''}.`;
+}
+
+for (const { name, from, text, cli, first } of FILES) {
+  test(`${name} goes in as the doc portable-doc import makes of it, its notices in the status`, async () => {
+    const want = cli(text);
+    const taken = await WAYS_IN.file(new File([text], name));
+    assert.deepEqual(JSON.parse(taken.text), want.doc);
+    assert.equal(taken.status, said(name, from, want));
+    if (first) assert.ok(taken.status.endsWith(`1 notice, the first ${first}.`), taken.status);
+  });
+}
+
+test('every ending in the table with a browser importer has a file above', () => {
+  const covered = new Set(FILES.flatMap(({ name }) => /\.([^.]+)$/.exec(name)[1].toLowerCase()));
+  for (const type of FILE_TYPES) for (const end of type.ends) if (type.read) assert.ok(covered.has(end), `.${end} has a file`);
+  assert.equal(fileTypeOf('a.CSV'), fileTypeOf('b.tsv'));
+  assert.equal(fileTypeOf('notes.txt'), undefined);
+});
+
+test('an .epub or .docx names the command line import, even over the cap, and the doc stays', async () => {
+  const epub = await enter('file', new File(['PK'], 'book.epub'), 'kept');
+  assert.equal(epub.entered, false);
+  assert.equal(epub.text, 'kept');
+  assert.equal(epub.status, 'book.epub: the playground cannot open it, as it is a zip, which only the command line opens; import it with portable-doc import book.epub -o book.json. The editor still holds your doc.');
+  const big = await enter('file', { name: 'My report.DOCX', size: MAX_DOC_BYTES + 1, text: () => Promise.reject(new Error('not read')) }, 'kept');
+  assert.equal(big.status, 'My report.DOCX: the playground cannot open it, as it is a zip, which only the command line opens; import it with portable-doc import "My report.DOCX" -o "My report.json". The editor still holds your doc.');
+});
+
+test("Open file's accept list and label are the table's endings with a browser importer", () => {
+  const ends = FILE_TYPES.filter((type) => !type.cli).flatMap((type) => type.ends);
+  assert.deepEqual(ACCEPT.split(',').filter((a) => a.startsWith('.')), ends.map((end) => `.${end}`));
+  for (const end of ['.json', '.md', '.mdx', '.html', '.ipynb', '.org', '.tex', '.csv', '.tsv', '.xml']) assert.ok(ACCEPT.split(',').includes(end), end);
+  assert.doesNotMatch(ACCEPT, /\.epub|\.docx/);
+  assert.match(OPEN_LABEL, /^Open a \.json, \.md, .* or \.\w+ file$/);
+});
+
+test('the CSV reader the playground bundles imports no Node built-in, and the bundle builds', () => {
+  const source = fs.readFileSync(new URL('../packages/cli/csv-read.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from\s+['"]node:|\bBuffer\b|\bprocess\./);
+  // A browser build cannot resolve a node: import, so the bundle building at all is the proof.
+  const bundle = bundlePlayground().toString('utf8');
+  for (const code of ['csv_rows_padded', 'mdx_esm_dropped']) assert.ok(bundle.includes(code), `${code} is in the bundle`);
+});
+
+const pages = [];
+after(() => pages.forEach((window) => window.close()));
+
+test('a .csv dropped on the editor of the bundled page goes in with its status, and Open file offers the table', async () => {
+  const bundle = bundlePlayground().toString('utf8');
+  const dom = new JSDOM('<!doctype html><div id="playground"></div><script type="application/json" id="pd-examples"></script>', { url: 'https://playground.example/', runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom;
+  const { document } = window;
+  pages.push(window);
+  document.getElementById('pd-examples').textContent = JSON.stringify([{ id: 'tiny', group: 'Block types', label: 'A tiny doc', doc: { blocks: [{ type: 'divider' }] } }]);
+  window.matchMedia = () => ({ matches: false, addEventListener() {} });
+  Object.assign(window, { TextDecoder, TextEncoder });
+  window.eval(bundle);
+  const until = async (check, what) => {
+    for (let i = 0; i < 2_000; i++) {
+      if (check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.fail(`the page never showed ${what()}`);
+  };
+  const area = () => document.querySelector('textarea[aria-label="PortableDoc JSON"]');
+  await until(area, () => 'the editor');
+  const input = document.querySelector('input[type="file"]');
+  assert.equal(input.getAttribute('accept'), ACCEPT);
+  assert.equal(input.getAttribute('aria-label'), OPEN_LABEL);
+  const { name, from, text, cli } = FILES.find((file) => file.name === 'counts.csv');
+  const drop = new window.Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, 'dataTransfer', { value: { files: [new File([text], name)], types: ['Files'] } });
+  area().dispatchEvent(drop);
+  const status = () => document.querySelector('.pg-status').textContent;
+  const want = said(name, from, cli(text));
+  await until(() => status() === want, () => `the CSV status, not "${status()}"`);
+  assert.deepEqual(JSON.parse(area().value), cli(text).doc);
+});
