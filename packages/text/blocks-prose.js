@@ -93,16 +93,27 @@ function itemContent(item) {
   return isMap(item) ? bodyOf(item, 'list.items[]') : item;
 }
 
+/**
+ * Whether a body opens with a list that cannot break into the item's words above it (CommonMark):
+ * one numbered from other than 1, or whose first item is empty. Under the words it would read as
+ * more of them, its items and its start gone.
+ */
+function quietList(body) {
+  const m = /^(?:[-*]|(\d{1,9})[.)])(?: +(.*))?$/.exec(body.split('\n')[0]);
+  return m !== null && ((m[1] !== undefined && Number(m[1]) !== 1) || (m[2] ?? '').trim() === '');
+}
+
 function list(b, ctx) {
   const ordered = b.ordered === true;
   const task = b.task === true;
   const start = ordered && !task && Number.isInteger(b.start) ? b.start : 1;
   const inner = ctx.narrow(listIndent(asList(b.items).length, { ordered, start }));
-  const items = asList(b.items).map((item) => ({
-    head: ctx.inline(itemContent(item)),
-    checked: isMap(item) && item.checked === true,
-    body: inner.blocks(listChildren(item)),
-  }));
+  const items = asList(b.items).map((item) => {
+    const head = ctx.inline(itemContent(item));
+    const body = inner.blocks(listChildren(item));
+    // Such a list after the item's words gets a blank line before it, so it stays a list.
+    return { head, checked: isMap(item) && item.checked === true, body, loose: head.trim() !== '' && quietList(body) };
+  });
   return ctx.list(items, { ordered, start, task });
 }
 
