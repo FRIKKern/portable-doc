@@ -101,3 +101,14 @@ test('a portable-doc.json above the git root is not read', async () => {
   fs.writeFileSync(path.join(inner, 'notes.json'), JSON.stringify(notes));
   assert.equal((await call(inner, ['lint', 'notes.json'])).status, 1);
 });
+
+test('a folder walk leaves portable-doc.json out, as a config and not a doc', async () => {
+  const dir = repo({ 'notes.json': notes }, { lint: { ignore: ['bare-url'] } });
+  const runs = [['validate', '.'], ['check', '.'], ['lint', '.'], ['validate', '.', '--no-config']];
+  for (const args of runs) {
+    const r = await call(dir, args);
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+    assert.doesNotMatch(r.stdout + r.stderr, /portable-doc\.json/, args.join(' '));
+  }
+  assert.equal((await call(dir, ['validate', '.'])).stdout, 'notes.json: ok\n');
+});
