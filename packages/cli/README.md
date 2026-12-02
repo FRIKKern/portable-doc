@@ -50,6 +50,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
+| [`apply <file> [--ops <ops.json>]`](#apply) | run a list of edit ops on a doc, the ops MCP apply_ops takes, all or none |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
@@ -1001,6 +1002,34 @@ sets keys on the doc itself rather than a block: `title`, and `meta.<key>` for
 any key (`meta` is made when missing); `key=` removes one. `blocks` cannot be
 set this way, and a bare blocks array has no keys to set (exit 2). The doc must
 still validate, else nothing is written, and `-o` and `--write` work as for a block.
+
+## Apply
+
+```console
+$ cat ops.json
+[{ "op": "set-text", "id": "intro", "text": "Start here." },
+ { "op": "remove-block", "id": "old-note" }]
+$ npx portable-doc apply guide.json --ops ops.json --dry-run
+op 0 (set-text intro): changed intro
+op 1 (remove-block old-note): removed old-note
+$ npx portable-doc apply guide.json --ops ops.json --write
+guide.json: applied 2 ops
+```
+
+The edit ops an agent sends to the MCP `apply_ops` tool, from the command line:
+`insert-after`, `append-block`, `patch-block`, `replace-block`,
+`remove-block`, `move-block`, `set-text`, `set-link`, the list item ops and
+the table and card ops. The ops are a JSON array in the `--ops` file, else on
+stdin, and run in order. It is all or none: when one op is refused, or the doc
+they give does not validate, nothing is applied or written and it exits 1,
+naming the op by its index and the reason (`op 1: block_not_found intor`,
+with the nearest id). Without `-o` or `--write` it prints the new doc;
+`--write` rewrites the file, laid out as `format` lays it out.
+`--dry-run` prints one line per op, with the blocks it added, removed, changed
+or moved, and writes nothing. `--json` prints `{ ok, doc, changes }`, or
+`{ ok: false, op, error }` when refused. Exit 2 for a usage error, an
+unreadable file, bad JSON, ops that are not an array, or a file that cannot be
+written.
 
 ## Types
 
