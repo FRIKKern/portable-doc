@@ -88,12 +88,13 @@ function Blocks({ view, onJump }) {
  * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
  * tab's output, named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
- * Blocks lists every block and Lint each problem lint finds; a click hands its path to `onJump`.
+ * Blocks lists every block and Lint each problem lint finds; a click hands its path to `onJump`;
+ * Lint's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, downloadRef, headingPrefix = '' }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, headingPrefix = '' }) {
   const [tab, setTab] = useState('render');
   const buttons = useRef({});
   const choose = (id) => {
@@ -215,7 +216,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, d
         {tab === 'blocks' ? <Blocks view={view} onJump={onJump} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-lint" aria-labelledby="pg-tab-lint" hidden={tab !== 'lint'} tabIndex={0}>
-        {tab === 'lint' ? <Lint view={view} onJump={onJump} /> : null}
+        {tab === 'lint' ? <Lint view={view} json={json} onJump={onJump} onFix={onFix} /> : null}
       </div>
     </section>
   );

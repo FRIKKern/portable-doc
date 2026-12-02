@@ -59,7 +59,7 @@ export function hasHeadRow(b) {
 export const isEmptyParagraph = (b) => b.type === 'paragraph' && toPlainText([b]).trim() === '' && !links([b]).length;
 
 // Every heading under `blocks`, nested ones too, as `portable-doc outline` lists them.
-function headings(blocks) {
+export function headings(blocks) {
   const out = [];
   eachBlock(blocks, (b, path) => {
     if (isHeading(b)) out.push({ level: levelOf(b), text: toPlainText([b]).trim(), path, id: typeof b.id === 'string' && b.id !== '' ? b.id : null });

@@ -24,6 +24,7 @@ import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
 import { BlockForm } from './block-form.jsx';
+import { lintFixOf } from './lint.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
 
 const explain = explainWith(readCodes(codesMarkdown));
@@ -376,6 +377,20 @@ function App({ examples, initial }) {
     replaceRange(area, next.start, next.end, next.replacement);
     return {};
   };
+  // The Lint tab's Fix: lint --fix's repairs on the editor's doc, put in through the browser's own
+  // edit so Undo takes them back as one change. { text, fixes } with the text it left, or { text, error }.
+  const fixLint = () => {
+    const area = editor.current;
+    if (!area) return null;
+    const parsed = parseJson(area.value);
+    if (!parsed.ok) return { text: area.value, error: 'the JSON in the editor does not parse' };
+    const fixed = lintFixOf(parsed.value);
+    if (fixed.error || !fixed.fixes.length) return { text: area.value, error: fixed.error ?? 'lint --fix finds nothing to repair in it' };
+    const next = pretty(fixed.doc);
+    replaceRange(area, 0, area.value.length, next);
+    setStatus(`Fixed ${fixed.fixes.length} lint ${fixed.fixes.length === 1 ? 'problem' : 'problems'}.`);
+    return { text: next, fixes: fixed.fixes };
+  };
   // Edit as Markdown: the doc as round-trip Markdown; a doc with blocks Markdown cannot keep asks first.
   const openMarkdown = (sure) => {
     const parsed = parseJson(text);
@@ -533,7 +548,7 @@ function App({ examples, initial }) {
             <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} headingPrefix={ID_PREFIX} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} headingPrefix={ID_PREFIX} />
       </div>
     </>
   );
