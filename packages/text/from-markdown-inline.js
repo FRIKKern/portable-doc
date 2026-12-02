@@ -238,7 +238,8 @@ export function merge(nodes) {
   return out;
 }
 
-const BLOCK = new Set(['paragraph', 'heading', 'list_item', 'blockquote', 'th', 'td', 'fence', 'code_block', 'html_block']);
+// admonition-import.js adds the admonition, tab and their title leaves.
+const BLOCK = new Set(['paragraph', 'heading', 'list_item', 'blockquote', 'th', 'td', 'fence', 'code_block', 'html_block', 'admonition', 'admonition_title', 'tab', 'tab_title']);
 const SEP = Symbol('separator');
 // Where a container's children end in flattenText (a link's is its LinkEnd).
 const LEAVE = Symbol('leave');

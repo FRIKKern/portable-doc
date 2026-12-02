@@ -299,7 +299,18 @@ sign is kept: `[!note]-` gives `collapsible: true, collapsed: true`, and
 the `</details>` block that closes it (paired by depth), is an `expandable`:
 the summary's words its `summary`, `<details open>` gives `open: true`, and
 the Markdown between read as its `blocks`; one on one line keeps its inner
-words as one paragraph, and one never closed reads as other HTML. Three
+words as one paragraph, and one never closed reads as other HTML.
+Admonitions from MkDocs Material and Docusaurus are callouts too, toned by
+the same alias table: `!!! type "Title"` with its body indented four columns
+under it, `??? type` (folded: `collapsible: true, collapsed: true`) and
+`???+ type` (`collapsible: true`), and `:::type[Title]` or `:::type Title` up
+to the next line of as many colons or more, so `::::` holds a `:::` one and a
+`:::` in a fence in the body closes nothing; one never closed reads as text.
+The quoted or bracketed words are its `title`, the body's first paragraph its
+`content` and the rest its `slots.body`, read as a callout's body is. A run of
+MkDocs content tabs, `=== "Label"` each with its body indented four columns
+(`===!` starts a new run), is one `tabs` block, each tab's body read as its
+`blocks`. In a fence or indented code none of this applies. Three
 fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
@@ -338,6 +349,10 @@ Where it differs from Barkpark, on purpose:
   HTML block) is an `image` block, not a link to it.
 - `<details><summary>…</summary> … </details>` is an `expandable` block
   holding its body as blocks.
+- MkDocs and Docusaurus admonitions are callouts, and MkDocs content tabs a
+  `tabs` block. A `:::` body is not indented, so the text's count
+  (`IMPORT_WORK`) does not see its nesting; past the budget the net keeps
+  the rest as text.
 - Only URLs the renderer allows become links; any other link or image keeps
   its text, and an image with no alt text leaves none. An image's alt is its
   label's words only and never shows its Markdown source: a label with no

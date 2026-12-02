@@ -15,6 +15,7 @@ import { htmlImage, loneImage } from './image-import.js';
 import { loneMath } from './math-import.js';
 import { details } from './details-import.js';
 import { alertTitle } from './alert-title.js';
+import { admonition, contentTabs, toneOf } from './admonition-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -25,8 +26,6 @@ export const FENCE_TYPES = new Set([
   'heading', 'paragraph', 'list', 'code', 'table', 'callout', 'divider', 'diagram',
   'chart', 'stat', 'stats', 'heatmap', 'pullquote', 'eyebrow',
 ]);
-const TONES = new Set(['info', 'success', 'warning', 'danger', 'neutral']);
-const TONE_ALIASES = { note: 'info', important: 'info', tip: 'success', warn: 'warning', caution: 'danger', error: 'danger' };
 const LISTS = new Set(['bullet_list', 'ordered_list']);
 
 const codeBlock = (value, lang) => (lang ? { type: 'code', value, lang } : { type: 'code', value });
@@ -203,8 +202,7 @@ function calloutMarker(content) {
   const first = content[0];
   const m = first?.type === 'text' ? /^\[!(\w+)\]([+-]?)[ \t]*(.*)$/s.exec(first.value) : null;
   if (!m) return null;
-  const raw = m[1].toLowerCase();
-  const tone = TONES.has(raw) ? raw : Object.hasOwn(TONE_ALIASES, raw) ? TONE_ALIASES[raw] : 'info';
+  const tone = toneOf(m[1]);
   const fold = m[2] === '-' ? { collapsible: true, collapsed: true } : m[2] === '+' ? { collapsible: true } : {};
   return { tone, fold, rest: merge([text(m[3]), ...content.slice(1)]) };
 }
@@ -462,6 +460,7 @@ function block(node, state) {
     }
     case 'fence': case 'code_block': return code(node, state);
     case 'blockquote': return quote(node, state);
+    case 'admonition': case 'tabs': return docsBlock(node, state);
     case 'table': return [table(node, state.past, state.level)];
     case 'hr': return [{ type: 'divider' }];
     case 'html_block': {
@@ -474,6 +473,18 @@ function block(node, state) {
       return paragraph(visible ? [text(visible)] : []);
     }
   }
+}
+
+// A MkDocs or Docusaurus admonition as a callout, or content tabs as tabs (admonition-import.js).
+// As deep as validate allows, its words are one paragraph, as a callout that deep keeps its body.
+function docsBlock(node, state) {
+  if (state.depth + 1 < MAX_DEPTH) return node.type === 'tabs' ? contentTabs(node, state, convert) : admonition(node, state, convert);
+  const fences = [];
+  const words = flattenText([node], state.count, { fences }).replace(/\s+/g, ' ').trim();
+  if (!words) return [];
+  for (const n of flatFences(fences, state.base, state.at, 'depth')) state.splits.push(n);
+  state.past.past = true;
+  return [{ type: 'paragraph', content: [text(words)] }];
 }
 
 // A paragraph that is one emphasised run of words, right after a diagram, is its caption: its
