@@ -8,6 +8,10 @@ export const isWeb = (href) => /^https?:\/\/[^/]/i.test(href);
 // The address asked: its #fragment dropped, so page#a and page#b are asked once.
 export const asked = (href) => href.replace(/#[\s\S]*$/, '');
 
+// Seconds to wait for an answer, and redirects followed, unless the caller says otherwise; import <address> uses them too.
+export const TIMEOUT = 10;
+export const REDIRECTS = 5;
+
 // HEAD answers a server may give when it does not take HEAD; the address is then asked with GET.
 const REFUSED = new Set([405, 501]);
 // Answers that may only mean the server turns away scripts: a warning, not a dead link.
@@ -26,7 +30,7 @@ async function request(fetch, url, method, signal) {
  * The answer to one address: its HTTP status after up to `redirects` redirects, else 'timeout' (no answer
  * within `timeout` seconds), 'dns' (the host does not resolve), 'redirects' (too many), 'invalid' or 'unreachable'.
  */
-export async function ask(href, { fetch = globalThis.fetch, timeout = 10, redirects = 5 } = {}) {
+export async function ask(href, { fetch = globalThis.fetch, timeout = TIMEOUT, redirects = REDIRECTS } = {}) {
   let url;
   try {
     url = new URL(href).href;

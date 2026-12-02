@@ -723,6 +723,7 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 
 ```console
 $ npx portable-doc import notes.md -o notes.json
+$ npx portable-doc import https://example.org/repo/README.md -o readme.json
 $ cat notes.md | npx portable-doc import > notes.json
 $ npx portable-doc import notes/ -o docs/
 ```
@@ -769,6 +770,16 @@ is renamed to the doc import writes for it, `./setup.json` or
 `links --check` on the docs still finds it; each rename is a `link_to_doc`
 notice, `{ code, path, href, to }`. URLs and links to files that are not among
 the notes stay as written, and `--keep-links` leaves every address as written.
+
+An `http` or `https` address imports as a `.md` file does: `import
+https://example.org/repo/README.md -o readme.json` fetches it with GET (as
+`links --check --external` asks: 10 seconds, 5 redirects; 5 MB at most) and a
+`github.com/<owner>/<repo>/blob/<ref>/<path>` address through its raw form. The
+answer must be `text/markdown` or `text/plain`; anything else is refused. Each
+relative link and image, `./docs/setup.md` or `images/logo.png`, becomes a full
+address under the page, as `toMarkdown`'s `baseUrl` writes them, and
+`meta.source` is the address. `-o` is required; a fetch that fails exits 2 with
+the status or error in plain words (`the server answered 404`).
 
 `--ids` gives every block of the new doc an id, nested ones too, as
 [`ids`](#ids) does (a heading a slug of its text, `setup`, `setup-2`; any
