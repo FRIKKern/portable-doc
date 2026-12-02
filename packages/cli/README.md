@@ -32,7 +32,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`new [file] [--title T] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
-| [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
@@ -45,7 +45,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
-| [`toc <file...>`](#toc) | write or refresh a doc's toc block from its headings |
+| [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
@@ -77,7 +77,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append] [--check]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
+| [`hook <action> [--append] [--check] [--format]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -291,11 +291,27 @@ four spaces can run `format --check --indent 4` in CI; `--write` writes that
 indentation. With `--lines` each block stays one line and only the wrapper is
 indented. Any other value is a usage error.
 
+`--staged` and `--since <ref>` take only the docs that changed, picked as
+`validate --staged` and `validate --since` pick them, with `--check` or
+`--write`; the files given after `--` are git pathspecs, and nothing changed
+prints nothing and exits 0. `--check --staged` reads each staged doc from the
+git index, so it checks what the commit will hold; `--write --staged`
+rewrites the file in the working tree and says to `git add` it again. `hook
+install --format` puts `format --check --staged` in the pre-commit hook.
+
+```console
+$ npx portable-doc format --check --staged
+docs/notes.json: not formatted
+  line 1: has {"title":"Notes","blocks":[]} (no final newline), want {
+$ npx portable-doc format --write --staged
+docs/notes.json: formatted; git add it to commit the change
+```
+
 | Exit | When |
 |---|---|
 | 0 | done; with `--check`, every file is laid out |
 | 1 | with `--check`, some file is not |
-| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), or a repeated key or inexact number |
+| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, `--staged` or `--since` outside a git checkout, or an unknown `--since` ref |
 
 ## Explain
 
@@ -1210,6 +1226,19 @@ folders (`toc --check docs/`): each doc out of date is named on stdout,
 current ones are not, and a folder's docs with no `toc` block are left
 alone. A doc whose repeated key or inexact number a rewrite would change is
 refused (exit 2), as `merge` refuses it.
+
+`--staged` and `--since <ref>` take only the docs that changed, picked as
+`validate --staged` and `validate --since` pick them, with `--check` or
+`--write`; the files given after `--` are git pathspecs, a doc with no
+`toc` block is left alone, and nothing changed exits 0. `--check --staged`
+reads each staged doc from the git index; `--write --staged` rewrites the
+file in the working tree and says to `git add` it again. `hook install
+--format` puts `toc --check --staged` in the pre-commit hook.
+
+```console
+$ npx portable-doc toc --check --since origin/main
+docs/guide.json: toc out of date at /blocks/1; run portable-doc toc --write
+```
 
 ## Tree
 
@@ -2533,6 +2562,12 @@ instead, so a commit is also refused for a lint problem or a relative link to a
 missing file, in the docs it stages (see [Check](#check)). Both sit between
 the same lines, so `uninstall` and `status` find either; to switch, run
 `hook uninstall` and install again.
+
+`hook install --format` also puts `npx portable-doc format --check --staged`
+and `npx portable-doc toc --check --staged` in the hook, after validate (or
+check, with `--check`), so a commit is refused for a staged doc not laid out
+as `format` lays it out or with a stale `toc` block, naming each file to fix
+(see [Format](#format) and [Toc](#toc)).
 
 ```console
 $ npx portable-doc hook status

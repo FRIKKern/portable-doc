@@ -4,44 +4,53 @@
 
 import fs from 'node:fs';
 import { canonical } from '../canonical.js';
+import { pickedFiles } from '../changed-docs.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { firstDiff } from '../format-diff.js';
 import { indentUnit, laidWith } from '../format-indent.js';
 import { lossyAt } from '../json.js';
-import { UsageError, parseArgs, parseDoc, readUtf8, readWords, writeWords } from '../shared.js';
+import { UsageError, parseArgs, parseDoc, readUtf8, readWords, utf8Text, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 1.5;
-export const synopsis = '[file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]';
+export const synopsis = '[file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]';
 export const summary = "lay a doc's JSON out one way, or list the files that are not";
 export const usage = `Usage: portable-doc format [file]
        portable-doc format <file...> --write
        portable-doc format [file...] --check
+       portable-doc format --check | --write --staged [-- pathspec...]
+       portable-doc format --check | --write --since <ref> [-- pathspec...]
 
 Lays the JSON out as two-space indented JSON with a final newline, keys in their order.
 With no flag it prints the one doc to stdout. A folder stands for every .json file under it,
 as validate reads it.
   --write       rewrite each file that is not laid out that way, and name it
   --check       name each file that is not laid out that way, and change nothing
+  --staged      only the staged .json files, as validate --staged picks them; --check reads each
+                from the git index, --write rewrites it in the working tree, to be added again
+  --since <ref>  only the .json files changed since the merge base of <ref> and HEAD, as validate
+                --since picks them. Both take git pathspecs, not files; nothing changed is exit 0
   --canonical   also order keys: each block's type, id, then the rest in their order (nested
                 blocks too, inline nodes untouched), and the envelope's title, meta, blocks, then
                 the rest. Values never change, only key order.
   --lines       lay each top-level block out as one line of compact JSON, and each envelope key too
   --indent <n>  indent by 2 spaces (the default), 4 spaces, or tab; --lines indents only its wrapper
 Exit: 0 done (with --check: every file is laid out), 1 with --check: some file is not, 2 usage error,
-unreadable file, bad JSON (with its line and column), a file that cannot be written, or a file
+--staged or --since outside a git checkout, an unknown --since ref, unreadable file, bad JSON
+(with its line and column), a file that cannot be written, or a file
 whose repeated key or inexact number a rewrite would change (it is left as it is).`;
 
-export const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=' };
+export const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=', '--staged': 'staged', '--since': 'since=' };
 
 export { canonical };
 
-/** One input's text and its laid-out form: { name, text, laid } or { name, failure }. */
-async function lay(file, io, opts) {
-  const name = file === '-' ? '<stdin>' : shown(file);
+/** One input's text and its laid-out form: { name, text, laid } or { name, failure }; `staged`, the file as git gave it. */
+async function lay(file, io, opts, staged) {
+  const name = staged ? staged.name : file === '-' ? '<stdin>' : shown(file);
+  if (staged?.failure) return { name, failure: staged.failure };
   let text;
   try {
-    text = file === '-' ? await io.readStdin() : readUtf8(file);
+    text = staged ? utf8Text(staged.bytes) : file === '-' ? await io.readStdin() : readUtf8(file);
   } catch (error) {
     return { name, failure: { message: readWords(error) } };
   }
@@ -58,14 +67,24 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   opts.unit = indentUnit(opts.indent);
   if (opts.write && opts.check) throw new UsageError('give --write or --check, not both');
-  if (opts.write && (!files.length || files.includes('-'))) throw new UsageError('--write rewrites files, so it needs files, not stdin');
-  if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
-  if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
-  if (!opts.write && !opts.check && (inputs.length !== 1 || files.some((f) => f !== '-' && isFolder(f)))) throw new UsageError('format prints one file; give --write or --check for more');
+  const picking = opts.staged || opts.since !== undefined;
+  if (picking && !opts.write && !opts.check) throw new UsageError('--staged and --since go with --check or --write');
+  // --staged --check reads what git will commit, from the index; --write rewrites the working tree.
+  let inputs;
+  if (picking) {
+    const picked = pickedFiles(opts, files);
+    if (picked.error) return io.stderr(`portable-doc format: ${picked.error}\n`), 2;
+    inputs = picked.files.map((f) => (opts.staged && opts.check ? { file: f.file, staged: f } : { file: f.file }));
+  } else {
+    if (opts.write && (!files.length || files.includes('-'))) throw new UsageError('--write rewrites files, so it needs files, not stdin');
+    if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
+    inputs = (files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-']).map((file) => ({ file }));
+    if (inputs.filter((i) => i.file === '-').length > 1) throw new UsageError('stdin can be read only once');
+    if (!opts.write && !opts.check && (inputs.length !== 1 || files.some((f) => f !== '-' && isFolder(f)))) throw new UsageError('format prints one file; give --write or --check for more');
+  }
   let code = 0;
-  for (const file of inputs) {
-    const input = await lay(file, io, opts);
+  for (const { file, staged } of inputs) {
+    const input = await lay(file, io, opts, staged);
     if (input.failure) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       code = 2;
@@ -78,7 +97,7 @@ export async function run(args, io) {
     } else {
       try {
         fs.writeFileSync(input.file, input.laid);
-        io.stdout(`${input.name}: formatted\n`);
+        io.stdout(`${input.name}: formatted${opts.staged ? '; git add it to commit the change' : ''}\n`);
       } catch (error) {
         io.stderr(`${input.name}: cannot write: ${writeWords(error)}\n`);
         code = 2;
@@ -129,8 +148,24 @@ four spaces can run \`format --check --indent 4\` in CI; \`--write\` writes that
 indentation. With \`--lines\` each block stays one line and only the wrapper is
 indented. Any other value is a usage error.
 
+\`--staged\` and \`--since <ref>\` take only the docs that changed, picked as
+\`validate --staged\` and \`validate --since\` pick them, with \`--check\` or
+\`--write\`; the files given after \`--\` are git pathspecs, and nothing changed
+prints nothing and exits 0. \`--check --staged\` reads each staged doc from the
+git index, so it checks what the commit will hold; \`--write --staged\`
+rewrites the file in the working tree and says to \`git add\` it again. \`hook
+install --format\` puts \`format --check --staged\` in the pre-commit hook.
+
+\`\`\`console
+$ npx portable-doc format --check --staged
+docs/notes.json: not formatted
+  line 1: has {"title":"Notes","blocks":[]} (no final newline), want {
+$ npx portable-doc format --write --staged
+docs/notes.json: formatted; git add it to commit the change
+\`\`\`
+
 | Exit | When |
 |---|---|
 | 0 | done; with \`--check\`, every file is laid out |
 | 1 | with \`--check\`, some file is not |
-| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), or a repeated key or inexact number |`;
+| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, \`--staged\` or \`--since\` outside a git checkout, or an unknown \`--since\` ref |`;
