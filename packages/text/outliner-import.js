@@ -18,6 +18,7 @@
 
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
+import { meterFor } from './import-work.js';
 
 /** The code of the notice that a ((uuid)) block ref names a block that has no id in the doc: it keeps the words, or the ref, as text. */
 export const OUTLINER_REF_KEPT_AS_TEXT = 'outliner_ref_kept_as_text';
@@ -141,8 +142,12 @@ const wordsOf = (node) =>
     .slice(0, 6)
     .join(' ');
 
-/** A Logseq or Roam page's Markdown as { doc, notices }: the doc { title?, meta?, blocks } as read by the rules above. Never throws. */
-export function fromOutliner(text) {
+/**
+ * A Logseq or Roam page's Markdown as { doc, notices }: the doc { title?, meta?, blocks } as read by
+ * the rules above. `limits` are readMarkdown's, and its read draws on the import's one meter
+ * (import-work.js). Never throws.
+ */
+export function fromOutliner(text, limits) {
   const { head, bullets } = outline(typeof text === 'string' ? text : '');
   const notices = [];
   // Page properties: key:: lines before the first bullet, else a first bullet of nothing but them.
@@ -176,6 +181,12 @@ export function fromOutliner(text) {
   };
   visit(bullets, true);
 
+  // A target's first words, read once however many refs name it (its line may be long).
+  const firstWords = new Map();
+  const wordsFor = (node) => {
+    if (!firstWords.has(node)) firstWords.set(node, wordsOf(node));
+    return firstWords.get(node);
+  };
   // One line's text: ((ref)) as a #link or words, #[[Long page]] as [[Long page]]; code spans as written.
   const inline = (line, at) =>
     line
@@ -187,7 +198,7 @@ export function fromOutliner(text) {
               .replace(/#\[\[([^[\]\n]+)\]\]/g, '[[$1]]')
               .replace(REF, (ref, id) => {
                 const target = placed.get(id);
-                const words = all.has(id) ? wordsOf(all.get(id)) : '';
+                const words = all.has(id) ? wordsFor(all.get(id)) : '';
                 if (target) return `[${(words || id).replace(/[[\]\\]/g, '\\$&')}](#${id})`;
                 notices.push({ code: OUTLINER_REF_KEPT_AS_TEXT, path: '/blocks', line: at, id, fix: all.has(id) ? 'the block has no id here; link a paragraph or heading at the page level' : 'no block of this page has that id' });
                 return words || ref;
@@ -254,7 +265,7 @@ export function fromOutliner(text) {
   blocks(bullets);
   if (dropped.keys.length) notices.push({ code: OUTLINER_PROPERTIES_DROPPED, path: '/blocks', line: dropped.line, keys: dropped.keys, fix: 'block properties other than id, heading and collapsed are not kept; write what matters as text' });
 
-  const read = readMarkdown(out.map((o) => o.md).join('\n'));
+  const read = readMarkdown(out.map((o) => o.md).join('\n'), meterFor(limits));
   const back = (n) => (typeof n.line === 'number' && out[n.line - 1] ? { ...n, line: out[n.line - 1].at } : n);
   const meta = Object.keys(page.meta).length ? { meta: page.meta } : {};
   const doc = importMeta({ ...(page.title ? { title: page.title } : {}), ...meta, blocks: read.blocks });
