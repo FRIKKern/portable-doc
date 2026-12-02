@@ -42,8 +42,13 @@ function jobs(text) {
 }
 
 const WRITE = /\b(contents|pull-requests|actions|packages|deployments|statuses|checks|issues|security-events|pages|discussions|attestations):\s*write\b|write-all/;
-const CODE = /\b(node|npm|npx|python3?|make|bash|sh)\b|setup-node|uses: \.\/|run: \.\//;
-const writes = (text, body) => (/^ {4}permissions:/m.test(body) ? WRITE.test(body) : WRITE.test(topBlock(text, 'permissions')));
+const CODE = /\b(node|npm|npx|pnpm|yarn|bun|deno|python3?|perl|ruby|make|bash|zsh|sh)\b|setup-node|github-script|docker:\/\/|uses: \.\/|(^|[\s;&|(])\.\/[\w./-]+\.(sh|mjs|cjs|js|ts|py)\b|^\s*(source|\.)\s+\S/m;
+// A job with no permissions of its own takes the workflow's; with none there either it gets the repo default, which may write.
+function writes(text, body) {
+  if (/^ {4}permissions:/m.test(body)) return WRITE.test(body);
+  const top = topBlock(text, 'permissions');
+  return top ? WRITE.test(top) : true;
+}
 
 test('the workflows are read', () => {
   assert.ok(workflows.includes('housekeeping.yml') && workflows.includes('sync-from-barkpark.yml'), workflows.join(', '));
@@ -59,6 +64,18 @@ for (const file of workflows) {
       const hit = body.match(CODE);
       assert.equal(hit, null, `${file} job ${name} can write and runs ${hit?.[0]}`);
       assert.ok(!/secrets\./.test(body), `${file} job ${name} can write and reads a secret`);
+    }
+  });
+}
+
+// id-token: write is not repo write, but it is npm publish authority: such a job checks out no code and installs
+// or runs nothing from the repo.
+for (const file of workflows) {
+  test(`${file}: a job holding id-token: write checks out no code and runs nothing from the repo`, () => {
+    for (const [name, body] of Object.entries(jobs(read(file)))) {
+      if (!/id-token:\s*write/.test(body)) continue;
+      const hit = body.match(/actions\/checkout|npm (ci|run|test|exec)\b|\bnode (?!-p ')|npx|uses: \.\//);
+      assert.equal(hit, null, `${file} job ${name} holds id-token: write and runs ${hit?.[0]}`);
     }
   });
 }

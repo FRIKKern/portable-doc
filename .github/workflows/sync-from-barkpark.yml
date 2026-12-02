@@ -136,6 +136,12 @@ jobs:
           [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BARKPARK" =~ ^[0-9a-f]{40}$ ]] || fail "sync gave no commit shas"
           [ "$(git rev-parse HEAD)" = "$BASE" ] || fail "the checkout is not $BASE"
           [ "$(git -C .barkpark rev-parse HEAD)" = "$BARKPARK" ] || fail "the Barkpark checkout is not $BARKPARK"
+          # Both commits are on their repo's main, so a forged output cannot name a fork's commit.
+          for pair in "$GITHUB_REPOSITORY $BASE" "FRIKKern/barkpark $BARKPARK"; do
+            set -- $pair
+            st=$(gh api "repos/$1/compare/$2...main" --jq .status)
+            [ "$st" = ahead ] || [ "$st" = identical ] || fail "$2 is not on $1 main ($st)"
+          done
 
           # The artifact is one regular file, sync.patch.
           [ "$(cd "$ART" && find . -mindepth 1)" = './sync.patch' ] && [ -f "$ART/sync.patch" ] && [ ! -L "$ART/sync.patch" ] \
@@ -148,8 +154,8 @@ jobs:
           bad=$(git ls-files -s -- spec goldens conformance packages/editor SOURCE.json | awk '$1 != "100644" && $1 != "100755"')
           [ -z "$bad" ] || fail "the synced paths hold something other than regular files: $bad"
 
-          # Every synced file is the blob Barkpark holds at $BARKPARK, and nothing else is there.
-          blobs() { sed -E 's/^[0-7]+ ([0-9a-f]+) [0-9]\t/\1 /' | LC_ALL=C sort; }
+          # Every synced file is the blob, with the mode, Barkpark holds at $BARKPARK, and nothing else is there.
+          blobs() { sed -E 's/^([0-7]+) ([0-9a-f]+) [0-9]\t/\1 \2 /' | LC_ALL=C sort; }
           for d in spec goldens conformance; do
             diff <(git ls-files -s -- "$d" | blobs | sed "s# $d/# #") \
                  <(git -C .barkpark ls-files -s -- "$PACK/$d" | blobs | sed "s# $PACK/$d/# #") > /dev/null \
@@ -159,18 +165,21 @@ jobs:
           git -C .barkpark ls-files --cached --ignored --exclude-per-directory=.gitignore -- "$EDITOR" > "$RUNNER_TEMP/ignored.txt"
           diff <(git ls-files -s -- packages/editor | blobs | sed 's# packages/editor/# #') \
                <(git -C .barkpark ls-files -s -- "$EDITOR" | blobs \
-                 | awk 'FILENAME == ARGV[1] { ig[$0] = 1; next } !(substr($0, index($0, " ") + 1) in ig)' "$RUNNER_TEMP/ignored.txt" - \
+                 | awk 'FILENAME == ARGV[1] { ig[$0] = 1; next } { p = $0; sub(/^[^ ]+ [^ ]+ /, "", p) } !(p in ig)' "$RUNNER_TEMP/ignored.txt" - \
                  | sed "s# $EDITOR/# #") > /dev/null \
             || fail "packages/editor is not Barkpark's $EDITOR at $BARKPARK"
 
-          # SOURCE.json names that commit and holds the sha256 of exactly the files written.
+          # SOURCE.json names that commit and holds the sha256 of exactly the files written, in the one
+          # form the sync writes it (2-space JSON, so no duplicate key or stray byte), as a plain file.
           sums() { xargs -0 -r sha256sum | jq -R 'split("  ") | {(.[1]): .[0]}' | jq -s 'add // {}'; }
-          files=$(git ls-files -z -- spec goldens conformance | sums)
-          editor=$(cd packages/editor && git ls-files -z | sums)
-          jq -e --arg c "$BARKPARK" --argjson f "$files" --argjson e "$editor" \
+          git ls-files -z -- spec goldens conformance | sums > "$RUNNER_TEMP/files.json"
+          (cd packages/editor && git ls-files -z | sums) > "$RUNNER_TEMP/editor.json"
+          [ "$(git ls-files -s -- SOURCE.json | cut -d' ' -f1)" = 100644 ] || fail "SOURCE.json is not a plain 100644 file"
+          cmp -s SOURCE.json <(jq --indent 2 . SOURCE.json) || fail "SOURCE.json is not in the form the sync writes"
+          jq -e --arg c "$BARKPARK" --slurpfile f "$RUNNER_TEMP/files.json" --slurpfile e "$RUNNER_TEMP/editor.json" \
             '(keys == ["commit","editor","files","path","repo"]) and .repo == "FRIKKern/barkpark" and .commit == $c
-             and .path == "api/priv/portable_doc" and .files == $f
-             and (.editor | keys == ["files","path"]) and .editor.path == "api/assets/paper-editor" and .editor.files == $e' \
+             and .path == "api/priv/portable_doc" and .files == $f[0]
+             and (.editor | keys == ["files","path"]) and .editor.path == "api/assets/paper-editor" and .editor.files == $e[0]' \
             SOURCE.json > /dev/null || fail "SOURCE.json does not match the files and Barkpark commit"
 
           # Title and body, from the checked tree only.
