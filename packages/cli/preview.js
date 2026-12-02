@@ -11,6 +11,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
+import { anchors } from './anchors.js';
+import { eachBlock } from './block-walk.js';
+import { edges } from './commands/graph.js';
+import { outline } from './commands/outline.js';
 import { lintBox } from './preview-lint.js';
 import { readWords, stylesheet } from './shared.js';
 import { explainError, shown } from './words.js';
@@ -71,7 +75,55 @@ function problemsOf(input) {
   return result.ok ? { problems: [], more: 0 } : { problems: result.errors.map((e) => explainError(e, input.doc)), more: result.more ?? 0 };
 }
 
-function pageHtml({ title, problems, more = 0, notices = [], lint = '', watch, body, nonce, view = 'render', where = '/' }) {
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
+const titleOf = (doc) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '');
+
+/** The anchor of the heading at or before the block at `at`, as headingIds writes it; '' when none is. */
+function headingAt(doc, at) {
+  const blocks = blocksOf(doc);
+  const rank = new Map();
+  eachBlock(blocks, (_, p) => rank.set(p, rank.size));
+  const heads = outline(blocks);
+  const ids = anchors(heads);
+  const mine = rank.get(at) ?? -1;
+  let id = '';
+  heads.forEach((h, i) => {
+    if ((rank.get(h.path) ?? Infinity) <= mine) id = ids[i];
+  });
+  return id;
+}
+
+/**
+ * The links among a folder's docs ([[name, { state }]]), by the graph command's edges: { out, in } per name,
+ * and `back`, per name its backlinks { from, title, href, text }, href the linking doc's page at the heading holding the link.
+ */
+function folderLinks(folder, docs) {
+  const named = docs.filter(([, d]) => d.state.doc !== null).map(([name, d]) => ({ name, file: path.join(folder, name), doc: d.state.doc }));
+  const nameOf = new Map(named.map((d) => [d.file, d]));
+  const counts = new Map(docs.map(([name]) => [name, { out: 0, in: 0 }]));
+  const back = new Map(docs.map(([name]) => [name, []]));
+  for (const e of edges(named)) {
+    const from = nameOf.get(e.from);
+    const to = nameOf.get(e.to).name;
+    counts.get(from.name).out++;
+    counts.get(to).in++;
+    const id = headingAt(from.doc, e.path);
+    back.get(to).push({ from: from.name, title: titleOf(from.doc), href: `/doc/${encodeURIComponent(from.name)}${id ? `#${encodeURIComponent(id)}` : ''}`, text: e.text });
+  }
+  return { counts, back };
+}
+
+/** A folder doc page's end: the docs that link to it, each at the heading that holds its link. */
+function backlinksHtml(list) {
+  const items = list.map((b) => `<li><a href="${esc(b.href)}">${esc(b.title || b.from)}</a>${b.text ? ` <span>${esc(b.text)}</span>` : ''}</li>`);
+  return `<section class="pd-backlinks">
+<h2>Linked from</h2>
+${items.length ? `<ul>${items.join('')}</ul>` : '<p>No other doc in this folder links here.</p>'}
+</section>\n`;
+}
+
+function pageHtml({ title, problems, more = 0, notices = [], lint = '', watch, body, nonce, view = 'render', where = '/', backlinks = '' }) {
   // The lost watch is its own line: it hides nothing, and the doc's problems stay as they were.
   const notice = watch ? `<p class="pd-watch" role="alert">${esc(watch)}</p>\n` : '';
   // A Markdown file's import notices, in the box the problems use: what the import kept or changed.
@@ -112,6 +164,8 @@ main { max-width: 48rem; margin: 0 auto; }
 .pd-views a { margin-right: 0.75rem; }
 .pd-views a[aria-current] { font-weight: 600; text-decoration: none; }
 .pd-source { font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pd-backlinks { font: 15px/1.5 system-ui, sans-serif; border-top: 1px solid GrayText; margin-top: 2rem; overflow-wrap: anywhere; }
+.pd-backlinks h2 { font-size: 1rem; }
 </style>
 <script nonce="${nonce}">
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -124,18 +178,21 @@ new EventSource('/events').addEventListener('reload', () => location.reload());
 <body>
 <main>
 ${views}${notice}${imported}${reasons}${lint}${body ?? ''}
-</main>
+${backlinks}</main>
 </body>
 </html>
 `;
 }
 
-function indexHtml({ title, docs, watch, nonce }) {
+function indexHtml({ title, docs, counts, watch, nonce }) {
   const notice = watch ? `<p class="pd-watch" role="alert">${esc(watch)}</p>\n` : '';
   const rows = docs.map(([name, { state }]) => {
     const count = state.problems.length + state.more;
     const status = count ? `${count} ${count === 1 ? 'error' : 'errors'}` : 'ok';
-    return `<li><a href="/doc/${esc(encodeURIComponent(name))}">${esc(name)}</a> <span>${status}</span></li>`;
+    const heading = titleOf(state.doc);
+    const links = counts.get(name);
+    const orphan = links.in ? '' : ' <span class="pd-orphan">orphan</span>';
+    return `<li><a href="/doc/${esc(encodeURIComponent(name))}">${esc(name)}</a> <span>${status}</span>${heading ? ` <span class="pd-title">${esc(heading)}</span>` : ''} <span class="pd-links">${links.out} out, ${links.in} in</span>${orphan}</li>`;
   });
   return `<!doctype html>
 <html lang="en">
@@ -149,6 +206,9 @@ body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; fon
 main { max-width: 48rem; margin: 0 auto; }
 li { overflow-wrap: anywhere; }
 .pd-watch { border: 1px solid #c2410c; border-radius: 6px; padding: 0.5rem 1rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
+.pd-title { font-weight: 600; }
+.pd-links { color: GrayText; }
+.pd-orphan { border: 1px solid #c2410c; border-radius: 4px; padding: 0 0.25rem; font-size: 0.85em; }
 </style>
 <script nonce="${nonce}">
 new EventSource('/events').addEventListener('reload', () => location.reload());
@@ -195,7 +255,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
 
   // One doc's state, refreshed one load at a time: a change during a load runs it again.
   const docOf = (docFile) => {
-    const state = { title: path.basename(docFile), problems: [], more: 0, notices: [], lint: '', body: null, markdown: null, text: null };
+    const state = { title: path.basename(docFile), doc: null, problems: [], more: 0, notices: [], lint: '', body: null, markdown: null, text: null };
     let running = null;
     let again = false;
     async function refresh() {
@@ -224,6 +284,8 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
               problems.push([`${input.name}: the renderer failed: ${shown(error?.message ?? error)}`]);
             }
           }
+          // The links read the doc as it is now, even one with problems; a file that is not a doc has none.
+          state.doc = input.failure ? null : input.doc;
           state.problems = problems;
           state.more = more;
           state.notices = input.notices ?? [];
@@ -316,13 +378,17 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     const { port: own } = server.address();
     const hostOk = req.headers.host === `${HOST}:${own}` || req.headers.host === `localhost:${own}`;
     if (!hostOk || (req.method !== 'GET' && req.method !== 'HEAD')) return send(404, 'text/plain; charset=utf-8', 'Not found\n');
-    if (req.url === '/' && many) return html((nonce) => indexHtml({ title: shown(file), docs: [...docs].sort(([a], [b]) => (a < b ? -1 : 1)), watch: notice, nonce }));
+    const sorted = () => [...docs].sort(([a], [b]) => (a < b ? -1 : 1));
+    if (req.url === '/' && many) return html((nonce) => indexHtml({ title: shown(file), docs: sorted(), counts: folderLinks(folder, sorted()).counts, watch: notice, nonce }));
     // A doc page, with no query or ?view=markdown or ?view=text; any other query is a 404.
     const { path: where, view } = viewOf(req.url);
     if (!many && where === '/' && view) return html((nonce) => pageHtml({ ...viewPage(single.state, view, where), watch: notice, nonce }));
     // A doc is found by its name exactly as the index encodes it, among the folder's own docs only.
-    const doc = many && view && where.startsWith('/doc/') ? [...docs].find(([name]) => `/doc/${encodeURIComponent(name)}` === where)?.[1] : undefined;
-    if (doc) return html((nonce) => pageHtml({ ...viewPage(doc.state, view, where), watch: notice, nonce }));
+    const hit = many && view && where.startsWith('/doc/') ? [...docs].find(([name]) => `/doc/${encodeURIComponent(name)}` === where) : undefined;
+    if (hit) {
+      const backlinks = backlinksHtml(folderLinks(folder, sorted()).back.get(hit[0]));
+      return html((nonce) => pageHtml({ ...viewPage(hit[1].state, view, where), backlinks, watch: notice, nonce }));
+    }
     if (req.url === '/paper-surface.css') return send(200, 'text/css; charset=utf-8', css);
     if (req.url === '/events' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
