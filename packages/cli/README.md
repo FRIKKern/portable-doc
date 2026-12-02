@@ -35,7 +35,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text or email |
+| [`render [file]`](#render) | print a doc as html, markdown, text or email, or write it as Word |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
@@ -312,6 +312,16 @@ $ cat notes.json | npx portable-doc render --format text
   with `@portable-doc/react/paper-surface.css`. It loads the built package, so
   run `npm run react:build` once first; without it, or without `react`
   installed, the command exits 2 and says what to run.
+- `--format docx -o notes.docx` writes a Word document: the doc's title in
+  Word's Title style and each heading in Heading 1 to 6, so the navigation pane
+  and a contents field see them; bullet and numbered lists (nested, a list's
+  `start` kept); tables with their header row repeated on each page; bold,
+  italic, strike and code; links (http, https and mailto only); code blocks in a
+  monospace style. Local png, jpeg and gif images are packed in at their
+  `width` and `height` (else the file's own, at most the page's width); an
+  image not there, or of another type, is written as its alt text and named on
+  stderr. Any other block is written as its plain text. `-o` is required, and
+  `--section` works as for the other formats.
 - `--format email` prints the doc as the body of an email: one 600px column,
   every element styled inline (no stylesheet or class for a mail app to drop),
   the style strings of `goldens/email.html`. A link keeps only an http, https
