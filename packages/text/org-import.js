@@ -179,6 +179,29 @@ export function orgInline(s, numbers = new Map(), meter = null, depth = 0) {
 const opens = (line) =>
   blank(line) || HEADING.test(line) || ITEM.test(line) || /^[ \t]*(?:#\+|# |#$|\|)/.test(line) || DRAWER.test(line) || /^[ \t]*-{5,}[ \t]*$/.test(line);
 
+const TAGS = /^:(?:[\w@#%]+:)+$/;
+const SPACE = (ch) => ch === ' ' || ch === '\t';
+
+/**
+ * A heading's words and :tags: as [all, words, tags], as /^(.*?)[ \t]+(:(?:[\w@#%]+:)+)[ \t]*$/ and
+ * then /^()(:(?:[\w@#%]+:)+)[ \t]*$/ find them, else null, in one pass: the tags are the last word
+ * after the trailing spaces and tabs. (The regex, for each place its lazy words could end, read
+ * a long run of spaces again.)
+ */
+function headingTags(words) {
+  let end = words.length;
+  while (end > 0 && SPACE(words[end - 1])) end--;
+  let sp = end - 1;
+  while (sp >= 0 && !SPACE(words[sp])) sp--;
+  const tags = words.slice(sp + 1, end);
+  if (!TAGS.test(tags)) return null;
+  if (sp < 0) return [words, '', tags];
+  let r = sp;
+  while (r > 0 && SPACE(words[r - 1])) r--;
+  const before = words.slice(0, r);
+  return /[\n\r\u2028\u2029]/.test(before) ? null : [words, before, tags];
+}
+
 function heading(stars, rest, ctx) {
   const level = Math.min(stars.length, 6);
   let words = rest;
@@ -187,7 +210,7 @@ function heading(stars, rest, ctx) {
   if (kw) [meta.todo, words] = [kw[1], kw[2]];
   const pri = /^\[#([A-Za-z0-9])\](?:[ \t]+|$)(.*)$/.exec(words);
   if (pri) [meta.priority, words] = [pri[1], pri[2]];
-  const tags = /^(.*?)[ \t]+(:(?:[\w@#%]+:)+)[ \t]*$/.exec(words) ?? /^()(:(?:[\w@#%]+:)+)[ \t]*$/.exec(words);
+  const tags = headingTags(words);
   if (tags) [words, meta.tags] = [tags[1], tagsOf(tags[2])];
   const block = { type: 'heading', level, content: orgInline(words.trim(), ctx.numbers, ctx.meter) };
   return Object.keys(meta).length ? { ...block, meta } : block;

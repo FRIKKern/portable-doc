@@ -123,3 +123,10 @@ test('mark and link openers find their closers without walking the rest of the r
   assert.deepEqual(cut.notices.map((n) => [n.code, n.rule]), [['import_work_spent', 'budget']]);
   assert.deepEqual(cut.doc.blocks.at(-1), { type: 'paragraph', content: [{ type: 'text', value: 'para *two* three' }] });
 });
+
+test('a heading with a long run of spaces or tabs after its words finds its tags in one pass: under 1 s', () => {
+  for (const page of [`* a${' '.repeat(100_000)}`, `* a${' \t'.repeat(25_000)}:`, `* a${' '.repeat(100_000)}:x:`]) underBudget(1000, () => fromOrg(page));
+  assert.deepEqual(fromOrg('* a b  :x:y:  ').doc.blocks[0], { type: 'heading', level: 1, content: [{ type: 'text', value: 'a b' }], meta: { tags: ['x', 'y'] } });
+  assert.deepEqual(fromOrg('* :x:').doc.blocks[0].meta, { tags: ['x'] });
+  assert.equal(fromOrg('* a :x: b').doc.blocks[0].meta, undefined);
+});
