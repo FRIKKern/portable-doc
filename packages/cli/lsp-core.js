@@ -5,7 +5,8 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
-// folding (lsp-fold.js) and selection ranges (lsp-select.js) each live in their own module;
+// folding (lsp-fold.js), selection ranges (lsp-select.js) and document links with their dead-link
+// warnings (lsp-links.js) each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -20,6 +21,7 @@ import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
 import { completion } from './lsp-complete.js';
 import { foldingRanges } from './lsp-fold.js';
+import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
 import { selectionRanges } from './lsp-select.js';
@@ -148,14 +150,15 @@ export function server(send, version) {
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
-    publish(uri, diagnostics(docs.get(uri), fileOf(uri)));
+    const text = docs.get(uri);
+    publish(uri, [...diagnostics(text, fileOf(uri)), ...linkDiagnostics(text, fileOf(uri))]);
   };
   const handle = (m) => {
     const p = m.params ?? {};
     switch (m.method) {
       case 'initialize':
         return reply(m.id, {
-          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true },
+          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'shutdown':
@@ -218,6 +221,10 @@ export function server(send, version) {
       case 'textDocument/foldingRange': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : foldingRanges(text));
+      }
+      case 'textDocument/documentLink': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? [] : documentLinks(text, p.textDocument.uri));
       }
       case 'textDocument/selectionRange': {
         const text = docs.get(p.textDocument?.uri);

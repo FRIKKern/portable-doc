@@ -87,6 +87,9 @@ const resolved = (file, href, root) => (href.startsWith('/') ? path.join(path.re
 // The #name an address ends in, %-escapes decoded; '' when it has none.
 export const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');
 
+// Whether a #name link names one of a doc's anchors and ids (`names`, as anchorsOf reads them); a bare # names the doc.
+export const ownFound = (names, href) => fragment(href) === '' || names.has(fragment(href));
+
 // The anchors and ids of the doc at `file`, null when it is not a .json file that parses.
 function fileAnchors(file, cache) {
   if (!cache.has(file)) {
@@ -135,7 +138,7 @@ export function missingLinks(file, doc, cache = new Map(), root = undefined, pic
   const near = all.filter((l) => isRelative(l.href) || fromRoot(l.href));
   if (file === '-' && near.some((l) => isRelative(l.href))) throw new UsageError('--check cannot look up relative links in a doc read from stdin: give its file');
   const names = own.length ? anchorsOf(doc) : new Set();
-  const ok = (l) => (l.href.startsWith('#') ? fragment(l.href) === '' || names.has(fragment(l.href)) : found(file, l.href, cache, root));
+  const ok = (l) => (l.href.startsWith('#') ? ownFound(names, l.href) : found(file, l.href, cache, root));
   const missing = all.filter((l) => (l.href.startsWith('#') || near.includes(l)) && !ok(l)).map((l) => ({ href: l.href, path: l.path, near: suggested(file, l.href, names, cache, root, pick) }));
   return { missing, checked: own.length + near.length, skipped: all.length - own.length - near.length };
 }

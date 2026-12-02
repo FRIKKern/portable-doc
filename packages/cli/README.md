@@ -2181,7 +2181,14 @@ does not parse, or a doc a rewrite would change a value of, gets no edit.
 Folding gives a range per block over more than one line, nested ones too, and
 per top-level heading's section, from the heading to the block before the next
 heading of its level or higher. Selection ranges grow from a value to its field,
-its block, the parent block and the heading's section. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+its block, the parent block and the heading's section. Each link mark, link node
+and block `href` is a clickable document link: a `#anchor` to the line of the
+heading or block it names, a relative `.json` path to that file from the doc's
+folder, `http` and `https` as they are. Each `#anchor` that names no heading
+or block id, and each relative `.json` path that is not there, gets a Warning
+with code `dead-link`, looked up as `links --check` does; web addresses are
+never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
+checked per change. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
