@@ -1851,7 +1851,13 @@ HEAD is refused, 8 at a time, up to 5 redirects, `--timeout` seconds each, 10 by
 default) and prints `<file>: dead <address> at <block path> (<status>)` for each place
 using one that answers 4xx or 5xx (`404`), does not answer (`timeout`) or does not
 resolve (`dns`), so a page that is gone fails the run too; `403` and `429` print
-`warning` lines and do not fail.
+`warning` lines and do not fail. Only public addresses are asked: a link to localhost, a
+private, loopback or link-local address (cloud metadata at `169.254.169.254`), or a
+host or redirect that leads to one, is never requested and prints a `warning` line
+with status `refused`, so a run in CI on a pull request's docs cannot reach the
+runner's own network. Each address is asked straight from this machine, after its host is
+looked up and checked; `HTTP_PROXY`/`HTTPS_PROXY` are not used, as a proxy would look
+the host up again where it cannot be checked.
 `--check --json` prints `{ missing: [{ file, href, path, near }], checked, skipped }`
 instead, `near` the did-you-mean address or `null`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds `errors: [{ file,
