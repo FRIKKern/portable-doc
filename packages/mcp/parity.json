@@ -71,9 +71,12 @@
       "--sections": "sections", "--readability": "readability",
       "--json": { "none": "format" }, "--csv": { "none": "format" }, "--markdown": { "none": "format" }, "--top": { "none": "file" } } },
     "strings": { "tool": "strings", "flags": { "--to": "to", "--format": "format", "-o": { "none": "file" } } },
+    "tasks": { "tool": "tasks", "flags": {
+      "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" } } },
     "toc": { "tool": "toc", "flags": {
       "--depth": "depth", "--numbered": "numbered", "--check": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
+    "tree": { "tool": "tree", "flags": { "--at": "at", "--depth": "depth", "--json": { "none": "format" } } },
     "upgrade": { "tool": "upgrade", "flags": {
       "--json": { "none": "format" }, "--check": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--names": { "none": "gap" } } },
