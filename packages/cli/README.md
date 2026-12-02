@@ -335,11 +335,16 @@ $ cat notes.json | npx portable-doc render --format text
   as `\includegraphics` with the alt as a comment, a callout framed with its
   label in bold, and each `[n]` marker as its footnote. A block with no LaTeX
   form is its plain text. Every special character is escaped outside math and
-  verbatim. An equation whose TeX reads or writes files or defines commands
-  (`\input`, `\openin`, `\write`, `\catcode`, `\def` and the like) is written as
-  escaped text with a notice. Build a doc you did not write with
-  `pdflatex -no-shell-escape` and `openin_any=p`, so an image path cannot reach
-  files outside its folder. `-o` and `--section` work as for html.
+  verbatim. An equation is written as math only when every command in it is a
+  math command (amsmath and amssymb symbols, `\frac`, `\left`, `\text`, ...)
+  and it holds no `$`, `%`, `#` or `^^`; any other, such as `\input{/etc/passwd}`
+  or `\UseName{input}{x}`, is written as escaped text with a notice. An image is
+  included from a web address or a path inside the doc's folder only.
+  **Building a doc you did not write:** run `pdflatex -no-shell-escape` (never
+  lualatex, whose Lua reads any file) with `openin_any=p` and `openout_any=p`
+  set in the environment (TeX Live's default is `openin_any=a`, any file; `p`
+  only refuses absolute and parent paths), in an empty folder
+  holding only the .tex and its images. `-o` and `--section` work as for html.
 - `--format confluence` prints the doc as Confluence storage format, the
   XHTML a Confluence page body is saved as: headings h1 to h6, lists (a start
   kept), checklists as Confluence tasks, tables with a header row, code as the

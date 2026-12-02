@@ -11,13 +11,15 @@ import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
+import { unsafeMath } from './latex-math.js';
 
 const SPECIAL = { '\\': '\\textbackslash{}', '#': '\\#', $: '\\$', '%': '\\%', '&': '\\&', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
 /** Text with every LaTeX special character escaped. */
 const esc = (s) => str(s).replace(/[\\#$%&_{}~^]/g, (c) => SPECIAL[c]);
 // An address inside \href or \includegraphics: what would break the argument is percent-encoded.
 const addr = (u) => u.replace(/[\\{}^\s]/g, (c) => encodeURIComponent(c)).replace(/[#%&]/g, (c) => `\\${c}`);
-const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+// TeX ends a line at CR as well as LF, so both fold (an image's alt sits after a % comment).
+const oneLine = (s) => s.replace(/\s*[\n\r\f\v\u0085\u2028\u2029]\s*/g, ' ').trim();
 // Lines of a paragraph as LaTeX: a blank line parts paragraphs, a single break is \newline.
 const lines = (s) => s.split(/\n[ \t]*\n\s*/).map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean).join('\\newline\n')).filter(Boolean).join('\n\n');
 const parasOf = (parts) => parts.filter((p) => p !== '').join('\n\n');
@@ -169,12 +171,12 @@ function code(b) {
   return env('verbatim', verbatim(source, 'verbatim'));
 }
 
-// TeX that reads or writes files, or defines or spells a command, is run by the pdflatex that
-// builds the .tex, so an equation holding it is written as text with a notice instead of math.
-const UNSAFE_TEX = /\\(?:input|include|openin|openout|read|readline|write|immediate|catcode|csname|def|edef|gdef|xdef|let|futurelet|scantokens|newcommand|renewcommand|providecommand|special|endinput|usepackage|IfFileExists|InputIfFileExists|lstinputlisting|verbatiminput|includegraphics|pdfximage)(?![a-zA-Z])|\^\^/;
+// pdflatex runs every command in the .tex, so an equation is written as math only when
+// latex-math.js finds nothing in it but math commands; else as escaped text with a notice.
 /** An equation's TeX as math, inline or display, or as escaped text with a notice when it is unsafe to build. */
 function math(tex, display, displayed) {
-  if (UNSAFE_TEX.test(tex)) return `\\texttt{${oneLine(esc(tex))}} (equation not written as math: its TeX reads or writes files or defines commands)`;
+  const why = unsafeMath(tex);
+  if (why) return `\\texttt{${oneLine(esc(tex))}} (equation not written as math: ${esc(why)})`;
   return display === true ? displayed(tex) : `$${tex}$`;
 }
 
@@ -189,13 +191,20 @@ function quote(b, c, cite = nonblank(fieldOf(b, 'cite'))) {
   return t === '' ? '' : env('quote', t);
 }
 
+/** Whether `url` is a relative path that stays in the folder of the .tex: pdflatex reads it as a file. */
+const insideFolder = (url) => !/^[/\\~|"]/.test(url) && !/^[a-z][a-z0-9+.-]*:/i.test(url) && !/(^|[/\\])\.\.([/\\]|$)/.test(url) && !/[\\\x00-\x1f]/.test(url);
+
 function image(b, c) {
   const src = str(b.src).trim();
   if (src === '') return '';
   // A file path with no scheme is what LaTeX includes; a scheme only as a link would allow it.
   const url = safeUrl(src) ?? (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') ? null : src);
   const alt = oneLine(str(b.alt));
+  // pdflatex reads the file: only a path inside the doc's folder, never /etc/…, ~/…, ../… or a |pipe.
   if (url === null) return words(alt, c);
+  // pdflatex cannot fetch a web image: it is a link, its alt the words.
+  if (/^https?:/i.test(url)) return href(url, words(alt, c));
+  if (!insideFolder(url)) return words(alt, c);
   return `${alt ? `% ${alt}\n` : ''}\\includegraphics[width=\\linewidth]{${addr(url)}}`;
 }
 
