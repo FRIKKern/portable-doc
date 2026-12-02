@@ -9,8 +9,8 @@ import { clip, missed, section } from './section.js';
 export const LINKS = { markdown: ['inline', 'reference'], text: ['inline', 'notes'] };
 export const MAX_HEADING_OFFSET = 5;
 export const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
-// The formats omit_types applies to: each writes the doc's blocks as text.
-export const OMIT_FORMATS = ['markdown', 'text', 'latex', 'confluence'];
+// The formats omit_types applies to: each writes the doc's blocks as text, or docx as a Word file.
+export const OMIT_FORMATS = ['markdown', 'text', 'latex', 'confluence', 'docx'];
 
 const bad = (message) => new McpError(ErrorCode.InvalidParams, message);
 
@@ -32,7 +32,7 @@ export function textOptions(args, format, mode) {
   }
   if (Object.hasOwn(args, 'omit_types')) {
     const types = args.omit_types;
-    if (!OMIT_FORMATS.includes(format)) throw bad(`omit_types applies only to format markdown, text, latex or confluence, not ${format}`);
+    if (!OMIT_FORMATS.includes(format)) throw bad(`omit_types applies only to format markdown, text, latex, confluence or docx, not ${format}`);
     if (mode === 'round-trip') throw bad('omit_types applies only to mode readable, not round-trip');
     if (!Array.isArray(types) || !types.every((t) => typeof t === 'string')) throw bad('omit_types must be an array of block types, such as ["code"]');
     const unknown = types.find((t) => !blockSchema.properties.type.enum.includes(t));

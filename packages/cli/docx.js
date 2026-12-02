@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
 import { MAX_DEPTH } from '@portable-doc/validate';
-import { fileImageSize } from './image-size.js';
+import { fileImageSize, imageSize } from './image-size.js';
 import { pageLang } from './page-lang.js';
 import { isRelative, target } from './commands/links.js';
 import { zip } from './zip.js';
@@ -22,6 +22,8 @@ const NS = {
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const MEDIA = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif' };
+// A picture written into its address: a base64 png, jpeg or gif.
+const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif);base64,([A-Za-z0-9+/]*={0,2})$/i;
 const LIST_TYPES = ['list', 'bulletList', 'bullet_list', 'bulleted-list', 'bulleted_list', 'ordered-list', 'numbered_list'];
 // A4 with 1-inch margins: the text is 9026 twips wide, 5731510 EMU; an image is scaled down to fit.
 const TEXT_EMU = 5731510;
@@ -48,10 +50,11 @@ const para = (inner, props = '') => `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : 
 const styled = (style, inner, extra = '') => para(inner, `<w:pStyle w:val="${style}"/>${extra}`);
 
 /**
- * The doc as .docx bytes. `base` is the folder a local image's address is read from.
- * Gives { data, notes }: notes, one line each, name each local image left out and why.
+ * The doc as .docx bytes. `base` is the folder a local image's address is read from; with `files: false`
+ * no file is read and a local image is its alt text. A data: image is packed in either way.
+ * Gives { data, notes }: notes, one line each, name each image left out and why.
  */
-export function toDocx(doc, { base = '.' } = {}) {
+export function toDocx(doc, { base = '.', files = true } = {}) {
   const rels = []; // [{ id, type, target, external }]
   const media = []; // [{ name, data }]
   const nums = []; // [{ ordered, start, level }]
@@ -135,34 +138,43 @@ export function toDocx(doc, { base = '.' } = {}) {
     return `<w:tbl>${props}${grid}${head.length ? row(head, true) : ''}${rows.map((r) => row(cellsOf(r), false)).join('')}</w:tbl>${para('')}`;
   }
 
-  // A local png, jpeg or gif packed in at its width and height (the block's, else the file's), scaled to fit
-  // the page; a web image is its alt text linked to its address; a file not there, or another type, its alt text.
+  // A local or data: png, jpeg or gif packed in at its width and height (the block's, else the picture's), scaled
+  // to fit the page; a web image is its alt text linked to its address; a file not there, or another type, its alt text.
   function image(b) {
     const src = str(b.src).trim();
     const alt = str(b.alt);
-    if (!isRelative(src)) {
+    const left = (why) => (notes.push(why), alt ? para(run(alt, {})) : '');
+    const inData = DATA_IMAGE.exec(src);
+    let key;
+    let size = null;
+    let read;
+    if (inData) {
+      const bytes = Buffer.from(inData[1], 'base64');
+      size = imageSize(bytes);
+      if (!size || !MEDIA[size.type]) return left('a data: image is not a png, jpeg or gif; its alt text is written');
+      [key, read] = [src, () => bytes];
+    } else if (!isRelative(src)) {
       const href = safeHref(src);
       const words = alt || (href ? src : '');
       return words ? para(run(words, href ? { href } : {})) : '';
+    } else if (!files) {
+      return left(`image ${src} is a local file, and no file is read here; its alt text is written`);
+    } else {
+      const file = path.resolve(base, target(src));
+      try {
+        size = fileImageSize(file);
+      } catch {
+        return left(`image ${src} is not there; its alt text is written`);
+      }
+      if (!size || !MEDIA[size.type]) return left(`image ${src} is not png, jpeg or gif; its alt text is written`);
+      [key, read] = [file, () => fs.readFileSync(file)];
     }
-    const file = path.resolve(base, target(src));
-    let size = null;
-    try {
-      size = fileImageSize(file);
-    } catch {
-      notes.push(`image ${src} is not there; its alt text is written`);
-      return alt ? para(run(alt, {})) : '';
-    }
-    if (!size || !MEDIA[size.type]) {
-      notes.push(`image ${src} is not png, jpeg or gif; its alt text is written`);
-      return alt ? para(run(alt, {})) : '';
-    }
-    let id = imageIds.get(file);
+    let id = imageIds.get(key);
     if (!id) {
       const name = `image${media.length + 1}.${size.type === 'jpeg' ? 'jpeg' : size.type}`;
-      media.push({ name, data: fs.readFileSync(file) });
+      media.push({ name, data: read() });
       id = rel('image', `media/${name}`, false);
-      imageIds.set(file, id);
+      imageIds.set(key, id);
     }
     // A width or height of the block's own: a whole number of pixels, or a string of one ("320" or "320px").
     const own = (v) => {

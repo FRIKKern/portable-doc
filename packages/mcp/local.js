@@ -1,10 +1,11 @@
 import { validate } from '@portable-doc/validate';
 import { toChatMessages, toConfluence, toEmailHtml, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../cli/block-walk.js';
+import { toDocx } from '../cli/docx.js';
 import { standalonePage, stylesheet } from '../cli/shared.js';
 import { pageLang } from '../cli/page-lang.js';
 
-export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email', 'latex', 'confluence'];
+export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email', 'latex', 'confluence', 'docx'];
 export const MODES = ['readable', 'round-trip'];
 // Plain text's wrap width, the range toPlainText accepts.
 export const MIN_WIDTH = 20;
@@ -91,6 +92,12 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
   // LaTeX and Confluence storage format, as portable-doc render --format latex and confluence print them; body: true gives the article's body alone.
   if (format === 'latex') return { ok: true, value: { latex: toLatex(withoutTypes(doc, options.omitTypes), { body: options.body === true }) } };
   if (format === 'confluence') return { ok: true, value: { confluence: toConfluence(withoutTypes(doc, options.omitTypes)) } };
+  // The Word file portable-doc render --format docx writes, as base64; no file is read and nothing is fetched,
+  // so a local image is its alt text, named in notices, and a web image its alt text linked to its address.
+  if (format === 'docx') {
+    const { data, notes } = toDocx(withoutTypes(doc, options.omitTypes), { files: false });
+    return { ok: true, value: { docx: data.toString('base64'), bytes: data.length, ...(notes.length ? { notices: notes } : {}) } };
+  }
   if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? options : { ...options, width }) } };
   let renderer;
   try {
