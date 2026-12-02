@@ -691,6 +691,10 @@ or indented code they stay code. Five fences do more:
 - ` ```math ` is a display `equation` block of its TeX (a blank ` ```math `
   fence stays an empty code block), and a paragraph that is only a `` $`tex`$ `` span is an
   inline one; such a span among other words stays inline code.
+- A paragraph that is only `$$ tex $$`, on one line or with the `$$` lines
+  alone around the TeX (as GitHub, Obsidian and Jupyter write display maths),
+  is a display `equation` block of that TeX. `$$` among other words, a `\$$`
+  and a `$$` in code or a fence stay text; a single `$` is text too.
 - ` ```portabledoc ` holds a JSON array of up to 50 blocks, spliced in when
   every block in it is of a fence type (`FENCE_TYPES`, listed under
   [Round trip](#round-trip)) and its blocks fit where they would sit (under

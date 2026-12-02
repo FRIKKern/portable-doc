@@ -16,12 +16,14 @@ export function loneMath(node) {
   return tex.trim() === '' ? null : [{ type: 'equation', tex }];
 }
 
-// $$, the TeX (no $ in it), $$: on one line or on lines of their own.
+// $$, the TeX (no $ in it), $$: on one line or on lines of their own. A \$$ is a literal dollar,
+// not a closing $$, so TeX ending in an odd run of backslashes leaves the paragraph text.
 const DISPLAY = /^\$\$([^$]+)\$\$$/;
+const ESCAPED_END = /(^|[^\\])(\\\\)*\\$/;
 
 /** A paragraph node whose source is only $$ tex $$ as [display equation block], else null. */
 export function displayMath(node) {
   const m = DISPLAY.exec(str(node.children[0]?.tok?.content).trim());
-  const tex = m ? m[1].trim() : '';
+  const tex = m && !ESCAPED_END.test(m[1]) ? m[1].trim() : '';
   return tex === '' ? null : [{ type: 'equation', tex, display: true }];
 }
