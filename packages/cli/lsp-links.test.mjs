@@ -6,7 +6,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { frame, framer } from './lsp-core.js';
-import { MAX_LINK_CHECKS, linkDiagnostics } from './lsp-links.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { MAX_LINK_CHECKS, documentLinks, linkDiagnostics } from './lsp-links.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 // Any fetch the server makes is written to stderr, so the test sees that it never asked the web.
@@ -97,4 +98,29 @@ test('lsp gives a target for each link and a dead-link warning for each #anchor 
 test('at most MAX_LINK_CHECKS links are checked per change', () => {
   const blocks = Array.from({ length: MAX_LINK_CHECKS + 10 }, () => ({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#nowhere' }] }] }));
   assert.equal(linkDiagnostics(JSON.stringify({ blocks }), null).length, MAX_LINK_CHECKS);
+});
+
+test('document links answer in linear time on 5,000 #anchor links that name nothing and 5,000 that name one heading', () => {
+  const linked = (href) => ({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href }] }] });
+  const blocks = [{ type: 'heading', level: 2, text: 'H' }, { type: 'paragraph', id: 'top', text: 'Top' }];
+  for (let i = 0; i < 5000; i++) blocks.push(linked('#nope'), linked('#h'));
+  blocks.push(linked('#top'), linked('#nope-2'));
+  // One block a line, as an editor holds a doc: the heading is on line 1, the block with id top on line 2.
+  const text = `{"blocks": [\n${blocks.map((b) => JSON.stringify(b)).join(',\n')}\n]}\n`;
+  const links = underBudget(1000, () => documentLinks(text, 'file:///d.json'));
+  assert.equal(links.length, 5001, 'each #h link and the #top link have a target; #nope and #nope-2 have none');
+  assert.equal(links.filter((l) => l.target === 'file:///d.json#L2').length, 5000, '#h goes to the heading');
+  assert.equal(links.at(-1).target, 'file:///d.json#L3', '#top goes to the block with that id');
+  assert.equal(links.at(-1).range.start.line, 10003);
+});
+
+test('links and dead-link warnings stay linear on 20,000 headings with the same words', () => {
+  const blocks = Array.from({ length: 20000 }, () => ({ type: 'heading', level: 2, text: 'a' }));
+  blocks.push({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#a-20000' }] }] });
+  blocks.push({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#a-20001' }] }] });
+  const text = `{"blocks": [\n${blocks.map((b) => JSON.stringify(b)).join(',\n')}\n]}\n`;
+  const links = underBudget(1000, () => documentLinks(text, 'file:///d.json'));
+  assert.deepEqual(links.map((l) => l.target), ['file:///d.json#L20001'], 'the 20,000th heading is a-20000, on line 20,000 (0-based 19,999 + the opening line)');
+  const dead = underBudget(1000, () => linkDiagnostics(text, null));
+  assert.deepEqual(dead.map((d) => d.range.start.line), [20002], 'only #a-20001 names nothing');
 });
