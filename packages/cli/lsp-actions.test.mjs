@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { frame, framer } from './lsp-core.js';
+import { codeActions } from './lsp-actions.js';
+import { frame, framer, lintOptions } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 const URI = 'file:///tmp/portable-doc-lsp-actions/notes.json';
@@ -73,6 +74,19 @@ test('lsp codeAction: a heading jump and an empty paragraph each get a quickfix 
   assert.match(empty[0].title, /empty-paragraph/);
   assert.deepEqual(JSON.parse(apply(doc, empty[0].edit)).blocks, [moorings, { type: 'heading', level: 4, text: 'Fees' }, callout]);
   assert.equal(await lsp.stop(), 0);
+});
+
+test('lsp codeAction: a range over 4,000 empty paragraphs answers each quickfix within 1 s of CPU', () => {
+  const rows = Array.from({ length: 4000 }, (_, i) => `    { "type": "paragraph", "content": [] }${i < 3999 ? ',' : ''}`);
+  const text = lines('{', '  "blocks": [', ...rows, '  ]', '}');
+  const params = { textDocument: { uri: URI }, range: { start: { line: 0, character: 0 }, end: { line: 4004, character: 0 } }, context: { diagnostics: [], only: ['quickfix'] } };
+  const before = process.cpuUsage();
+  const actions = codeActions(text, params, lintOptions(undefined));
+  const { user, system } = process.cpuUsage(before);
+  assert.equal(actions.length, 4000);
+  assert.ok(actions.every((a) => /empty-paragraph/.test(a.title)));
+  assert.deepEqual(JSON.parse(apply(text, actions[1].edit)).blocks.length, 3999);
+  assert.ok(user + system < 1e6, `${Math.round((user + system) / 1000)} ms of CPU`);
 });
 
 test('lsp completion: block types in a "type" value, a callout\'s missing fields at its keys', async () => {

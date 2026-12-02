@@ -23,7 +23,7 @@ types and field names and flag unknown types.
   -o, --output <file>   write there instead of stdout ("-" is stdout)
 Exit: 0 printed or written, 2 usage error, unknown type or file cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--type': 'type=', '--ts': 'ts' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--type': 'type=', '--ts': 'ts' };
 
 // The block schema sits under definitions.block; its other definitions move to the top, so
 // their refs still resolve, and its "#" refs (a nested block) point at definitions.block.

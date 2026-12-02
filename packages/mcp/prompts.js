@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 
 // The safe path the README describes, as one prompt: draft in Markdown, import, check, fix, render.
@@ -73,6 +74,27 @@ const ACCESS_STEPS = (lang) => [
   'Finish with a short list: what changed, block by block, and what needs a person (decorative images, alt text you were unsure of, sentences left long).',
 ];
 
+// The reorganise path for a set of docs: map it, propose, then move, rename or split, and fix the links last.
+// move_section, rename_doc and split are named only when their file is in tools/, so the prompt never names a missing tool.
+export const hasTool = (name) => fs.existsSync(new URL(`./tools/${name}.js`, import.meta.url));
+export const REORGANISE_STEPS = (has = hasTool) => {
+  const apply = [
+    has('move_section') && 'To move a section to another doc, call `move_section` with every doc, from, section (its heading id or anchor) and to; it rewrites each #link to what moved. Keep the docs it gives and send those to the next call.',
+    has('rename_doc') && 'To rename a doc, call `rename_doc` with every doc, from and to; it rewrites each link and file-name wikilink to it. Keep the docs it gives.',
+    has('split') && 'To cut a whole doc into one doc per heading, call `split` with that doc and the level; put its parts in the set in its place, under their new names.',
+  ].filter(Boolean);
+  return [
+    'Send the docs as { name, doc } entries, each name a relative .json path such as guide/setup.json.',
+    'Call `graph` with the docs to map them: which doc links to which, the backlinks of each, the orphans and the links that name no doc.',
+    'Call `stats` with each doc and sections: true to see how big each doc and each of its sections is.',
+    'Propose the new layout before you change anything: each doc\'s new name, each section that moves and where to, each doc that is cut into parts. Show it to the person and go on only once they agree.',
+    ...(apply.length ? apply : ['No tool here moves, renames or splits docs; give the person the layout to apply by hand, and stop.']),
+    'Call `links` with the docs, check: true and fix: true; keep the docs it gives. Each row in left is a link it could not fix.',
+    'Call `graph` again with the result and say if a doc became an orphan.',
+    'Finish with a list: each doc\'s old name and its new name, and every link `links` could not fix, with its doc, address and path.',
+  ];
+};
+
 const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
@@ -139,6 +161,15 @@ export const PROMPTS = [
       const words = typeof lang === 'string' && lang.trim() ? lang.trim() : "the doc's language (its meta.lang, else the language of its text)";
       return `Make this PortableDoc work for every reader, screen readers too:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(ACCESS_STEPS(words))}`;
     },
+  },
+  {
+    name: 'reorganise_docs',
+    description: 'Restructure a set of PortableDocs: graph and stats to map them, a proposed layout, then the moves, renames and splits it names, links check with fix, and a list of new names and links left.',
+    arguments: [
+      { name: 'goal', description: 'What the new structure should be', required: true },
+      { name: 'docs', description: 'The names of the docs to restructure, such as guide/setup.json, guide/usage.json', required: true },
+    ],
+    text: ({ goal, docs }) => `Restructure these PortableDocs:\n\n${docs}\n\nThe goal:\n\n${goal}\n\nUse the portable-doc tools in this order:\n${steps(REORGANISE_STEPS())}`,
   },
 ];
 

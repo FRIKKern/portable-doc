@@ -2,13 +2,15 @@
 // fromRst: a reStructuredText file (a Sphinx page, .rst) as a doc. Read line by line, the common subset:
 //   Title / =====, overlined too            headings, levels in the order their adornments are first seen;
 //                                           the first title, when no other uses its adornment, the doc's title
-//   .. _label:                              the next block's id; :ref:`label` a #label link to it
+//   .. _label:                              the next block's id, its case kept; :ref:`label` a #label link to it
 //   :field: value at the top                meta
 //   - * + bullets, 1. #. (1) 1) numbers     lists, nested by indent (a first number other than 1 its start)
 //   para:: and .. code-block:: lang         code (.. code:: and .. sourcecode:: too)
 //   +---+ grid and ===  === simple tables   tables, the rows above +===+ or between the first two borders the head
+//   .. list-table::                         a table, its first row the head under :header-rows:
 //   .. note:: tip warning danger ... and
-//   .. admonition:: Title                   callouts in the tones > [!type] uses
+//   .. admonition:: Title                   callouts in the tones > [!type] uses; a bold first paragraph with
+//                                           more after it the title, as toRst writes one
 //   .. image:: and .. figure::              an image (:alt:, :width:), a figure with its caption
 //   **b** *i* ``c`` `words <url>`_ name_    marks and links (named targets .. _name: url resolved)
 // Anything else (other directives, roles, substitutions, footnotes, block quotes) keeps its words, one notice per kind.
@@ -40,8 +42,17 @@ const trimTail = (l) => {
 };
 const blank = (l) => l === undefined || /^[ \t]*$/.test(l);
 const indent = (l) => /^[ \t]*/.exec(l)[0].length;
-const norm = (label) => label.replace(/^`|`$/g, '').trim().toLowerCase().replace(/\s+/g, '-');
+const labelId = (label) => label.replace(/^`|`$/g, '').trim().replace(/\s+/g, '-');
+const norm = (label) => labelId(label).toLowerCase();
 const unescape = (s) => s.replace(/\\(.)/g, '$1');
+
+/** A callout's title: a first paragraph all in bold, with more after it, shifted off `inner`; else ''. */
+function boldTitle(inner) {
+  const [first] = inner[0]?.type === 'paragraph' && inner.length > 1 ? inner[0].content : [];
+  if (inner[0]?.content.length !== 1 || first?.type !== 'strong' || !first.children.every((n) => n.type === 'text')) return '';
+  inner.shift();
+  return first.children.map((n) => n.value).join('');
+}
 
 // INLINE's alternatives, as they are tried at each place: ``literal``, **strong**, *em*, :role:`x`,
 // `words`_, a URL, name_ and |sub|. The ones with no lazy scan are sticky regexes; the others find
@@ -221,7 +232,7 @@ export function fromRst(rst, limits) {
     else {
       const j = after[k + 1];
       const words = ADORN.test(all[j] ?? '') ? all[j + 1] : ADORN.test(all[j + 1] ?? '') ? all[j] : undefined;
-      labels.set(norm(m[1]), words?.trim() ?? m[1]);
+      labels.set(norm(m[1]), { words: words?.trim() ?? m[1], id: labelId(m[1]) });
     }
   });
   const kept = (kind, line, fix) => {
@@ -231,7 +242,7 @@ export function fromRst(rst, limits) {
   };
   const useId = (id) => (id && !ids.has(id) ? (ids.add(id), { id }) : {});
   const address = (t) => safeUrl(t) ?? (barePath(t) ? safeUrl(`./${t}`) : null);
-  const named = (name) => (targets.has(norm(name)) ? address(targets.get(norm(name))) : labels.has(norm(name)) ? `#${norm(name)}` : null);
+  const named = (name) => (targets.has(norm(name)) ? address(targets.get(norm(name))) : labels.has(norm(name)) ? `#${labels.get(norm(name)).id}` : null);
 
   // `` ``c`` ``, **b**, *i*, :role:`x`, `x <url>`_, `x`_, a bare URL, name_, |sub|: the matches of
   // /``(.+?)``|\*\*(.+?)\*\*|\*([^*\s](?:.*?[^*\s\\])?)\*|:([\w.+-]+(?::[\w.+-]+)?):`([^`]+)`|`([^`]+)`(__?)?|(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?)'"])|\b([A-Za-z0-9][\w.-]*)_(?!\w)|\|([^|\s][^|]*)\|/g,
@@ -257,7 +268,7 @@ export function fromRst(rst, limits) {
       else if (m[3] !== undefined) out.push({ type: 'em', children: inline(m[3], line) });
       else if (m[4] !== undefined) {
         const [, words, label] = /^(.*?)\s*<([^<>]+)>$/s.exec(m[5]) ?? [, '', m[5]];
-        if (m[4] === 'ref') link(`#${norm(label)}`, words || labels.get(norm(label)) || label);
+        if (m[4] === 'ref') link(`#${labels.get(norm(label))?.id ?? norm(label)}`, words || labels.get(norm(label))?.words || label);
         else if (ROLE_CODE.has(m[4])) out.push({ type: 'code', value: m[5] });
         else if (m[4] === 'strong' || m[4] === 'emphasis') out.push({ type: m[4] === 'strong' ? 'strong' : 'em', children: [text(m[5])] });
         else {
@@ -337,13 +348,18 @@ export function fromRst(rst, limits) {
       }
       const target = TARGET.exec(l);
       if (target) {
-        if (!target[2]) pend = norm(target[1]);
+        if (!target[2]) pend = labelId(target[1]);
         k++;
         continue;
       }
       const dir = DIRECTIVE.exec(l);
       if (dir) {
         k = directive(dir[1].toLowerCase(), (dir[2] ?? '').trim(), lines, k, base, own, para, d);
+        continue;
+      }
+      // An empty comment before a blank line holds nothing: the indented block after it is a block quote.
+      if (l === '..' && blank(lines[k + 1])) {
+        k++;
         continue;
       }
       if (/^\.\.(?:[ \t]|$)/.test(l)) {
@@ -424,12 +440,16 @@ export function fromRst(rst, limits) {
     const content = body.slice(o);
     while (content.length && content[0] === '') content.shift();
     const line = base + k + 1;
-    if (CODE.has(name)) own({ type: 'code', value: content.join('\n'), ...(arg ? { lang: arg } : {}) });
+    const table = name === 'list-table' ? listTable(content, base + k + 1, d, opts) : null;
+    // toRst writes code with no language Pygments knows as `text`: read back as none.
+    if (CODE.has(name)) own({ type: 'code', value: content.join('\n'), ...(arg && arg.toLowerCase() !== 'text' ? { lang: arg } : {}) });
+    else if (table) own(table);
     else if (ADMONITIONS.has(name) || name === 'admonition') {
       const inner = [];
       read(name === 'admonition' || !arg ? content : [arg, ...content], base + k + 1, inner, d + 1);
+      const title = name === 'admonition' && arg ? arg : boldTitle(inner);
       const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
-      own({ type: 'callout', tone: toneOf(name === 'admonition' ? 'note' : name), ...(name === 'admonition' && arg ? { title: arg } : {}), content: lead, ...(inner.length ? { slots: { body: inner } } : {}) });
+      own({ type: 'callout', tone: toneOf(name === 'admonition' ? 'note' : name), ...(title ? { title } : {}), content: lead, ...(inner.length ? { slots: { body: inner } } : {}) });
     } else if ((name === 'image' || name === 'figure') && safeImageUrl(arg) !== null) {
       const size = {};
       for (const key of ['width', 'height']) if (opts[key]) size[key] = /^\d{1,6}$/.test(opts[key]) ? Number(opts[key]) : opts[key];
@@ -443,6 +463,19 @@ export function fromRst(rst, limits) {
       if (words.length || arg) para(words.length ? words : [arg], k);
     }
     return next;
+  }
+
+  /** A list-table's rows, a list of lists of cells, as a table, :header-rows: 1 or more its first row the head; null when it holds anything else. */
+  // A cell of more than one paragraph (a second paragraph, code, a list) has no table form: null, so the directive keeps its words.
+  function listTable(content, at, d, opts) {
+    const inner = [];
+    read(content, at, inner, d + 1);
+    if (inner.length !== 1 || inner[0].type !== 'list' || inner[0].ordered) return null;
+    const row = (it) => (Array.isArray(it) || it.content.length || it.children.length !== 1 || it.children[0].type !== 'list' || !it.children[0].items.every(Array.isArray) ? null : it.children[0].items);
+    const rows = inner[0].items.map(row);
+    if (rows.includes(null)) return null;
+    const head = Number(opts['header-rows']) >= 1 && rows.length > 0;
+    return { type: 'table', ...(head ? { head: rows[0] } : {}), rows: head ? rows.slice(1) : rows };
   }
 
   /** A grid table's lines as a table: the rows above a +===+ border its head. */

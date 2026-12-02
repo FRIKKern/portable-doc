@@ -2,8 +2,8 @@
 // given) and its size where the format holds one (HTML and email width= and height=, Confluence's
 // ac:width and ac:height, LaTeX's \includegraphics width), and a figure's caption. Each image,
 // figure, field-image and card media item of the goldens, of the shared cases (fixtures/) and of
-// the hard cases below is written alone by each writer in the registry (scripts/lib/writers.mjs)
-// and by the email and chat writers. An unsafe address (javascript:, //host, data:, an svg too) is
+// the hard cases below is written alone by each writer in the registry (scripts/lib/writers.mjs),
+// the chat messages too, and by the email writer. An unsafe address (javascript:, //host, data:, an svg too) is
 // refused by one rule, safeImageUrl in util.js (React's safeImageSrc), and is in no output.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,17 +11,16 @@ import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
-import { toChatMessages, toEmailHtml, toLatex, toMarkdown, toPlainText } from './index.js';
+import { toEmailHtml, toLatex, toMarkdown, toPlainText } from './index.js';
 import { isMap, mdUrl, safeImageUrl, str } from './util.js';
 
 const HTML = ['HTML', 'HTML page'];
-const MAIL_AND_CHAT = ['email HTML', 'slack chat', 'discord chat'];
 // What a writer may lose of an image, each with why: [writer, kind, 'alt' | 'address' | 'size' |
 // 'caption' | 'unsafe', why]. This list only shrinks: each row must excuse an image in this run.
 const EXCUSED = [
   ...HTML.flatMap((w) => ['alt', 'address'].map((what) => [w, 'field-image', what, 'field blocks are opt-in in the React renderer (@portable-doc/react/field-blocks): without them a field-image is an unsupported block; the HTML with field and embed blocks writer writes it'])),
-  ...MAIL_AND_CHAT.flatMap((w) => ['alt', 'address'].map((what) => [w, 'field-image', what, 'the email and chat writers have no form for a field block yet: the whole block, its label too, is left out'])),
-  ...MAIL_AND_CHAT.flatMap((w) => ['alt', 'address'].map((what) => [w, 'card media', what, 'the email and chat writers have no form for a card yet: the whole card, its words too, is left out'])),
+  ...['alt', 'address'].map((what) => ['email HTML', 'field-image', what, 'the email writer has no form for a field block yet: the whole block, its label too, is left out']),
+  ...['alt', 'address'].map((what) => ['email HTML', 'card media', what, 'the email writer has no form for a card yet: the whole card, its words too, is left out']),
 ];
 // Writers this test does not read yet, each with why.
 const UNREAD = {
@@ -32,11 +31,8 @@ const UNREAD = {
 const FOLDERS_UNREAD = {
   'round-trip': "generated forms of each block with sample values ('Sample text' as a width, an address or a label), no images a writer owes a size or an address; round-trip.test.mjs reads each back",
 };
-// The email and chat writers are no registry writers (NOT_A_WRITER), but each writes a doc's images.
-const EXTRA = [
-  { name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) },
-  ...['slack', 'discord'].map((flavor) => ({ name: `${flavor} chat`, writes: 'chat', write: (blocks) => ({ output: toChatMessages(blocks, { flavor }).join('\n\n') }) })),
-];
+// The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's images.
+const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 const ALL = [...WRITERS.filter((w) => !Object.hasOwn(UNREAD, w.name)), ...EXTRA];
 
 const CAPTION = 'The barn at noon, see https://example.com/barn';
@@ -116,7 +112,8 @@ const WEB = /^https?:/i;
 // pdflatex reads only a file inside the doc's folder (never /etc/…, ~/… or ../…) or links a web one.
 const KEEPS_ADDRESS = {
   email: (u) => WEB.test(u),
-  chat: (u) => WEB.test(u),
+  slack: (u) => WEB.test(u),
+  discord: (u) => WEB.test(u),
   latex: (u) => WEB.test(u) || (!/^[/\\~|"]/.test(u) && !/(^|[/\\])\.\.([/\\]|$)/.test(u)),
 };
 const sized = (u, k) => Number.isInteger(u[k]) && u[k] > 0;

@@ -1,11 +1,12 @@
 // The playground's output tabs (the live render, then its HTML, email HTML, Markdown, text and
 // every other text format of the formats table: LaTeX, Confluence, man page and more; what changed
-// since the doc was opened, every block with its path, and lint's problems) and the box that
+// since the doc was opened, every block with its path, lint's problems and each section's readability) and the box that
 // turns pasted Markdown into a doc, and the Find pane.
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
 import { findIn } from './find.js';
 import { Lint } from './lint-pane.jsx';
+import { Readability } from './readability-pane.jsx';
 import { copyText } from './editing.js';
 import { epubOf } from './epub.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
@@ -22,11 +23,14 @@ const TABS = [
   ['changes', 'Changes'],
   ['blocks', 'Blocks'],
   ['lint', 'Lint'],
+  ['readability', 'Readability'],
 ];
 
 const LABELS = Object.fromEntries(TABS);
+// The tabs that list rather than write the doc: nothing to copy or download from them.
+const LISTS = ['changes', 'blocks', 'lint', 'readability'];
 // The tabs Copy takes from, as "Render, HTML, ... or AsciiDoc".
-const copyable = TABS.filter(([id]) => !['changes', 'blocks', 'lint'].includes(id)).map(([, label]) => label);
+const copyable = TABS.filter(([id]) => !LISTS.includes(id)).map(([, label]) => label);
 const COPYABLE = `${copyable.slice(0, -1).join(', ')} or ${copyable.at(-1)}`;
 
 /** Saves `file` ({ name, type, text }, `text` a string or bytes) through a Blob and a throwaway link. */
@@ -94,7 +98,7 @@ function Blocks({ view, onJump }) {
  * each. Arrow keys, Home and End move between tabs. Download saves the open tab: the doc's
  * `json` on Render, else the tab's output (with its row's extension: .tex for LaTeX, .adoc for AsciiDoc), named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
- * Blocks lists every block and Lint each problem lint finds; a click hands its path to `onJump`;
+ * Blocks lists every block, Lint each problem lint finds and Readability each section's score; a click hands its path to `onJump`;
  * Lint's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
@@ -138,6 +142,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
     if (tab === 'blocks') return say?.('Nothing to download from the Blocks tab: it lists the blocks and their paths.');
     if (tab === 'lint') return say?.('Nothing to download from the Lint tab: it lists the problems lint finds and their fixes.');
+    if (tab === 'readability') return say?.('Nothing to download from the Readability tab: it lists each section\'s readability score.');
     const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href, view.doc);
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
@@ -153,7 +158,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     say?.(`Saved ${file.name}${view.stale ? ' from the last good render' : ''}.`);
   };
   const copy = async () => {
-    if (tab === 'changes' || tab === 'blocks' || tab === 'lint') return say?.(`Nothing to copy from the ${LABELS[tab]} tab: copy from the ${COPYABLE} tab.`);
+    if (LISTS.includes(tab)) return say?.(`Nothing to copy from the ${LABELS[tab]} tab: copy from the ${COPYABLE} tab.`);
     const copied = copyOf(tab, shown, json);
     if (!copied) return say?.(`Nothing to copy: the ${LABELS[tab]} tab is empty.`);
     const from = view.stale && tab !== 'render' ? ' of the last good render' : '';
@@ -230,6 +235,9 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-lint" aria-labelledby="pg-tab-lint" hidden={tab !== 'lint'} tabIndex={0}>
         {tab === 'lint' ? <Lint view={view} json={json} onJump={onJump} onFix={onFix} /> : null}
+      </div>
+      <div className="pg-source" role="tabpanel" id="pg-panel-readability" aria-labelledby="pg-tab-readability" hidden={tab !== 'readability'} tabIndex={0}>
+        {tab === 'readability' ? <Readability view={view} onJump={onJump} /> : null}
       </div>
     </section>
   );

@@ -1,0 +1,18 @@
+{
+  "description": "terms --suggest <folder> --json: each group of spellings that differ only by case, a hyphen or a space, and what --write added",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["uses", "spellings", "added"],
+    "properties": {
+      "uses": {"type": "integer"},
+      "spellings": {
+        "type": "array",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["word", "count", "file", "path"],
+          "properties": {"word": {"type": "string"}, "count": {"type": "integer"}, "file": {"type": "string"}, "path": {"type": "string"}}
+        }
+      },
+      "added": {"type": "array", "items": {"type": "string"}}
+    }
+  }
+}

@@ -57,7 +57,7 @@ A note is read as import reads it, so block paths in the output are its imported
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=' };
+export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -86,6 +86,9 @@ const resolved = (file, href, root) => (href.startsWith('/') ? path.join(path.re
 
 // The #name an address ends in, %-escapes decoded; '' when it has none.
 export const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');
+
+// Whether a #name link names one of a doc's anchors and ids (`names`, as anchorsOf reads them); a bare # names the doc.
+export const ownFound = (names, href) => fragment(href) === '' || names.has(fragment(href));
 
 // The anchors and ids of the doc at `file`, null when it is not a .json file that parses.
 function fileAnchors(file, cache) {
@@ -135,7 +138,7 @@ export function missingLinks(file, doc, cache = new Map(), root = undefined, pic
   const near = all.filter((l) => isRelative(l.href) || fromRoot(l.href));
   if (file === '-' && near.some((l) => isRelative(l.href))) throw new UsageError('--check cannot look up relative links in a doc read from stdin: give its file');
   const names = own.length ? anchorsOf(doc) : new Set();
-  const ok = (l) => (l.href.startsWith('#') ? fragment(l.href) === '' || names.has(fragment(l.href)) : found(file, l.href, cache, root));
+  const ok = (l) => (l.href.startsWith('#') ? ownFound(names, l.href) : found(file, l.href, cache, root));
   const missing = all.filter((l) => (l.href.startsWith('#') || near.includes(l)) && !ok(l)).map((l) => ({ href: l.href, path: l.path, near: suggested(file, l.href, names, cache, root, pick) }));
   return { missing, checked: own.length + near.length, skipped: all.length - own.length - near.length };
 }

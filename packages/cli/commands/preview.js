@@ -20,7 +20,7 @@ Given a folder, the page lists its .json docs, ok or with their error count, eac
 Runs until Ctrl-C, which waits up to PORTABLE_DOC_CLOSE_GRACE_MS (default 1000) for each tab to take its end.
 Exit: 0 stopped, 130 in a shell when a second Ctrl-C cuts the stop short, 2 usage error, bad PORTABLE_DOC_CLOSE_GRACE_MS, unreadable file, a folder that cannot be watched, port in use, or @portable-doc/react not built.`;
 
-const flags = { '--port': 'port=', '--open': 'open' };
+export const flags = { '--port': 'port=', '--open': 'open' };
 
 /** Load a doc file, or import a .md or .markdown one: { name, doc, notices } with each notice as import prints it. */
 export async function loadPreview(file, io) {

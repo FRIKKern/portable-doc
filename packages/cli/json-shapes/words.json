@@ -1,0 +1,16 @@
+{
+  "description": "words <folder> --json: each word, how often, and where", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["word", "count", "places"],
+    "properties": {
+      "word": {"type": "string"}, "count": {"type": "number"},
+      "places": {
+        "type": "array",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["file", "path"],
+          "properties": {"file": {"type": "string"}, "path": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

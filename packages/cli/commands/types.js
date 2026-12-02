@@ -23,7 +23,7 @@ With a type (or an alias such as h2), its fields: name, JSON type, required or o
   --example   with a type, print its smallest block as JSON, required fields only, that passes validate
 Exit: 0 listed, 1 no example can be built or no type has the field (with the closest field name), 2 usage error, unknown tier or unknown type (with the closest name).`;
 
-const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown', '--tier': 'tier=', '--field': 'field=' };
+export const flags = { '--json': 'json', '--example': 'example', '--markdown': 'markdown', '--tier': 'tier=', '--field': 'field=' };
 const TIERS = ['element', 'widget', 'section'];
 
 const BLOCKS = blockSchema.definitions?.blocks ?? {};

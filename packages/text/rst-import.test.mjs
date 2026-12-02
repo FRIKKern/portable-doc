@@ -149,6 +149,25 @@ test('an overlined title, a literal block after ::, a named target, a simple tab
   assert.ok(r.ok, JSON.stringify(r.errors));
 });
 
+test('a list-table cell of two paragraphs is no table: the directive keeps both paragraphs\' words, with a notice', () => {
+  const rst = [
+    '.. list-table::',
+    '',
+    '   * - Bean',
+    '     - Water early.',
+    '',
+    '       Shade at noon.',
+  ].join('\n');
+  const { doc, notices } = fromRst(rst);
+  assert.deepEqual(doc, { blocks: [{ type: 'paragraph', content: [t('* - Bean - Water early. Shade at noon.')] }] });
+  assert.deepEqual(
+    notices.map(({ code, kind, path, line }) => ({ code, kind, path, line })),
+    [{ code: 'rst_kept_as_text', kind: 'list-table::', path: '/blocks/0', line: 1 }],
+  );
+  const r = validate(doc);
+  assert.ok(r.ok, JSON.stringify(r.errors));
+});
+
 test('a wide simple or grid table is charged its cells before it is built: 16 kB and 64 kB of columns finish in under 1 s, with the budget notice', () => {
   const n = 8000;
   const simple = underBudget(1000, () => fromRst(`${'= '.repeat(n)}=\n${'a\n'.repeat(n)}`));
@@ -179,4 +198,12 @@ test('label lines and stray * characters are read in one pass: 200 kB of either 
 
 test('a line ending in a long run of spaces or tabs is trimmed in one pass: under 1 s', () => {
   for (const page of [`${' '.repeat(200_000)}x`, `${'\t'.repeat(25_000)}x`, `* ${'\t'.repeat(25_000)}x`]) underBudget(1000, () => fromRst(page));
+});
+
+test('list-tables, ones that are no table and nested ones read in linear time: 200 kB of each in under 1 s', () => {
+  underBudget(1000, () => fromRst(`.. list-table::\n   :header-rows: 1\n\n${'   * - a\n     - b\n'.repeat(10_000)}`));
+  underBudget(1000, () => fromRst('.. list-table::\n\n   * - a\n\n       b\n\n'.repeat(5000)));
+  let nested = '';
+  for (let k = 0; k < 200; k++) nested += `${' '.repeat(3 * k)}.. list-table::\n\n`;
+  underBudget(1000, () => fromRst(`${nested}${' '.repeat(600)}* - a\n`));
 });

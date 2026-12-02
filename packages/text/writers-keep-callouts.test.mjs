@@ -1,7 +1,7 @@
 // Every writer says what kind of callout it is and keeps its title: each callout in the shared
 // cases (fixtures/), in the goldens and in this test's own (each tone and alias, with and without a
 // title, collapsible, in a list item, in a tab, in another callout) is written alone by every
-// writer in the registry (scripts/lib/writers.mjs), the email writer and Slack's chat messages.
+// writer in the registry (scripts/lib/writers.mjs), Slack's and Discord's chat messages too, and the email writer.
 // Each output shows the tone in its format's way (the label from callout-tone.js where the format
 // writes words, Confluence's macro, rst's directive, Org's and AsciiDoc's admonition, HTML's tone
 // class and role), then the title's words, then the content, then the body, in that order. The
@@ -14,14 +14,11 @@ import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { TONE_ALIASES, TONE_LABELS, calloutTone } from './callout-tone.js';
-import { toChatMessages, toEmailHtml } from './index.js';
+import { toEmailHtml } from './index.js';
 import { asList, isMap, nonblank, str } from './util.js';
 
-// The writers of callouts that are no registry writers: the email body and Slack's messages.
-const EXTRA = [
-  { name: 'email', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) },
-  { name: 'Slack', writes: 'text', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'slack' }).join('\n\n') }) },
-];
+// The writer of callouts that is no registry writer: the email body.
+const EXTRA = [{ name: 'email', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
 const ALL = [...WRITERS, ...EXTRA];
 
 // Writers this test does not read, each with why. This list only shrinks.
@@ -59,7 +56,8 @@ const SHOWS = {
   'man page': LABEL,
   wikitext: LABEL,
   email: LABEL,
-  Slack: LABEL,
+  'Slack messages': LABEL,
+  'Discord messages': LABEL,
   Confluence: {
     read: (xml) => /<ac:structured-macro ac:name="([\w-]+)"/.exec(xml)?.[1],
     kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },
@@ -262,7 +260,7 @@ test('every writer shows each callout tone in its format and its title before it
   assert.deepEqual(EXCUSED.filter((row) => !used.has(row)).map(([w, a]) => `${w} ${a}`), [], 'excused rows no callout needs: take them out');
 });
 
-test('a warning callout titled "Back up first" with a list in its body reads as a warning, then its title, then its content, in Markdown, plain text, LaTeX, email, Slack and HTML', () => {
+test('a warning callout titled "Back up first" with a list in its body reads as a warning, then its title, then its content, in Markdown, plain text, LaTeX, email, Slack, Discord and HTML', () => {
   const out = (name) => ALL.find((w) => w.name === name).write([BACK_UP]).output;
   const md = out('readable Markdown');
   assert.ok(md.startsWith('> **Warning — Back up first:** Copy the folder\n>\n> - the photos\n'), md);
@@ -270,7 +268,7 @@ test('a warning callout titled "Back up first" with a list in its body reads as 
   assert.ok(text.startsWith('Warning — Back up first: Copy the folder\n\n- the photos\n'), text);
   const latex = out('LaTeX');
   assert.ok(latex.startsWith('\\begin{framed}\n\\textbf{Warning — Back up first:} Copy the folder\n'), latex);
-  for (const [name, mark] of [['email', 'Warning — Back up first'], ['Slack', '*Warning — Back up first*'], ['HTML', 'bp-callout--warning']]) {
+  for (const [name, mark] of [['email', 'Warning — Back up first'], ['Slack messages', '*Warning — Back up first*'], ['Discord messages', '**Warning — Back up first**'], ['HTML', 'bp-callout--warning']]) {
     const o = out(name);
     const at = [mark, 'Back up first', 'Copy the folder', 'the photos'].map((s) => o.indexOf(s));
     assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), `${name}: ${o}`);

@@ -1,0 +1,18 @@
+{
+  "description": "replace <find> <with> <folder> --json: each block it would change; then {split} and {errors} rows when there are any",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": [],
+    "properties": {
+      "file": {"type": "string"}, "path": {"type": "string"}, "before": {"type": "string"}, "after": {"type": "string"},
+      "replaced": {"type": "number"}, "split": {"type": "number"},
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "object", "required": ["file", "message"],
+          "properties": {"file": {"type": "string"}, "message": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

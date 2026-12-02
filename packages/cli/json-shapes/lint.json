@@ -1,0 +1,23 @@
+{
+  "description": "lint <folder> --json: each doc's problems", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file"],
+    "properties": {
+      "file": {"type": "string"},
+      "problems": {
+        "type": "array",
+        "items": {
+          "type": "object", "required": ["rule", "path", "message"],
+          "properties": {"rule": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}}
+        }
+      },
+      "error": {
+        "type": "object", "required": ["kind", "message"],
+        "properties": {
+          "kind": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "number"},
+          "column": {"type": "number"}
+        }
+      }
+    }
+  }
+}

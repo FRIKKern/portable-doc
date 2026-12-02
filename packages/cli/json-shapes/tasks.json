@@ -1,0 +1,10 @@
+{
+  "description": "tasks <folder> --json: each task list item", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file", "path", "index", "checked", "text", "under"],
+    "properties": {
+      "file": {"type": "string"}, "path": {"type": "string"}, "index": {"type": "number"},
+      "checked": {"type": "boolean"}, "text": {"type": "string"}, "under": {"type": ["string", "null"]}
+    }
+  }
+}

@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { anchors as anchorsOf } from './anchors.js';
 import { main } from './index.js';
 
 async function call(args) {
@@ -71,4 +73,29 @@ test('outline --anchors --markdown is a usage error', async () => {
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--anchors or --markdown/);
   fs.rmSync(dir, { recursive: true });
+});
+
+test('repeated heading anchors match counting from 2 every time, and many repeats stay linear', () => {
+  // The old rule, as the reference: count from 2 until a name is free.
+  const counted = (heads) => {
+    const seen = new Set();
+    return heads.map((h) => {
+      const base = h.base;
+      let id = base;
+      for (let n = 2; seen.has(id); n++) id = `${base}-${n}`;
+      seen.add(id);
+      return id;
+    });
+  };
+  const words = ['a', 'a-2', 'a', 'a', 'a-3', 'a-2', 'a', 'b', 'a-2-2', 'a-2', 'a', 'a-5', 'a', 'section', '', 'section-2', ''];
+  const heads = words.map((text) => ({ text }));
+  assert.deepEqual(anchorsOf(heads), counted(words.map((w) => ({ base: w || 'section' }))));
+  let seed = 7;
+  const rand = (n) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+  for (let round = 0; round < 200; round++) {
+    const pick = Array.from({ length: 30 }, () => ['a', 'a-2', 'a-3', 'a-2-2', 'b', 'b-2', 'a-10'][rand(7)]);
+    assert.deepEqual(anchorsOf(pick.map((text) => ({ text }))), counted(pick.map((base) => ({ base }))), pick.join(' '));
+  }
+  const many = underBudget(1000, () => anchorsOf(Array.from({ length: 60000 }, () => ({ text: 'a' }))));
+  assert.equal(many.at(-1), 'a-60000');
 });

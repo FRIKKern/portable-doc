@@ -3,14 +3,15 @@
 // is written whole, and one level more, a doc validate refuses, keeps the MAX_DEPTH levels above
 // and writes the one past them as the too-deep notice, once. The round-trip writer's Markdown of
 // the deepest valid doc reads back as the same blocks. The editor's writers are Barkpark's,
-// copied by the sync (decision 0012), and are held there.
+// copied by the sync (decision 0012), and are held there. The chat messages are left out: they
+// drop a level past MAX_DEPTH with no too-deep notice, and chat.test.mjs holds them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_DEPTH, MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/validate';
 import { TOO_DEEP } from '../packages/text/util.js';
 import { WRITERS } from './lib/writers.mjs';
 
-const OURS = WRITERS.filter((w) => !w.package.includes('editor'));
+const OURS = WRITERS.filter((w) => !w.package.includes('editor') && w.export !== 'toChatMessages');
 const t = (value) => [{ type: 'text', value }];
 const chains = {
   lists: (n) => Array.from({ length: n - 1 }).reduce((b, _, i) => ({ type: 'list', ordered: false, items: [{ content: t(`w${n - 1 - i}`), children: [b] }] }), { type: 'list', ordered: false, items: [t(`w${n}`)] }),

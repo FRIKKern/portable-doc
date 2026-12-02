@@ -26,7 +26,7 @@ A note is read as import reads it, so block paths in the output are its imported
   --anchors    end each heading with its #anchor, the id links, get and render --heading-ids use; anchor in --json
 Exit: 0 listed (a doc without headings says so), 2 usage error, unreadable file, bad JSON or not a doc.`;
 
-const flags = { '--json': 'json', '--markdown': 'markdown', '--numbered': 'numbered', '--depth': 'depth=', '--anchors': 'anchors' };
+export const flags = { '--json': 'json', '--markdown': 'markdown', '--numbered': 'numbered', '--depth': 'depth=', '--anchors': 'anchors' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 

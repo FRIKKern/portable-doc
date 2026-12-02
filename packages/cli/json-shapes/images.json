@@ -1,0 +1,13 @@
+{
+  "description": "images <folder> --json: each image with its alt and size", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["file", "path", "type", "src", "alt", "width", "height"],
+    "properties": {
+      "file": {"type": "string"}, "path": {"type": "string"}, "type": {"type": "string"}, "src": {"type": "string"},
+      "alt": {"type": "string"}, "width": {"type": ["number", "string", "null"]},
+      "height": {"type": ["number", "string", "null"]}, "fileWidth": {"type": ["number", "null"]},
+      "fileHeight": {"type": ["number", "null"]}
+    }
+  }
+}

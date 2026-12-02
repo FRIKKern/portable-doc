@@ -6,13 +6,14 @@ import { toPlainText } from '@portable-doc/text';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { wordCount } from './doc-stats.js';
+import { caseProblems, insecureProblems } from './lint-case.js';
 import { links } from './link-list.js';
 import { proseSentences } from './readability.js';
 import { repeatProblems } from './lint-repeat.js';
 import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -55,6 +56,16 @@ export function hasHeadRow(b) {
   return !!first.header || (filled(first.cells) && first.cells.every((c) => isMap(c) && !!c.header));
 }
 
+// Link words folded for case and whitespace, so "The  Guide" and "the guide" read the same.
+const foldWords = (text) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Where a link goes, for link-ambiguous: its #anchor and a trailing slash left off (a bare #anchor kept). */
+export function placeOf(href) {
+  const hash = href.indexOf('#');
+  const base = hash > 0 ? href.slice(0, hash) : href;
+  return base.length > 1 && base.endsWith('/') ? base.replace(/\/+$/, '') || '/' : base;
+}
+
 /** Is `b` a paragraph with no words and no link: what lint calls an empty paragraph. */
 export const isEmptyParagraph = (b) => b.type === 'paragraph' && toPlainText([b]).trim() === '' && !links([b]).length;
 
@@ -72,9 +83,10 @@ export function headings(blocks) {
  * an address, anchor or path from the doc safe to put in a message (the CLI escapes control and
  * bidi characters). `maxWords` is the most words a paragraph may hold (long-paragraph);
  * `maxSentenceWords` the most a sentence of prose may (long-sentence); `terms` the team's words,
- * { "e-mail": "email" }, each key flagged where the doc uses it (terms).
+ * { "e-mail": "email" }, each key flagged where the doc uses it (terms); `headingCase` 'sentence' or
+ * 'title', each heading in another case flagged (heading-case, off when unset).
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase } = {}) {
   const out = [];
   let previous = null;
   for (const h of headings(blocks)) {
@@ -130,6 +142,25 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     if (n > maxSentenceWords) out.push({ rule: 'long-sentence', path: s.path, message: `the sentence "${show(start)}…" has ${n} words, more than ${maxSentenceWords}; split it` });
   }
   for (const p of repeatProblems(blocks, show)) out.push(p);
+  // Links read alike but going to different places: a screen reader says the words, not the address.
+  // Links with no words or vague words are link-words' and link-vague's; a block's own address is no link.
+  const seen = new Map();
+  for (const l of links(blocks)) {
+    const b = byPath.get(l.path);
+    if (l.text === '' || l.href === '' || isVague(l.text) || (b && ADDRESS.some((k) => b[k] === l.href))) continue;
+    const words = foldWords(l.text);
+    const first = seen.get(words);
+    if (!first) seen.set(words, { href: l.href, path: l.path, told: false });
+    else if (!first.told && placeOf(first.href) !== placeOf(l.href)) {
+      first.told = true;
+      out.push({ rule: 'link-ambiguous', path: l.path, message: `the link to ${show(l.href)} reads "${show(l.text)}", as does the link to ${show(first.href)} at ${show(first.path)}; give each words that say where it goes` });
+    }
+  }
+  for (const h of headings(blocks)) {
+    if (h.text === '') out.push({ rule: 'heading-empty', path: h.path, message: `the h${h.level} heading has no words; write some or remove it` });
+  }
+  for (const p of caseProblems(blocks, headingCase, terms, show)) out.push(p);
+  for (const p of insecureProblems(blocks, show)) out.push(p);
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });

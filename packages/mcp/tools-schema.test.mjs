@@ -48,10 +48,26 @@ const ERROR_CODE = TOOLS.find((t) => t.name === 'explain').schema.inputSchema.pr
 // argument needs beside it, or a function of its value giving that (undefined drops a key of base).
 const SAMPLES = {
   apply_ops: { base: { doc: DOC, ops: [] }, with: { view: { diff: true } } },
-  blocks: { args: { type: ['paragraph'] } },
+  blocks: { args: { type: ['paragraph'], field: ['src'] } },
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
-  check: { args: { terms: [{ 'e-mail': 'email' }] } },
+  check: { args: { terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }] } },
   concat: { base: { docs: [DOC, DOC] } },
+  convert: {
+    base: { text: MARKDOWN, from: 'markdown', to: 'markdown' },
+    args: { section: ['harbour'], omit_types: [['code']], name: ['harbour'], man_section: [1, '3p'] },
+    with: {
+      from: (v) => ({ text: TEXTS[v] ?? MARKDOWN }),
+      mode: { to: 'markdown' },
+      standalone: { to: 'html' },
+      width: { to: 'text' },
+      links: (v) => ({ to: v === 'notes' ? 'text' : 'markdown' }),
+      heading_offset: { to: 'markdown' },
+      callouts: { to: 'markdown' },
+      body: { to: 'latex' },
+      name: { to: 'man' },
+      man_section: { to: 'man' },
+    },
+  },
   diff: { base: { a: DOC, b: DOC } },
   excerpt: { args: { section: ['start'] } },
   explain: { base: { errors: [{ code: ERROR_CODE, path: '/blocks/0' }] }, args: { doc: [DOC] } },
@@ -65,8 +81,10 @@ const SAMPLES = {
   import_notebook: { base: { notebook: NOTEBOOK }, args: { name: ['report'] } },
   links: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined, check: true }, fix: { check: true } } },
   lint: { args: { terms: [{ 'e-mail': 'email' }] } },
+  move_section: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', section: 'start', to: 'b.json' }, args: { after: ['top'] } },
   new: { args: { template: ['starter'], title: ['Harbour'], date: ['2026-12-01'] } },
   relink: { base: { doc: DOC, from: 'https://example.com/tides', to: 'https://example.org/tides' }, with: { prefix: { from: 'https://example.com/', to: 'https://example.org/' } } },
+  rename_doc: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', to: 'c.json' } },
   render: {
     args: { section: ['start'], omit_types: [['code']], name: ['harbour'], man_section: [1, '3p'] },
     with: {

@@ -5,9 +5,9 @@
 
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { byAnchor } from './anchor-key.js';
-import { slug } from './anchors.js';
+import { anchors, slug } from './anchors.js';
 import { eachBlock } from './block-walk.js';
+import { outline } from './commands/outline.js';
 import { pointerOffsets } from './check-sarif.js';
 import { renameId } from './rename-id.js';
 import { isRenderable } from './shared.js';
@@ -85,13 +85,30 @@ function model(text) {
     const start = at.get(docPointer(doc, path));
     return start === undefined ? null : range(start + shift, valueEnd(body, start) + shift);
   };
-  return { doc, blocks, starts, ids, links, range, blockRange };
+  // The block an anchor names, from maps built once per model on first use, so resolving every link
+  // (references) costs one walk, not one per link: the first block with that id, else the first heading
+  // with that anchor.
+  let byId;
+  let byHead;
+  const named = (anchor) => {
+    if (!byId) {
+      byId = new Map();
+      for (const i of ids) if (!byId.has(i.id)) byId.set(i.id, i.path);
+      byHead = new Map();
+      const heads = outline(blocks);
+      anchors(heads).forEach((a, n) => {
+        if (!byHead.has(a)) byHead.set(a, heads[n].path);
+      });
+    }
+    return byId.get(anchor) ?? byHead.get(anchor.replace(/^#/, ''));
+  };
+  return { doc, blocks, starts, ids, links, range, blockRange, named };
 }
 
 /** The path of the block `anchor` names in `m`: the first with that id, else the heading with that anchor (a wikilink's heading text slugged too). */
 function resolve(m, anchor, wiki) {
   if (anchor === '') return undefined;
-  const hit = m.ids.find((i) => i.id === anchor)?.path ?? byAnchor(m.blocks, anchor)?.path;
+  const hit = m.named(anchor);
   return hit ?? (wiki && slug(anchor) !== anchor ? resolve(m, slug(anchor), false) : undefined);
 }
 

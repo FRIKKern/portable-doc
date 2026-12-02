@@ -36,7 +36,7 @@ A note is read as import reads it, so block paths in the output are its imported
                     (with --to the backlinks, with --orphans the orphan files)
 Exit: 0 listed, 1 --orphans found one, 2 usage error, a file that is not a doc, or a --to doc not in the graph.`;
 
-const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--json': 'json' };
+export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--json': 'json' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);

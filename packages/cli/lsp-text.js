@@ -9,9 +9,16 @@ export const lineStarts = (text) => {
 
 /** An offset as an LSP position: 0-based line, and character in UTF-16 units, as LSP counts by default. */
 export function positionAt(starts, offset) {
-  let line = starts.length - 1;
-  while (line > 0 && starts[line] > offset) line--;
-  return { line, character: offset - starts[line] };
+  // The last line that starts at or before offset, found by halving: a scan from the end made N links in an
+  // N-line doc cost N x N.
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] > offset) hi = mid - 1;
+    else lo = mid;
+  }
+  return { line: lo, character: offset - starts[lo] };
 }
 
 /** An LSP position as an offset, held inside the text. */

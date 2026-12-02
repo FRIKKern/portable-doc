@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc new`: write a small starter doc, one of each common block, to try the other commands on,
 // or with --template a starter shaped for one job (templates.js), or with --from an existing doc's
-// headings with empty sections (skeleton.js).
+// headings with empty sections (skeleton.js), or with --like its outline, toc, callouts and checklists (like.js).
 
 import fs from 'node:fs';
 import { UsageError, closest, jsonText, load, parseArgs, writeWords } from '../shared.js';
+import { like } from '../like.js';
 import { skeleton } from '../skeleton.js';
 import { TEMPLATES, templateList } from '../templates.js';
 import { fromTemplateFile } from '../template-file.js';
@@ -13,7 +14,7 @@ import { shown } from '../words.js';
 export const order = 1.2;
 export const synopsis = '[file] [--title T] [--force]';
 export const summary = 'write a starter doc that validates, to try the other commands on';
-export const usage = `Usage: portable-doc new [file] [--title T] [--template ${[...Object.keys(TEMPLATES), 'list'].join('|')} | --from DOC] [--force]
+export const usage = `Usage: portable-doc new [file] [--title T] [--template ${[...Object.keys(TEMPLATES), 'list'].join('|')} | --from DOC | --like DOC [--keep-text]] [--force]
 
 Writes a small doc, { "title", "blocks" } with a heading, a paragraph, a list and a
 callout, to the file, or to stdout for no file or "-". The doc passes validate.
@@ -24,13 +25,19 @@ callout, to the file, or to stdout for no file or "-". The doc passes validate.
                        {{date}} (today, YYYY-MM-DD) are filled and it must validate
   --from <DOC>         copy DOC's headings (level and text, not ids), each with one
                        empty paragraph to fill in; keeps DOC's title unless --title
+  --like <DOC>         start from DOC's shape: each heading (level and text), each toc,
+                       each callout and checklist with placeholder words, every other
+                       block left out, every block a new id (headings a slug, as ids
+                       gives); DOC's title unless --title, which also replaces a
+                       heading reading DOC's title
+  --keep-text          with --like: keep paragraphs, and callout and checklist words
   --force              overwrite the file when it exists
 Exit: 0 written, 2 usage error, unknown template (with the closest name), a template
-file that cannot be read or does not validate once filled, a --from
-doc that cannot be read or has no headings, the file exists (without --force) or
+file that cannot be read or does not validate once filled, a --from or
+--like doc that cannot be read or has no headings, the file exists (without --force) or
 cannot be written.`;
 
-const flags = { '--title': 'title=', '--template': 'template=', '--from': 'from=', '--force': 'force' };
+export const flags = { '--title': 'title=', '--template': 'template=', '--from': 'from=', '--like': 'like=', '--keep-text': 'keepText', '--force': 'force' };
 
 const text = (value) => [{ type: 'text', value }];
 
@@ -59,10 +66,17 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('new takes one file');
   if (opts.from !== undefined && opts.template !== undefined) throw new UsageError('give --from or --template, not both');
+  if (opts.like !== undefined && (opts.from !== undefined || opts.template !== undefined)) throw new UsageError('give --like, --from or --template, one of them');
+  if (opts.keepText && opts.like === undefined) throw new UsageError('--keep-text is for --like');
   if (opts.template === 'list') return io.stdout(templateList()), 0;
   const output = files[0] === '-' ? undefined : files[0];
   let made;
-  if (opts.from !== undefined) {
+  if (opts.like !== undefined) {
+    const input = await load(opts.like, io);
+    if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
+    made = like(input.doc, { title: opts.title, keepText: opts.keepText === true });
+    if (made === null) return io.stderr(`${input.name}: no headings to copy; --like keeps a doc's headings, toc, callouts and checklists\n`), 2;
+  } else if (opts.from !== undefined) {
     const input = await load(opts.from, io);
     if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
     made = skeleton(input.doc, opts.title);
@@ -124,4 +138,20 @@ nested ones too, in order, with its level and text but not its id, and under
 each one paragraph, \`Write this section.\`. The title is the source's unless
 \`--title\` is given; meta is not copied. The result passes \`validate\`. A
 source with no headings exits 2 and says so; \`--from\` with \`--template\` is
-a usage error.`;
+a usage error.
+
+\`\`\`console
+$ npx portable-doc new release-2.json --like release-1.json --title "Release 2"
+\`\`\`
+
+\`--like\` starts from a page shape a team writes again and again (a runbook,
+an RFC, a release note) with no template to keep: each of the source's
+headings at its level with its text, each \`toc\` block, and each callout and
+checklist with placeholder words (\`Write this note.\`, one open \`Write this
+step.\` per item). Every other block is left out, and every block gets a new
+id, headings a slug of their text as \`ids\` gives. The title is the source's
+unless \`--title\` is given, which also replaces a heading reading the
+source's title. \`--keep-text\` keeps paragraphs, and callout and checklist
+words, as a starting point. The result passes \`validate\`, and its
+placeholders are words, so \`lint\` finds no empty paragraph. A source with no
+headings exits 2; \`--like\` with \`--from\` or \`--template\` is a usage error.`;

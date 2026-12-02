@@ -1,0 +1,13 @@
+{
+  "description": "codes --json: every validation code and what it means", "type": "object",
+  "additionalProperties": false, "required": ["codes"],
+  "properties": {
+    "codes": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["code", "meaning"],
+        "properties": {"code": {"type": "string"}, "meaning": {"type": "string"}}
+      }
+    }
+  }
+}

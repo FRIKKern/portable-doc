@@ -1,0 +1,23 @@
+{
+  "description": "graph <folder> --json: each doc with its links in and out, and each link between docs",
+  "type": "object", "additionalProperties": false, "required": ["nodes", "edges"],
+  "properties": {
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["file", "out", "in"],
+        "properties": {"file": {"type": "string"}, "out": {"type": "number"}, "in": {"type": "number"}}
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["from", "to", "href", "path", "text"],
+        "properties": {
+          "from": {"type": "string"}, "to": {"type": "string"}, "href": {"type": "string"}, "path": {"type": "string"},
+          "text": {"type": "string"}
+        }
+      }
+    }
+  }
+}

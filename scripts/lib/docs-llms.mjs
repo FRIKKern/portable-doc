@@ -16,6 +16,7 @@ const summary = 'PortableDoc is a JSON document: an ordered list of blocks, each
 const pagesIndex = [
   ['Specification', 'spec.html', 'the format, its block types and rules'],
   ['Reason codes', 'codes.html', 'every code the validator gives, and when'],
+  ['Lint rules', 'lint-rules.html', 'every lint rule, with a failing example, its fix and whether lint --fix repairs it'],
   ['Command line', 'cli.html', 'the portable-doc command and what each subcommand does'],
   ['MCP server', 'mcp.html', 'the tools, prompts and resources an agent gets over MCP'],
   ['Conformance', 'conformance.html', 'every block type against every renderer'],

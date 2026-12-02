@@ -1,0 +1,12 @@
+{
+  "description": "search <words> <folder> --json: each matching section, best first", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "required": ["file", "heading", "anchor", "path", "score", "snippet", "blocks"],
+    "properties": {
+      "file": {"type": "string"}, "heading": {"type": ["string", "null"]}, "anchor": {"type": ["string", "null"]},
+      "path": {"type": ["string", "null"]}, "score": {"type": "number"}, "snippet": {"type": "string"},
+      "blocks": {"type": "array", "items": {"type": "string"}}
+    }
+  }
+}

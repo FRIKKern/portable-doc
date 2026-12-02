@@ -21,7 +21,7 @@ With a code, what it means, a small doc that gets it, the error validate gives t
   --markdown  print the list as a Markdown table, each code linked to its section on codes.html
 Exit: 0 listed, 1 no code holds the --find words, 2 usage error or unknown code (with the closest code).`;
 
-const flags = { '--find': 'find=', '--json': 'json', '--example': 'example', '--markdown': 'markdown' };
+export const flags = { '--find': 'find=', '--json': 'json', '--example': 'example', '--markdown': 'markdown' };
 
 // A block's content: one text run, as upgrade writes it. The text field is its old shorthand.
 const words = (value) => [{ type: 'text', value }];

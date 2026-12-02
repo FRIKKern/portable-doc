@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc hook`: put a pre-commit hook in a repo that runs validate --staged (or check --staged), take it out, or say if it is there.
+// `portable-doc hook`: put a pre-commit hook in a repo that runs validate --staged (or check --staged, and with --format
+// format --check --staged and toc --check --staged too), take it out, or say if it is there.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,9 +9,9 @@ import { UsageError, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 9.85;
-export const synopsis = '<action> [--append] [--check]';
+export const synopsis = '<action> [--append] [--check] [--format]';
 export const summary = 'add, remove or report a git pre-commit hook that refuses a commit with an invalid doc';
-export const usage = `Usage: portable-doc hook <install|uninstall|status> [--append] [--check]
+export const usage = `Usage: portable-doc hook <install|uninstall|status> [--append] [--check] [--format]
 
 Manages a git pre-commit hook that runs "npx portable-doc validate --staged", so a commit with an
 invalid doc in it is refused. The hook goes in the folder git runs hooks from: core.hooksPath when
@@ -20,30 +21,51 @@ it is set, else the repo's own hooks folder. Our lines sit between a begin and a
   status     print installed, not installed or foreign (a pre-commit hook without our lines)
   --append   with install, add our lines to the end of a hook that is not ours
   --check    with install, run "npx portable-doc check --staged" instead: validate, lint and links
+  --format   with install, also run "npx portable-doc format --check --staged" and
+             "npx portable-doc toc --check --staged", refusing a doc not laid out or with a stale toc
 Exit: 0 done, or status installed; 1 install met a hook not ours, or status not installed or foreign;
 2 usage error, a file that cannot be written, or a folder outside a git checkout.`;
 
-const flags = { '--append': 'append', '--check': 'check' };
+export const flags = { '--append': 'append', '--check': 'check', '--format': 'format' };
 const ACTIONS = ['install', 'uninstall', 'status'];
 
 export const BEGIN = '# >>> portable-doc validate --staged >>>';
 export const END = '# <<< portable-doc validate --staged <<<';
-/** Our lines, running validate --staged, or check --staged with --check; both between the same begin and end lines. */
-const block = (command) => `${BEGIN}\n# Added by "portable-doc hook install"; "portable-doc hook uninstall" removes it.\nnpx portable-doc ${command} --staged || exit $?\n${END}\n`;
+/**
+ * Our lines, running validate --staged, or check --staged with --check, then with `format` format --check --staged
+ * and toc --check --staged; all between the same begin and end lines.
+ */
+const block = (command, format = false) => {
+  const run = [`${command} --staged`, ...(format ? ['format --check --staged', 'toc --check --staged'] : [])];
+  return `${BEGIN}\n# Added by "portable-doc hook install"; "portable-doc hook uninstall" removes it.\n${run.map((c) => `npx portable-doc ${c} || exit $?\n`).join('')}${END}\n`;
+};
 const SHEBANG = '#!/bin/sh\n';
 
-const git = (args) => spawnSync('git', args, { encoding: 'utf8' });
+const git = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 const out = (r) => (r.status === 0 ? r.stdout.replace(/\n$/, '') : undefined);
 
-/** The pre-commit hook file git runs here, or undefined outside a git checkout. */
-function hookFile() {
-  const hooks = out(git(['rev-parse', '--path-format=absolute', '--git-path', 'hooks']));
+/** The pre-commit hook file git runs in `cwd`, or undefined outside a git checkout. */
+export function hookFile(cwd = process.cwd()) {
+  const hooks = out(git(['rev-parse', '--path-format=absolute', '--git-path', 'hooks'], cwd));
   if (hooks === undefined) return undefined;
-  const set = out(git(['config', '--path', '--get', 'core.hooksPath']));
-  if (!set) return path.resolve(hooks, 'pre-commit');
+  const set = out(git(['config', '--path', '--get', 'core.hooksPath'], cwd));
+  if (!set) return path.resolve(cwd, hooks, 'pre-commit');
   // A relative core.hooksPath is from where hooks run: the top of the checkout, or the git folder of a bare repo.
-  const base = out(git(['rev-parse', '--show-toplevel'])) || out(git(['rev-parse', '--absolute-git-dir']));
-  return path.resolve(base, set, 'pre-commit');
+  const base = out(git(['rev-parse', '--show-toplevel'], cwd)) || out(git(['rev-parse', '--absolute-git-dir'], cwd));
+  return path.resolve(cwd, base, set, 'pre-commit');
+}
+
+/** Whether the hook's text (undefined for no hook) holds our lines. */
+export const isOurs = (text) => text !== undefined && withoutOurs(text) !== undefined;
+
+/** Write our lines, running `command` (validate or check) --staged, and with `format` format and toc --check --staged, to `file`: a new hook, or the end of `text`, the hook there. */
+export function writeHook(file, text, command, format = false) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const ourLines = block(command, format);
+  const body = text === undefined ? SHEBANG + ourLines : `${text}${text.endsWith('\n') || text === '' ? '' : '\n'}\n${ourLines}`;
+  fs.writeFileSync(file, body);
+  // Git runs a hook only when it is executable, so ours and an appended one both are.
+  fs.chmodSync(file, (fs.statSync(file).mode & 0o7777) | 0o111);
 }
 
 /** The hook's text without our lines, or undefined when they are not in it. */
@@ -64,6 +86,7 @@ export async function run(args, io) {
   if (rest.length) throw new UsageError(`${action} takes no other argument: ${shown(rest[0])}`);
   if (opts.append && action !== 'install') throw new UsageError('--append goes with install only');
   if (opts.check && action !== 'install') throw new UsageError('--check goes with install only');
+  if (opts.format && action !== 'install') throw new UsageError('--format goes with install only');
   const file = hookFile();
   if (file === undefined) {
     io.stderr('portable-doc hook: needs a git checkout, and this folder is not in one\n');
@@ -77,7 +100,7 @@ export async function run(args, io) {
     io.stderr(`portable-doc hook: ${name}: ${writeWords(error)}\n`);
     return 2;
   }
-  const ours = text !== undefined && withoutOurs(text) !== undefined;
+  const ours = isOurs(text);
   if (action === 'status') {
     io.stdout(`${ours ? 'installed' : text === undefined ? 'not installed' : 'foreign'}: ${name}\n`);
     return ours ? 0 : 1;
@@ -89,12 +112,7 @@ export async function run(args, io) {
         io.stderr(`portable-doc hook: ${name} is a pre-commit hook that is not ours; left alone. Add --append to add the check to its end\n`);
         return 1;
       }
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const ourLines = block(opts.check ? 'check' : 'validate');
-      const body = text === undefined ? SHEBANG + ourLines : `${text}${text.endsWith('\n') || text === '' ? '' : '\n'}\n${ourLines}`;
-      fs.writeFileSync(file, body);
-      // Git runs a hook only when it is executable, so ours and an appended one both are.
-      fs.chmodSync(file, (fs.statSync(file).mode & 0o7777) | 0o111);
+      writeHook(file, text, opts.check ? 'check' : 'validate', Boolean(opts.format));
       io.stdout(`installed: ${name}\n`);
       return 0;
     }
@@ -140,6 +158,12 @@ instead, so a commit is also refused for a lint problem or a relative link to a
 missing file, in the docs it stages (see [Check](#check)). Both sit between
 the same lines, so \`uninstall\` and \`status\` find either; to switch, run
 \`hook uninstall\` and install again.
+
+\`hook install --format\` also puts \`npx portable-doc format --check --staged\`
+and \`npx portable-doc toc --check --staged\` in the hook, after validate (or
+check, with \`--check\`), so a commit is refused for a staged doc not laid out
+as \`format\` lays it out or with a stale \`toc\` block, naming each file to fix
+(see [Format](#format) and [Toc](#toc)).
 
 \`\`\`console
 $ npx portable-doc hook status

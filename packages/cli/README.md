@@ -30,8 +30,9 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | Command | What it does |
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
+| [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`new [file] [--title T] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
-| [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
@@ -44,13 +45,15 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
-| [`toc <file...>`](#toc) | write or refresh a doc's toc block from its headings |
+| [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, or name the ones lost since a git commit |
+| [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
+| [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
@@ -67,15 +70,16 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`rename <old.json> <new.json> [--root <folder>] [--dry-run]`](#rename) | move a doc to a new path and rewrite every link to it across the folder |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
-| [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
+| [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
 | [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
+| [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append] [--check]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
+| [`hook <action> [--append] [--check] [--format]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -176,6 +180,36 @@ $ npx portable-doc validate --github --since origin/main -- 'docs/*.json'
 docs/notes.json: ok
 ```
 
+## Init
+
+```console
+$ npx portable-doc init
+config: wrote portable-doc.json
+hook: wrote .git/hooks/pre-commit
+schema: wrote portable-doc.schema.json
+editor: wrote .vscode/settings.json
+doc: wrote docs/index.json
+```
+
+Sets a repo up in one step: a `portable-doc.json` with the default lint,
+exclude and format choices (see [A config file](#a-config-file)); the
+pre-commit hook `hook install --check` writes (see [Hook](#hook)); the
+schema `portable-doc schema` prints, as `portable-doc.schema.json`, and a
+`json.schemas` entry in `.vscode/settings.json` mapping every `.json` file
+under the docs folder to it; and a starter doc, `index.json`, as `new`
+writes, when the docs folder is missing or empty. `--docs <folder>` names the
+docs folder (default `docs`); a folder argument sets up that folder instead of
+the working one.
+
+Each step prints what it wrote, or why it skipped: a second run skips every
+one. Nothing is overwritten without `--yes`, which rewrites
+`portable-doc.json` and the schema file and adds our lines to the end of a
+pre-commit hook that is not ours. An existing `.vscode/settings.json` keeps
+its other keys; one that is not plain JSON (VS Code also reads comments) is
+refused, saying so on stderr, and `init` exits 1. Outside git the hook step
+skips. `--no-hook` and `--no-editor` leave those steps out; `--json`
+prints `{ steps: [{ step, file, done, why }] }`.
+
 ## New
 
 ```console
@@ -218,6 +252,22 @@ each one paragraph, `Write this section.`. The title is the source's unless
 source with no headings exits 2 and says so; `--from` with `--template` is
 a usage error.
 
+```console
+$ npx portable-doc new release-2.json --like release-1.json --title "Release 2"
+```
+
+`--like` starts from a page shape a team writes again and again (a runbook,
+an RFC, a release note) with no template to keep: each of the source's
+headings at its level with its text, each `toc` block, and each callout and
+checklist with placeholder words (`Write this note.`, one open `Write this
+step.` per item). Every other block is left out, and every block gets a new
+id, headings a slug of their text as `ids` gives. The title is the source's
+unless `--title` is given, which also replaces a heading reading the
+source's title. `--keep-text` keeps paragraphs, and callout and checklist
+words, as a starting point. The result passes `validate`, and its
+placeholders are words, so `lint` finds no empty paragraph. A source with no
+headings exits 2; `--like` with `--from` or `--template` is a usage error.
+
 ## Format
 
 ```console
@@ -259,11 +309,27 @@ four spaces can run `format --check --indent 4` in CI; `--write` writes that
 indentation. With `--lines` each block stays one line and only the wrapper is
 indented. Any other value is a usage error.
 
+`--staged` and `--since <ref>` take only the docs that changed, picked as
+`validate --staged` and `validate --since` pick them, with `--check` or
+`--write`; the files given after `--` are git pathspecs, and nothing changed
+prints nothing and exits 0. `--check --staged` reads each staged doc from the
+git index, so it checks what the commit will hold; `--write --staged`
+rewrites the file in the working tree and says to `git add` it again. `hook
+install --format` puts `format --check --staged` in the pre-commit hook.
+
+```console
+$ npx portable-doc format --check --staged
+docs/notes.json: not formatted
+  line 1: has {"title":"Notes","blocks":[]} (no final newline), want {
+$ npx portable-doc format --write --staged
+docs/notes.json: formatted; git add it to commit the change
+```
+
 | Exit | When |
 |---|---|
 | 0 | done; with `--check`, every file is laid out |
 | 1 | with `--check`, some file is not |
-| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), or a repeated key or inexact number |
+| 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, `--staged` or `--since` outside a git checkout, or an unknown `--since` ref |
 
 ## Explain
 
@@ -1152,6 +1218,36 @@ Give a folder and each .json doc under it is listed under its name;
 the site: each doc a link to its page by title, `guide.json` to
 `guide.html`, its headings beneath linking `guide.html#install`.
 
+## Anchors
+
+```console
+$ npx portable-doc anchors guide.json
+guide.json:
+  #guide  Guide
+  #setup  Setup
+  #install  Install
+  #p1  (paragraph)
+$ npx portable-doc anchors docs/ --since main --check
+docs/guide.json: #install removed (was "Install"), likely now #installation
+docs/guide.json: #intro removed
+```
+
+`anchors` lists the names a `#link` can reach in each doc: its heading
+anchors, as `render --heading-ids` writes them, and its block ids. A folder
+stands for every doc and Markdown note under it. Docs are linked from other
+sites, chat and bookmarks by `#anchor`, and renaming a heading breaks those
+links without a sound; `--since <ref>` reads each doc at that git commit and
+names every anchor or id it had that is gone now, with the heading's text then
+and the likely new anchor (a new heading in its place, else a close new name).
+A doc deleted since then is named with all of its anchors, and a doc renamed
+since then (`git mv`, or git's rename detection) is compared under its new
+name. `--check` exits 1 when any anchor was removed, for a docs site's CI;
+`--json` prints `{ file, removed: [{ anchor, was, closest }] }` for each doc
+that lost any (`deleted: true` for a deleted one), or without `--since`
+`{ file, anchors: [{ anchor, heading }] }`. git runs without a shell. At most
+10,000 docs at once. Exit 2 outside a git repository or for a ref that is not a
+commit.
+
 ## Toc
 
 ```console
@@ -1178,6 +1274,19 @@ folders (`toc --check docs/`): each doc out of date is named on stdout,
 current ones are not, and a folder's docs with no `toc` block are left
 alone. A doc whose repeated key or inexact number a rewrite would change is
 refused (exit 2), as `merge` refuses it.
+
+`--staged` and `--since <ref>` take only the docs that changed, picked as
+`validate --staged` and `validate --since` pick them, with `--check` or
+`--write`; the files given after `--` are git pathspecs, a doc with no
+`toc` block is left alone, and nothing changed exits 0. `--check --staged`
+reads each staged doc from the git index; `--write --staged` rewrites the
+file in the working tree and says to `git add` it again. `hook install
+--format` puts `toc --check --staged` in the pre-commit hook.
+
+```console
+$ npx portable-doc toc --check --since origin/main
+docs/guide.json: toc out of date at /blocks/1; run portable-doc toc --write
+```
 
 ## Tree
 
@@ -1359,6 +1468,40 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
+
+## Terms
+
+```console
+$ npx portable-doc terms --suggest docs
+email (7 uses)
+  5  email  docs/visits.json:/blocks/2
+  2  e-mail  docs/harbour.json:/blocks/0
+GitHub (5 uses)
+  4  GitHub  docs/setup.json:/blocks/1
+  1  Github  docs/visits.json:/blocks/4
+```
+
+lint's terms rule holds a team to its spellings once they are in
+`lint.terms` (see [Lint](#lint)), but nobody knows which pairs to list until a
+reviewer spots one. `terms --suggest` reads the words of every doc, as the terms
+rule reads them (code, maths, terminal blocks and addresses left out), and groups
+those that differ only by case, a hyphen or a space: `email` and `e-mail`,
+`Github` and `GitHub`, `login` and `log in`. Each group with two spellings or
+more is listed, most used spelling first, with each spelling's count and the file
+and block path where it is first seen. A capital at a sentence start is not a
+spelling of its own: `Email` opening a sentence counts as `email` when the docs
+write `email` elsewhere. A folder stands for every `.json` doc and `.md` note
+under it; at most 10,000 docs are read, each at most 32 MiB, and at most 500
+groups listed.
+
+`--write` adds each group whose most used spelling has at least 3 uses and 70
+percent of them to `lint.terms` in `portable-doc.json` (the nearest one, else a
+new one in the working folder), mapping each other spelling to it, and prints what
+it added; a two-word spelling (`in to` is right beside `into` in its place),
+a spelling only its first capital apart and a word `lint.terms` names already
+are left out. `--json` prints a list of `{ uses, spellings, added }`.
+Exit 0 when listed, 2 for an unreadable file, bad JSON, a file that is not a doc
+or a `portable-doc.json` that cannot be written.
 
 ## Strings
 
@@ -1950,6 +2093,10 @@ notes.json: link-vague at /blocks/13: the link to https://example.com/tides says
 notes.json: table-head at /blocks/14: the table has 4 rows and no head row, so screen readers name no columns; give it a head
 notes.json: long-sentence at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
 notes.json: repeated-word at /blocks/18: "the the" has the word twice in a row; remove one
+notes.json: link-ambiguous at /blocks/20: the link to tides.json reads "the guide", as does the link to fuel.json at /blocks/19; give each words that say where it goes
+notes.json: heading-empty at /blocks/21: the h2 heading has no words; write some or remove it
+notes.json: heading-case at /blocks/22: the heading "Install The Tool" is not in sentence case; write "Install the tool"
+notes.json: insecure-link at /blocks/23: the address http://example.com/fuel is not encrypted; use https://example.com/fuel if the site serves it
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 ```
@@ -1971,7 +2118,21 @@ readers then name no columns), a sentence of more than 35 words in prose
 (`--max-sentence-words 45` sets the most, a whole number from 10; headings,
 code, tables and terminals are left out), the same word twice in a row
 (`the the`, any case, across bold or italic too; numbers and pairs often
-meant, such as `that that` and `had had`, are left alone), and alt text of more than 150 characters
+meant, such as `that that` and `had had`, are left alone), two links
+whose words are the same, any case and spacing, but whose addresses differ
+once an `#anchor` and a trailing slash are left off (a screen reader says
+the words, not the address; named once, at the second, with both addresses),
+a heading with no words (empty, or only whitespace), a heading not in the
+case `lint.headingCase` in `portable-doc.json` sets, `"sentence"` or `"title"`
+(off when unset: sentence case flags a word after the first that starts
+with a capital, unless after a colon; title case flags a short word, such as
+`the`, `of` or `and`, left capitalised and a longer one left lower, the first
+and last words and the word after a colon always capitalised; a word in all
+caps such as `API`, with a capital past its first letter such as `GitHub`,
+or one the terms list puts in is left as it is; code is left out), an
+`http://` address in a link, an image's `src` or a card's action, with the
+`https://` form named (`localhost` and `127.0.0.1` left alone; nothing is
+fetched), and alt text of more than 150 characters
 (read in one breath; put the rest in a caption), and a word the team's
 terms list replaces. The list is `lint.terms` in `portable-doc.json`, such as
 `{ "e-mail": "email", "Github": "GitHub" }`, or the path of a JSON file
@@ -1996,7 +2157,8 @@ the headings under it move up as much, until one at or above its old level;
 an empty paragraph is removed, nested ones too; a word the terms list
 replaces gets the team's word, and the marks on it (bold, a link) stay; of a
 word twice in a row one is taken out, and the one with more marks (a bold
-`the`) stays. Each fix is named on stderr,
+`the`) stays; a heading not in `lint.headingCase`'s case is recased, word
+by word, and its marks stay. Each fix is named on stderr,
 `notes.json: fixed heading-jump at /blocks/3: h4 -> h3`. The fixed doc is
 printed (the problems left then go to stderr), written with `-o file`, or
 with `--write` each file that had a fix is rewritten. Then the fixed doc is
@@ -2035,6 +2197,36 @@ its file, titled `check rule` (validate as `::error`, lint and links as
 problem where it is; it cannot go with `--json`. Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
+
+```json
+{ "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }
+```
+
+```console
+$ npx portable-doc check content/
+content/guide.json: budget doc-words at (root): the doc has 4120 words, over the budget of 3000 (docWords)
+content/guide.json: budget section-minutes at /blocks/14: the section "Setup" takes 9 min to read, over the budget of 8 (sectionMinutes)
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+budget: 2 problems
+```
+
+A `budget` in `portable-doc.json` adds a fourth check, `budget`, so a doc
+that has grown past what anyone reads fails CI: `docWords` and
+`docMinutes` limit a whole doc, `sectionWords` and `sectionMinutes` each
+top-level section, each optional and a whole number from 1. Words and minutes
+are counted as `stats` and `stats --sections` count them (230 words a
+minute, rounded up; sections cut at the shallowest heading level, blocks before
+the first heading the intro), and each problem names the count, the limit and
+its key, a section by its heading and first block. `paths` gives a folder,
+from the config's folder, its own limits, which win over the budget's for
+every doc under it (the deeper folder winning). Its rules are
+`doc-words`, `doc-minutes`, `section-words` and `section-minutes`, in
+every output form (`budget/doc-words` in `--sarif` and `--gitlab`).
+Without a budget the check does not run and prints no count; `--skip budget`
+or `--no-config` leaves it out. An unknown key or a wrong value is a config
+error, exit 2. MCP `check` takes the same limits as its `budget` argument.
 
 ```console
 $ npx portable-doc check content/ --fix
@@ -2196,7 +2388,20 @@ does not parse, or a doc a rewrite would change a value of, gets no edit.
 Folding gives a range per block over more than one line, nested ones too, and
 per top-level heading's section, from the heading to the block before the next
 heading of its level or higher. Selection ranges grow from a value to its field,
-its block, the parent block and the heading's section. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+its block, the parent block and the heading's section, for at most 10,000
+positions per request (any past that get an empty range). Each link mark, link node
+and block `href` is a clickable document link: a `#anchor` to the line of the
+heading or block it names, a relative `.json` path to that file from the doc's
+folder, `http` and `https` as they are. Each `#anchor` that names no heading
+or block id, and each relative `.json` path that is not there, gets a Warning
+with code `dead-link`, looked up as `links --check` does; web addresses are
+never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
+checked per change. Renaming or moving a doc, or a folder of them, in the editor's
+explorer rewrites the links to it first, as `portable-doc rename` does: in every doc
+under the workspace folder, each relative link to it (its `#anchor` kept, the path
+relative to the linking doc) and each `[[wikilink]]` that names it by file name. It
+reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
+than 1,000 files gets no edit, and the editor shows a message. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
@@ -2341,6 +2546,35 @@ move` on stderr; `--json` prints `[{ file, blocks, words, exists }]` instead.
 Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
 a file already there, or a file that cannot be written.
 
+## Move section
+
+```console
+$ npx portable-doc move-section guide.json '#install' install.json
+guide.json #install -> install.json: 3 blocks
+install.json: /blocks/2: id note -> note-2
+guide.json: /blocks/1: #install -> ./install.json#install
+notes/todo.json: /blocks/0: ../guide.json#install -> ../install.json#install
+```
+
+Splitting a long guide one section at a time by hand means cutting JSON
+from one file, pasting it into another and hunting down every `#anchor`
+link. `move-section` cuts one top-level heading and the blocks under it, up
+to the next heading as high, as `section` cuts it, and puts them at the end
+of the target doc, or after one of its sections with `--after #anchor`. A
+target that is not there is made, titled with the heading's text. A block id
+the target already has gets `-2`, `-3`, as `merge` renames it. A section
+the doc has not exits 2 and names the closest.
+
+Every `#link` to a block that moved follows it: in the doc it left, and as
+`./from.json#name` in each doc under the root (the git top, else the
+current folder, or `--root <folder>`), each becomes `./to.json#<its anchor
+there>`, relative to the doc that links it. The moved blocks' own links still
+name the same places from their new doc. It prints the move, each renamed id
+and each rewritten link; `--dry-run` prints the same and writes nothing, and
+`--json` prints `{ moved, renamed, changed }`. Both docs, and each doc whose
+links changed, must validate after the move, else nothing is written (exit
+1). It reads at most 10,000 docs, each at most 32 MiB.
+
 ## Merge
 
 ```console
@@ -2411,6 +2645,12 @@ missing file, in the docs it stages (see [Check](#check)). Both sit between
 the same lines, so `uninstall` and `status` find either; to switch, run
 `hook uninstall` and install again.
 
+`hook install --format` also puts `npx portable-doc format --check --staged`
+and `npx portable-doc toc --check --staged` in the hook, after validate (or
+check, with `--check`), so a commit is refused for a staged doc not laid out
+as `format` lays it out or with a stale `toc` block, naming each file to fix
+(see [Format](#format) and [Toc](#toc)).
+
 ```console
 $ npx portable-doc hook status
 installed: .git/hooks/pre-commit
@@ -2465,14 +2705,17 @@ one or the other; `lint.maxWords` is `--max-words` and `lint.maxSentenceWords`
 `--max-sentence-words`. `lint.terms` is the team's
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
-the team's word in. `exclude` takes globs, from
+the team's word in. `lint.headingCase`, `"sentence"` or `"title"`, turns on
+`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. A flag wins over the file: `--ignore`
 or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` their numbers, and
 `--no-config` on `lint`, `check` or `validate` leaves the file out.
 `"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`
-does. The file is checked strictly: bad JSON, an
+does. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
+limits `check` holds each doc and top-level section to, with `paths` for a
+folder's own; see Check above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
 ## In a pre-commit hook or CI
@@ -2488,6 +2731,11 @@ npx portable-doc hook install
 - run: npx portable-doc validate --json -- content/*.json > validate.json
 ```
 
+Scripts and bots that read `--json` output can rely on its fields: each
+command's shape is a JSON Schema in [`json-shapes/`](json-shapes/), and
+`json-shapes.test.mjs` checks every command's real output against it, so a
+renamed or dropped field fails the tests before it reaches a caller.
+
 ## Adding a command
 
 Each command is one file in [`commands/`](commands/), named after it: its
@@ -2499,7 +2747,8 @@ built-in usage: a `help.js` there stops every command from loading, with an
 error naming the file. `portable-doc --help`, the dispatch and the sections above are
 built from that folder, so there is no other list to update. After adding or
 changing a command, run `node packages/cli/readme.mjs` to rewrite the
-sections; `npm run check` fails while they differ.
+sections; `npm run check` fails while they differ. A command whose usage names
+`--json` also needs its output's shape in [`json-shapes/`](json-shapes/).
 
 `node --test packages/cli/*.test.mjs` runs the bin against the fixtures and a live preview.
 The html render and preview tests need the built React renderer, so run

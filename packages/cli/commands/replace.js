@@ -38,7 +38,7 @@ Exit: 0 nothing found (with --write: rewritten), 1 without --write: some text to
 2 usage error, unreadable file, bad JSON, a doc whose repeated key or inexact number a rewrite
 would change, or a file that cannot be written.`;
 
-const flags = { '--write': 'write', '--ignore-case': 'ignoreCase', '--word': 'word', '--regex': 'regex', '--type': 'type=', '--json': 'json' };
+export const flags = { '--write': 'write', '--ignore-case': 'ignoreCase', '--word': 'word', '--regex': 'regex', '--type': 'type=', '--json': 'json' };
 // A word character in any script, for --word: Café and naïve are words.
 const WORD = '[\\p{L}\\p{N}_]';
 

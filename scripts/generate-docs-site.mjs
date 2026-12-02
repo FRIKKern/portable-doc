@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +15,10 @@ import { writeLlms } from './lib/docs-llms.mjs';
 import { oldNamesFor, writeOldNames } from './lib/docs-old-names.mjs';
 import { writeStarters } from './lib/docs-starters.mjs';
 import { writeExamples } from './lib/docs-examples.mjs';
+import { writeLintRules } from './lib/docs-lint-rules.mjs';
+import { writeFormats } from './lib/docs-formats.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
+import { insertRuns } from './lib/docs-cli-examples.mjs';
 import { searchBox, searchCss, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -107,6 +111,22 @@ export function codesBody(markdown, codes, broken = []) {
   return `<h1>Reason codes</h1><p class="lede">Every error the check gives names one of these codes. Each has its own anchor, so a message can link straight to it: <code>codes.html#unknown_block_type</code>.</p>${codesFinder()}${sections}`;
 }
 
+// The MCP page's tool examples, one real call and reply per tool (scripts/lib/docs-mcp-examples.mjs).
+// Three tools answer with a promise and the build is synchronous, so the examples run in a child.
+function mcpExamples() {
+  const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'docs-mcp-examples.mjs')], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (run.status !== 0) throw new Error(`MCP examples: ${(run.stderr || run.error?.message || `exited ${run.status}`).trim().split('\n')[0]}`);
+  return run.stdout;
+}
+
+// The Command line page's example runs, one per command (scripts/lib/docs-cli-examples.mjs): main()
+// answers with a promise and the build is synchronous, so they run in a child, as the MCP examples do.
+function cliRuns() {
+  const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'lib', 'docs-cli-examples.mjs')], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (run.status !== 0) throw new Error(`CLI examples: ${(run.stderr || run.error?.message || `exited ${run.status}`).trim().split('\n')[0]}`);
+  return JSON.parse(run.stdout);
+}
+
 function brokenFixtures() {
   const directory = path.join(root, 'fixtures', 'broken');
   return fs.readdirSync(directory).filter((file) => file.endsWith('.json')).sort().map((name) => ({ name, ...JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8')) }));
@@ -141,7 +161,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 </style>
 </head>
 <body>
-  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
+  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}lint-rules.html">Lint rules</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}formats.html">Formats</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
   <main>${body}</main>
 </body>
 </html>\n`;
@@ -464,8 +484,9 @@ export function generateDocsSite(output = defaultOutput) {
     fs.writeFileSync(path.join(staging, 'spec.html'), page('Specification', stamp, `<h1>PortableDoc specification</h1><p class="stamp">Pack stamp <code>${stamp}</code></p><article class="spec">${spec}</article>`));
     const readmes = [['cli', 'Command line', 'packages/cli'], ['mcp', 'MCP server', 'packages/mcp']].map(([name, title, folder]) => {
       const file = `${folder}/README.md`;
-      const html = renderSpec(fs.readFileSync(path.join(root, file), 'utf8'), folder);
-      fs.writeFileSync(path.join(staging, `${name}.html`), page(title, stamp, `<h1>${escapeHtml(title)}</h1><article class="spec">${html}</article>`));
+      const rendered = renderSpec(fs.readFileSync(path.join(root, file), 'utf8'), folder);
+      const html = name === 'cli' ? insertRuns(rendered, cliRuns()) : rendered;
+      fs.writeFileSync(path.join(staging, `${name}.html`), page(title, stamp, `<h1>${escapeHtml(title)}</h1>${name === 'cli' ? '<p class="lede"><a href="formats.html">Formats</a>: every format render writes and import reads, with a sample of each.</p><p class="lede">Under each command, its first example as it ran when this site was built, in a small sample folder, with what it printed.</p>' : ''}<article class="spec">${html}</article>${name === 'mcp' ? mcpExamples() : ''}`));
       return { page: `${name}.html`, file, sha256: sha256(path.join(root, file)) };
     });
     const codesFile = path.join(root, 'packages', 'validate', 'CODES.md');
@@ -487,6 +508,8 @@ export function generateDocsSite(output = defaultOutput) {
       oldNames: writeOldNames(staging, page, stamp),
       starters: writeStarters(staging, page, stamp),
       examples: writeExamples(staging, page, stamp),
+      lintRules: writeLintRules(staging, page, stamp),
+      formats: writeFormats(staging, page, stamp),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
     // Last, so the index holds every page above.

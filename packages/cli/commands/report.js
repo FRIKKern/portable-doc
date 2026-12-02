@@ -31,25 +31,27 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
   --no-config            leave portable-doc.json out
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and one was found, 2 usage error or an -o file it cannot write.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+// The report runs check's checks but budget, which needs portable-doc.json's budget.
+const REPORTED = CHECKS.filter((c) => c !== 'budget');
 
 /** The report's data for `docs` ([{ file, name, doc }]) and `unread` ([{ name, failure }]): { summary, docs, deadLinks, orphans }. */
 export function reportData(docs, unread, lintOptions) {
   const list = edges(docs);
   const rows = docs.map((d) => {
-    const problems = CHECKS.flatMap((check) => RUN[check](d.file, d.doc, lintOptions).map((p) => ({ check, rule: p.rule, path: p.path, message: p.message })));
+    const problems = REPORTED.flatMap((check) => RUN[check](d.file, d.doc, lintOptions).map((p) => ({ check, rule: p.rule, path: p.path, message: p.message })));
     const { words, minutes } = stats(d.doc);
     const title = isMap(d.doc) && typeof d.doc.title === 'string' ? d.doc.title.trim() : '';
     return { file: d.name, title, words, minutes, problems, in: list.filter((e) => e.to === d.file).length, out: list.filter((e) => e.from === d.file).length };
   });
   for (const u of unread) rows.push({ file: u.name, title: '', words: 0, minutes: 0, problems: [{ check: 'read', rule: u.failure.kind, path: '', message: u.failure.message }], in: 0, out: 0 });
   const all = rows.flatMap((r) => r.problems);
-  const problems = Object.fromEntries(CHECKS.map((c) => [c, all.filter((p) => p.check === c).length]));
+  const problems = Object.fromEntries(REPORTED.map((c) => [c, all.filter((p) => p.check === c).length]));
   if (unread.length) problems.read = unread.length;
   const nameOf = new Map(docs.map((d) => [d.file, d.name]));
   const orphans = orphansOf(docs.map((d) => d.file), list).map((f) => nameOf.get(f));

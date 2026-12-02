@@ -40,7 +40,7 @@ Exit: 0 written (with --check: every block has an id, or with --dedupe no id rep
 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or a doc
 whose repeated key or inexact number a rewrite would change (nothing is written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--check': 'check', '--write': 'write', '--rename': 'rename', '--dedupe': 'dedupe' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--check': 'check', '--write': 'write', '--rename': 'rename', '--dedupe': 'dedupe' };
 const addedLine = (name, { path, id }) => `${name}: ${shown(path)}: id ${shown(id)}\n`;
 const dedupedLine = (name, { path, from, to }) => `${name}: ${shown(path)}: id ${shown(from)} -> ${shown(to)}, ${shown(`#${from}`)} links still mean the first block\n`;
 

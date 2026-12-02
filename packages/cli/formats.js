@@ -12,7 +12,7 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
 /**
  * Each row: `name` (the --format and MCP format value), `writer` (the package and export it runs), `about` (what it is, for both helps), `key`
- * (the MCP reply's key for it), `binary` (a file: the CLI needs -o, MCP gives it as base64 with its
+ * (the MCP reply's key for it), `ending` (its file ending; a text row's is its `file`), `binary` (a file: the CLI needs -o, MCP gives it as base64 with its
  * bytes), `mcp` (it may run in the MCP server: it reads no file and fetches nothing), `options` (the
  * MCP render arguments it takes besides doc, format and section), `flags` (the render flags it
  * takes besides --format, --section, -o and --force), `write(doc, o)` (the value under `key`;
@@ -23,7 +23,7 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
  */
 export const FORMATS = [
   {
-    name: 'html', writer: '@portable-doc/react renderPortableDocument', about: "the reader's HTML", key: 'html', mcp: true, options: ['standalone'],
+    name: 'html', writer: '@portable-doc/react renderPortableDocument', about: "the reader's HTML", key: 'html', ending: 'html', mcp: true, options: ['standalone'],
     flags: ['--standalone', '--template', '--social', '--base-url', '--heading-ids', '--wikilinks'],
     write: null, print: (html) => `<div class="bp-paper-surface">${html}</div>\n`,
   },
@@ -31,25 +31,25 @@ export const FORMATS = [
   ...TEXT_FORMATS,
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.
-    name: 'docx', writer: '@portable-doc/cli toDocx', about: 'a Word file', key: 'docx', binary: true, mcp: true, options: ['omit_types'], flags: [],
+    name: 'docx', writer: '@portable-doc/cli toDocx', about: 'a Word file', key: 'docx', ending: 'docx', binary: true, mcp: true, options: ['omit_types'], flags: [],
     write: (doc, o = {}) => toDocx(doc, o.base === undefined ? { files: false } : { base: o.base }),
   },
-  { name: 'ipynb', writer: '@portable-doc/cli toIpynb', about: 'a Jupyter notebook', key: 'ipynb', mcp: true, options: [], flags: ['--language'], write: (doc, o = {}) => toIpynb(doc, { language: o.language }) },
+  { name: 'ipynb', writer: '@portable-doc/cli toIpynb', about: 'a Jupyter notebook', key: 'ipynb', ending: 'ipynb', mcp: true, options: [], flags: ['--language'], write: (doc, o = {}) => toIpynb(doc, { language: o.language }) },
   {
-    name: 'slack-blocks', writer: '@portable-doc/text toSlackBlocks', about: 'Slack Block Kit messages as JSON, for a bot to send; nothing is sent', key: 'slack_blocks', mcp: true, options: [], flags: [],
+    name: 'slack-blocks', writer: '@portable-doc/text toSlackBlocks', about: 'Slack Block Kit messages as JSON, for a bot to send; nothing is sent', key: 'slack_blocks', ending: 'json', mcp: true, options: [], flags: [],
     write: (doc) => toSlackBlocks(doc), print: json,
   },
   {
-    name: 'slack', writer: '@portable-doc/text toChatMessages', about: 'Slack mrkdwn chat messages, each under 4000 characters, as a JSON list', key: 'messages', mcp: true, options: [], flags: [],
+    name: 'slack', writer: '@portable-doc/text toChatMessages', about: 'Slack mrkdwn chat messages, each under 4000 characters, as a JSON list', key: 'messages', ending: 'json', mcp: true, options: [], flags: [],
     write: (doc) => toChatMessages(doc, { flavor: 'slack' }), print: json,
   },
   {
-    name: 'discord', writer: '@portable-doc/text toChatMessages', about: 'Discord Markdown chat messages, each under 2000 characters, as a JSON list', key: 'messages', mcp: true, options: [], flags: [],
+    name: 'discord', writer: '@portable-doc/text toChatMessages', about: 'Discord Markdown chat messages, each under 2000 characters, as a JSON list', key: 'messages', ending: 'json', mcp: true, options: [], flags: [],
     write: (doc) => toChatMessages(doc, { flavor: 'discord' }), print: json,
   },
   {
     // A whole page, written by commands/render.js through slides.js; not in MCP yet.
-    name: 'slides', writer: '@portable-doc/cli deck', about: 'one offline HTML page, a slide per top-level section, keys to move and a slide per printed page', key: 'html', mcp: false, options: [], flags: ['--heading-level'], write: null,
+    name: 'slides', writer: '@portable-doc/cli deck', about: 'one offline HTML page, a slide per top-level section, keys to move and a slide per printed page', key: 'html', ending: 'html', mcp: false, options: [], flags: ['--heading-level'], write: null,
   },
 ];
 

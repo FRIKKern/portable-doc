@@ -120,7 +120,7 @@ const alone = (writer) => (isRoundTrip(writer) ? cases.filter(({ callout }) => c
 const inPlace = (writer) => cases.filter(({ name }) => small.has(name) && !(isRoundTrip(writer) && deepCase.has(name)));
 
 test('React and the text writers show a callout\'s content, then every block of its body, each once', (t) => {
-  assert.deepEqual(READERS.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'round-trip Markdown', 'HTML', 'HTML page', 'HTML with field and embed blocks']);
+  assert.deepEqual(READERS.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'Slack messages', 'Discord messages', 'round-trip Markdown', 'HTML', 'HTML page', 'HTML with field and embed blocks']);
   t.diagnostic(READERS.map((w) => `${w.name}: in place ${inPlace(w).length} of ${cases.length}, alone ${alone(w).length} of ${cases.length}`).join('; '));
   const wrong = [];
   const judge = (writer, { name, path, callout }, where, at) => {

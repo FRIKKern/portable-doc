@@ -24,13 +24,13 @@ import reads an XLIFF, PO or CSV file (by its content; a CSV by its header row, 
 commas, semicolons or tabs) and puts each translation at its pointer, sets
 meta.lang, and keeps ids and structure. A unit with no translation, or with bad placeholders, keeps
 its source words; one whose source changed since export is left alone; each is listed on stderr.
-  --to <lang>       the target language (export: required; import: overrides the file's)
-  --format F        xliff (the default), po or csv
-  -o <file>         write here instead of stdout
+  --to <lang>          the target language (export: required; import: overrides the file's)
+  --format F           xliff (the default), po or csv
+  -o, --output <file>  write here instead of stdout
 Exit: 0 written, 1 the translated doc does not validate (nothing written), 2 usage error,
 unreadable file, bad JSON or not a doc.`;
 
-const flags = { '--to': 'to=', '--format': 'format=', '-o': 'out=', '--output': 'out=' };
+export const flags = { '--to': 'to=', '--format': 'format=', '-o': 'out=', '--output': 'out=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const LANG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;

@@ -3,7 +3,8 @@
 // images without alt text, links without words, empty paragraphs, headings sharing an anchor,
 // links whose words are their address, long paragraphs, alt text that is a file name,
 // links whose words say nothing (click here), tables with no head row, long sentences, a word
-// twice in a row, alt text that runs long and words the team's terms list (portable-doc.json lint.terms) replaces.
+// twice in a row, a heading not in the team's case (lint.headingCase), an http:// address, alt text that
+// runs long and words the team's terms list (portable-doc.json lint.terms) replaces.
 
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
 import { readConfig, withLint } from '../config.js';
@@ -25,7 +26,10 @@ two headings with the same anchor, a link whose words are its address, a paragra
 of more than --max-words words, alt text that is a file name (IMG_1234.jpg, ./img/hero.png),
 a link whose words say nothing of where it goes (click here, read more, les mer), a table
 of more than one row with no head row, a sentence of prose of more than
---max-sentence-words words, a word twice in a row (the the), alt text of more than
+--max-sentence-words words, a word twice in a row (the the), two links with the
+same words to different places, a heading with no words, a heading not in the case
+portable-doc.json's lint.headingCase sets (sentence or title), an http:// address
+(insecure-link; not localhost), alt text of more than
 150 characters, a word portable-doc.json's lint.terms replaces (e-mail for email),
 outside code and maths.
 One line each: file: rule at /block/path: fix.
@@ -34,12 +38,14 @@ A note is read as import reads it, so block paths in the output are its imported
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
-             link-vague, table-head, long-sentence, repeated-word, alt-long, terms
+             link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
+             heading-empty, heading-case, insecure-link, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
   --fix      first fix heading jumps (the heading and those under it move up), remove empty
-             paragraphs, put in the team's terms and take out a word twice in a row,
+             paragraphs, put in the team's terms, take out a word twice in a row and
+             recase headings to lint.headingCase,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
@@ -50,9 +56,9 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig' };
+export const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig' };
 
-/** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms. */
+/** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
 
 /** --max-words as a number: a whole number from 20; anything else is a usage error. */
@@ -109,7 +115,7 @@ export async function run(args, io) {
   const docs = [];
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms) : await load(file, io, { markdown: true });
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
@@ -118,7 +124,7 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms }).filter((p) => !ignore.has(p.rule)) });
+    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule)) });
   }
   const found = docs.some((d) => d.problems?.length);
   // One doc that failed: its error row under --json, so stdout is always JSON; else stderr said it.
@@ -144,6 +150,10 @@ notes.json: link-vague at /blocks/13: the link to https://example.com/tides says
 notes.json: table-head at /blocks/14: the table has 4 rows and no head row, so screen readers name no columns; give it a head
 notes.json: long-sentence at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
 notes.json: repeated-word at /blocks/18: "the the" has the word twice in a row; remove one
+notes.json: link-ambiguous at /blocks/20: the link to tides.json reads "the guide", as does the link to fuel.json at /blocks/19; give each words that say where it goes
+notes.json: heading-empty at /blocks/21: the h2 heading has no words; write some or remove it
+notes.json: heading-case at /blocks/22: the heading "Install The Tool" is not in sentence case; write "Install the tool"
+notes.json: insecure-link at /blocks/23: the address http://example.com/fuel is not encrypted; use https://example.com/fuel if the site serves it
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 \`\`\`
@@ -165,7 +175,21 @@ readers then name no columns), a sentence of more than 35 words in prose
 (\`--max-sentence-words 45\` sets the most, a whole number from 10; headings,
 code, tables and terminals are left out), the same word twice in a row
 (\`the the\`, any case, across bold or italic too; numbers and pairs often
-meant, such as \`that that\` and \`had had\`, are left alone), and alt text of more than 150 characters
+meant, such as \`that that\` and \`had had\`, are left alone), two links
+whose words are the same, any case and spacing, but whose addresses differ
+once an \`#anchor\` and a trailing slash are left off (a screen reader says
+the words, not the address; named once, at the second, with both addresses),
+a heading with no words (empty, or only whitespace), a heading not in the
+case \`lint.headingCase\` in \`portable-doc.json\` sets, \`"sentence"\` or \`"title"\`
+(off when unset: sentence case flags a word after the first that starts
+with a capital, unless after a colon; title case flags a short word, such as
+\`the\`, \`of\` or \`and\`, left capitalised and a longer one left lower, the first
+and last words and the word after a colon always capitalised; a word in all
+caps such as \`API\`, with a capital past its first letter such as \`GitHub\`,
+or one the terms list puts in is left as it is; code is left out), an
+\`http://\` address in a link, an image's \`src\` or a card's action, with the
+\`https://\` form named (\`localhost\` and \`127.0.0.1\` left alone; nothing is
+fetched), and alt text of more than 150 characters
 (read in one breath; put the rest in a caption), and a word the team's
 terms list replaces. The list is \`lint.terms\` in \`portable-doc.json\`, such as
 \`{ "e-mail": "email", "Github": "GitHub" }\`, or the path of a JSON file
@@ -190,7 +214,8 @@ the headings under it move up as much, until one at or above its old level;
 an empty paragraph is removed, nested ones too; a word the terms list
 replaces gets the team's word, and the marks on it (bold, a link) stay; of a
 word twice in a row one is taken out, and the one with more marks (a bold
-\`the\`) stays. Each fix is named on stderr,
+\`the\`) stays; a heading not in \`lint.headingCase\`'s case is recased, word
+by word, and its marks stay. Each fix is named on stderr,
 \`notes.json: fixed heading-jump at /blocks/3: h4 -> h3\`. The fixed doc is
 printed (the problems left then go to stderr), written with \`-o file\`, or
 with \`--write\` each file that had a fix is rewritten. Then the fixed doc is

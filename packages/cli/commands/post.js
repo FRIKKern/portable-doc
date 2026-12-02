@@ -24,7 +24,7 @@ and prints the messages, a "--- n/total ---" line between each two.
 Exit: 0 printed or posted, 1 invalid doc or a post that failed (naming the message),
 2 usage error, unreadable file, bad JSON or no such section.`;
 
-const flags = { '--to': 'to=', '--webhook': 'webhook=', '--section': 'section=' };
+export const flags = { '--to': 'to=', '--webhook': 'webhook=', '--section': 'section=' };
 const PLATFORMS = ['slack', 'discord'];
 const MAX_WAIT = 60;
 

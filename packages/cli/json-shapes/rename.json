@@ -1,0 +1,14 @@
+{
+  "description": "rename <from> <to> --json: the move and each link it rewrote", "type": "object",
+  "additionalProperties": false, "required": ["moved", "changed"],
+  "properties": {
+    "moved": {"type": "object", "required": ["from", "to"], "properties": {"from": {"type": "string"}, "to": {"type": "string"}}},
+    "changed": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "path", "from", "to"],
+        "properties": {"file": {"type": "string"}, "path": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"}}
+      }
+    }
+  }
+}

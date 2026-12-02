@@ -60,12 +60,23 @@ export function codeActions(text, params, options) {
   const actions = [];
   if (wanted('quickfix')) {
     const problems = lint(blocksOf(doc), options).filter((p) => FIXABLE.includes(p.rule) && !options.ignore.has(p.rule));
+    // One parse and one fix pass per rule, not per problem: { copy, byPath } with each path's first fix.
+    const passes = new Map();
+    const passFor = (rule) => {
+      if (!passes.has(rule)) {
+        const copy = JSON.parse(body);
+        const byPath = new Map();
+        for (const f of fixDoc(blocksOf(copy), new Set(FIXABLE.filter((r) => r !== rule)), options.terms).fixes) if (!byPath.has(f.path)) byPath.set(f.path, f);
+        passes.set(rule, { copy, byPath });
+      }
+      return passes.get(rule);
+    };
     for (const p of problems) {
       const pointer = docPointer(doc, p.path);
       const start = startOf(pointer);
       if (start === undefined || !inRange(start)) continue;
-      const copy = JSON.parse(body);
-      const fix = fixDoc(blocksOf(copy), new Set(FIXABLE.filter((r) => r !== p.rule)), options.terms).fixes.find((f) => f.path === p.path);
+      const { copy, byPath } = passFor(p.rule);
+      const fix = byPath.get(p.path);
       if (!fix) continue;
       const change = p.rule === 'empty-paragraph' ? removal(pointer) : edit(start, endOf(pointer), laidOut(valueAt(copy, pointer), start));
       actions.push({ title: `Fix ${p.rule}: ${fix.message}`, kind: 'quickfix', diagnostics: said(p.rule, start), isPreferred: true, edit: change });

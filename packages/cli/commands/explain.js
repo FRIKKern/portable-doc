@@ -22,7 +22,7 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
   --max-errors <n>  explain at most n errors per doc (1 to 1000), the rest counted
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--markdown': 'markdown', '--summary': 'summary', '--quiet': 'quiet', '--max-errors': 'maxErrors=' };
+export const flags = { '--json': 'json', '--github': 'github', '--markdown': 'markdown', '--summary': 'summary', '--quiet': 'quiet', '--max-errors': 'maxErrors=' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);

@@ -15,8 +15,8 @@ import { codeDetail } from './commands/codes.js';
 const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
 const SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json';
 
-/** Each lint rule: what it flags, and the fix. */
-const LINT = {
+/** Each lint rule: what it flags, and the fix; the docs site's Lint rules page reads them too. */
+export const LINT_RULES = {
   'heading-jump': ['A heading level skips one, as h2 then h4', 'Make the heading one level below the one before it; lint --fix does.'],
   'image-alt': ['An image has no alt text', 'Say in alt what the image shows.'],
   'link-words': ['A link has no words', 'Give the link text that says where it goes.'],
@@ -29,8 +29,20 @@ const LINT = {
   'table-head': ['A table of more than one row has no head row, so screen readers name no columns', 'Give the table a head row.'],
   'long-sentence': ['A sentence of prose holds more words than --max-sentence-words (35 by default)', 'Split the sentence.'],
   'repeated-word': ['A word is twice in a row, as "the the"', 'Take one out; lint --fix does.'],
+  'link-ambiguous': ['Two links read the same but go to different places', 'Give each link words that say where it goes.'],
+  'heading-empty': ['A heading has no words', 'Write the heading or remove it.'],
+  'heading-case': ['A heading is not in the case portable-doc.json lint.headingCase sets, sentence or title', 'Recase the heading; lint --fix does.'],
+  'insecure-link': ['An address starts http://, so readers go over an unencrypted connection', 'Use the https:// address if the site serves it.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
+};
+
+/** Each budget rule: what it flags. */
+const BUDGET_SHORT = {
+  'doc-words': 'A doc has more words than portable-doc.json budget.docWords',
+  'doc-minutes': 'A doc takes more minutes to read than portable-doc.json budget.docMinutes',
+  'section-words': 'A top-level section has more words than portable-doc.json budget.sectionWords',
+  'section-minutes': 'A top-level section takes more minutes to read than portable-doc.json budget.sectionMinutes',
 };
 
 /** Every rule of `checks` (and of a file check cannot read), as { id, check, rule, short, help }. */
@@ -40,8 +52,9 @@ function rulesOf(checks) {
     const short = refusedWhen(code) || code;
     out.push({ check: 'validate', rule: code, short, help: codeDetail(code)?.fix ?? short });
   }
-  if (checks.includes('lint')) for (const rule of RULES) out.push({ check: 'lint', rule, short: LINT[rule]?.[0] ?? rule, help: LINT[rule]?.[1] ?? rule });
+  if (checks.includes('lint')) for (const rule of RULES) out.push({ check: 'lint', rule, short: LINT_RULES[rule]?.[0] ?? rule, help: LINT_RULES[rule]?.[1] ?? rule });
   if (checks.includes('links')) out.push({ check: 'links', rule: 'missing', short: 'A relative link goes to a file that is not there', help: 'Point the link at a file that is there, or add the file.' });
+  if (checks.includes('budget')) for (const [rule, short] of Object.entries(BUDGET_SHORT)) out.push({ check: 'budget', rule, short, help: 'Cut it, or split it into more docs or sections.' });
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));
