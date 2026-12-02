@@ -24,6 +24,7 @@ import { byAddress } from '../cli/commands/links.js';
 import { allLinks } from '../cli/wikilinks.js';
 import { statsReply } from './stats-sections.js';
 import { MAX_ALT, imageRows } from './images.js';
+import { STRINGS_TOOL, strings } from './strings.js';
 
 export const MAX_OPS = 100;
 
@@ -317,6 +318,7 @@ export const TOOLS = [
       'A doc without images gives { images: [] }. Fix each problem with one apply_ops edit to the block at its path.',
     inputSchema: { type: 'object', properties: { doc: DOC }, required: ['doc'], additionalProperties: false },
   },
+  STRINGS_TOOL,
 ];
 
 const catalog = loadCatalog();
@@ -516,6 +518,7 @@ export function handlers(config) {
       return result(concat(args.docs), false, 'concat');
     },
     images: (args, size) => (checkDoc(args.doc, size), result({ images: imageRows(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'images')),
+    strings: (args, size) => (checkDoc(args.doc, size), result(strings(args), false, 'strings')),
   };
 }
 
