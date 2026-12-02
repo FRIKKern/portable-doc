@@ -422,6 +422,17 @@ $ cat notes.json | npx portable-doc render --format text
   from block ids, else the block's index, so a second export diffs cleanly.
   import reads the notebook back to the same blocks. `-o` and `--section`
   work as for html.
+- `--format slides -o talk.html` writes the doc as one offline HTML slide deck:
+  each top-level heading starts a slide holding it and the blocks after it up
+  to the next; blocks before the first heading make a title slide under the
+  doc's title. `--heading-level 3` starts a slide at each heading of level 3 or
+  higher instead. `paper-surface.css` and a small script are inline, and a
+  Content-Security-Policy runs only that script, by its hash. Arrow keys,
+  space and Page Up and Down move, Home and End jump, and the slide number is
+  the address's hash (`talk.html#3`), so a link opens that slide. Printing
+  gives one slide per page. A slide of more than 150 words is kept whole and
+  named on stderr with its word count, to split by hand. `lang` and `dir` come
+  from `meta` as for `--standalone`. `-o` and `--section` work as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
