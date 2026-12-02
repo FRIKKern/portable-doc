@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Completion for `portable-doc lsp`: in a "type" value, every block type and alias with its tier;
-// at a key of a block, the fields its type has and it lacks, required first, as `portable-doc types <type>` lists them.
+// at a key of a block, the fields its type has and it lacks, required first, as `portable-doc types <type>` lists them;
+// in an "href" value, #anchors, relative .json paths and their docs' anchors (lsp-complete-links.js).
 
 import { listTypes, typeDetail } from './commands/types.js';
 import { lineStarts, offsetAt, positionAt } from './lsp-text.js';
@@ -55,8 +56,11 @@ function keysOf(text, start, skip) {
   return { keys, type };
 }
 
-/** The completion list at `position` in `text`: block types in a "type" value, missing field names at a block's key; else null. */
-export function completion(text, position) {
+/**
+ * The completion list at `position` in `text`: block types in a "type" value, missing field names at a block's key,
+ * and with `links` (a linkCompleter) link addresses in an "href" value of the doc at `file`; else null.
+ */
+export function completion(text, position, links = null, file = null) {
   const starts = lineStarts(text);
   const offset = offsetAt(text, starts, position);
   const { open, string } = scan(text, offset);
@@ -71,7 +75,7 @@ export function completion(text, position) {
     detail,
     sortText: String(i).padStart(4, '0'),
     ...(documentation && { documentation }),
-    textEdit: { range, newText: string === null ? JSON.stringify(label) : label },
+    textEdit: { range, newText: string === null ? JSON.stringify(label) : JSON.stringify(label).slice(1, -1) },
   });
   const before = text.slice(Math.max(0, from - 200), from);
   if (/"type"\s*:\s*$/.test(before)) {
@@ -79,6 +83,10 @@ export function completion(text, position) {
     const all = [...blocks.map((b) => [b.type, b.tier ?? 'block']), ...aliases.map((a) => [a.type, `${typeDetail(a.type)?.tier ?? 'block'}, alias of ${a.aliasOf}`])];
     const items = all.filter(([type]) => type.startsWith(typed)).map(([type, detail], i) => item(type, ENUM_MEMBER, detail, i));
     return { isIncomplete: false, items };
+  }
+  if (links && string !== null && /"href"\s*:\s*$/.test(before)) {
+    const found = links.items(typed, text, offset, file);
+    return found && { isIncomplete: false, items: found.map((f, i) => item(f.label, f.kind, f.detail, i)) };
   }
   if (!/[{,]\s*$/.test(before)) return null;
   const { keys, type } = keysOf(text, open.at(-1), string);

@@ -23,6 +23,9 @@ Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) on
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
 "type" value, and at a block's key the fields its type has and it lacks, required ones first.
+In an href value it offers, after #, each heading anchor and block id of the doc; after ./, ../
+or a bare name, the .json docs under the workspace folder from the doc's folder; after
+file.json#, that doc's anchors. At most 5,000 docs are listed, once per change.
 The outline lists the headings, each under the heading above it, as portable-doc outline does.
 Go to definition on a #link (or ./other.json#anchor, or a [[page#heading]]) opens the block
 whose id or heading anchor it names; references list every link in the doc to a block; rename
