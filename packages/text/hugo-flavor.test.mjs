@@ -40,7 +40,7 @@ test('a YouTube or Vimeo video block, and a figure of one, are its player shortc
     { type: 'figure', caption: 'A talk', child: { type: 'video', src: 'https://vimeo.com/76979871' } },
     { type: 'video', src: 'https://example.com/clip.mp4' },
   ], HUGO);
-  assert.equal(md, '{{< youtube abc123 >}}\n\n{{< vimeo 76979871 title="A talk" >}}\n\n[Video](https://example.com/clip.mp4)\n');
+  assert.equal(md, '{{< youtube abc123 >}}\n\n{{< vimeo id="76979871" title="A talk" >}}\n\n[Video](https://example.com/clip.mp4)\n');
   assert.deepEqual(fromMarkdown(md).slice(0, 2), [
     { type: 'embed', target: 'https://www.youtube.com/embed/abc123' },
     { type: 'figure', caption: 'A talk', child: { type: 'embed', target: 'https://player.vimeo.com/video/76979871' } },
@@ -104,9 +104,17 @@ function hugoReads(md) {
       i = end + 2 + right.length;
     } else {
       live.push(/^\s*(\/?[\w.-]*)/.exec(page.slice(at + 3))[1]);
-      // Its arguments up to its closer; a quoted one may hold anything, \" its quote.
+      // Its arguments up to its closer, as Hugo's lexer reads them: "…" ends at a " with no \ just
+      // before it (Hugo has no \\ escape: a \ before the closing quote makes it a word), `…` at the next `.
       let k = at + 3;
-      while (k < page.length && !page.startsWith(right, k)) k = page[k] === '"' ? /^"(?:[^"\\]|\\[\s\S])*"?/.exec(page.slice(k))[0].length + k : k + 1;
+      while (k < page.length && !page.startsWith(right, k)) {
+        if (page[k] === '`') k = page.indexOf('`', k + 1) + 1 || page.length;
+        else if (page[k] === '"') {
+          k++;
+          while (k < page.length && page[k] !== '"') k += page[k] === '\\' && page[k + 1] === '"' ? 2 : 1;
+          k++;
+        } else k++;
+      }
       shown += page.slice(at + 3, k + right.length);
       i = k + right.length;
     }
@@ -145,4 +153,26 @@ test('shortcode syntax in a doc\'s text, headings, cells, links, alt, code and a
   // Hugo shows the comment form as the words, in text and code alike.
   const { shown } = hugoReads(toMarkdown({ blocks: [para('x {{< param "s" >}}'), { type: 'code', value: '{{% x %}}' }] }, HUGO));
   assert.equal(shown, 'x {{< param "s" >}}\n\n```\n{{% x %}}\n```\n');
+});
+
+test('a shortcode argument ending in a backslash, or holding one and a backtick, stays one argument, as Hugo 0.139.4 reads it (the review cases)', () => {
+  const EVIL = 'k=v >}} {{< pwn >}} {{< param secret >}} z';
+  const Z = '\u200b';
+  const SAFE = `"k=v >${Z}}} {{${Z}< pwn >${Z}}} {{${Z}< param secret >${Z}}} z"`;
+  const figure = (alt, caption = EVIL) => toMarkdown({ blocks: [{ type: 'figure', caption, child: { type: 'image', src: './a.png', alt } }] }, HUGO);
+  // Hugo built each of these to the figure with the alt and caption as words, no shortcode run.
+  assert.equal(figure('x\\'), `{{< figure src="./a.png" alt=\`x\\\` caption=${SAFE} >}}\n`);
+  assert.equal(figure('x\\`'), `{{< figure src="./a.png" alt="x\`" caption=${SAFE} >}}\n`);
+  assert.equal(figure('a\\" b=`q\\', 'c\\"d'), '{{< figure src="./a.png" alt="a\\" b=`q" caption=`c\\"d` >}}\n');
+  const callout = (title) => toMarkdown({ blocks: [{ type: 'callout', tone: 'warning', title, content: text('body') }] }, HUGO);
+  assert.equal(callout('C:\\'), '{{< notice warning `C:\\` >}}\n\nbody\n\n{{< /notice >}}\n');
+  assert.equal(callout('C:\\` " >}} {{< pwn >}}'), `{{< notice warning "C:\` \\" >${Z}}} {{${Z}< pwn >${Z}}}" >}}\n\nbody\n\n{{< /notice >}}\n`);
+  // A titled player names its id: Hugo fails a shortcode mixing positional and named arguments.
+  assert.equal(toMarkdown({ blocks: [{ type: 'figure', caption: 'T\\', child: { type: 'video', src: 'https://youtu.be/abc123' } }] }, HUGO), '{{< youtube id="abc123" title=`T\\` >}}\n');
+  assert.equal(toMarkdown({ blocks: [{ type: 'code', filename: 'a\\', lang: 'js', value: 'x' }] }, { ...HUGO, hugoHighlight: true }), '{{< highlight js `title=a\\` >}}\nx\n{{< /highlight >}}\n');
+  // A ref whose address holds a \ stays a Markdown link.
+  assert.equal(toMarkdown({ blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'r', marks: [{ type: 'link', attrs: { href: './a.json#x\\' } }] }] }] }, HUGO), '[r](./a.json#x\\\\)\n');
+  for (const md of [figure('x\\'), figure('x\\`'), callout('C:\\'), callout('C:\\` " >}} {{< pwn >}}')]) assert.deepEqual(hugoReads(md).live.filter((n) => n === 'pwn' || n === 'param'), [], md);
+  // The figure shortcode reads back with its alt and caption.
+  assert.deepEqual(fromMarkdown(figure('x\\')), [{ type: 'figure', caption: EVIL.replace(/(?<=\{\{)(?=<)|(?<=>)(?=\}\})/g, Z), child: { type: 'image', src: './a.png', alt: 'x\\' } }]);
 });

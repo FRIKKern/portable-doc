@@ -70,7 +70,17 @@ export const HUGO_NOTICES = Object.freeze(['notice', 'alert', 'hint', 'admonitio
 export const hugoOf = (ctx) => ctx.md && isMap(ctx.options) && ctx.options.flavor === 'hugo';
 
 // A shortcode argument in double quotes, on one line.
-const arg = (v) => `"${str(v).replace(/\s+/g, ' ').trim().replace(/[\\"]/g, '\\$&')}"`;
+// A shortcode argument on one line. Hugo's lexer reads \" in "…" as a quote and knows no other
+// escape, so a \ before a quote (the closing one too) would end the argument early, and a \\ is two
+// backslashes (and a \ before a ` fails the build): words holding a \ are written raw as `…`, or,
+// holding a ` too, in "…" with each \ before a quote, a ` or the end dropped. A zero-width space inside any {{< {{% >}} %}} in it keeps even
+// a broken quote from opening or closing a shortcode.
+function arg(v) {
+  const t = str(v).replace(/\s+/g, ' ').trim().replace(/(?<=\{\{)(?=[<%])|(?<=[>%])(?=\}\})/g, '\u200b');
+  if (!t.includes('\\')) return `"${t.replace(/"/g, '\\"')}"`;
+  if (!t.includes('`')) return `\`${t}\``;
+  return `"${t.replace(/\\+(?=["`]|$)/g, '').replace(/"/g, '\\"')}"`;
+}
 
 // Each tone's notice type, as Hugo themes name them; neutral and peace are note, loss is danger.
 const TYPES = { info: 'info', success: 'tip', warning: 'warning', danger: 'danger', loss: 'danger' };
@@ -92,7 +102,8 @@ export function playerOf(address) {
   return /^[\w-]{1,64}$/.test(id ?? '') ? { name: 'youtube', id } : null;
 }
 
-const player = ({ name, id }, title = '') => sc(`${name} ${id}${nonblank(title) ? ` title=${arg(title)}` : ''}`);
+// Titled, the id is named too: Hugo fails a page whose shortcode mixes positional and named arguments.
+const player = ({ name, id }, title = '') => sc(nonblank(title) ? `${name} id="${id}" title=${arg(title)}` : `${name} ${id}`);
 
 /** A video or embed block as its player shortcode, else null. */
 export const hugoVideo = (address) => {
@@ -137,5 +148,6 @@ export function hugoHighlight(b, ctx, source, lang) {
 /** A relative link to a .json doc as Hugo's {{< ref "x.md" >}}, its #anchor kept; else null. */
 export function hugoRef(href) {
   const m = /^((?:\.{1,2}\/)*[\w-][^:?#"\s]*)\.json(#[^"\s]*)?$/.exec(str(href));
-  return m ? sc(`ref "${m[1].replace(/^\.\//, '')}.md${m[2] ?? ''}"`) : null;
+  // A \ ` { or } in it stays a Markdown link: Hugo would read a \ before the quote as no end.
+  return m && !/[\\`{}]/.test(m[0]) ? sc(`ref "${m[1].replace(/^\.\//, '')}.md${m[2] ?? ''}"`) : null;
 }
