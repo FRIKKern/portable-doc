@@ -27,7 +27,9 @@ export function wikilinks(blocks) {
       if (!isMap(v)) return;
       if (v.type === 'wikilink' && typeof v.target === 'string') {
         const text = (typeof v.alias === 'string' && v.alias.trim() !== '' ? v.alias : words(v.children)).trim();
-        return void out.push({ href: `[[${v.target}]]`, text, path: at, kind: 'wikilink', target: v.target });
+        // sets (not enumerable, so not listed) puts a new [[target]] back in the node, for links --fix.
+        const link = { href: `[[${v.target}]]`, text, path: at, kind: 'wikilink', target: v.target };
+        return void out.push(Object.defineProperty(link, 'sets', { value: [(href) => void (v.target = href.slice(2, -2))] }));
       }
       for (const [k, x] of Object.entries(v)) walk(x, `${p}/${step(k)}`, depth + 1);
     };
@@ -62,9 +64,10 @@ export function wikiPages(docs) {
  * One doc's wikilinks resolved against `pages` (wikiPages), case ignored: [[Guide]] is a doc whose title or
  * file name is Guide, [[Guide#install]] a heading anchor or block id in it, [[#install]] one in this doc.
  * When no given doc matches, `nearby()` (wikiPages of the .json docs in this doc's folder) is asked: file name, then title.
- * { missing: [{ href, path, near }], checked }, near the nearest real [[title]] or [[title#anchor]] within 2 edits.
+ * { missing: [{ href, path, near }], checked }, near the nearest real [[title]] or [[title#anchor]] within 2 edits,
+ * as `pick` (closest, or closestOnly for links --fix) chooses it; each row's sets, not enumerable, rewrites the link.
  */
-export function missingWikilinks(file, doc, pages, nearby = () => []) {
+export function missingWikilinks(file, doc, pages, nearby = () => [], pick = closest) {
   const list = wikilinks(blocksOf(doc));
   const missing = [];
   for (const l of list) {
@@ -76,15 +79,15 @@ export function missingWikilinks(file, doc, pages, nearby = () => []) {
     const hit = page === '' ? pages.find((p) => p.file === file) : (pages.find((p) => p.keys.has(key)) ?? local());
     let near;
     if (hit === undefined) {
-      const found = page === '' ? undefined : closest(page, [...pages, ...nearby()].flatMap((p) => p.names));
+      const found = page === '' ? undefined : pick(page, [...pages, ...nearby()].flatMap((p) => p.names));
       near = found === undefined ? undefined : `[[${found}${cut < 0 ? '' : `#${heading}`}]]`;
     } else if (heading !== '') {
       const lower = hit.anchors.map((a) => a.toLowerCase());
       if (lower.includes(heading.toLowerCase()) || lower.includes(slug(heading))) continue;
-      const found = closest(heading, hit.anchors);
+      const found = pick(heading, hit.anchors);
       near = found === undefined ? undefined : `[[${page}#${found}]]`;
     } else continue;
-    missing.push({ href: l.href, path: l.path, near });
+    missing.push(Object.defineProperty({ href: l.href, path: l.path, near }, 'sets', { value: l.sets }));
   }
   return { missing, checked: list.length };
 }
