@@ -17,9 +17,8 @@ $ npx portable-doc preview my-doc.json
 A file can be a blocks array or `{ "blocks": [...] }`. These commands read
 stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `format`, `explain`, `render`, `import`, `outline`, `toc`, `tree`, `stats`,
-`find`, `words`, `excerpt`, `get`, `set`, `links`, `images`, `relink`, `replace`, `lint`,
-`upgrade`,
-`ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
+`find`, `words`, `excerpt`, `get`, `set`, `apply`, `links`, `images`, `relink`, `replace`,
+`lint`, `upgrade`, `ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
 real file.
 
 `portable-doc --help` (or `-h`) lists the commands and `--version` (or `-v`)
@@ -52,6 +51,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
+| [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
@@ -1047,6 +1047,35 @@ sets keys on the doc itself rather than a block: `title`, and `meta.<key>` for
 any key (`meta` is made when missing); `key=` removes one. `blocks` cannot be
 set this way, and a bare blocks array has no keys to set (exit 2). The doc must
 still validate, else nothing is written, and `-o` and `--write` work as for a block.
+
+## Apply
+
+```console
+$ npx portable-doc apply guide.json --ops ops.json --write
+guide.json: applied 2 ops
+$ npx portable-doc apply guide.json --ops ops.json --dry-run
+op 0 (set-text): changed paragraph intro
+op 1 (remove-block): removed callout old-note
+$ npx portable-doc apply guide.json --ops bad.json
+bad.json: op 1 (patch-block) refused: block_not_found intro-paragrap
+Did you mean intro-paragraph?
+guide.json: not changed, the batch was refused
+```
+
+The edit ops the MCP `apply_ops` tool takes (`insert-after`,
+`remove-block`, `move-block`, `set-text`, the link and list item ops
+and the rest), from the command line: for a person or a script that has a list of
+edits an agent drafted, or wants the same edits on many docs. The ops are a JSON
+array, or an object with an `ops` array, in the file `--ops` names or on
+stdin. They run in order, all or nothing: one refused op refuses the batch,
+naming its index (from 0) and why, and a result that would not validate is
+refused with its errors; nothing is written then and it exits 1. Without `-o`
+or `--write` it prints the changed doc; `--write` rewrites the file, laid out
+as `format` lays it out. `--dry-run` prints one line per op with what it
+changed and writes nothing. `--json` prints `{ ok, doc, changes }`, the
+changes as `diff --json` lists them, or `{ ok: false, op, error }` for a
+refused op. Exit 2 for a usage error, an unreadable file, bad JSON, a file that
+is not a doc, ops that are not a list, or a file that cannot be written.
 
 ## Types
 
