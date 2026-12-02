@@ -2401,7 +2401,11 @@ explorer rewrites the links to it first, as `portable-doc rename` does: in every
 under the workspace folder, each relative link to it (its `#anchor` kept, the path
 relative to the linking doc) and each `[[wikilink]]` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
-than 1,000 files gets no edit, and the editor shows a message. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+than 1,000 files gets no edit, and the editor shows a message. With a `budget` in
+`portable-doc.json`, a doc over its word or reading-time limit gets a Warning with code
+`budget` at its first line, and each top-level section over its limit one at its heading,
+counted as `check` counts them, `paths` folders applied; a change to `portable-doc.json`
+the editor reports re-reads it. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade

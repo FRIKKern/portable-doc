@@ -6,8 +6,8 @@
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
-// warnings (lsp-links.js) and link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
-// each live in their own module;
+// warnings (lsp-links.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
+// and size budget warnings from portable-doc.json (lsp-budget.js) each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -20,6 +20,7 @@ import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
+import { budgetDiagnostics, budgets, configChanged } from './lsp-budget.js';
 import { completion } from './lsp-complete.js';
 import { foldingRanges } from './lsp-fold.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -144,6 +145,8 @@ export function server(send, version) {
   const docs = new Map();
   let shutdown = false;
   let roots = [];
+  let watch = false;
+  const budget = budgets();
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
@@ -154,17 +157,28 @@ export function server(send, version) {
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
     const text = docs.get(uri);
-    publish(uri, [...diagnostics(text, fileOf(uri)), ...linkDiagnostics(text, fileOf(uri))]);
+    const file = fileOf(uri);
+    publish(uri, [...diagnostics(text, file), ...linkDiagnostics(text, file), ...budgetDiagnostics(text, file, file ? budget.forFile(file) : null)]);
   };
   const handle = (m) => {
     const p = m.params ?? {};
     switch (m.method) {
       case 'initialize':
         roots = workspaceRoots(p);
+        watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         return reply(m.id, {
           capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
+      case 'initialized':
+        // Ask the editor to say when a portable-doc.json changes, so budget warnings follow it.
+        if (watch) send(frame({ jsonrpc: '2.0', id: 'portable-doc-watch', method: 'client/registerCapability', params: { registrations: [{ id: 'portable-doc-json', method: 'workspace/didChangeWatchedFiles', registerOptions: { watchers: [{ globPattern: '**/portable-doc.json' }] } }] } }));
+        return;
+      case 'workspace/didChangeWatchedFiles':
+        if (!configChanged(p)) return;
+        budget.forget();
+        for (const uri of docs.keys()) check(uri);
+        return;
       case 'shutdown':
         shutdown = true;
         return reply(m.id, null);
