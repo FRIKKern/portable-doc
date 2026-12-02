@@ -90,6 +90,7 @@ const PLACEHOLDERS = {
   '<old>': 'setup',
   '<new>': 'getting-ready',
   '<format>': 'markdown',
+  '<rule>': 'table-head',
 };
 const FLAG_VALUES = { '-o': (p) => (/folder/.test(p) ? 'out/' : 'out.json'), '--block': () => 'block.json', '--map': () => 'moves.txt' };
 

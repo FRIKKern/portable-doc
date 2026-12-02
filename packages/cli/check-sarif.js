@@ -37,6 +37,70 @@ export const LINT_RULES = {
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
 
+const text = (value) => ({ type: 'text', value });
+const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
+const para = (...content) => ({ type: 'paragraph', content: content.map((c) => (typeof c === 'string' ? text(c) : c)) });
+const link = (href, words) => ({ type: 'link', href, children: words === '' ? [] : [text(words)] });
+const tides = 'https://example.com/tides';
+const longAlt = 'Six fishing boats moored side by side in the harbour at dawn, their nets drying on the rails, gulls on the posts, the ferry leaving behind them and the hills under low cloud';
+
+/**
+ * Each rule's example: `fails` and `fixed` are blocks; `options` are lint's (maxWords as --max-words,
+ * maxSentenceWords as --max-sentence-words, terms and headingCase as portable-doc.json lint.terms and
+ * lint.headingCase); `flags` and
+ * `config` say how to give those options on the command line. The docs site's Lint rules page and
+ * lint --explain print them; a test holds each to failing with exactly its rule and its fix to passing.
+ */
+export const LINT_EXAMPLES = {
+  'heading-jump': { fails: [heading(2, 'Tides'), heading(4, 'Spring tides')], fixed: [heading(2, 'Tides'), heading(3, 'Spring tides')] },
+  'image-alt': { fails: [{ type: 'image', src: 'harbour.jpg' }], fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' }] },
+  'link-words': { fails: [para(link(tides, ''))], fixed: [para(link(tides, 'Tide tables'))] },
+  'empty-paragraph': { fails: [para('Tides turn twice a day.'), para()], fixed: [para('Tides turn twice a day.')] },
+  'duplicate-anchor': { fails: [heading(2, 'Install'), heading(2, 'Install')], fixed: [heading(2, 'Install'), heading(2, 'Install on Windows')] },
+  'bare-url': { fails: [para(link(tides, tides))], fixed: [para(link(tides, 'Tide tables'))] },
+  'long-paragraph': {
+    options: { maxWords: 20 },
+    flags: '--max-words 20',
+    fails: [para('The harbour opens at six. Boats leave on the morning tide. Fuel is sold at the north dock. Keep the slipway clear for the lifeboat at all times.')],
+    fixed: [para('The harbour opens at six. Boats leave on the morning tide.'), para('Fuel is sold at the north dock. Keep the slipway clear for the lifeboat at all times.')],
+  },
+  'alt-filename': { fails: [{ type: 'image', src: 'harbour.jpg', alt: 'IMG_1234.jpg' }], fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn' }] },
+  'link-vague': { fails: [para('For high water, ', link(tides, 'click here'), '.')], fixed: [para('For high water, see the ', link(tides, 'tide tables'), '.')] },
+  'table-head': {
+    fails: [{ type: 'table', rows: [['Tide', 'Time'], ['High', '06:12'], ['Low', '12:30']] }],
+    fixed: [{ type: 'table', head: ['Tide', 'Time'], rows: [['High', '06:12'], ['Low', '12:30']] }],
+  },
+  'long-sentence': {
+    options: { maxSentenceWords: 10 },
+    flags: '--max-sentence-words 10',
+    fails: [para('Boats leave the harbour on the morning tide and come back in before dark.')],
+    fixed: [para('Boats leave the harbour on the morning tide. They come back in before dark.')],
+  },
+  'repeated-word': { fails: [para('Check the the tide table before you sail.')], fixed: [para('Check the tide table before you sail.')] },
+  'link-ambiguous': {
+    fails: [para('Read ', link('guide.json', 'the guide'), ' first.'), para('Then ', link('tides.json', 'the guide'), '.')],
+    fixed: [para('Read ', link('guide.json', 'the harbour guide'), ' first.'), para('Then ', link('tides.json', 'the tide guide'), '.')],
+  },
+  'heading-empty': { fails: [heading(2, 'Tides'), { type: 'heading', level: 2, content: [] }], fixed: [heading(2, 'Tides'), heading(2, 'Spring tides')] },
+  'heading-case': {
+    options: { headingCase: 'sentence' },
+    config: { lint: { headingCase: 'sentence' } },
+    fails: [heading(2, 'Check The Tide Tables')],
+    fixed: [heading(2, 'Check the tide tables')],
+  },
+  'insecure-link': { fails: [para('See the ', link('http://example.com/tides', 'tide tables'), '.')], fixed: [para('See the ', link(tides, 'tide tables'), '.')] },
+  'alt-long': {
+    fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
+    fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
+  },
+  terms: {
+    options: { terms: { 'e-mail': 'email' } },
+    config: { lint: { terms: { 'e-mail': 'email' } } },
+    fails: [para('Send an e-mail to the harbour office.')],
+    fixed: [para('Send an email to the harbour office.')],
+  },
+};
+
 /** Each budget rule: what it flags. */
 const BUDGET_SHORT = {
   'doc-words': 'A doc has more words than portable-doc.json budget.docWords',
