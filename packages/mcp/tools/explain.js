@@ -30,10 +30,15 @@ export const schema = {
     properties: {
       errors: {
         type: 'array',
+        description: `the errors validate gave, at most ${MAX_ERRORS}, each { code, path, message? }`,
         maxItems: MAX_ERRORS,
         items: {
           type: 'object',
-          properties: { code: { type: 'string', enum: [...CODES] }, path: { type: 'string' }, message: { type: 'string' } },
+          properties: {
+            code: { type: 'string', enum: [...CODES], description: `the error's code: ${CODES.join(', ')}` },
+            path: { type: 'string', description: 'the JSON pointer validate gave, such as /blocks/0' },
+            message: { type: 'string', description: "validate's own message, optional" },
+          },
           required: ['code', 'path'],
         },
       },

@@ -3,6 +3,7 @@
 // each doc's problems (check's validate, lint and links), its size (stats) and links (graph), the dead links and orphans.
 
 import fs from 'node:fs';
+import { budgetUse, limitsFor } from '../budget.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { readConfig } from '../config.js';
 import { esc } from '../diff-html.js';
@@ -23,7 +24,8 @@ portable-doc.json's lint choices and exclude globs included), counts each doc as
 the docs as graph does, then writes one standalone HTML page: a summary line (docs, problems per check,
 orphans, dead links), a table of the docs (file, title, words, minutes, problems, links in and out)
 sorted by a click on a column head, each row opening on its problems with their block paths, and the
-lists of dead links and orphans. No script, no outside assets, render --standalone's
+lists of dead links and orphans. With a budget in portable-doc.json, each doc's row opens on the
+percent of its size budget it uses, as stats shows it (JSON: budget { words, minutes, sections }). No script, no outside assets, render --standalone's
 Content-Security-Policy, so it opens offline. At most 10,000 docs.
   -o, --output <file>    write the page (or the JSON) to this file, not stdout; never an input
   --json                 write the same data as JSON: { summary, docs, deadLinks, orphans }
@@ -40,14 +42,19 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // The report runs check's checks but budget, which needs portable-doc.json's budget.
 const REPORTED = CHECKS.filter((c) => c !== 'budget');
 
-/** The report's data for `docs` ([{ file, name, doc }]) and `unread` ([{ name, failure }]): { summary, docs, deadLinks, orphans }. */
-export function reportData(docs, unread, lintOptions) {
+/**
+ * The report's data for `docs` ([{ file, name, doc }]) and `unread` ([{ name, failure }]): { summary, docs, deadLinks, orphans }.
+ * With `config` holding a budget, each read doc's row gains budget, its percents as stats --sections gives them.
+ */
+export function reportData(docs, unread, lintOptions, config = null) {
   const list = edges(docs);
   const rows = docs.map((d) => {
     const problems = REPORTED.flatMap((check) => RUN[check](d.file, d.doc, lintOptions).map((p) => ({ check, rule: p.rule, path: p.path, message: p.message })));
     const { words, minutes } = stats(d.doc);
     const title = isMap(d.doc) && typeof d.doc.title === 'string' ? d.doc.title.trim() : '';
-    return { file: d.name, title, words, minutes, problems, in: list.filter((e) => e.to === d.file).length, out: list.filter((e) => e.from === d.file).length };
+    const row = { file: d.name, title, words, minutes, problems, in: list.filter((e) => e.to === d.file).length, out: list.filter((e) => e.from === d.file).length };
+    const use = config?.budget ? budgetUse(d.doc, limitsFor(config.budget, config.dir, d.file)) : null;
+    return use ? { ...row, budget: use } : row;
   });
   for (const u of unread) rows.push({ file: u.name, title: '', words: 0, minutes: 0, problems: [{ check: 'read', rule: u.failure.kind, path: '', message: u.failure.message }], in: 0, out: 0 });
   const all = rows.flatMap((r) => r.problems);
@@ -90,6 +97,13 @@ const CSS = `body > main { max-width: 72rem; }
 code { font-size: .9em; }
 ${COLUMNS.map(([key]) => `#by-${key}:checked ~ .rows > .row { order: var(--by-${key}); }\n#by-${key}:checked ~ .rows label[for="by-${key}"] { text-decoration: underline; }`).join('\n')}`;
 
+const percents = (b) => [b.words === null ? '' : `words ${b.words}%`, b.minutes === null ? '' : `minutes ${b.minutes}%`].filter(Boolean).join(', ');
+// A row's budget use, as a line above its problems; '' without a budget.
+const budgetLine = (b) => {
+  if (!b) return '';
+  const parts = [percents(b), ...b.sections.filter((s) => percents(s)).map((s) => `<code>${esc(s.path)}</code> ${percents(s)}`)].filter(Boolean);
+  return parts.length ? `<p>Budget: ${parts.join('; ')}</p>` : '';
+};
 const problemItem = (p) => `<li><code>${esc(p.check)} ${esc(p.rule)}</code> at <code>${esc(p.path || '(root)')}</code>: ${esc(p.message)}</li>`;
 
 /** The report as one standalone HTML page. */
@@ -100,7 +114,7 @@ export function reportPage(data) {
   const rows = docs.map((r, i) => {
     const style = COLUMNS.map(([key], c) => `--by-${key}: ${place[c][i]}`).join('; ');
     const cells = COLUMNS.map(([key]) => `<span>${esc(cell(r, key))}</span>`).join('');
-    const body = r.problems.length ? `<ul>${r.problems.map(problemItem).join('')}</ul>` : '<p>No problems.</p>';
+    const body = budgetLine(r.budget) + (r.problems.length ? `<ul>${r.problems.map(problemItem).join('')}</ul>` : '<p>No problems.</p>');
     return `<details class="row${r.problems.length ? ' bad' : ''}" style="${style}"><summary>${cells}</summary>${body}</details>`;
   });
   const radios = COLUMNS.map(([key], c) => `<input class="sort" type="radio" name="sort" id="by-${key}"${c ? '' : ' checked'}>`).join('');
@@ -137,7 +151,7 @@ export async function run(args, io) {
     if (input.failure) unread.push(input);
     else docs.push({ file, name: input.name, doc: input.doc });
   }
-  const data = reportData(docs, unread, lintOptions);
+  const data = reportData(docs, unread, lintOptions, config);
   const out = opts.json ? jsonText(data) : reportPage(data);
   if (output === null) io.stdout(out);
   else {
@@ -164,7 +178,10 @@ as \`graph\` does. The page holds a summary line (docs, problems per check,
 orphans, dead links), a table of the docs (file, title, words, minutes,
 problems, links in and out) that sorts by a click on a column head, each row
 opening on its problems with their block paths, and the lists of dead links
-and orphans. It needs no script and no outside file and carries the
+and orphans. With a \`budget\` in \`portable-doc.json\`, each row opens on
+the percent of its size budget the doc uses, as \`stats\` shows it, and in
+JSON each doc gains \`budget: { words, minutes, sections }\`. It needs no
+script and no outside file and carries the
 Content-Security-Policy \`render --standalone\` uses, so it opens offline.
 \`--json\` writes the same data as \`{ summary, docs, deadLinks, orphans }\`.
 It exits 0 whatever the docs hold, as a report; \`--fail-on problems\` exits
