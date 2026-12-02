@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 219 changes · A test runs every writing command in a sealed folder and fails on any file it touches outside its output ([#1235](https://github.com/FRIKKern/portable-doc/pull/1235))
+- **Today** · 221 changes · Every example in every command's --help and README section runs as shown: a test runs each one against sample files ([#1230](https://github.com/FRIKKern/portable-doc/pull/1230))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
