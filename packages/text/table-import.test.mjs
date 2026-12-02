@@ -104,6 +104,16 @@ test('a nested table, or a block element in a cell, stays as its words with its 
   assert.deepEqual(para.notices.map((n) => n.why), ['block']);
 });
 
+test('a table whose spans would spread past 100,000 cells stays as its words, with a notice, within a second', () => {
+  const head = `<tr>${'<td colspan="100">h'.repeat(3000)}</tr>`;
+  const md = `<table>\n${head}\n${'<tr><td>x\n'.repeat(3000)}</table>`;
+  const start = performance.now();
+  const { blocks, notices } = readMarkdown(md);
+  assert.ok(performance.now() - start < 1000, 'imports within a second');
+  assert.ok(blocks.every((b) => b.type !== 'table'));
+  assert.deepEqual(notices.map((n) => [n.code, n.why]), [[HTML_TABLE_KEPT_AS_TEXT, 'too_big']]);
+});
+
 test('an HTML block that is more than one table reads as before, with no notice', () => {
   const { blocks, notices } = read('<table><tr><td>x</td></tr></table><p>after</p>');
   assert.deepEqual(blocks, [{ type: 'paragraph', content: [t('x after')] }]);

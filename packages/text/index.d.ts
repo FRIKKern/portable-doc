@@ -365,7 +365,7 @@ export interface HtmlTableKeptAsTextNotice {
   path: string;
   line: number;
   lines: number;
-  why: 'nested_table' | 'list' | 'block' | 'text_outside_cells';
+  why: 'nested_table' | 'list' | 'block' | 'text_outside_cells' | 'too_big';
 }
 
 /** A raw HTML <table> read as the table at `path`, its colspan and rowspan cells spread over empty cells. */
