@@ -8,6 +8,7 @@
 // expandable and a rendered alert box (GitHub, Docusaurus, MkDocs) as its callout.
 
 import { toneOf } from './admonition-import.js';
+import { OFFICE_HTML_READ, officePass } from './from-html-office.js';
 import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
@@ -456,16 +457,23 @@ function withPaths(blocks, named) {
  * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
  * boxes as callouts, with bold, italic, strikethrough, code and links inline. `title` is the page's
  * <title>. A NESTING_KEPT_AS_TEXT notice says nesting past the limit kept its words only; a table
- * kept as its words or with its spans spread adds the Markdown import's notice. Never throws.
+ * kept as its words or with its spans spread adds the Markdown import's notice. A page saved by Word
+ * or Google Docs is read by the office pass (from-html-office.js): its style marks, Title and Heading
+ * classes and list markup read as marks, headings and nested lists, its Title paragraph's words its
+ * `title`, and one OFFICE_HTML_READ notice names the generator. Never throws.
  */
 export function readHtml(html) {
   const s = str(html);
   const notices = [];
   const { list: toks, title } = tokens(s);
   const ctx = { s, lineAt: lineCounter(s), named: [] };
-  const blocks = flow(tree(toks, notices, s).children, ctx);
+  const root = tree(toks, notices, s);
+  const office = officePass(root, s);
+  if (office) notices.push({ code: OFFICE_HTML_READ, path: '/blocks', line: ctx.lineAt(office.at), lines: 1, generator: office.generator });
+  const blocks = flow(root.children, ctx);
   if (ctx.named.length) add(notices, withPaths(blocks, ctx.named)).sort((a, b) => a.line - b.line);
-  return { blocks, notices, ...(title ? { title } : {}) };
+  const named = office?.title ?? title;
+  return { blocks, notices, ...(named ? { title: named } : {}) };
 }
 
 /** An HTML page as PortableDoc blocks that pass validate (readHtml's blocks). Never throws. */

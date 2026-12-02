@@ -663,8 +663,16 @@ style, template and title text and comments are left out; any other tag
 (`<div>`, `<span>`) keeps its words, a block-level one as its own
 paragraphs. `readHtml` gives `{ blocks, notices, title }`, `title` the page's
 `<title>`, its notices in line order; elements nested more than 64 deep keep
-their words only, with one `nesting_kept_as_text` notice. Neither throws, and
-the blocks pass `validate`.
+their words only, with one `nesting_kept_as_text` notice. A page saved by Word
+(Save as Web Page) or Google Docs (Download as HTML, or copied) is read by an
+office pass, with one `office_html_read` notice naming its `generator`
+(`word` or `google_docs`): a style of `font-weight` 600 or more, `font-style:
+italic`, `text-decoration: line-through` or a monospace `font-family` (inline
+or by a `<style>` class) is a mark; a `Title`, `Subtitle` or `Heading 1`-`6`
+paragraph class (`MsoTitle`, `p.title`, `MsoHeading2`) a heading, the Title's
+words the `title`; Word's `mso-list` paragraphs and Google's `lst-kix_` lists
+nested lists, numbered or bulleted by their marker; empty `<o:p>` dropped.
+Neither throws, and the blocks pass `validate`.
 
 ## Round trip
 

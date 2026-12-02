@@ -251,9 +251,26 @@ export function fromHtml(html: string): Block[];
  */
 export function readHtml(html: string): {
   blocks: Block[];
-  notices: (NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
+  notices: (NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | OfficeHtmlReadNotice)[];
   title?: string;
 };
+
+/** The code of the notice that readHtml read the page as a Word or Google Docs export. */
+export const OFFICE_HTML_READ: 'office_html_read';
+
+/**
+ * readHtml read a page saved by Word or Google Docs: style-set bold, italic, line-through and
+ * monospace as marks, Title, Subtitle and Heading classes as headings (the Title's words the
+ * `title`), Word's mso-list paragraphs and Google's list classes as nested lists, empty <o:p>
+ * dropped. `line` is where the page first shows its `generator`, from 1.
+ */
+export interface OfficeHtmlReadNotice {
+  code: 'office_html_read';
+  path: string;
+  line: number;
+  lines: number;
+  generator: 'word' | 'google_docs';
+}
 
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
