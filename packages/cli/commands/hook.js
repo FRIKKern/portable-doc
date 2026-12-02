@@ -32,18 +32,31 @@ export const END = '# <<< portable-doc validate --staged <<<';
 const block = (command) => `${BEGIN}\n# Added by "portable-doc hook install"; "portable-doc hook uninstall" removes it.\nnpx portable-doc ${command} --staged || exit $?\n${END}\n`;
 const SHEBANG = '#!/bin/sh\n';
 
-const git = (args) => spawnSync('git', args, { encoding: 'utf8' });
+const git = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 const out = (r) => (r.status === 0 ? r.stdout.replace(/\n$/, '') : undefined);
 
-/** The pre-commit hook file git runs here, or undefined outside a git checkout. */
-function hookFile() {
-  const hooks = out(git(['rev-parse', '--path-format=absolute', '--git-path', 'hooks']));
+/** The pre-commit hook file git runs in `cwd`, or undefined outside a git checkout. */
+export function hookFile(cwd = process.cwd()) {
+  const hooks = out(git(['rev-parse', '--path-format=absolute', '--git-path', 'hooks'], cwd));
   if (hooks === undefined) return undefined;
-  const set = out(git(['config', '--path', '--get', 'core.hooksPath']));
-  if (!set) return path.resolve(hooks, 'pre-commit');
+  const set = out(git(['config', '--path', '--get', 'core.hooksPath'], cwd));
+  if (!set) return path.resolve(cwd, hooks, 'pre-commit');
   // A relative core.hooksPath is from where hooks run: the top of the checkout, or the git folder of a bare repo.
-  const base = out(git(['rev-parse', '--show-toplevel'])) || out(git(['rev-parse', '--absolute-git-dir']));
-  return path.resolve(base, set, 'pre-commit');
+  const base = out(git(['rev-parse', '--show-toplevel'], cwd)) || out(git(['rev-parse', '--absolute-git-dir'], cwd));
+  return path.resolve(cwd, base, set, 'pre-commit');
+}
+
+/** Whether the hook's text (undefined for no hook) holds our lines. */
+export const isOurs = (text) => text !== undefined && withoutOurs(text) !== undefined;
+
+/** Write our lines, running `command` (validate or check) --staged, to `file`: a new hook, or the end of `text`, the hook there. */
+export function writeHook(file, text, command) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const ourLines = block(command);
+  const body = text === undefined ? SHEBANG + ourLines : `${text}${text.endsWith('\n') || text === '' ? '' : '\n'}\n${ourLines}`;
+  fs.writeFileSync(file, body);
+  // Git runs a hook only when it is executable, so ours and an appended one both are.
+  fs.chmodSync(file, (fs.statSync(file).mode & 0o7777) | 0o111);
 }
 
 /** The hook's text without our lines, or undefined when they are not in it. */
@@ -77,7 +90,7 @@ export async function run(args, io) {
     io.stderr(`portable-doc hook: ${name}: ${writeWords(error)}\n`);
     return 2;
   }
-  const ours = text !== undefined && withoutOurs(text) !== undefined;
+  const ours = isOurs(text);
   if (action === 'status') {
     io.stdout(`${ours ? 'installed' : text === undefined ? 'not installed' : 'foreign'}: ${name}\n`);
     return ours ? 0 : 1;
@@ -89,12 +102,7 @@ export async function run(args, io) {
         io.stderr(`portable-doc hook: ${name} is a pre-commit hook that is not ours; left alone. Add --append to add the check to its end\n`);
         return 1;
       }
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const ourLines = block(opts.check ? 'check' : 'validate');
-      const body = text === undefined ? SHEBANG + ourLines : `${text}${text.endsWith('\n') || text === '' ? '' : '\n'}\n${ourLines}`;
-      fs.writeFileSync(file, body);
-      // Git runs a hook only when it is executable, so ours and an appended one both are.
-      fs.chmodSync(file, (fs.statSync(file).mode & 0o7777) | 0o111);
+      writeHook(file, text, opts.check ? 'check' : 'validate');
       io.stdout(`installed: ${name}\n`);
       return 0;
     }

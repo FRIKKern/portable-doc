@@ -1,0 +1,20 @@
+{
+  "description": "init --json: each setup step, the file it touched and whether it wrote, skipped or refused it",
+  "type": "object", "additionalProperties": false,
+  "required": ["steps"],
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["step", "file", "done", "why"],
+        "properties": {
+          "step": {"type": "string", "enum": ["config", "hook", "schema", "editor", "doc"]},
+          "file": {"type": ["string", "null"]},
+          "done": {"type": "string", "enum": ["wrote", "skipped", "refused"]},
+          "why": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

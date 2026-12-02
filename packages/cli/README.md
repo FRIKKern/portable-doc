@@ -30,6 +30,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | Command | What it does |
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
+| [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`new [file] [--title T] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
@@ -176,6 +177,36 @@ git checkout, exits 2. It cannot be given with `--staged`. In a CI step:
 $ npx portable-doc validate --github --since origin/main -- 'docs/*.json'
 docs/notes.json: ok
 ```
+
+## Init
+
+```console
+$ npx portable-doc init
+config: wrote portable-doc.json
+hook: wrote .git/hooks/pre-commit
+schema: wrote portable-doc.schema.json
+editor: wrote .vscode/settings.json
+doc: wrote docs/index.json
+```
+
+Sets a repo up in one step: a `portable-doc.json` with the default lint,
+exclude and format choices (see [A config file](#a-config-file)); the
+pre-commit hook `hook install --check` writes (see [Hook](#hook)); the
+schema `portable-doc schema` prints, as `portable-doc.schema.json`, and a
+`json.schemas` entry in `.vscode/settings.json` mapping every `.json` file
+under the docs folder to it; and a starter doc, `index.json`, as `new`
+writes, when the docs folder is missing or empty. `--docs <folder>` names the
+docs folder (default `docs`); a folder argument sets up that folder instead of
+the working one.
+
+Each step prints what it wrote, or why it skipped: a second run skips every
+one. Nothing is overwritten without `--yes`, which rewrites
+`portable-doc.json` and the schema file and adds our lines to the end of a
+pre-commit hook that is not ours. An existing `.vscode/settings.json` keeps
+its other keys; one that is not plain JSON (VS Code also reads comments) is
+refused, saying so on stderr, and `init` exits 1. Outside git the hook step
+skips. `--no-hook` and `--no-editor` leave those steps out; `--json`
+prints `{ steps: [{ step, file, done, why }] }`.
 
 ## New
 
