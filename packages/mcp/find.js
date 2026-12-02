@@ -14,6 +14,8 @@ const DOUBLE = /[\u201C-\u201F\u2033]/u;
 const DASH = /[\u2010-\u2015\u2212]/u;
 const MARK = /\p{M}/gu;
 const SPACE = /\s/u;
+// A word character in any script, for word: as portable-doc replace --word reads one.
+const WORD = '[\\p{L}\\p{N}_]';
 // NFKD turns a no-break or thin space into a space and a spacing accent into a space and a mark: only whitespace stays one.
 const plain = (ch) => (SPACE.test(ch) ? ' ' : ch.normalize('NFKD').replace(MARK, '').trim());
 // Letters with no accent for NFKD to drop, read as the plain letters people type for them.
@@ -63,28 +65,41 @@ function snippetOf(text, at, length) {
  * section the top-level heading above the hit's top-level block, as headingsAbove gives it (null before the first),
  * at most MAX_MATCHES, more counting the rest. `words` must hold more than whitespace.
  * With no match, near holds the doc's words closest to `words` (nearWords), left out when none is close.
+ * Options, as portable-doc find takes them: `regex` (a compiled RegExp) matches the block's own plain text instead
+ * of the words; `type` keeps only blocks of that type, and with no words and no regex lists every one;
+ * `word` matches the words only as a whole word, no letter, digit or _ next to them.
  */
-export function find(blocks, words) {
-  const needle = fold(oneLine(words)).folded;
-  if (!needle) return { matches: [] };
+export function find(blocks, words, { regex, type, word = false } = {}) {
+  const needle = words === undefined ? '' : fold(oneLine(words)).folded;
+  if (!needle && words !== undefined) return { matches: [] };
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(escaped, 'iu');
+  const pattern = regex ?? (needle ? new RegExp(word ? `(?<!${WORD})${escaped}(?!${WORD})` : escaped, 'iu') : null);
   const matches = [];
   let more = 0;
   const texts = [];
   const above = headingsAbove(blocks);
   eachBlock(blocks, (b, path) => {
+    if (type !== undefined && b?.type !== type) return;
     const text = oneLine(toPlainText([b]));
-    const { folded, from, to } = fold(text);
-    const hit = pattern.exec(folded);
-    if (!hit) return void (matches.length || texts.push(folded));
+    let at = 0;
+    let length = 0;
+    if (regex) {
+      const hit = regex.exec(text);
+      if (!hit) return;
+      [at, length] = [hit.index, hit[0].length];
+    } else if (pattern) {
+      const { folded, from, to } = fold(text);
+      const hit = pattern.exec(folded);
+      if (!hit) return void (matches.length || texts.push(folded));
+      at = from[hit.index];
+      length = to[hit.index + hit[0].length - 1] - at;
+    }
     if (matches.length === MAX_MATCHES) return void more++;
     const id = typeof b.id === 'string' && b.id !== '' ? b.id : null;
-    const at = from[hit.index];
     const section = above[Number(/^\/blocks\/(\d+)/.exec(path)[1])];
-    matches.push({ id, type: b.type, path, snippet: snippetOf(text, at, to[hit.index + hit[0].length - 1] - at), section });
+    matches.push({ id, type: b.type, path, snippet: snippetOf(text, at, length), section });
   });
   if (more) return { matches, more };
-  const near = matches.length ? [] : nearWords(texts, needle);
+  const near = matches.length || regex || !needle ? [] : nearWords(texts, needle);
   return near.length ? { matches, near } : { matches };
 }

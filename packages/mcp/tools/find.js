@@ -3,6 +3,9 @@
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
 import { MAX_MATCHES, SNIPPET, find } from '../find.js';
+import { clip } from '../section.js';
+import { listTypes } from '../../cli/commands/types.js';
+import { closest } from '../../cli/shared.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 120;
@@ -15,18 +18,57 @@ export const schema = {
   description:
     'Find the blocks of a PortableDoc whose plain text holds some words, nested blocks too, so an apply_ops edit can name the right id without reading the whole doc. ' +
     `Case-insensitive, and accents fold (cafe finds Café); a run of whitespace matches any run. Gives { matches: [{ id, type, path, snippet }] } in document order, a block that holds others before them: id is the block's id or null, path its JSON pointer, snippet up to ${SNIPPET} characters of its text around the first hit. ` +
-    `At most ${MAX_MATCHES} matches; when there were more, more counts the rest.`,
+    `At most ${MAX_MATCHES} matches; when there were more, more counts the rest. ` +
+    'As portable-doc find --regex and --type: regex matches a JavaScript regular expression (u and i flags) instead of text; type keeps only blocks of that type, and alone lists every one; word matches text only as a whole word. Give text, regex or type.',
   inputSchema: {
     type: 'object',
-    properties: { doc: DOC, text: { type: 'string', minLength: 1, description: 'The words to find, such as pricing' } },
-    required: ['doc', 'text'],
+    properties: {
+      doc: DOC,
+      text: { type: 'string', minLength: 1, description: 'The words to find, such as pricing' },
+      regex: { type: 'string', minLength: 1, description: 'A JavaScript regular expression to match instead of text, such as [0-9]{3}-[0-9]{4}; not with text or word' },
+      word: { type: 'boolean', default: false, description: 'true matches text only as a whole word: no letter, digit or _ next to it; not with regex' },
+      type: { type: 'string', minLength: 1, description: 'Only blocks of this type, such as image or table; with no text and no regex, every block of it' },
+    },
+    required: ['doc'],
     additionalProperties: false,
   },
 };
 
+// The pattern regex compiles to, refused as portable-doc find --regex refuses it.
+function compile(source) {
+  if (typeof source !== 'string' || source === '') throw bad('regex must be a regular expression, such as TODO|FIXME');
+  let pattern;
+  try {
+    pattern = new RegExp(source, 'iu');
+  } catch (error) {
+    throw bad(`regex: ${error.message}`);
+  }
+  if (pattern.test('')) throw bad(`regex ${JSON.stringify(clip(source))} matches empty text, so every block would match`);
+  return pattern;
+}
+
+// A type portable-doc find --type takes: a block type or alias, else the closest one named.
+function checkType(type) {
+  if (typeof type !== 'string' || type === '') throw bad('type must be a block type, such as image');
+  const { blocks, aliases } = listTypes();
+  const known = [...blocks, ...aliases].map((t) => t.type);
+  if (known.includes(type)) return;
+  const near = closest(type, known);
+  throw bad(`unknown block type ${JSON.stringify(clip(type))}; ${near === undefined ? 'the blocks tool lists them' : `Did you mean ${JSON.stringify(near)}?`}`);
+}
+
 export function handler(args, size) {
   checkDoc(args.doc, size);
-  if (typeof args.text !== 'string') throw bad('text must be a string');
-  if (args.text.trim() === '') throw bad('text must hold a word, not only whitespace');
-  return result(find(Array.isArray(args.doc) ? args.doc : args.doc.blocks, args.text), false, 'find');
+  const has = (key) => Object.hasOwn(args, key);
+  if (!has('text') && !has('regex') && !has('type')) throw bad('find needs text, regex or type');
+  if (has('text') && typeof args.text !== 'string') throw bad('text must be a string');
+  if (has('text') && args.text.trim() === '') throw bad('text must hold a word, not only whitespace');
+  if (has('word') && typeof args.word !== 'boolean') throw bad('word must be true or false');
+  if (has('regex') && has('text')) throw bad('give text or regex, not both: regex matches instead of the words');
+  if (has('regex') && args.word) throw bad('word cannot go with regex; write \\b in the pattern');
+  if (args.word && !has('text')) throw bad('word applies to text; give the words to find');
+  const regex = has('regex') ? compile(args.regex) : undefined;
+  if (has('type')) checkType(args.type);
+  const blocks = Array.isArray(args.doc) ? args.doc : args.doc.blocks;
+  return result(find(blocks, args.text, { regex, type: args.type, word: args.word === true }), false, 'find');
 }
