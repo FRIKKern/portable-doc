@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email or LaTeX, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX or a notebook, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -344,6 +344,14 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. `-o` is needed (exit 2
   without it), and `--section` works as for html.
+- `--format ipynb` prints the doc as a Jupyter notebook (nbformat 4.5) that
+  opens and runs: each code block in the notebook's language is a code cell
+  with no outputs, each run of other blocks one Markdown cell (a heading starts
+  a new one), and a code block in another language or a terminal block a
+  Markdown cell of its own, fenced. The language is `--language`, else the
+  doc's most common code language, else python; it names the kernel. Cell ids
+  come from the block ids, so a second export diffs cleanly, and the doc's
+  title is the notebook's `title`. `import` reads it back.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The

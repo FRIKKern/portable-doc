@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email or LaTeX, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX or a Jupyter notebook, or write it as a Word file.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,14 +14,16 @@ import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { fillTemplate, templateNames, unknownNames } from '../render-template.js';
 import { toDocx } from '../docx.js';
+import { notebookText } from '../notebook-export.js';
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text, email or LaTeX, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text, email, LaTeX or a notebook, or write a Word file';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx|ipynb] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--language name] [--round-trip] [--section name] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
-                        latex (a LaTeX article) or docx (a Word file; needs -o)
+                        latex (a LaTeX article), docx (a Word file; needs -o) or ipynb (a Jupyter
+                        notebook: prose as Markdown cells, code as code cells)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -33,6 +35,8 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
   --front-matter        with --format markdown: open with the title and meta as a --- block
   --callouts <c>        with --format markdown: callouts and tabs as GitHub alerts (github), or
                         as MkDocs Material or Docusaurus admonitions and content tabs
+  --language <name>     with --format ipynb: the notebook's language, whose code blocks become code
+                        cells; the default is the doc's most common code language, else python
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
@@ -44,14 +48,14 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'docx'];
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--language': 'language=', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'docx', 'ipynb'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex or docx, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, docx or ipynb, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -60,6 +64,8 @@ export async function run(args, io) {
   const width = opts.width === undefined ? undefined : Number(opts.width);
   if (width !== undefined && (!/^\d+$/.test(opts.width) || width < 20 || width > 1000)) throw new UsageError(`--width must be a whole number from 20 to 1000, not "${shown(opts.width)}"`);
   if (opts.roundTrip && format !== 'markdown') throw new UsageError('--round-trip is for --format markdown');
+  if (opts.language !== undefined && format !== 'ipynb') throw new UsageError('--language is for --format ipynb');
+  if (opts.language !== undefined && !/^[A-Za-z][A-Za-z0-9_+#.-]*$/.test(opts.language)) throw new UsageError(`--language must be a language name such as python, not "${shown(opts.language)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -109,6 +115,7 @@ export async function run(args, io) {
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out });
   } else if (format === 'email') out = toEmailHtml(doc);
   else if (format === 'latex') out = toLatex(doc);
+  else if (format === 'ipynb') out = notebookText(doc, { language: opts.language });
   else if (format === 'docx') {
     const docx = toDocx(doc, { base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     for (const note of docx.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
@@ -218,6 +225,14 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. \`-o\` is needed (exit 2
   without it), and \`--section\` works as for html.
+- \`--format ipynb\` prints the doc as a Jupyter notebook (nbformat 4.5) that
+  opens and runs: each code block in the notebook's language is a code cell
+  with no outputs, each run of other blocks one Markdown cell (a heading starts
+  a new one), and a code block in another language or a terminal block a
+  Markdown cell of its own, fenced. The language is \`--language\`, else the
+  doc's most common code language, else python; it names the kernel. Cell ids
+  come from the block ids, so a second export diffs cleanly, and the doc's
+  title is the notebook's \`title\`. \`import\` reads it back.
 - \`--format html --standalone\` writes one whole page instead: a doctype, a
   \`<title>\` from the doc's \`title\` or else its file name, and
   \`paper-surface.css\` inline, light or dark as the reader's system asks. The
