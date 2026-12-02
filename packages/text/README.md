@@ -457,8 +457,8 @@ Where it differs from Barkpark, on purpose:
   list, a block element in a cell, or words outside its cells is kept as its
   words, as before, with one notice
   `{ code: 'html_table_kept_as_text', path, line, lines, why }`
-  (`HTML_TABLE_KEPT_AS_TEXT`), `why` one of `nested_table`, `list`, `block`
-  or `text_outside_cells`. Both come in source order with the splits.
+  (`HTML_TABLE_KEPT_AS_TEXT`), `why` one of `nested_table`, `list`, `block`,
+  `text_outside_cells` or `too_big` (its spans would spread past 100,000 cells). Both come in source order with the splits.
 - The import counts its work from the text, before it parses, so every
   importer of the same text cuts it at the same line. Lines are those
   markdown-it reads: `\n`, `\r\n` and a lone `\r` each end a line, and a NUL
