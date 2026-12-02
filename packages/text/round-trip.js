@@ -4,12 +4,13 @@
 // Decided by doing, never by a list of types: each block is written, read back and
 // compared, so a new block type is kept the day import can read it back.
 
-import { NAMED, QUOTED } from './blocks-prose.js';
+import { EMBEDDED, NAMED, QUOTED } from './blocks-prose.js';
 import { FOOTNOTES } from './blocks-layout.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
 import { frontLiteral } from './front-matter.js';
 import { fromMarkdown } from './heading-attrs.js';
+import { embedSource } from './obsidian-embeds.js';
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { isMap } from './util.js';
 
@@ -17,8 +18,10 @@ import { isMap } from './util.js';
 const quoted = (block) => ({ ...block, [QUOTED]: true });
 /** A copy of a heading with an id that the writer writes ending in ` {#id}`, as import reads ids. */
 const named = (block) => ({ ...block, [NAMED]: true });
-/** Whether a plan entry is its block in its own Markdown: the block, a callout's quoted copy or a heading's named one. */
-const ownForm = (entry, block) => entry === block || entry[QUOTED] === true || entry[NAMED] === true || entry[FOOTNOTES] === true;
+/** A copy of an image or video block that the writer writes as an Obsidian embed, ![[name|size]]; null when it has no such form. */
+const embedded = (block) => ((block.type === 'image' || block.type === 'video') && embedSource(block) ? { ...block, [EMBEDDED]: true } : null);
+/** Whether a plan entry is its block in its own Markdown: the block, a callout's quoted copy, a heading's named one or an embedded image or video. */
+const ownForm = (entry, block) => entry === block || entry[QUOTED] === true || entry[NAMED] === true || entry[FOOTNOTES] === true || entry[EMBEDDED] === true;
 /**
  * A block's entry in its own Markdown: a callout quoted, a heading with an id named, the doc's
  * last top-level footnote as [^n]: lines (import reads those into a footnote at the end), else the block.
@@ -109,11 +112,14 @@ function planLevel(list, base, write, levels, depth = 0) {
     return entry;
   };
   // Any other block in its own Markdown, a callout in its `> [!tone]` form, a heading with its
-  // {#id} (one import would not take, a space or brace in it, reads back as text), else a fence.
+  // {#id} (one import would not take, a space or brace in it, reads back as text), an image with a
+  // size or a video as an Obsidian embed (![[clip.mp4]], which ![alt](src) and a link cannot keep), else a fence.
   const own = (i) => {
     if (drops(i)) return blocks[i];
     const entry = ownEntry(blocks[i], depth === 0 && i === blocks.length - 1);
-    return readsBack(write([entry]), [blocks[i]]) ? entry : fence(i);
+    if (readsBack(write([entry]), [blocks[i]])) return entry;
+    const embed = embedded(blocks[i]);
+    return embed && readsBack(write([embed]), [blocks[i]]) ? embed : fence(i);
   };
   level.plan = blocks.map((block, i) => (calloutBody(block) && depth + calloutDepth(block) < MAX_DEPTH ? nest(i) : own(i)));
   const { plan } = level;

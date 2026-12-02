@@ -4,6 +4,7 @@
 
 import { anchor } from './heading-anchors.js';
 import { inlineText } from './inline.js';
+import { embedSource } from './obsidian-embeds.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
 import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
 
@@ -172,7 +173,11 @@ export function linked(ctx, label, href) {
   return url === null ? label : ctx.link(label, url);
 }
 
+/** Set by round-trip mode on an image or video block it writes as an Obsidian embed, ![[name|size]]. */
+export const EMBEDDED = Symbol('an image or video written as ![[name]]');
+
 function image(b, ctx) {
+  if (ctx.md && b[EMBEDDED] === true && embedSource(b)) return embedSource(b);
   const src = str(b.src).trim();
   if (src === '') return '';
   const url = safeUrl(src);
@@ -211,6 +216,7 @@ function asciicast(b, ctx) {
 }
 
 function video(b, ctx) {
+  if (ctx.md && b[EMBEDDED] === true && embedSource(b)) return embedSource(b);
   // A blank or refused address (javascript:, //host) renders no video, so write none.
   const url = safeUrl(str(b.src).trim());
   return url === null ? '' : ctx.link('Video', url);

@@ -272,7 +272,17 @@ keeps `Setup#Install` as its target. One that spans lines, holds a bracket,
 sits in inline code or follows a backslash (`\[[Setup]]`) stays text. Both
 Markdown modes write a wikilink back as `[[target]]`, or `[[target|words]]`
 when its words (its `alias`, else its children) differ; plain text and
-excerpts write its words.
+excerpts write its words. Obsidian embeds read too: a paragraph that is only
+`![[diagram one.png]]` (png, jpg, jpeg, gif, webp, svg or avif) is an image
+block, `src` `diagram%20one.png` and `alt` `diagram one`, and
+`![[photo.png|300]]`, `![[photo.png|300x200]]` or `![[photo.png|A view|300]]`
+set its width, height and alt; `![[clip.mp4]]` (mp4, webm, ogv, mov, m4v or
+mkv) is a video block. Among words an image or video embed is a link to the
+file, as an inline Markdown image is. `![[Note]]` and `![[Note#Heading]]` are
+wikilinks with `embed: true`. In code an embed stays text, and a backslash
+before its `!` keeps the `!` as text. Round-trip Markdown writes a note embed,
+a video and an image with a size back as `![[…]]`; the readable writers write a
+note embed as its link.
 
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;
