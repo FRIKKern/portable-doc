@@ -107,7 +107,10 @@ its target instead.
   `[!NOTE]`, success `[!TIP]`, danger and loss `[!CAUTION]`), its title in bold,
   then its text and body, so GitHub draws a colored box, and `fromMarkdown`
   reads it back with its tone, title, text and body. `'label'` (the
-  default) writes `> **Warning:** text`; any other value is a TypeError, and
+  default) writes `> **Warning:** text`, and `> **Warning — Back up first:** text`
+  for a titled one (every text writer reads each tone's label from one table,
+  `callout-tone.js`, where `warn`, `tip`, `caution` and the other aliases name
+  their tone); any other value is a TypeError, and
   round-trip mode refuses all but `'label'`. `{ callouts: 'mkdocs' }` writes
   MkDocs Material admonitions, `!!! note "Title"` (`???` folded, `???+` open)
   with the text and body four spaces in, and tabs and code tabs as

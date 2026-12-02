@@ -3,12 +3,13 @@
 // Headings become bold lines, tables aligned text in a code fence, images their alt and address.
 // The text is split between blocks into messages under the platform's limit, never inside a fence.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 import { emailHref } from './email-html.js';
 import { inlineText } from './inline.js';
 import { texText } from './tex-text.js';
+import { calloutHead } from './callout-tone.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -143,7 +144,8 @@ function block(f, b, depth = 0) {
       return text === '' && cite === '' ? '' : quoted(text + (cite ? `\n— ${f.esc(cite)}` : ''));
     }
     case 'callout': {
-      const head = f.bold(f.esc(nonblank(b.title) || capitalize(/^\w+$/.test(str(b.tone)) ? str(b.tone) : 'note')));
+      // Its tone's label, then its title (callout-tone.js).
+      const head = f.bold(f.esc(calloutHead(b.tone, nonblank(b.title))));
       const rest = [inline(f, body(b)).trim(), ...asList(isMap(b.slots) ? b.slots.body : []).map((c) => nestedText(block(f, c, depth + 1)))];
       return quoted([head, ...rest.filter((k) => k !== '')].join('\n'));
     }

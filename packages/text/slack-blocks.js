@@ -14,6 +14,7 @@ import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './ut
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 import { emailHref } from './email-html.js';
 import { SLACK } from './chat.js';
+import { calloutTone } from './callout-tone.js';
 
 /** Slack's caps: blocks in a message, characters in a section's text, a header's, an image's alt. */
 export const SLACK_BLOCK_LIMITS = Object.freeze({ blocks: 50, section: 3000, header: 150, alt: 2000 });
@@ -138,7 +139,7 @@ function list(b, c, ordered) {
 /** A callout's head (its tone's emoji, its title in bold) and the rest: its content and body. */
 function calloutParts(b, c) {
   const title = oneLine(str(b.title));
-  const head = join([Object.hasOwn(TONES, str(b.tone)) ? TONES[str(b.tone)] : TONES.info, title && SLACK.bold(SLACK.esc(title))], ' ');
+  const head = join([TONES[calloutTone(b.tone)], title && SLACK.bold(SLACK.esc(title))], ' ');
   const inner = { depth: c.depth + 1 };
   const rest = join([inline(MRKDWN, body(b)).trim(), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => text(k, inner))], '\n\n');
   return { head, rest };

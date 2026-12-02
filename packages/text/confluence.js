@@ -12,6 +12,7 @@ import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
+import { calloutTone } from './callout-tone.js';
 
 // What XML 1.0 cannot hold (control characters, a lone surrogate) is the replacement character.
 const NOT_XML = /[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
@@ -151,7 +152,8 @@ function list(b, c, ordered = b.ordered === true) {
 // The callout's title, then its content and every block of its body, inside the panel; the panel
 // is written even when both are empty, so each part's words are in the whole once.
 function callout(b, c) {
-  const name = Object.hasOwn(TONES, str(b.tone)) ? TONES[str(b.tone)] : 'info';
+  // An alias names its tone (callout-tone.js): warn is a warning's macro.
+  const name = TONES[calloutTone(b.tone)];
   return macro(name, param('title', oneLine(esc(nonblank(b.title)))), richBody(para(inline(body(b))) + blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)));
 }
 
