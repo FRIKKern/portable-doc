@@ -217,13 +217,15 @@ email` prints it.
 ## LaTeX
 
 `toLatex(doc)` writes the doc as a LaTeX article for `pdflatex`: the article
-class with utf8, amsmath, graphicx, booktabs, listings, framed, ulem and
-hyperref, the doc's title as `\maketitle`, then its blocks. `toLatex(doc, {
+class with utf8, amsmath, graphicx, booktabs, listings, fancyvrb, framed, ulem
+and hyperref, the doc's title as `\maketitle`, then its blocks. `toLatex(doc, {
 body: true })` writes the blocks alone, to place in a document of your own.
 Headings are `\section`, `\subsection`, `\subsubsection` and `\paragraph` by
 level; lists itemize and enumerate (the start kept, a checklist with boxes);
-tables tabular with booktabs rules and each column's align; code lstlisting in
-a language listings knows, else verbatim, as terminal blocks' code is; an
+tables tabular with booktabs rules and each column's align; code, each code
+tab under its label and a diff's lines lstlisting in a language listings knows,
+else verbatim, else fancyvrb's Verbatim: the first form whose end the source
+does not hold, so its bytes come back as written, as terminal blocks' code is; an
 equation `equation*` (display) or `$…$` with its TeX as written; links
 `\href`; images `\includegraphics` with the alt as a comment; figure captions
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
@@ -246,7 +248,7 @@ em, s, u, code and `<a href>`; lists `<ul>` and `<ol start>`; a checklist an
 `ac:task-list` with each task `complete` or `incomplete`; tables a `<th>` head
 row; code the `code` macro with its language as Confluence names it (`py` is
 `python`, an unknown one `none`) and the source in CDATA, each `]]>` in it split
-across two sections; an equation the `code` macro in `latex`; a callout the
+across two sections, each code tab under its label and a diff's lines in it too; an equation the `code` macro in `latex`; a callout the
 `info` (info, neutral), `tip` (success), `note` (warning, Confluence's yellow
 panel) or `warning` (danger, loss, its red one) macro with its title and its
 content and body as rich text; an expandable the `expand` macro with its summary

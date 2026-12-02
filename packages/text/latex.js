@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // toLatex: a PortableDoc document as a LaTeX article, or with { body: true } its body alone.
-// Headings, paragraphs, lists, tables, code, equations, quotes, callouts, images, figures and
-// footnotes have a LaTeX form; any other block is its plain text (toPlainText), escaped, with an
+// Headings, paragraphs, lists, tables, code, code tabs, diffs, equations, quotes, callouts, images,
+// figures and footnotes have a LaTeX form; any other block is its plain text (toPlainText), escaped, with an
 // equation inside it kept as math. Each field is read as the plain-text writer reads it, so the
 // word test (writers-keep-words.test.mjs) holds this writer to the same words.
 
@@ -27,7 +27,7 @@ const guard = (s) => (s.startsWith('[') ? `{}${s}` : s);
 const env = (name, inner, arg = '') => `\\begin{${name}}${arg}\n${inner}\n\\end{${name}}`;
 
 // The languages listings knows, as it spells them.
-const LISTINGS = {
+export const LISTINGS = {
   awk: 'Awk', bash: 'bash', c: 'C', 'c++': 'C++', cpp: 'C++', csh: 'csh', delphi: 'Delphi', erlang: 'erlang', fortran: 'Fortran', go: 'Go', haskell: 'Haskell', html: 'HTML',
   java: 'Java', ksh: 'ksh', latex: 'TeX', lisp: 'Lisp', lua: 'Lua', make: 'make', makefile: 'make', matlab: 'Matlab', ocaml: 'Caml', octave: 'Octave', pascal: 'Pascal', perl: 'Perl',
   php: 'PHP', prolog: 'Prolog', py: 'Python', python: 'Python', r: 'R', rb: 'Ruby', ruby: 'Ruby', scala: 'Scala', sh: 'sh', shell: 'bash', sql: 'SQL', tcl: 'tcl', tex: 'TeX',
@@ -157,17 +157,29 @@ function callout(b, c) {
   return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)));
 }
 
-// A source that would end its environment early is kept from doing so by a space.
-const verbatim = (source, name) => source.replace(/\n+$/, '').replaceAll(`\\end{${name}}`, `\\end {${name}}`);
+// The verbatim forms, in order of choice: listings when the language is one it knows and the
+// source is ASCII (it reads bytes), else verbatim, else fancyvrb's Verbatim. A form is taken only
+// when the source holds no line that would end it, so its bytes come back as written.
+const ASCII = /^[\x09\x0a\x0d\x20-\x7e]*$/;
+function verbatimForm(source, language) {
+  const key = str(language).trim().toLowerCase();
+  const lang = Object.hasOwn(LISTINGS, key) ? LISTINGS[key] : '';
+  const forms = [...(lang && ASCII.test(source) ? [['lstlisting', `[language=${lang}]`]] : []), ['verbatim', ''], ['Verbatim', ''], ...(ASCII.test(source) ? [['lstlisting', '']] : [])];
+  return forms.find(([name]) => !source.includes(`\\end{${name}}`)) ?? ['verbatim', ''];
+}
 
 function code(b) {
-  const source = codeSource(b);
+  const source = codeSource(b).replace(/\n+$/, '');
   if (source.trim() === '') return '';
-  const lang = LISTINGS[str(fieldOf(b, 'lang')).trim().toLowerCase()];
-  // listings reads bytes, so a source past ASCII is verbatim.
-  if (lang && /^[\x09\x0a\x0d\x20-\x7e]*$/.test(source)) return env('lstlisting', verbatim(source, 'lstlisting'), `[language=${lang}]`);
-  return env('verbatim', verbatim(source, 'verbatim'));
+  const [name, arg] = verbatimForm(source, fieldOf(b, 'lang'));
+  // A source that holds the end of every form keeps verbatim's from ending it by a space.
+  return env(name, source.includes(`\\end{${name}}`) ? source.replaceAll(`\\end{${name}}`, `\\end {${name}}`) : source, arg);
 }
+
+// Each tab's label in bold over its code; a diff's file and language over its lines, as code.
+const codeTabs = (b, c) =>
+  parasOf(asList(b.tabs).filter(isMap).map((t) => paras(nonblank(t.label) && `\\textbf{${oneLine(words(str(t.label), c))}}`, code({ type: 'code', lang: t.language, value: str(itemOf(t, 'code-tabs.tabs[]', 'value')) }))));
+const diff = (b, c) => paras(lines(words([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '), c)), code({ type: 'code', lang: 'diff', value: str(b.diff) }));
 
 // TeX that reads or writes files, or defines or spells a command, is run by the pdflatex that
 // builds the .tex, so an equation holding it is written as text with a notice instead of math.
@@ -273,6 +285,8 @@ const HANDLERS = {
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
   code,
+  'code-tabs': codeTabs,
+  diff,
   terminal: (b, c) => paras(nonblank(b.title) && `\\textbf{${oneLine(words(str(b.title), c))}}`, blocks(asList(fieldOf(b, 'children')), c), lines(words(str(b.footer), c))),
   equation,
   image,
@@ -307,6 +321,7 @@ const PREAMBLE = [
   '\\usepackage{graphicx}',
   '\\usepackage{booktabs}',
   '\\usepackage{listings}',
+  '\\usepackage{fancyvrb}',
   '\\usepackage{framed}',
   '\\usepackage[normalem]{ulem}',
   '\\usepackage{hyperref}',

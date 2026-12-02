@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // toConfluence: a PortableDoc document as Confluence storage format, the XHTML a Confluence page
-// is saved as. Headings, paragraphs, lists, task lists, tables, code, equations, quotes, callouts,
+// is saved as. Headings, paragraphs, lists, task lists, tables, code, code tabs, diffs, equations, quotes, callouts,
 // expandables, images, figures and footnotes have a storage form; any other block is its plain
 // text (toPlainText), escaped, with an equation inside it kept as its TeX. Each field is read as
 // the plain-text writer reads it, as toLatex does, so the word test (writers-keep-words.test.mjs)
@@ -35,7 +35,7 @@ const macro = (name, params, inner) => `<ac:structured-macro ac:name="${name}">$
 const richBody = (inner) => `<ac:rich-text-body>${inner}</ac:rich-text-body>`;
 
 // The code macro's language names, by what a code block calls its language. Any other is none.
-const LANGUAGES = {
+export const LANGUAGES = {
   actionscript: 'actionscript3', actionscript3: 'actionscript3', applescript: 'applescript', bash: 'bash', sh: 'bash', shell: 'bash', zsh: 'bash',
   'c#': 'c#', cs: 'c#', csharp: 'c#', c: 'cpp', 'c++': 'cpp', cpp: 'cpp', css: 'css', coldfusion: 'coldfusion', delphi: 'delphi', pascal: 'delphi',
   diff: 'diff', patch: 'diff', erl: 'erl', erlang: 'erl', groovy: 'groovy', html: 'xml', xml: 'xml', java: 'java', javafx: 'javafx',
@@ -164,6 +164,11 @@ function code(b) {
   return codeMacro(Object.hasOwn(LANGUAGES, lang) ? LANGUAGES[lang] : 'none', source.replace(/\n+$/, ''));
 }
 
+// Each tab's label in bold over its code macro; a diff's file and language over its lines, in one.
+const codeTabs = (b) =>
+  join(asList(b.tabs).filter(isMap).flatMap((t) => [nonblank(t.label) && `<p><strong>${oneLine(esc(str(t.label)))}</strong></p>`, code({ type: 'code', lang: t.language, value: str(itemOf(t, 'code-tabs.tabs[]', 'value')) })]));
+const diff = (b) => join([lines(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code({ type: 'code', lang: 'diff', value: str(b.diff) })]);
+
 function equation(b) {
   const tex = str(b.tex).trim();
   return tex === '' ? '' : codeMacro('latex', tex);
@@ -253,6 +258,8 @@ const HANDLERS = {
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
   code,
+  'code-tabs': codeTabs,
+  diff,
   terminal: (b, c) => join([nonblank(b.title) && `<p><strong>${oneLine(esc(str(b.title)))}</strong></p>`, blocks(asList(fieldOf(b, 'children')), c), lines(esc(str(b.footer)))]),
   equation,
   expandable,

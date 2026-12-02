@@ -111,13 +111,18 @@ function separateList(prev, cur) {
     .join('\n');
 }
 
+// The blocks whose plain text is code, written as it is.
+const VERBATIM = new Set(['code', 'code-tabs', 'diff']);
+
 function renderBlocks(list, ctx) {
   if (!Array.isArray(list)) return '';
   const chunks = [];
   for (const b of list) {
     // omitTypes: a block of a type the options name is skipped, at any depth.
     if (ctx.state.omit && isMap(b) && ctx.state.omit.has(b.type)) continue;
-    const out = renderBlock(b, ctx).trimEnd().replace(/^\n+/, '');
+    const raw = renderBlock(b, ctx);
+    // Plain text has no fence around code, so code keeps its own bytes: only its last line breaks go.
+    const out = raw.trim() === '' ? '' : !ctx.md && isMap(b) && VERBATIM.has(b.type) ? raw.replace(/\n+$/, '') : raw.trimEnd().replace(/^\n+/, '');
     if (out === '') continue;
     chunks.push(ctx.md && chunks.length ? separateList(chunks.at(-1), out) : out);
   }

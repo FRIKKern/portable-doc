@@ -330,8 +330,9 @@ $ cat notes.json | npx portable-doc render --format text
 - `--format latex` prints the doc as a LaTeX article (`pdflatex` builds it):
   headings as `\section` to `\paragraph`, lists as itemize and enumerate
   (a start kept, a checklist with boxes), tables as tabular with booktabs rules
-  and each column's align, code as lstlisting in a language listings knows,
-  else verbatim, equations as their TeX as written, links as `\href`, images
+  and each column's align, code, code tabs and diffs as lstlisting in a
+  language listings knows, else verbatim or Verbatim, whichever the code
+  cannot end, equations as their TeX as written, links as `\href`, images
   as `\includegraphics` with the alt as a comment, a callout framed with its
   label in bold, and each `[n]` marker as its footnote. A block with no LaTeX
   form is its plain text. Every special character is escaped outside math and
