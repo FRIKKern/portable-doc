@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email or LaTeX, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX or slides, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -352,6 +352,17 @@ $ cat notes.json | npx portable-doc render --format text
   opens offline in any browser:
   `npx portable-doc render notes.json --format html --standalone -o notes.html`.
   With any other format it is a usage error (exit 2).
+- `--format slides -o talk.html` writes one offline HTML deck: each
+  top-level heading starts a slide holding it and the blocks under it, and
+  blocks before the first heading make a title slide under the doc's
+  `title`. `paper-surface.css` and a small script are inline, and a
+  Content-Security-Policy lets only that script (by its hash) run. Arrow keys,
+  space and Page Up/Down move, Home and End jump, and the slide number is the
+  URL hash (`talk.html#3`), so a link opens a slide. Printing gives a slide
+  per page. `--heading-level 3` starts a slide at each heading of level 3 or
+  higher. A slide over 150 words is named on stderr with its word
+  count, never cut. `lang` and `dir` come from `meta` as for
+  `--standalone`; `--section` and `-o` work as for html.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and

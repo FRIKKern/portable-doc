@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,7 @@ import { deck } from '../examples/slides/src/deck.mjs';
 
 // The slides example's deck, run against the workspace packages so the example cannot rot.
 // Importing it writes nothing: only `npm start` in examples/slides writes an .html file.
+// The deck is the CLI's (packages/cli/slides.js); render --format slides writes the same page.
 
 const talk = JSON.parse(fs.readFileSync(new URL('../examples/slides/talk.json', import.meta.url), 'utf8'));
 const css = fs.readFileSync(fileURLToPath(import.meta.resolve('@portable-doc/react/paper-surface.css')), 'utf8');
@@ -51,4 +53,12 @@ test('a doc with no headings is one title slide; an empty doc is none', () => {
   const para = [{ type: 'paragraph', content: [{ type: 'text', value: 'only' }] }];
   assert.deepEqual(deck(para, { css: '' }).slides.map((s) => s.anchor), [null]);
   assert.equal(deck({ blocks: [] }, { css: '' }).slides.length, 0);
+});
+
+test('the example builds the same deck as portable-doc render --format slides', () => {
+  const bin = fileURLToPath(new URL('../packages/cli/bin/portable-doc.mjs', import.meta.url));
+  const talkFile = fileURLToPath(new URL('../examples/slides/talk.json', import.meta.url));
+  const r = spawnSync(process.execPath, [bin, 'render', talkFile, '--format', 'slides'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, deck(talk).html);
 });

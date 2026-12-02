@@ -6,6 +6,8 @@ import { BUILT_IN, loadCommands } from './registry.js';
 import { UsageError, closest } from './shared.js';
 import { shown } from './words.js';
 
+export { slideDeck } from './slides.js';
+
 export const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
 
 // The commands that read stdin for a file of "-" (and, where the file is optional, for none), in usage order.
