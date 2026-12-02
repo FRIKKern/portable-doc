@@ -236,6 +236,16 @@ notes in the order defined: `Text[^a].\n\n[^a]: The source.` is a paragraph
 in that block; a marker with no definition, or in inline code or a code block,
 stays as typed.
 
+Wikilinks, as Obsidian and Barkdown notes write them, become `wikilink`
+nodes, their words as children: `[[Setup]]` is
+`{ type: 'wikilink', target: 'Setup', children: [{ type: 'text', value: 'Setup' }] }`,
+`[[Setup|the setup]]` has the words `the setup`, and `[[Setup#Install]]`
+keeps `Setup#Install` as its target. One that spans lines, holds a bracket,
+sits in inline code or follows a backslash (`\[[Setup]]`) stays text. Both
+Markdown modes write a wikilink back as `[[target]]`, or `[[target|words]]`
+when its words (its `alias`, else its children) differ; plain text and
+excerpts write its words.
+
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;
 `limits` is merged over `IMPORT_WORK`, so each limit left out keeps its

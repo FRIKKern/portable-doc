@@ -110,7 +110,10 @@ function flatten(nodes, marks, out, depth) {
     case 'underline': return kids(null);
     case 'code': return leaf(codeValue(n), true);
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
-    case 'wikilink': return leaf(str(n.alias) || inlineText(n.children) || str(n.target));
+    case 'wikilink': {
+      const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
+      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words) });
+    }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
     case 'tag': return leaf(`#${str(n.name)}`);
     case 'chip': return leaf([str(n.text), str(n.note)].filter(Boolean).join(' — '));
@@ -120,6 +123,15 @@ function flatten(nodes, marks, out, depth) {
       return leaf(objectText(n));
   }
 }
+
+// A wikilink's Markdown, as import reads it (from-markdown-inline.js WIKILINK): [[target]] when
+// its words are its target, else [[target|words]]. One import would not read back is null, and
+// its words are written as text.
+const WIKI_PART = /^[^[\]\r\n]+$/;
+const wikiSource = (target, words) => {
+  if (!WIKI_PART.test(target) || target.includes('|') || !WIKI_PART.test(words)) return null;
+  return words === target ? `[[${target}]]` : `[[${target}|${words}]]`;
+};
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
@@ -170,7 +182,7 @@ function emit(leaves, md, ref, bare, base) {
         stack.push(m);
       }
     }
-    out += !md ? core : leaf.code ? codeSpan(core) : escInline(core);
+    out += !md ? core : leaf.wiki ? leaf.wiki : leaf.code ? codeSpan(core) : escInline(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());
