@@ -14,6 +14,7 @@ import { officeNotice, officeOf, officeTree } from './from-html-office.js';
 import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
 import { levelHeadings, numberAnchors } from './import-tidy.js';
+import { budgetNotice, meterFor } from './import-work.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { safeUrl, str } from './util.js';
 
@@ -400,6 +401,20 @@ function callout(node, type, ctx) {
 // A custom element (GitHub's <markdown-accessiblity-table>) that holds a block reads as a <div>.
 const wrapper = (node) => node.name.includes('-') && node.children.some((c) => typeof c !== 'string' && BLOCK.has(c.name));
 
+// Past the budget: `nodes` as one paragraph of their words, and the one notice, at the first cut,
+// through the page's last line. A cut that keeps no words is the doc's.
+function spent(nodes, ctx, out) {
+  const said = nodes.map((n) => (typeof n === 'string' ? n : raw(n))).join(' ').replace(WS, ' ').trim();
+  const block = said ? { type: 'paragraph', content: [text(said)] } : null;
+  if (!ctx.cut) {
+    const line = ctx.lineAt(nodes.find((n) => typeof n !== 'string')?.at ?? ctx.s.length);
+    ctx.cut = budgetNotice(ctx.meter, '/blocks', line, ctx.lineAt(ctx.s.length) - line + 1);
+    if (block) ctx.named.push({ block, notice: ctx.cut });
+    else ctx.extra.push(ctx.cut);
+  }
+  if (block) out.push(block);
+}
+
 function flow(nodes, ctx) {
   const out = [];
   let run = [];
@@ -407,7 +422,14 @@ function flow(nodes, ctx) {
     if (run.length) add(out, paragraph(run, ctx));
     run = [];
   };
-  for (const node of nodes) {
+  for (let k = 0; k < nodes.length; k++) {
+    const node = nodes[k];
+    // Each node is charged one, and its text its length; past the budget the rest is plain text.
+    if (!ctx.meter.spend(typeof node === 'string' ? node.length + 1 : 1)) {
+      flush();
+      spent(nodes.slice(k), ctx, out);
+      return out;
+    }
     if (typeof node === 'string' || (!BLOCK.has(node.name) && !wrapper(node))) {
       run.push(node);
       continue;
@@ -471,7 +493,7 @@ function tidied(blocks, ctx) {
     if (list.length) out.push({ code, path: list[0].path, line: ctx.lineAt(ctx.at.get(list[0].block) ?? 0), count: list.length, fix });
   };
   each(HEADING_LEVELS_MOVED, levelHeadings(blocks), 'check the outline reads as the page meant; set a heading\'s level to change it');
-  each(HEADING_ANCHORS_NUMBERED, numberAnchors(blocks), 'give a repeated heading other words if links should name it');
+  each(HEADING_ANCHORS_NUMBERED, numberAnchors(blocks, ctx.meter), 'give a repeated heading other words if links should name it');
   return out;
 }
 
@@ -500,20 +522,44 @@ function withPaths(blocks, named) {
  * finds no problem the page's markup made, a paragraph with no words is left out (one
  * EMPTY_PARAGRAPHS_DROPPED notice), headings move up to start at h1 or h2 with no jump (one
  * HEADING_LEVELS_MOVED) and a repeated heading gets a numbered id (one HEADING_ANCHORS_NUMBERED),
- * each notice with its `count`. Never throws.
+ * each notice with its `count`. `options.limits` are readMarkdown's (merged over IMPORT_WORK): the
+ * import's work is counted on one meter (import-work.js), and from the element where it passes the
+ * budget the rest of the page is one paragraph of its words, with one { code: 'import_work_spent',
+ * rule: 'budget', path, line, lines } notice. Never throws.
  */
 export function readHtml(html, options) {
   const s = str(html);
   const notices = [];
+  // One meter for the import (import-work.js): the page is charged its length, the office pass its
+  // styles, each node read and each anchor tried.
+  // The options are read once, where a throw is caught: a getter that throws counts as left out.
+  let limits;
+  let wholePage = false;
+  try {
+    limits = options?.limits;
+    wholePage = options?.wholePage === true;
+  } catch {
+    // read with the defaults
+  }
+  const meter = meterFor(limits);
+  meter.spend(s.length);
   const { list: toks, title: pageTitle } = tokens(s);
-  const ctx = { s, lineAt: lineCounter(s), named: [], emptied: [], at: new Map() };
+  const ctx = { s, lineAt: lineCounter(s), named: [], emptied: [], at: new Map(), meter, cut: null, extra: [] };
   const root = tree(toks, notices, s);
   const generator = officeOf(s);
-  const office = generator ? officeTree(root, s) : {};
-  if (generator) notices.push(officeNotice(generator));
+  let office = {};
+  if (generator) {
+    // The office pass never throws the import: should it, the page reads as plain HTML.
+    try {
+      office = officeTree(root, s, meter);
+    } catch {
+      office = {};
+    }
+    notices.push(officeNotice(generator));
+  }
   let nodes = root.children;
   let title = pageTitle;
-  if (options?.wholePage !== true) {
+  if (!wholePage) {
     const kept = keepContent(root);
     nodes = kept.lead ? [kept.lead, ...kept.content.children] : kept.content.children;
     const h1 = kept.lead ?? findAll(kept.content, 'h1')[0];
@@ -525,6 +571,9 @@ export function readHtml(html, options) {
   const blocks = flow(nodes, ctx);
   add(notices, tidied(blocks, ctx));
   if (ctx.named.length) add(notices, withPaths(blocks, ctx.named));
+  add(notices, ctx.extra);
+  // The office pass ran out first: its spans from there kept their words and lost their marks.
+  if (office.cut !== undefined && !ctx.cut) notices.push(budgetNotice(meter, '/blocks', ctx.lineAt(office.cut), ctx.lineAt(s.length) - ctx.lineAt(office.cut) + 1));
   notices.sort((a, b) => a.line - b.line);
   return { blocks, notices, ...(title ? { title } : {}) };
 }

@@ -656,7 +656,10 @@ inline code (`pandoc-import.js`), each line kept where it was:
   heading inside, which then goes. Divs nest by their fences, so `:::` inside
   `:::` nests. Any other div keeps its content as blocks and its fences go,
   with one `{ code: 'pandoc_div_unwrapped', path, line, lines, classes }`
-  (`PANDOC_DIV_UNWRAPPED`) each.
+  (`PANDOC_DIV_UNWRAPPED`) each. Divs nested deeper than `MAX_DIV_DEPTH`
+  (32) keep their fence lines as text, a backslash before the colons, with
+  one `{ code: 'nesting_kept_as_text', path, line, lines }` for the text,
+  at the first of them, so the colons each callout is given stay few.
 - A definition list, a term line and then `:` (or `~`) definitions, is a
   `list` whose items are the term in bold, then the definition's blocks.
 - A simple table (a dashed rule under the header, or around headerless rows)
@@ -665,9 +668,15 @@ inline code (`pandoc-import.js`), each line kept where it was:
   is right-aligned, one inside them on both sides centered; a grid table takes
   `:` in its rule. Each right or centered cell is `{ content, align }`. A grid
   cell of several lines is one: a paragraph's lines a space apart, paragraphs
-  and list items a hard break apart.
+  and list items a hard break apart. Each table is charged
+  `CELL_WORK` (64) a cell (rows times columns) on the import's meter before
+  it is written, so a table of more cells than the budget holds is not built: the
+  import keeps it and the rest of the text as plain text with the budget
+  notice.
 - A line block, lines that start with `| `, is a paragraph with a hard break
-  after each line; a line's leading spaces are kept as no-break spaces.
+  after each line; a line's leading spaces are kept as no-break spaces. Each
+  line it reads is charged on the meter, and one that is no line block is
+  not read again from a line inside it.
 - A citation, `[@smith2020, p. 4]` or `[-@doe2021]`, is inline code as
   written, with one `{ code: 'pandoc_citations_kept', path, line, lines, keys }`
   (`PANDOC_CITATIONS_KEPT`) listing every key.
@@ -847,6 +856,25 @@ Where it differs from Barkpark, on purpose:
     reference. It is charged its bytes once. Inside an open code fence, the
     code after it starts with the fence's opening line again, so it stays
     code; in a list item that opening line makes a new item.
+- One import, one budget. Each import makes one work meter from the same
+  limits (`workMeter` in `import-work.js`), and everything it runs draws
+  from it: the Liquid, Pandoc and MDX passes before the parse are charged
+  the bytes they write (a body's indent, a table's cells, a callout's
+  colons), and the parse's budget is what they left. A pass that runs out
+  stops where it is: the lines from there on stay as written, and the parse
+  keeps them as one plain paragraph with the same `budget` notice.
+  `fromAsciiDoc`, `fromRst`, `fromLatex`, `fromWikitext` and `fromOrg` take
+  the same `limits` as a second argument, `readHtml` as `options.limits` and
+  `fromOutliner` and `readMdx` hand theirs to `readMarkdown`; each charges
+  the bytes it reads and each run of inline text it parses (an attribute's
+  expansion, a page's styles and each anchor tried too). Where the work
+  passes the budget, the inline text still to read in that block is kept
+  as written, and every block after it is one paragraph of plain text,
+  every word, with one
+  `{ code: 'import_work_spent', rule: 'budget', path, line, lines }` notice:
+  the block where it passed (the doc's own path when nothing is kept), its
+  first line and how many lines from there to the end. `readHtml` puts the
+  notice at the first element kept as words. None of them throws past it.
 - Behind the text's count, markdown-it's own count runs as a net. It counts
   each container as markdown-it enters it; should that pass the budget where
   the text's count said it would not, that container and the rest, at any
@@ -960,13 +988,16 @@ monospace font is a mark, Word's `mso-list` paragraphs and Docs' `lst-kix_`
 lists are nested lists (ordered by the marker), Title, Subtitle and Heading 1
 to 6 classes are headings (Title the doc's `title` too), and `<o:p>` filler is
 dropped. One `office_html_read` notice names the generator, `word` or
-`google-docs`.
+`google-docs`. Each class counts once however often an element names it, and
+each `<style>` rule is read once for the four properties marks come from, so
+an element costs its own class names and style, never its rules' text again.
 
 So `portable-doc lint` finds no problem the page's markup made, a paragraph
 with no words (`<p>&nbsp;</p>`, `<p><b><br></b></p>`) is left out, headings
 move up to start at h1 or h2 with no jump (a page's h1 over h3 sections reads
 h1 over h2), and a heading whose anchor an earlier one has gets a numbered id
-(`usage-2`), as `ids --dedupe` numbers it. Each is one notice with its
+(`usage-2`), as `ids --dedupe` numbers it; each base remembers its next free
+number, so a page of n such headings costs n tries. Each is one notice with its
 `count`: `empty_paragraphs_dropped`, `heading_levels_moved`,
 `heading_anchors_numbered`. A page that starts at h1 or h2, never jumps and
 repeats no heading reads as written.
@@ -985,7 +1016,10 @@ A `|---+---|` rule under a table's first row makes it the head. `*bold*`, `/ital
 and `[[url]]` links, `[[file:other.org]]` as `./other.org`. `[fn:1]` markers read
 as `[1]`, their definitions one footnote block at the end. A drawer
 (`:PROPERTIES:` … `:END:`) and any other `#+KEYWORD` line are dropped, and
-`#+INCLUDE` kept as text, each with a notice.
+`#+INCLUDE` kept as text, each with a notice. A mark's closer and a link's `]`
+are found from lists made in one pass over each run of text, and marks nested
+past validate's `MAX_DEPTH` are their text. `fromOrg(org, limits)` takes the
+same limits as `readMarkdown`, with the same budget notice past them.
 
 ## From LaTeX
 
@@ -1001,7 +1035,11 @@ with `\includegraphics` an image under its `\caption`, and `\footnote` a `[n]` m
 one footnote block at the end. `%` comments are dropped. Any other command keeps its
 argument words, any other environment its blocks, one notice per name; `\input` and
 `\include` are not followed, a notice each. What `toLatex` writes reads back to the same
-block types.
+block types. Each `{…}` and `[…]` group's end, each `$` and `\(` closer and each
+`\begin{name}` and `\end{name}` is found from one pass over the text it is in, so a page of
+openers that never close is read once, not once per opener. `\verb`'s delimiter is a
+printable ASCII character other than a letter or `*` (LaTeX reads a non-ASCII one as several
+bytes); with any other, `\verb` is a command kept as its words.
 
 ## From AsciiDoc
 
@@ -1019,6 +1057,12 @@ callouts in the tones `> [!type]` uses, a `.Title` their title, and `'''` is a d
 `image::src[alt,width,height]` an image. Anything else keeps its words: a block macro or
 directive (`ifdef::`, `include::`) and a description list as a paragraph, an example, sidebar,
 quote or passthrough block its blocks, one `asciidoc_kept_as_text` notice per kind.
+An attribute's value, its references replaced, is cut at `MAX_ATTRIBUTE` (65,536)
+characters, with one such notice of kind `attribute value`; each value pasted is
+charged on the import's meter, so references past the budget stay as written.
+A `[cols]` naming more than `MAX_COLUMNS` (1,024) columns, or none, is not read:
+the table takes its first line's columns. Marks and link words nested past
+validate's `MAX_DEPTH` are their text.
 
 ## From reStructuredText
 
@@ -1037,7 +1081,11 @@ bold first paragraph with more after it the title, as `toRst` writes one), and `
 `.. figure::` an image (`:alt:`, `:width:`) or a figure with its caption. `**bold**`, `*italic*`
 and ` ``code`` ` are marks; `` `words <url>`_ `` and `name_` with a `.. _name: url` target links.
 Anything else keeps its words (another directive such as `toctree` its entries, a role its text),
-one `rst_kept_as_text` notice per kind.
+one `rst_kept_as_text` notice per kind. A grid or simple table is charged `CELL_WORK` (64) a cell,
+rows times columns, on the import's meter before it is built, so a table wider and longer than
+the budget holds is not built: it and the rest are plain text with the budget notice. Marks and
+links find their closers from lists made in one pass over each run of text, and label lines their
+section in one pass from the end, so neither walks the rest of the page.
 
 ## From MediaWiki
 
@@ -1055,7 +1103,12 @@ the end; refs all named `fn-1` to `fn-n`, as `toWikitext` writes them, keep thos
 `<source lang>` are code with that `lang`; `<pre>` and lines opening with a space code. `<nowiki>`
 text is kept as written, `----` is a divider, `__TOC__` a toc block, and each `[[Category:X]]`
 goes in `meta.tags`. A template `{{name|a|b}}` keeps its name and plain arguments as text, one
-`wikitext_template_kept` notice per name; comments are left out.
+`wikitext_template_kept` notice per name; comments are left out. Templates are replaced in one
+pass, innermost first, as replacing them round after round would: each notice is at the name's
+first use in the order those rounds meet them. Each tag's close (`</ref>`, `</pre>`, `</code>`,
+`</nowiki>`), a mark's closing quotes and a `[url`'s `]` are found from lists made in one pass
+over the text, never by a scan from each opener; each template read is charged on the import's
+meter, so templates nested past the budget stay as written.
 
 ## From Logseq or Roam
 

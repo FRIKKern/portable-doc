@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { OFFICE_HTML_READ, readHtml } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -71,4 +72,26 @@ test('a page no office program wrote reads as before: a title class and a bold s
   const { blocks, notices } = readHtml('<p class="title"><span style="font-weight:700">Plain</span></p>');
   assert.deepEqual(blocks, [{ type: 'paragraph', content: [t('Plain')] }]);
   assert.deepEqual(notices, []);
+});
+
+test('a class named thousands of times in one class attribute is applied once per element, and its rule is never pasted per name: an 850 kB page reads within 1 s and never throws', () => {
+  const page = (ruleBytes, names, spans) => `<meta name=Generator content="Microsoft Word 15"><style>.c{font-weight:bold;${'color:red;'.repeat(ruleBytes / 10)}}</style>${`<p><span class="${'c '.repeat(names)}">x</span></p>`.repeat(spans)}`;
+  const { blocks, notices } = underBudget(1000, () => readHtml(page(50_000, 4000, 100)));
+  assert.equal(blocks.length, 100);
+  assert.deepEqual(blocks[0], { type: 'paragraph', content: [{ type: 'strong', children: [t('x')] }] });
+  assert.deepEqual(notices.map((n) => n.code), [OFFICE_HTML_READ]);
+  // A 200 kB rule named 10,000 times once threw RangeError: Invalid string length.
+  const big = underBudget(1000, () => readHtml(page(200_000, 10_000, 3)));
+  assert.equal(big.blocks.length, 3);
+  // The same rule body under a selector list naming the class again and again is one rule too.
+  const list = `<meta name=Generator content="Microsoft Word 15"><style>${'.c,'.repeat(20_000)}.c{font-style:italic;${'color:red;'.repeat(20_000)}}</style><p><span class="c">x</span></p>`;
+  assert.deepEqual(underBudget(1000, () => readHtml(list)).blocks, [{ type: 'paragraph', content: [{ type: 'em', children: [t('x')] }] }]);
+});
+
+test('style blocks, comments and rules that never close are read in one pass', () => {
+  const head = '<meta name=Generator content="Microsoft Word 15">';
+  for (const tail of ['<style>'.repeat(50_000), `<style>${'/*'.repeat(100_000)}</style>`, `<style>${'a'.repeat(200_000)}}</style>`, `<style>${'.c{'.repeat(50_000)}</style>`, '<meta '.repeat(40_000), '<p class="mso-'.repeat(20_000)]) {
+    const { blocks } = underBudget(1000, () => readHtml(`${head}${tail}<p><span style="font-weight:bold">x</span></p>`));
+    valid(blocks);
+  }
 });
