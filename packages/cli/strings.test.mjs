@@ -115,3 +115,15 @@ test('strings import keeps the source for bad placeholders and a changed source,
   assert.equal(usage.status, 2);
   assert.match(usage.stderr, /export needs --to <lang>/);
 });
+
+test('strings export leaves a filetree block out: its file names are not words to translate', async () => {
+  const tree = { title: 'Layout', meta: { lang: 'en' }, blocks: [{ id: 'files', type: 'filetree', text: 'src/\n├── index.js\n└── words.js' }] };
+  fs.writeFileSync(at('tree.json'), JSON.stringify(tree));
+  const xlf = await call(['strings', 'export', at('tree.json'), '--to', 'nb']);
+  assert.equal(xlf.status, 0, xlf.stderr);
+  assert.doesNotMatch(xlf.stdout, /name="\/blocks\/0\/text"/);
+  assert.doesNotMatch(xlf.stdout, /index\.js/);
+  const po = await call(['strings', 'export', at('tree.json'), '--to', 'nb', '--format', 'po']);
+  assert.equal(po.status, 0, po.stderr);
+  assert.doesNotMatch(po.stdout, /msgctxt "\/blocks\/0\/text"/);
+});

@@ -890,7 +890,7 @@ Translation tools such as Weblate, Crowdin, Poedit and Lokalise read XLIFF 2.0
 and gettext PO, not PortableDoc JSON. `strings export` writes one unit per
 text a reader sees (the title, headings, paragraphs, list items, table cells,
 alt and caption), keyed by its JSON pointer, with the block type as a note;
-code, terminal, diff and equation blocks are left out. `--format po` writes PO,
+code, terminal, diff, equation and filetree blocks are left out. `--format po` writes PO,
 the pointer as each entry's `msgctxt`. Marks, links and other inline nodes are
 placeholders, `<pc id="1">…</pc>` and `<ph id="2"/>` in XLIFF and
 `<1>…</1>` and `<2/>` in PO; a translator keeps them around the right words
