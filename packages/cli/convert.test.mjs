@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+// convert writes what import followed by render writes, picking the formats by the file endings.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { main } from './index.js';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-convert-'));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+async function call(args) {
+  const r = { stdout: '', stderr: '' };
+  const io = { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => '', stdinIsTTY: false };
+  r.status = await main(args, io);
+  return r;
+}
+const put = (rel, text) => {
+  const file = path.join(tmp, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+};
+const at = (rel) => path.join(tmp, rel);
+const text = (file) => fs.readFileSync(file, 'utf8');
+
+const NOTE = '# Tides\n\nThe tide turns at **noon**, see [the chart](https://example.com/chart).\n\n- high water\n- low water\n\n```sh\nls -la\n```\n';
+const PAGE = '<!doctype html><html><head><title>Trip</title></head><body><h2>Plan</h2><p>Pack <strong>light</strong>.</p><ol><li>train</li><li>boat</li></ol></body></html>';
+const NOTEBOOK = JSON.stringify({
+  nbformat: 4,
+  nbformat_minor: 5,
+  metadata: { kernelspec: { name: 'python3', language: 'python' } },
+  cells: [
+    { cell_type: 'markdown', id: 'a', metadata: {}, source: ['# Run\n', '\n', 'Count the boats.'] },
+    { cell_type: 'code', id: 'b', metadata: {}, execution_count: null, outputs: [], source: ['print(3)'] },
+  ],
+});
+
+test('convert a.md a.tex writes what import then render --format latex writes', async () => {
+  const note = put('one/a.md', NOTE);
+  const r = await call(['convert', note, at('one/a.tex')]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal((await call(['import', note, '-o', at('one/b.json')])).status, 0);
+  assert.equal((await call(['render', at('one/b.json'), '--format', 'latex', '-o', at('one/b.tex')])).status, 0);
+  assert.equal(text(at('one/a.tex')), text(at('one/b.tex')));
+  assert.match(text(at('one/a.tex')), /\\section\*?\{Tides\}/);
+});
+
+test('convert page.html page.md writes what import then render markdown writes', async () => {
+  const page = put('two/page.html', PAGE);
+  const r = await call(['convert', page, at('two/page.md')]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal((await call(['import', page, '-o', at('two/b.json')])).status, 0);
+  assert.equal((await call(['render', at('two/b.json'), '--format', 'markdown', '-o', at('two/b.md')])).status, 0);
+  assert.equal(text(at('two/page.md')), text(at('two/b.md')));
+  assert.match(text(at('two/page.md')), /## Plan/);
+});
+
+test('a folder of .md and .ipynb converts to .html files at the same relative paths', async () => {
+  put('notes/a.md', NOTE);
+  put('notes/deep/run.ipynb', NOTEBOOK);
+  const r = await call(['convert', at('notes'), at('site'), '--to', 'html']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(text(at('site/a.html')), /Tides/);
+  assert.match(text(at('site/deep/run.html')), /Count the boats/);
+  assert.match(r.stdout, /a\.md -> .*a\.html\n/);
+  assert.match(r.stdout, /run\.ipynb -> .*run\.html\n/);
+});
+
+test('--width with --to latex is a usage error, and so is --whole-page with a Markdown input', async () => {
+  const note = put('three/a.md', NOTE);
+  const r = await call(['convert', note, at('three/a.tex'), '--width', '72']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--width is for --to text, not latex/);
+  assert.equal(fs.existsSync(at('three/a.tex')), false);
+  const p = await call(['convert', note, at('three/a.html'), '--whole-page']);
+  assert.equal(p.status, 2);
+  assert.match(p.stderr, /--whole-page is for --from html, not markdown/);
+});
+
+test('--width with --to text passes through to render', async () => {
+  const note = put('four/a.md', `${'word '.repeat(40)}\n`);
+  const r = await call(['convert', note, at('four/a.txt'), '--width', '30']);
+  assert.equal(r.status, 0, r.stderr);
+  for (const line of text(at('four/a.txt')).split('\n')) assert.ok(line.length <= 30, line);
+});
+
+test('convert a.md a.md is refused and the note is left as it was', async () => {
+  const note = put('five/a.md', NOTE);
+  const r = await call(['convert', note, note]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /would overwrite the input/);
+  assert.equal(text(note), NOTE);
+});
+
+test('an unknown ending names the formats there are', async () => {
+  const note = put('six/a.md', NOTE);
+  const r = await call(['convert', note, at('six/a.pdf')]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /cannot tell the output format of ".*a\.pdf" from its ending/);
+  for (const ending of ['.md (markdown)', '.tex (latex)', '.docx (docx)', '.1 (man)', '.xml (confluence)', '.json (json)']) assert.ok(r.stderr.includes(ending), ending);
+  const i = await call(['convert', put('six/a.rtf', 'x'), at('six/a.md')]);
+  assert.equal(i.status, 2);
+  assert.match(i.stderr, /input format .* the endings are .*\.ipynb \(ipynb\)/);
+});
+
+test('--from reads a file under another ending, and .1 writes a man page in section 1', async () => {
+  const note = put('seven/tool.txt', '# tool\n\nCounts the boats.\n');
+  const r = await call(['convert', note, at('seven/tool.1'), '--from', 'markdown']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(text(at('seven/tool.1')), /^\.TH "TOOL" "1"/m);
+});
