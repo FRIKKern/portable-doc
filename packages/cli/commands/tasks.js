@@ -25,7 +25,7 @@ under it, with the same skips as check.
   --count     print one line per file with items: the file, its open and its done count;
               with --json, a list of { file, open, done }
   --check     exit 1 when any item is open, as for a release checklist in CI
-Exit: 0, or with --check 1 when an item is open; 2 usage error, unreadable file, bad JSON or a
+Exit: 0 listed, 1 with --check: an item is open, 2 usage error, unreadable file, bad JSON or a
 file that is not a doc.`;
 
 export const flags = { '--all': 'all', '--json': 'json', '--markdown': 'markdown', '--count': 'count', '--check': 'check' };
