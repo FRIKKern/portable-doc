@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc import`: turn a Markdown, notebook or HTML file into a doc.
+// `portable-doc import`: turn a Markdown, notebook, HTML or Word file into a doc.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
+import { isDocx, readBytes, readDocx } from '../docx-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
@@ -14,7 +15,7 @@ import { shown } from '../words.js';
 
 export const order = 6;
 export const synopsis = '[file]';
-export const summary = 'turn a Markdown, notebook or HTML file into a doc';
+export const summary = 'turn a Markdown, notebook, HTML or Word file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links]
 
@@ -26,6 +27,10 @@ on stdout, one notice); HTML outputs are left out with a notice. Its title is th
 else the first # heading.
 An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, code, dividers, images and
 figures with their marks and links, as fromHtml reads them; its <title> is the doc's title.
+A Word file (.docx) imports too: its Title the doc's title, heading styles headings, numbered and bulleted
+paragraphs nested lists, tables (a header row as head), hyperlinks, bold, italic, strike and monospace runs,
+and pictures written beside the -o doc as image blocks named for it (-o out/a.json gives a-image-1.png) with
+the picture's description as alt; other content keeps its text, and each thing left out is one notice.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -39,7 +44,7 @@ Each notice (text cut by the work budget or a line limit, the cut runs past the 
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
 stderr as file:line: code at path: fix. They do not change the exit.
-A folder imports each .md, .markdown, .ipynb, .html and .htm file under it (sorted; dot folders and node_modules skipped)
+A folder imports each .md, .markdown, .ipynb, .html, .htm and .docx file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
@@ -85,14 +90,15 @@ async function runFolder(folder, outFolder, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
-  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?)$/i, '.json'));
+  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm', '.docx'], 'Markdown (.md or .markdown)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.[^./\\]+$/, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
   // A notebook's images are named for it (a.ipynb's as a-cell-3.png), so two notebooks in one folder do not share one.
   const relinked = (text, ids, note) => {
-    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : (isHtml(note) ? convertHtml : convert)(text, ids);
+    const images = path.basename(note, path.extname(note));
+    const out = isNotebook(note) ? readNotebook(text, { ids, images }) : isDocx(note) ? readDocx(text, { ids, images }) : (isHtml(note) ? convertHtml : convert)(text, ids);
     if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return out;
@@ -100,7 +106,7 @@ async function runFolder(folder, outFolder, opts, io) {
   if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
   const files = [];
   for (const note of notes) {
-    const input = await read(note, io);
+    const input = isDocx(note) ? readBytes(note) : await read(note, io);
     const output = shown(target(note));
     let entry;
     if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
@@ -130,18 +136,19 @@ export async function run(args, io) {
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
-  const input = await read(files[0] ?? '-', io);
+  const input = isDocx(files[0]) ? readBytes(files[0]) : await read(files[0] ?? '-', io);
   const fail = (said, error, extra = {}) => {
     if (opts.json) io.stdout(jsonText({ ok: false, file: input.name, ...extra, error }));
     else io.stderr(`${said}: ${error.message}\n`);
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
-  if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml : convert)(input.text, opts.ids);
+  const images = output === undefined ? undefined : path.basename(output, path.extname(output));
+  const rich = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images }) : isDocx(files[0]) ? readDocx(input.text, { ids: opts.ids, images }) : undefined;
+  if (rich?.failure) return fail(input.name, rich.failure);
+  const { doc, notices } = rich ?? (isHtml(files[0]) ? convertHtml : convert)(input.text, opts.ids);
   if (output !== undefined) {
-    const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output));
+    const error = write(output, doc, false) ?? writeImages(rich?.images, path.dirname(output));
     if (error) return fail(shown(output), error, { output: shown(output) });
   }
   if (opts.json) io.stdout(jsonText({ ok: true, file: input.name, ...(output === undefined ? { doc } : { output: shown(output) }), notices }));
@@ -165,7 +172,15 @@ that \`validate\` accepts. An HTML page, \`import page.html -o page.json\` (\`.h
 or \`.htm\`), reads as [\`fromHtml\`](../text/README.md#from-html) reads it:
 headings, paragraphs, lists and checklists, quotes, code, dividers, images and
 figures, with bold, italic, strikethrough, code and links; its \`<title>\` is
-the doc's \`title\`. A note's front matter (\`---\` lines at the top) is
+the doc's \`title\`. A Word file, \`import report.docx -o report.json\`, comes
+through with its Title as the doc's \`title\`, Heading 1 to Heading 6 (and
+outline levels) as headings, numbered and bulleted paragraphs as nested lists
+with their start kept, tables with a header row as \`head\`, hyperlinks as
+links, bold, italic, strike and monospace runs as marks, and each picture
+written beside the doc (\`report-image-1.png\`) as an image block whose \`alt\`
+is the picture's description; other content keeps its text. Each thing it
+leaves out (a footnote, a picture in a list or table, or any picture without
+\`-o\`) is one notice. A note's front matter (\`---\` lines at the top) is
 left out of the blocks: its \`title:\` becomes the doc's \`title\`, \`{ "title":
 "...", "blocks": [...] }\`, and its other keys go under \`meta\`, when each is
 \`key: plain text\` (or a list of it, \`true\`, \`false\` or a plain number such
@@ -188,7 +203,7 @@ with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or wr
 \`error\` is \`{ kind, message }\`: \`kind\` is \`"read"\` for an input that cannot be
 read or \`"write"\` for an output that cannot be written.
 
-Given a folder, import converts each \`.md\`, \`.markdown\`, \`.html\` and \`.htm\` file under it,
+Given a folder, import converts each \`.md\`, \`.markdown\`, \`.html\`, \`.htm\` and \`.docx\` file under it,
 sorted, skipping dot folders and \`node_modules\` as \`validate\` does, into a
 \`.json\` doc at the same relative path under the \`-o\` folder (\`notes/a/b.md\`
 becomes \`docs/a/b.json\`), front matter included. \`-o\` is then required; its
