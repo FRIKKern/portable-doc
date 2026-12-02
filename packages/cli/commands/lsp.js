@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc lsp`: a language server over stdio, so any editor with an LSP client shows
+// validate errors and lint warnings at their blocks as a doc is typed (see ../lsp-core.js).
+
+import fs from 'node:fs';
+import { server } from '../lsp-core.js';
+import { UsageError, parseArgs } from '../shared.js';
+
+export const order = 8.9;
+export const synopsis = '[--stdio]';
+export const summary = 'a language server: validate and lint problems in any editor as a doc is typed';
+export const usage = `Usage: portable-doc lsp [--stdio]
+
+A Language Server Protocol server on stdin and stdout, for an editor's LSP client.
+Each open .json doc gets diagnostics as it is typed: bad JSON at its line and column,
+every validate error as an Error and every lint problem as a Warning (with portable-doc.json's
+lint choices, found from the doc's folder), each at the block it names, its code the reason
+code or rule. A file that is not a doc gets none; closing a doc clears them. Hover on a
+block's "type" value shows that type's fields, as portable-doc types <type> prints them.
+  --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
+Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
+
+const flags = { '--stdio': 'stdio' };
+const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
+export async function run(args, io) {
+  const { files } = parseArgs(flags, args);
+  if (files.length) throw new UsageError('lsp takes no file; the editor sends the docs');
+  const input = io.stdinStream ?? process.stdin;
+  const lsp = server((text) => io.stdout(text), VERSION);
+  const onData = (chunk) => lsp.receive(chunk);
+  input.on('data', onData);
+  input.once('end', lsp.end);
+  const code = await lsp.done;
+  input.off('data', onData);
+  input.off('end', lsp.end);
+  input.pause();
+  input.destroy?.();
+  return code;
+}
+
+export const readme = `## Lsp
+
+\`\`\`lua
+vim.lsp.start({ name = 'portable-doc', cmd = { 'npx', 'portable-doc', 'lsp', '--stdio' } })
+\`\`\`
+
+A language server for any editor with an LSP client (Neovim, Helix, Zed, Sublime
+Text, VS Code with a generic client): start \`portable-doc lsp\` and it talks
+Language Server Protocol on stdin and stdout. Each open \`.json\` doc gets
+diagnostics as it is typed, without a save: bad JSON at its line and column,
+every \`validate\` error as an Error and every \`lint\` problem as a Warning, each
+at the line of the block it names, its code the reason code or the rule.
+\`portable-doc.json\` above the doc sets the lint rules as it does for \`lint\`.
+A \`.json\` file that is not a doc (no blocks, such as \`package.json\`) gets
+none, and closing a doc clears them. Hover on a block's \`"type"\` value shows
+that type's fields, as \`portable-doc types <type>\` prints them. \`--stdio\` is
+accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+\`exit\` without \`shutdown\`, or when stdin ends first.`;

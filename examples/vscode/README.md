@@ -25,3 +25,20 @@ $ npx portable-doc schema -o portable-doc.schema.json
 
 [scripts/example-vscode.test.mjs](../../scripts/example-vscode.test.mjs) checks the committed
 schema equals what the command prints, so it cannot drift, and that the sample validates.
+
+The schema catches shapes only. For validate's reason codes and lint's warnings as you type,
+at the block's line, run `portable-doc lsp` as a language server. In an editor with an LSP
+client, such as Helix (`languages.toml`):
+
+```toml
+[language-server.portable-doc]
+command = "npx"
+args = ["portable-doc", "lsp", "--stdio"]
+
+[[language]]
+name = "json"
+language-servers = ["vscode-json-language-server", "portable-doc"]
+```
+
+VS Code needs a generic LSP client extension; give it the same command, `npx portable-doc lsp --stdio`,
+for JSON files. See [`lsp`](../../packages/cli/README.md#lsp).
