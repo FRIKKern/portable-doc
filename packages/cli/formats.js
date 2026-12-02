@@ -58,6 +58,11 @@ export const FORMATS = [
     name: 'discord', writer: '@portable-doc/text toChatMessages', about: 'Discord Markdown chat messages, each under 2000 characters, as a JSON list', key: 'messages', mcp: true, options: [], flags: [],
     write: (doc) => toChatMessages(doc, { flavor: 'discord' }), print: json,
   },
+  {
+    // Written in commands/render.js by slides.js, as html is; not in MCP, whose html is the fragment or a page.
+    name: 'slides', writer: '@portable-doc/cli deck', about: 'one offline HTML deck, a slide per section and per printed page', key: 'html', mcp: false, options: [],
+    flags: ['--heading-level'], write: null,
+  },
 ];
 
 /** The row named `name`, or undefined. */

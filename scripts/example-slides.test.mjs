@@ -29,6 +29,7 @@ test('the page holds one <section class="slide"> per slide, the CSS inlined and 
   assert.match(html, /<title>Notes that present themselves<\/title>/);
   assert.match(html, /addEventListener\('keydown'/);
   assert.match(html, /location\.hash/);
+  assert.match(html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/, 'the CLI deck: only its script runs');
 });
 
 test('headings without ids still make slides, named by their anchors', () => {
