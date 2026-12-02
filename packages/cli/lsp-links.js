@@ -5,7 +5,8 @@
 // does (commands/links.js). Web addresses are never fetched. A doc over MAX_DOC_BYTES gets no link work,
 // at most MAX_LINK_CHECKS links are checked per change, and each address is looked up on disk once per change.
 
-import { byAnchor } from './anchor-key.js';
+import { anchors } from './anchors.js';
+import { outline } from './commands/outline.js';
 import { eachBlock } from './block-walk.js';
 import { pointerOffsets } from './check-sarif.js';
 import { anchorsOf } from './doc-anchors.js';
@@ -40,12 +41,22 @@ function model(text) {
   }
   const blocks = Array.isArray(doc) ? doc : doc.blocks;
   // The line of the block a #anchor names: the first with that id, else the heading with that anchor.
+  // Both maps are built once per model on first use, so N #anchor links cost one walk, not N.
+  let ids;
+  let heads;
   const lineOf = (anchor) => {
-    let path;
-    eachBlock(blocks, (b, p) => {
-      if (path === undefined && b.id === anchor) path = p;
-    });
-    path ??= byAnchor(blocks, anchor)?.path;
+    if (!ids) {
+      ids = new Map();
+      eachBlock(blocks, (b, p) => {
+        if (typeof b?.id === 'string' && !ids.has(b.id)) ids.set(b.id, p);
+      });
+      heads = new Map();
+      const outlined = outline(blocks);
+      anchors(outlined).forEach((a, i) => {
+        if (!heads.has(a)) heads.set(a, outlined[i].path);
+      });
+    }
+    const path = ids.get(anchor) ?? heads.get(anchor.replace(/^#/, ''));
     const start = path === undefined ? undefined : at.get(docPointer(doc, path));
     return start === undefined ? undefined : positionAt(starts, start + shift).line;
   };

@@ -6,7 +6,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { frame, framer } from './lsp-core.js';
-import { MAX_LINK_CHECKS, linkDiagnostics } from './lsp-links.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { MAX_LINK_CHECKS, documentLinks, linkDiagnostics } from './lsp-links.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 // Any fetch the server makes is written to stderr, so the test sees that it never asked the web.
@@ -97,4 +98,18 @@ test('lsp gives a target for each link and a dead-link warning for each #anchor 
 test('at most MAX_LINK_CHECKS links are checked per change', () => {
   const blocks = Array.from({ length: MAX_LINK_CHECKS + 10 }, () => ({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#nowhere' }] }] }));
   assert.equal(linkDiagnostics(JSON.stringify({ blocks }), null).length, MAX_LINK_CHECKS);
+});
+
+test('document links answer in linear time on 20,000 #anchor links that name nothing and 20,000 that name one heading', () => {
+  const linked = (href) => ({ type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href }] }] });
+  const blocks = [{ type: 'heading', level: 2, text: 'H' }, { type: 'paragraph', id: 'top', text: 'Top' }];
+  for (let i = 0; i < 20000; i++) blocks.push(linked('#nope'), linked('#h'));
+  blocks.push(linked('#top'), linked('#nope-2'));
+  // One block a line, as an editor holds a doc: the heading is on line 1, the block with id top on line 2.
+  const text = `{"blocks": [\n${blocks.map((b) => JSON.stringify(b)).join(',\n')}\n]}\n`;
+  const links = underBudget(1000, () => documentLinks(text, 'file:///d.json'));
+  assert.equal(links.length, 20001, 'each #h link and the #top link have a target; #nope and #nope-2 have none');
+  assert.equal(links.filter((l) => l.target === 'file:///d.json#L2').length, 20000, '#h goes to the heading');
+  assert.equal(links.at(-1).target, 'file:///d.json#L3', '#top goes to the block with that id');
+  assert.equal(links.at(-1).range.start.line, 40003);
 });
