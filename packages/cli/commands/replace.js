@@ -101,18 +101,44 @@ export function places(blocks, pattern, type) {
 
 const lowSurrogate = (s, i) => /[\udc00-\udfff]/.test(s[i] ?? '');
 
-/** What `hit` (a match of `pattern` in `text`) becomes: `to` with its $ groups filled in when `regex`. */
-function replacement(text, pattern, hit, to, regex) {
-  if (!regex) return to;
-  // A sticky copy matches at hit.index only, so lookbehind and $` see the whole text.
-  const at = new RegExp(pattern.source, pattern.flags.replace('g', '') + 'y');
-  at.lastIndex = hit.index;
-  const whole = text.replace(at, to);
-  return whole.slice(hit.index, whole.length - (text.length - hit.index - hit[0].length));
+const isDigit = (c) => c !== undefined && c >= '0' && c <= '9';
+
+/**
+ * `to` with its $ patterns filled in for `hit`, a match in `text`, as String.prototype.replace fills them:
+ * $$, $&, $`, $', $1 to $99 and $<name>. Built from the hit alone, so filling in every match of a long
+ * text costs the length of the replacements, not the text once per match.
+ */
+export function expand(to, hit, text) {
+  const groups = hit.length - 1;
+  let out = '';
+  for (let i = 0; i < to.length; i++) {
+    const next = to[i + 1];
+    if (to[i] !== '$' || next === undefined) out += to[i];
+    else if (next === '$') (out += '$'), i++;
+    else if (next === '&') (out += hit[0]), i++;
+    else if (next === '`') (out += text.slice(0, hit.index)), i++;
+    else if (next === "'") (out += text.slice(hit.index + hit[0].length)), i++;
+    else if (isDigit(next)) {
+      const two = isDigit(to[i + 2]) ? Number(next + to[i + 2]) : 0;
+      const one = Number(next);
+      if (two >= 1 && two <= groups) (out += hit[two] ?? ''), (i += 2);
+      else if (one >= 1 && one <= groups) (out += hit[one] ?? ''), i++;
+      else out += '$';
+    } else if (next === '<' && hit.groups !== undefined && to.indexOf('>', i + 2) !== -1) {
+      const close = to.indexOf('>', i + 2);
+      out += hit.groups[to.slice(i + 2, close)] ?? '';
+      i = close;
+    } else out += '$';
+  }
+  return out;
 }
 
-/** Each match of `pattern` in `text`: { before, after }, the text around it with old and new words, `…` where cut. */
-export function changes(text, pattern, to, regex) {
+/**
+ * Each match of `pattern` in `text`: { before, after }, the text around it with old and new words, `…` where cut.
+ * `budget.chars`, when given, is how many characters of before and after may still be built; the rows stop
+ * once it runs out, and `budget.over` is then true.
+ */
+export function changes(text, pattern, to, regex, budget) {
   const rows = [];
   for (const hit of text.matchAll(pattern)) {
     const end = hit.index + hit[0].length;
@@ -122,7 +148,12 @@ export function changes(text, pattern, to, regex) {
     if (lowSurrogate(text, until)) until++;
     const left = `${from > 0 ? '…' : ''}${text.slice(from, hit.index)}`;
     const right = `${text.slice(end, until)}${until < text.length ? '…' : ''}`;
-    rows.push({ before: left + hit[0] + right, after: left + replacement(text, pattern, hit, to, regex) + right });
+    const row = { before: left + hit[0] + right, after: left + (regex ? expand(to, hit, text) : to) + right };
+    if (budget) {
+      budget.chars -= row.before.length + row.after.length;
+      if (budget.chars < 0) return (budget.over = true), rows;
+    }
+    rows.push(row);
   }
   return rows;
 }

@@ -13,10 +13,14 @@ const decode = (s) => s.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, 
 /** `name` without its namespace prefix: `dc:title` is `title`. */
 export const localName = (name) => name.slice(name.indexOf(':') + 1);
 
-/** `node` and every element under it, in document order. */
+/** `node` and every element under it, in document order. Without recursion, so deep nesting costs no stack and each element is yielded in one step. */
 export function* elements(node) {
-  yield node;
-  for (const child of node.children) yield* elements(child);
+  const stack = [node];
+  while (stack.length) {
+    const n = stack.pop();
+    yield n;
+    for (let i = n.children.length - 1; i >= 0; i--) stack.push(n.children[i]);
+  }
 }
 
 /**

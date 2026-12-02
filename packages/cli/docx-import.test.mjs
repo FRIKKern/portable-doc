@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { readDocx } from './docx-import.js';
 import { zip } from './zip.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -88,4 +90,68 @@ test('import file.docx: a zip with no word/document.xml is refused, exit 2; with
   const bare = run(['import', file]);
   assert.equal(bare.status, 2);
   assert.match(bare.stderr, /needs -o/);
+});
+
+// task-de5f3c6bcd6a99c5: a text box inside a text box was read again at every level above it, 2^depth times.
+const box = (inner) => `<w:r><w:drawing><wp:anchor><a:graphic><a:graphicData><w:txbxContent>${inner}</w:txbxContent></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
+const vmlBox = (inner) => `<w:r><w:pict><v:shape><v:textbox><w:txbxContent>${inner}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
+const nested = (depth, wrap = box) => {
+  let inner = p(r(`box ${depth}`));
+  for (let k = depth - 1; k >= 0; k--) inner = p(r(k ? `box ${k}` : 'page') + wrap(inner));
+  return inner;
+};
+const wordFile = (body) => zip([{ name: 'word/document.xml', data: `<?xml version="1.0"?><w:document ${W} xmlns:v="urn:schemas-microsoft-com:vml"><w:body>${body}</w:body></w:document>` }]);
+
+test('a .docx with 30 nested text boxes, under 1 KB, imports within 1 s, each box read once: 31 paragraphs', () => {
+  const bytes = wordFile(nested(30));
+  assert.ok(bytes.length < 1024, `${bytes.length} bytes`);
+  const got = underBudget(1000, () => readDocx(bytes));
+  assert.equal(got.error, undefined);
+  assert.equal(got.doc.blocks.length, 31);
+  assert.deepEqual(got.doc.blocks.map((b) => b.content[0].value), ['page', ...Array.from({ length: 30 }, (_, k) => `box ${k + 1}`)]);
+});
+
+test('nested VML text boxes, and several nested boxes side by side, are each read once too', () => {
+  const vml = underBudget(1000, () => readDocx(wordFile(nested(30, vmlBox))));
+  assert.equal(vml.doc.blocks.length, 31);
+  const side = underBudget(1000, () => readDocx(wordFile(p(r('two') + box(nested(20)) + box(nested(20))))));
+  assert.equal(side.doc.blocks.length, 1 + 2 * 21);
+});
+
+test('text boxes nested deeper than the cap are left out with a notice, never a stack overflow', () => {
+  const got = underBudget(1000, () => readDocx(wordFile(nested(2000))));
+  assert.equal(got.error, undefined);
+  assert.ok(got.doc.blocks.length > 1 && got.doc.blocks.length < 2000, String(got.doc.blocks.length));
+  assert.match(got.notices.map((n) => n.fix).join('\n'), /text box nested more than \d+ deep/);
+});
+
+// A paragraph nested in a table cell's paragraph (under w:hyperlink, w:ins, w:smartTag) was read again for each paragraph around it.
+test('a table cell of paragraphs nested 1400 deep around 40,000 runs, under 3 KB, imports within 1 s, its words read once', () => {
+  for (const wrap of ['w:hyperlink', 'w:ins', 'w:smartTag']) {
+    let inner = '<w:r><w:t>x</w:t></w:r>'.repeat(40_000);
+    for (let k = 0; k < 1400; k++) inner = `<w:p><${wrap}>${inner}</${wrap}></w:p>`;
+    const bytes = wordFile(`<w:tbl><w:tr><w:tc>${inner}</w:tc></w:tr></w:tbl>`);
+    assert.ok(bytes.length < 3072, `${bytes.length} bytes`);
+    const got = underBudget(1000, () => readDocx(bytes));
+    assert.equal(got.error, undefined, wrap);
+    assert.deepEqual(got.doc.blocks[0].rows, [[[text('x'.repeat(40_000))]]], wrap);
+  }
+});
+
+test('a table cell keeps the words of its own paragraphs, a nested table and its text boxes, once each', () => {
+  const cellBody = p(r('one') + box(p(r('in box') + box(p(r('deeper')))))) + '<w:tbl><w:tr><w:tc>' + p(r('nested cell')) + '</w:tc></w:tr></w:tbl>' + p(r('two'));
+  const got = readDocx(wordFile(`<w:tbl><w:tr><w:tc>${cellBody}</w:tc></w:tr></w:tbl>`));
+  const [cellContent] = got.doc.blocks[0].rows[0];
+  assert.deepEqual(cellContent.map((n) => n.value), ['one', '\n', 'in box', '\n', 'deeper', '\n', 'nested cell', '\n', 'two']);
+});
+
+test('wrappers nested 100,000 deep around the body or a paragraph cost no call stack', () => {
+  for (const [open, close] of [['<w:sdt><w:sdtContent>', '</w:sdtContent></w:sdt>'], ['<w:ins>', '</w:ins>']]) {
+    const deep = open.repeat(100_000) + p(r('deep')) + close.repeat(100_000);
+    for (const body of [deep, p(open.repeat(100_000) + r('deep') + close.repeat(100_000))]) {
+      const got = underBudget(1000, () => readDocx(wordFile(body)));
+      assert.equal(got.error, undefined);
+      assert.deepEqual(got.doc.blocks, [{ type: 'paragraph', content: [text('deep')] }]);
+    }
+  }
 });
