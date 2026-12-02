@@ -15,6 +15,7 @@ import { htmlImage, loneImage } from './image-import.js';
 import { loneEmbed } from './obsidian-embed.js';
 import { displayMath, loneMath } from './math-import.js';
 import { details } from './details-import.js';
+import { fenceTypeBlock } from './fence-types-import.js';
 import { aside } from './aside-import.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
@@ -442,6 +443,9 @@ function code(node, state) {
   // The display equation toMarkdown writes; a blank one stays an empty code block.
   if (lang === 'math' && source.trim() !== '') return [{ type: 'equation', tex: source, display: true }];
   if (lang === 'portabledoc') return fence(source, node, state);
+  // A ```diff fence is a diff block, a shell session's a terminal block (fence-types-import.js).
+  const own = fenceTypeBlock(source, lang, title || undefined, state.depth + 1 < MAX_DEPTH);
+  if (own) return [own];
   // A Hugo {{< highlight >}} read as a fence names the options it drops (shortcode-import.js).
   for (const n of highlightNotices(node.tok)) state.splits.push({ code: n.code, ...whereOf(node, state), ...n });
   return [title ? { ...codeBlock(source, lang), filename: title } : codeBlock(source, lang)];
