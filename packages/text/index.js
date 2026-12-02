@@ -260,6 +260,7 @@ export { toMan } from './man.js';
 export { toWikitext } from './wikitext.js';
 export { toRst } from './rst.js';
 export { toOrg } from './org.js';
+export { toAsciiDoc } from './asciidoc.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';
 export { SLACK_BLOCK_LIMITS, toSlackBlocks } from './slack-blocks.js';
 export { aliasTable } from './read-aliases.js';
