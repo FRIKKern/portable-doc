@@ -84,6 +84,7 @@ const SAMPLES = {
     },
   },
   replace: { base: { doc: DOC, old: 'water', new: 'juice' }, args: { type: ['paragraph'] } },
+  report: { base: { docs: [{ name: 'a.json', doc: DOC }] } },
   search: { base: { docs: NAMED, query: 'water' } },
   section: { base: { doc: DOC, id: 'start' } },
   set_doc: { base: { doc: DOC, set: { title: 'Harbour notes' } }, args: { set: [{ 'meta.lang': 'nb' }], unset: [['meta.lang']] } },

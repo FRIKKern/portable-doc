@@ -63,6 +63,7 @@
     "rename": { "tool": "rename_doc", "flags": { "--root": { "none": "file" }, "--dry-run": { "none": "file" }, "--json": { "none": "format" } } },
     "replace": { "tool": "replace", "flags": {
       "--ignore-case": "ignore_case", "--word": "word", "--regex": "regex", "--type": "type", "--json": { "none": "format" }, "--write": { "none": "file" } } },
+    "report": { "tool": "report", "flags": { "--json": { "none": "format" }, "--fail-on": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--no-config": { "none": "file" } } },
     "render": { "tool": "render", "flags": {
       "--format": "format", "--standalone": "standalone", "--width": "width", "--links": "links", "--callouts": "callouts", "--round-trip": "mode", "--section": "section",
       "--template": { "none": "file" }, "--social": { "none": "file" }, "--wikilinks": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
