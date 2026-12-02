@@ -43,6 +43,7 @@ function samples({ git = false } = {}) {
 
 // How each command runs for the check; a function gets the samples folder.
 const RUNS = {
+  anchors: { args: (d) => ['anchors', d, '--json'] },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
