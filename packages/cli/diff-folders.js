@@ -9,16 +9,12 @@ import { docsAndNotes, isFolder } from './check.js';
 import { TEXT_ENDINGS } from './commands/import.js';
 import { diffDocs, withoutIds } from './diff-core.js';
 import { docSection, page, writePage } from './diff-html.js';
+import { countsLine } from './diff-sections.js';
 import { pairMoved } from './diff-moved.js';
 import { UsageError, jsonText } from './shared.js';
 import { shown } from './words.js';
 
-/** The non-zero counts of a diffDocs summary as one line, "2 added, 1 changed", or "no changes". */
-export function countsLine(s) {
-  const parts = ['added', 'removed', 'moved', 'changed'].filter((k) => s[k]).map((k) => `${s[k]} ${k}`);
-  if (s.doc) parts.push('doc keys changed');
-  return parts.join(', ') || 'no changes';
-}
+export { countsLine };
 
 // The docs and notes under a folder by relative path, "/"-separated; an empty folder holds none.
 function docsUnder(folder) {
