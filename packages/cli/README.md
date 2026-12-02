@@ -1306,7 +1306,13 @@ lists that doc's backlinks: the linking doc, the block path and the link's words
 `--orphans` lists the docs no other doc links to and exits 1 when there are any;
 `--root-doc index.json` exempts the index or README every reader starts from.
 `--dot` writes Graphviz (`graph docs/ --dot | dot -Tsvg > docs.svg`) and
-`--json` prints `{ nodes, edges }`. Exit 2 for a file that is not a doc or a `--to`
+`--json` prints `{ nodes, edges }`. `--mermaid` writes a Mermaid flowchart that
+GitHub and every PortableDoc renderer draw: a node per doc named by its title,
+an edge per linking pair (`|2|` when two links make it) and the orphans dashed;
+over 200 docs it groups each folder in a subgraph. `--doc -o docs/map.json`
+writes a map doc: that flowchart in a diagram block, a table of each doc with
+its counts and a link to it, and a list of the orphans, so `render` and
+`preview` show the folder as one page. Exit 2 for a file that is not a doc or a `--to`
 doc not in the graph.
 
 ## Images
