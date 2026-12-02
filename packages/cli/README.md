@@ -35,7 +35,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text or email |
+| [`render [file]`](#render) | print a doc as html, markdown, text or email, or write it as a Word document |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -363,6 +363,16 @@ $ cat notes.json | npx portable-doc render --format text
   after it up to the next heading of its level or higher, in any format and
   with `-o` or `--round-trip`. A name no heading has exits 2 and names the
   closest section and every section there is.
+- `--format docx -o notes.docx` writes a Word document: the doc's title in
+  Word's Title style and headings in Heading 1 to 6, so the navigation pane and
+  a contents list work; bullet and numbered lists, nested, each keeping its
+  start; tables with the header row repeated on each page; links (http, https
+  and mailto only); bold, italic, strike and code; code blocks in a monospace
+  style; and local png, jpeg and gif images embedded at their width and height
+  (read from the file when the block has none), no wider than the page. A web
+  image, or a local one that is not there, is written as its alt text and a
+  local one is named on stderr. Any other block is written as its plain text.
+  `-o` is required, and `--section` works as for the other formats.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.

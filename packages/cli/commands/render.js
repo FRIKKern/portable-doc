@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text or email.
+// `portable-doc render`: print a doc as html, markdown, text or email, or write it as a Word document.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,13 +13,15 @@ import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { fillTemplate, templateNames, unknownNames } from '../render-template.js';
+import { toDocx } from '../docx.js';
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text or email';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text or email, or write it as a Word document';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
 
-  --format <f>          html, markdown (the default), text or email (html styled inline for mail)
+  --format <f>          html, markdown (the default), text, email (html styled inline for mail) or
+                        docx (a Word document; give it with -o)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -41,13 +43,13 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
 const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email'];
+const FORMATS = ['html', 'markdown', 'text', 'email', 'docx'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text or email, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email or docx, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -60,6 +62,7 @@ export async function run(args, io) {
   if (error) throw new UsageError(error);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
+  if (format === 'docx' && output === undefined) throw new UsageError('--format docx writes a binary file; give it with -o <out.docx>');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
   if (output !== undefined && opts.template !== undefined && sameFile(opts.template, output)) throw new UsageError('-o would overwrite the template');
   let template;
@@ -103,7 +106,11 @@ export async function run(args, io) {
       out = standalonePage({ title: titleOf(doc, files[0]), css, body: out, ...pageLang(doc) });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out });
   } else if (format === 'email') out = toEmailHtml(doc);
-  else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
+  else if (format === 'docx') {
+    const r = toDocx(doc, { base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : process.cwd() });
+    for (const note of r.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
+    out = r.bytes;
+  } else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
   else out = format === 'markdown' ? toMarkdown(doc, options) : toPlainText(doc, width === undefined ? options : { ...options, width });
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
   const done = () => (lost === null ? 0 : (io.stderr(`${lost.map((l) => `${lostLine(input.name, l)}\n`).join('')}${keptLine(input.name, doc, lost)}\n`), lost.length ? 3 : 0));
@@ -233,6 +240,16 @@ $ cat notes.json | npx portable-doc render --format text
   after it up to the next heading of its level or higher, in any format and
   with \`-o\` or \`--round-trip\`. A name no heading has exits 2 and names the
   closest section and every section there is.
+- \`--format docx -o notes.docx\` writes a Word document: the doc's title in
+  Word's Title style and headings in Heading 1 to 6, so the navigation pane and
+  a contents list work; bullet and numbered lists, nested, each keeping its
+  start; tables with the header row repeated on each page; links (http, https
+  and mailto only); bold, italic, strike and code; code blocks in a monospace
+  style; and local png, jpeg and gif images embedded at their width and height
+  (read from the file when the block has none), no wider than the page. A web
+  image, or a local one that is not there, is written as its alt text and a
+  local one is named on stderr. Any other block is written as its plain text.
+  \`-o\` is required, and \`--section\` works as for the other formats.
 - \`-o -\` writes to stdout. \`-o\` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
