@@ -401,6 +401,20 @@ Where it differs from Barkpark, on purpose:
 - A block that keeps deeper levels as text, by either limit, adds one notice
   `{ code: 'nesting_kept_as_text', path, line, lines }` (`NESTING_KEPT_AS_TEXT`):
   the block's path and its source lines.
+- An HTML block that is one `<table>` (with or without `<thead>`, `<tbody>`
+  and `<tfoot>`) is a table block. Its first `<thead>` row, else a first row
+  of only `<th>` cells, is the head; `<tfoot>` rows come last. Each cell's
+  inline HTML (`<a>`, `<b>`, `<strong>`, `<i>`, `<em>`, `<code>`, `<del>`,
+  `<br>`) is read as its Markdown form is. A column's first `align` or
+  `text-align` style (center or right) is set on each of its cells as
+  `{ content, align }`. A `colspan` or `rowspan` cell (up to 100) is spread
+  over empty cells, with one notice `{ code: 'html_table_spans_spread', path,
+  line, lines }` (`HTML_TABLE_SPANS_SPREAD`). A table holding a nested table, a
+  list, a block element in a cell, or words outside its cells is kept as its
+  words, as before, with one notice
+  `{ code: 'html_table_kept_as_text', path, line, lines, why }`
+  (`HTML_TABLE_KEPT_AS_TEXT`), `why` one of `nested_table`, `list`, `block`
+  or `text_outside_cells`. Both come in source order with the splits.
 - The import counts its work from the text, before it parses, so every
   importer of the same text cuts it at the same line. Lines are those
   markdown-it reads: `\n`, `\r\n` and a lone `\r` each end a line, and a NUL

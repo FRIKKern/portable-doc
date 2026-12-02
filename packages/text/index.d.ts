@@ -351,7 +351,32 @@ export interface FenceKeptAsCodeNotice {
   fix: string;
 }
 
-export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice;
+/** The code of the notice that a raw HTML <table> in the Markdown is kept as its words. */
+export const HTML_TABLE_KEPT_AS_TEXT: 'html_table_kept_as_text';
+/** The code of the notice that a raw HTML <table>'s colspan or rowspan cells were spread over empty cells. */
+export const HTML_TABLE_SPANS_SPREAD: 'html_table_spans_spread';
+
+/**
+ * A raw HTML <table> kept as its words, as before: `why` names what a table block cannot hold.
+ * `path` is the paragraph that keeps them; `line` its first source line, from 1, and `lines` how many.
+ */
+export interface HtmlTableKeptAsTextNotice {
+  code: 'html_table_kept_as_text';
+  path: string;
+  line: number;
+  lines: number;
+  why: 'nested_table' | 'list' | 'block' | 'text_outside_cells';
+}
+
+/** A raw HTML <table> read as the table at `path`, its colspan and rowspan cells spread over empty cells. */
+export interface HtmlTableSpansSpreadNotice {
+  code: 'html_table_spans_spread';
+  path: string;
+  line: number;
+  lines: number;
+}
+
+export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice;
 
 /**
  * fromMarkdown, with what it noticed: { blocks, notices, work }. `work` is the import's count

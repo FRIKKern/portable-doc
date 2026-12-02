@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: Apache-2.0
+// A note's raw HTML <table> (a README writes one for colspan or alignment) as a table block. The
+// HTML block must be one <table>, with or without <thead>, <tbody> and <tfoot>. The first <thead>
+// row, else a first row of only <th> cells, is the head; <tfoot> rows come last, as a browser shows
+// them. Each cell's inline HTML (<a>, <b>, <code>, <br>, ...) is read as inline nodes as any inline
+// HTML is (inline-html.js). A column's first align (align="…" or style text-align) sets it, on each
+// of its cells as { content, align }. A colspan or rowspan cell is spread over empty cells. A table
+// with a nested table, a list, a block element in a cell, or words outside its cells is not read.
+
+import { BLOCK_TAGS, inline, merge, parser, text, tree } from './from-markdown-inline.js';
+import { str } from './util.js';
+
+/** The code of the notice that a raw HTML table is kept as its words, and `why`. */
+export const HTML_TABLE_KEPT_AS_TEXT = 'html_table_kept_as_text';
+/** The code of the notice that a raw HTML table's colspan or rowspan cells were spread over empty cells. */
+export const HTML_TABLE_SPANS_SPREAD = 'html_table_spans_spread';
+
+// A comment, or a tag with its attributes, quoted values skipped (title="a>b").
+const TAG = /<!--[\s\S]*?-->|<(\/?)([a-z][a-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const ATTR = /([^\s"'=<>`/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+const LIST = /^(?:ul|ol|li|dl|dt|dd|menu|dir)$/;
+// Block tags, and the tags whose text is not HTML, hold no inline run.
+const BLOCK = new RegExp(`^(?:pre|script|style|textarea|${BLOCK_TAGS.join('|')})$`);
+const SECTIONS = new Set(['thead', 'tbody', 'tfoot']);
+const RANK = { thead: 0, body: 1, tbody: 1, tfoot: 2 };
+const ALIGNS = new Set(['left', 'center', 'right']);
+// A span past this spreads no further: a short note never grows a huge grid.
+const MAX_SPAN = 100;
+
+function attrsOf(raw) {
+  const out = {};
+  for (const a of str(raw).matchAll(ATTR)) out[a[1].toLowerCase()] ??= a[2] ?? a[3] ?? a[4] ?? '';
+  return out;
+}
+
+const span = (v) => {
+  const n = /^\s*\d+\s*$/.test(v ?? '') ? Number(v) : 1;
+  return Math.min(Math.max(n, 1), MAX_SPAN);
+};
+
+function alignOf(attrs) {
+  const style = /(?:^|;)\s*text-align\s*:\s*([a-z]+)/i.exec(attrs.style ?? '');
+  const value = str(style?.[1] ?? attrs.align).trim().toLowerCase();
+  return ALIGNS.has(value) ? value : null;
+}
+
+// A cell's words with the space at its two edges dropped, as a browser shows them.
+function trimmed(nodes) {
+  const out = [...nodes];
+  if (out[0]?.type === 'text') out[0] = text(out[0].value.trimStart());
+  if (out.at(-1)?.type === 'text') out[out.length - 1] = text(out.at(-1).value.trimEnd());
+  return merge(out);
+}
+
+/**
+ * The rows of one HTML <table> as [{ section, cells: [{ th, html, attrs }] }], or { why } when it
+ * holds what a table block cannot ('nested_table', 'list', 'block', 'text_outside_cells'), or null
+ * when the HTML is not one table.
+ */
+function rowsOf(html) {
+  const src = str(html).trim();
+  if (!/^<table(?=[\s>])/i.test(src) || !/<\/table\s*>$/i.test(src)) return null;
+  const rows = [];
+  let section = 'body';
+  let row = null;
+  let cell = null;
+  let opened = false;
+  let closed = false;
+  let last = 0;
+  for (const m of src.matchAll(TAG)) {
+    const between = src.slice(last, m.index);
+    last = m.index + m[0].length;
+    if (closed) return null; // more after the table's end: not one table
+    if (cell) cell.html += between;
+    else if (between.trim()) return { why: 'text_outside_cells' };
+    if (m[2] === undefined) {
+      if (cell) cell.html += m[0]; // a comment
+      continue;
+    }
+    const close = m[1] === '/';
+    const name = m[2].toLowerCase();
+    if (name === 'table') {
+      if (close) closed = true;
+      else if (opened) return { why: 'nested_table' };
+      opened = true;
+      cell = null;
+      continue;
+    }
+    if (cell) {
+      // A cell ends at its close, or where the next cell, row or section starts.
+      if (name !== 'td' && name !== 'th' && name !== 'tr' && !SECTIONS.has(name)) {
+        if (LIST.test(name)) return { why: 'list' };
+        if (BLOCK.test(name)) return { why: 'block' };
+        cell.html += m[0];
+        continue;
+      }
+      cell = null;
+    }
+    if (SECTIONS.has(name)) {
+      section = close ? 'body' : name;
+      row = null;
+    } else if (name === 'tr') {
+      row = close ? null : { section, cells: [] };
+      if (row) rows.push(row);
+    } else if (name === 'td' || name === 'th') {
+      if (close) continue;
+      if (!row) rows.push((row = { section, cells: [] }));
+      cell = { th: name === 'th', html: '', attrs: attrsOf(m[3]) };
+      row.cells.push(cell);
+    } else if (name !== 'col' && name !== 'colgroup') {
+      return { why: LIST.test(name) ? 'list' : BLOCK.test(name) ? 'block' : 'text_outside_cells' };
+    }
+  }
+  if (!closed) return null;
+  const kept = rows.filter((r) => r.cells.length);
+  return kept.length ? kept : null;
+}
+
+/**
+ * An HTML block's one <table> as { table, spread } (`spread` when a colspan or rowspan cell was
+ * spread over empty cells), { why } when it stays as today's words, or null when it is no table.
+ * `level` is the table's value level (as from-markdown.js table() counts it) and `past` gets
+ * `past: true` when marks past MAX_VALUE_DEPTH are kept as text.
+ */
+export function htmlTable(html, level, past = undefined) {
+  const read = rowsOf(html);
+  if (!read || read.why) return read;
+  // thead first and tfoot last, as a browser shows them; source order within each.
+  const ordered = read.map((r, i) => ({ r, i })).sort((a, b) => RANK[a.r.section] - RANK[b.r.section] || a.i - b.i).map((x) => x.r);
+  const hasHead = ordered[0].section === 'thead' || (ordered[0].section !== 'tfoot' && ordered[0].cells.every((c) => c.th));
+  // The grid: each row's cells by column, null where a span spreads.
+  const grid = [];
+  const pending = []; // per column, the rows a rowspan above still covers
+  let spread = false;
+  for (const r of ordered) {
+    const out = [];
+    let c = 0;
+    const fill = () => {
+      while (pending[c] > 0) {
+        pending[c]--;
+        out.push(null);
+        c++;
+      }
+    };
+    for (const cell of r.cells) {
+      fill();
+      const cols = span(cell.attrs.colspan);
+      const down = span(cell.attrs.rowspan);
+      if (cols > 1 || down > 1) spread = true;
+      for (let k = 0; k < cols; k++) {
+        out.push(k ? null : cell);
+        if (down > 1) pending[c + k] = down - 1;
+      }
+      c += cols;
+    }
+    for (; c < pending.length; c++) {
+      if (pending[c] > 0) pending[c]--;
+      out.push(null);
+    }
+    grid.push(out);
+  }
+  const width = grid.reduce((w, r) => Math.max(w, r.length), 0);
+  const aligns = Array.from({ length: width }, (_, j) => grid.map((r) => (r[j] ? alignOf(r[j].attrs) : null)).find((a) => a) ?? null);
+  // A head cell is at level + 2 (head, cell), a row's at level + 3 (rows, row, cell); { content } is one more.
+  const cellOf = (cell, j, at) => {
+    const align = aligns[j] === 'left' ? null : aligns[j];
+    const content = cell ? trimmed(inline(tree(parser.parseInline(cell.html, {})), at + (align ? 1 : 0), past)) : [];
+    return align ? { content, align } : content;
+  };
+  const row = (r, at) => Array.from({ length: width }, (_, j) => cellOf(r[j] ?? null, j, at));
+  const rows = (hasHead ? grid.slice(1) : grid).map((r) => row(r, level + 3));
+  const table = hasHead ? { type: 'table', head: row(grid[0], level + 2), rows } : { type: 'table', rows };
+  return { table, spread };
+}
