@@ -26,6 +26,9 @@ const RANK = { thead: 0, body: 1, tbody: 1, tfoot: 2 };
 const ALIGNS = new Set(['left', 'center', 'right']);
 // A span past this spreads no further: a short note never grows a huge grid.
 const MAX_SPAN = 100;
+// A table whose grid (rows × widest row, spans spread) passes this many cells stays as its words:
+// spans in a short note could else ask for hundreds of millions of cells.
+const MAX_CELLS = 100_000;
 
 function attrsOf(raw) {
   const out = {};
@@ -118,7 +121,8 @@ function rowsOf(html) {
 
 /**
  * An HTML block's one <table> as { table, spread } (`spread` when a colspan or rowspan cell was
- * spread over empty cells), { why } when it stays as today's words, or null when it is no table.
+ * spread over empty cells), { why } when it stays as today's words ('too_big' when its grid would
+ * pass MAX_CELLS), or null when it is no table.
  * `level` is the table's value level (as from-markdown.js table() counts it) and `past` gets
  * `past: true` when marks past MAX_VALUE_DEPTH are kept as text.
  */
@@ -132,6 +136,8 @@ export function htmlTable(html, level, past = undefined) {
   const grid = [];
   const pending = []; // per column, the rows a rowspan above still covers
   let spread = false;
+  let cells = 0;
+  let width = 0;
   for (const r of ordered) {
     const out = [];
     let c = 0;
@@ -147,6 +153,7 @@ export function htmlTable(html, level, past = undefined) {
       const cols = span(cell.attrs.colspan);
       const down = span(cell.attrs.rowspan);
       if (cols > 1 || down > 1) spread = true;
+      if (c + cols > MAX_CELLS) return { why: 'too_big' };
       for (let k = 0; k < cols; k++) {
         out.push(k ? null : cell);
         if (down > 1) pending[c + k] = down - 1;
@@ -158,8 +165,10 @@ export function htmlTable(html, level, past = undefined) {
       out.push(null);
     }
     grid.push(out);
+    cells += out.length;
+    width = Math.max(width, out.length);
+    if (cells > MAX_CELLS || grid.length * width > MAX_CELLS) return { why: 'too_big' };
   }
-  const width = grid.reduce((w, r) => Math.max(w, r.length), 0);
   const aligns = Array.from({ length: width }, (_, j) => grid.map((r) => (r[j] ? alignOf(r[j].attrs) : null)).find((a) => a) ?? null);
   // A head cell is at level + 2 (head, cell), a row's at level + 3 (rows, row, cell); { content } is one more.
   const cellOf = (cell, j, at) => {

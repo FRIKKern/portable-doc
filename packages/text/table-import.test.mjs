@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, fromMarkdown, readMarkdown, toMarkdown } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -102,6 +103,14 @@ test('a nested table, or a block element in a cell, stays as its words with its 
   const para = read('<table><tr><td><p>a</p></td></tr></table>');
   assert.deepEqual(para.blocks, [{ type: 'paragraph', content: [t('a')] }]);
   assert.deepEqual(para.notices.map((n) => n.why), ['block']);
+});
+
+test('a table whose spans would spread past 100,000 cells stays as its words, with a notice, within a second of CPU', () => {
+  const head = `<tr>${'<td colspan="100">h'.repeat(3000)}</tr>`;
+  const md = `<table>\n${head}\n${'<tr><td>x\n'.repeat(3000)}</table>`;
+  const { blocks, notices } = underBudget(1000, () => readMarkdown(md));
+  assert.ok(blocks.every((b) => b.type !== 'table'));
+  assert.deepEqual(notices.map((n) => [n.code, n.why]), [[HTML_TABLE_KEPT_AS_TEXT, 'too_big']]);
 });
 
 test('an HTML block that is more than one table reads as before, with no notice', () => {
