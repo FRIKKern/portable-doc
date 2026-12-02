@@ -6,6 +6,7 @@ import { shown } from './words.js';
 const LINKS = { markdown: ['inline', 'reference'], text: ['inline', 'notes'] };
 const IMAGES = ['inline', 'alt', 'none'];
 const CALLOUTS = ['github', 'mkdocs', 'docusaurus'];
+const FLAVORS = ['hugo', 'obsidian'];
 
 /**
  * The writer options for --links, --images, --front-matter, --callouts and --flavor in `format` (with --round-trip
@@ -27,7 +28,7 @@ export function textOptions(opts, format) {
   if (opts.frontMatter) {
     if (writer !== 'markdown') return { error: '--front-matter is for --format markdown, without --round-trip (which always writes it)' };
     // --flavor hugo writes its own +++ front matter.
-    if (opts.flavor === undefined) options.frontMatter = true;
+    if (opts.flavor !== 'hugo') options.frontMatter = true;
   }
   if (opts.callouts !== undefined) {
     if (writer !== 'markdown') return { error: '--callouts is for --format markdown, without --round-trip' };
@@ -36,9 +37,9 @@ export function textOptions(opts, format) {
   }
   if (opts.flavor !== undefined) {
     if (writer !== 'markdown') return { error: '--flavor is for --format markdown, without --round-trip' };
-    if (opts.flavor !== 'hugo') return { error: `--flavor must be hugo, not "${shown(opts.flavor)}"` };
-    if (opts.callouts !== undefined) return { error: '--flavor hugo writes its own callouts; give --callouts or --flavor, not both' };
-    options.flavor = 'hugo';
+    if (!FLAVORS.includes(opts.flavor)) return { error: `--flavor must be hugo or obsidian, not "${shown(opts.flavor)}"` };
+    if (opts.callouts !== undefined) return { error: `--flavor ${opts.flavor} writes its own callouts; give --callouts or --flavor, not both` };
+    options.flavor = opts.flavor;
   }
   return { options };
 }

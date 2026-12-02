@@ -9,6 +9,7 @@ import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
 import { hugoOf, hugoVideo } from './hugo-flavor.js';
+import { obsidianFootnotes, obsidianOf } from './obsidian-flavor.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -73,6 +74,8 @@ const expandable = (b, ctx) => paras(titled(ctx, str(b.summary)), ctx.blocks(asL
 export const FOOTNOTES = Symbol('a footnote written as [^n]: definition lines');
 
 function footnote(b, ctx) {
+  // flavor: 'obsidian': [^n]: definition lines, as the vault wrote them.
+  if (obsidianOf(ctx) && asList(b.notes).length) return obsidianFootnotes(b);
   if (ctx.md && b[FOOTNOTES] === true) return asList(b.notes).map((n, i) => `[^${i + 1}]: ${isMap(n) ? str(n.text) : ''}`).join('\n');
   const items = asList(b.notes)
     .filter((n) => isMap(n) && str(n.text) !== '')

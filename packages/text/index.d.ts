@@ -51,9 +51,16 @@ export interface TextOptions {
   /**
    * toMarkdown only: 'hugo' writes a Hugo page: figures, YouTube and Vimeo videos and embeds and
    * callouts as shortcodes, relative .json links as {{< ref "x.md" >}}, front matter as +++ TOML.
+   * 'obsidian' writes an Obsidian note: callouts as `> [!tip]- Title`, relative .json links as
+   * [[x]] or [[x|words]], vault images and videos as ![[name|300]], equations as $$ … $$ or $tex$,
+   * footnotes as [^n], and a linked paragraph's or list item's id as a trailing ^id.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo';
+  flavor?: 'hugo' | 'obsidian';
+  /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
+  blockIds?: 'linked' | 'all';
+  /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */
+  linkedIds?: string[];
   /** With flavor 'hugo': the paired shortcode a callout is written as; default 'notice'. */
   hugoNotice?: 'notice' | 'alert' | 'hint' | 'admonition' | 'callout';
   /** With flavor 'hugo': code with a filename as {{< highlight lang "title=…" >}}; default false, a fence. */
