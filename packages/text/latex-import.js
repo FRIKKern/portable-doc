@@ -17,6 +17,7 @@
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { inlineText } from './inline.js';
 import { importMeta } from './import-meta.js';
+import { budgetNotice, meterFor } from './import-work.js';
 import { safeUrl } from './util.js';
 
 // A comment line's place: it keeps the line count for notices and never makes a blank line.
@@ -180,7 +181,7 @@ const typeset = (s) => s.replace(/---/g, '—').replace(/--/g, '–').replace(/`
 
 /** LaTeX words as inline nodes; `base` is the place of s[0] in the file, for notices. */
 function inline(s, base, c, depth) {
-  if (depth >= MAX_DEPTH) return [text(clean(s))];
+  if (depth >= MAX_DEPTH || !c.meter.spend(s.length + 1)) return [text(clean(s))];
   const out = [];
   let plain = '';
   const put = (nodes) => {
@@ -262,10 +263,8 @@ function inline(s, base, c, depth) {
   return merge(out);
 }
 
-/** One notice; `once` names what gets one notice in the whole file. */
-function notice(c, code, pos, once, fix) {
-  if (once && c.seen.has(once)) return;
-  if (once) c.seen.add(once);
+/** The line (from 1) of place `pos` in the file. */
+function lineOf(c, pos) {
   let n = 0;
   for (let lo = 0, hi = c.breaks.length; lo < hi;) {
     const mid = (lo + hi) >> 1;
@@ -274,7 +273,27 @@ function notice(c, code, pos, once, fix) {
       lo = mid + 1;
     } else hi = mid;
   }
-  c.notices.push({ code, path: `/blocks/${c.top}`, line: n + 1, fix });
+  return n + 1;
+}
+
+/** One notice; `once` names what gets one notice in the whole file. */
+function notice(c, code, pos, once, fix) {
+  if (once && c.seen.has(once)) return;
+  if (once) c.seen.add(once);
+  c.notices.push({ code, path: `/blocks/${c.top}`, line: lineOf(c, pos), fix });
+}
+
+/**
+ * Past the budget: `rest` (at `pos` in the file) as one paragraph of its plain text, and the one
+ * notice, at the first cut, through the file's last line. A cut that keeps no words is the doc's.
+ */
+function spent(c, rest, pos, blocks) {
+  const words = clean(rest).replace(/\s+/g, ' ').trim();
+  if (!c.cut && pos < c.end) {
+    const line = lineOf(c, pos);
+    c.notices.push((c.cut = budgetNotice(c.meter, words ? `/blocks/${c.top}` : '/blocks', line, lineOf(c, c.end - 1) - line + 1)));
+  }
+  if (words) blocks.push({ type: 'paragraph', content: [text(words)] });
 }
 
 /** A label as an id no other block has, or undefined. */
@@ -330,10 +349,17 @@ function paragraph(raw, base, c, depth) {
 function readBlocks(s, base, c, depth) {
   const blocks = [];
   const add = (b) => b && blocks.push(b);
-  for (let i = 0; ;) {
+  for (let i = 0, charged = 0; ;) {
     i = sticky(SPACE, s, i) ? SPACE.lastIndex : i;
     if (i >= s.length) break;
     if (depth === 0) c.top = blocks.length;
+    // Each block is charged the bytes it read; past the budget the rest is plain text.
+    c.meter.spend(i - charged);
+    charged = i;
+    if (c.meter.over) {
+      spent(c, s.slice(i), base + i, blocks);
+      break;
+    }
     if (s.startsWith('\\[', i) || s.startsWith('$$', i)) {
       const end = s.indexOf(s[i] === '$' ? '$$' : '\\]', i + 2);
       if (end !== -1) {
@@ -475,11 +501,15 @@ function table(body, base, c, depth) {
 /**
  * A LaTeX article's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice
  * { code, path, line, fix } for each command or environment kept as words, and each \input or
- * \include not followed. Never throws.
+ * \include not followed. `limits` are readMarkdown's (merged over IMPORT_WORK): the import's work
+ * is counted on one meter (import-work.js), and from the block where it passes the budget the rest
+ * of the text is one paragraph of plain text with one { code: 'import_work_spent', rule: 'budget',
+ * path, line, lines } notice. Never throws.
  */
-export function fromLatex(latex) {
+export function fromLatex(latex, limits) {
   const src = uncomment((typeof latex === 'string' ? latex : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
-  const c = { notices: [], seen: new Set(), notes: [], refs: [], labels: [], ids: new Set(), meta: {}, title: undefined, caption: undefined, top: 0, breaks: [] };
+  const end = src.endsWith('\n') ? src.length - 1 : src.length;
+  const c = { notices: [], seen: new Set(), notes: [], refs: [], labels: [], ids: new Set(), meta: {}, title: undefined, caption: undefined, top: 0, breaks: [], meter: meterFor(limits), cut: null, end };
   for (let k = src.indexOf('\n'); k !== -1; k = src.indexOf('\n', k + 1)) c.breaks.push(k);
   const begin = src.indexOf('\\begin{document}');
   const from = begin === -1 ? 0 : begin + '\\begin{document}'.length;

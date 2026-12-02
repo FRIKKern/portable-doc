@@ -15,6 +15,7 @@
 
 import { toneOf } from './admonition-import.js';
 import { importMeta } from './import-meta.js';
+import { budgetNotice, meterFor } from './import-work.js';
 import { inlineText } from './inline.js';
 import { barePath, safeUrl } from './util.js';
 
@@ -61,11 +62,11 @@ function address(kind, target) {
   return safeUrl(t) ?? (barePath(t) ? safeUrl(`./${t}`) : null);
 }
 
-function link(href, words, fallback) {
+function link(href, words, fallback, meter) {
   // Words holding = come in double quotes, a \" inside them a quote.
   const quoted = words.includes('=') ? /^"([\s\S]*)"$/.exec(words.trim()) : null;
   const label = (quoted ? quoted[1].replace(/\\"/g, '"') : words.replace(/\^$/, '')).trim();
-  const children = label ? asciidocInline(label) : [text(fallback)];
+  const children = label ? asciidocInline(label, meter) : [text(fallback)];
   return href === null ? children : [{ type: 'link', href, children }];
 }
 
@@ -75,8 +76,12 @@ const literal = (inner) => {
   return pass ? pass[1].replace(/\\\]/g, ']') : inner.replace(/^(\+\+?)([\s\S]+)\1$/, '$2');
 };
 
-/** One run of AsciiDoc text, attributes already replaced, as inline nodes. */
-export function asciidocInline(s) {
+/**
+ * One run of AsciiDoc text, attributes already replaced, as inline nodes. `meter` is the import's
+ * (import-work.js): each run is charged its length, and past the budget a run is its text as written.
+ */
+export function asciidocInline(s, meter = null) {
+  if (meter && !meter.spend(s.length + 1)) return s ? [text(s)] : [];
   const out = [];
   let plain = '';
   const flush = () => {
@@ -107,7 +112,7 @@ export function asciidocInline(s) {
     if (x) {
       const id = x[1].replace(/^#/, '');
       const href = /\.adoc(?:#|$)/.test(id) ? address('xref', id) : safeUrl(`#${id}`);
-      put(link(href, x[2] ?? '', id));
+      put(link(href, x[2] ?? '', id, meter));
       i += x[0].length;
       continue;
     }
@@ -115,7 +120,7 @@ export function asciidocInline(s) {
     if (m) {
       const macro = m.length === 4;
       const href = macro ? address(m[1], m[2]) : safeUrl(m[1]);
-      put(link(href, (macro ? m[3] : m[2]) ?? '', macro ? m[2] : m[1]));
+      put(link(href, (macro ? m[3] : m[2]) ?? '', macro ? m[2] : m[1], meter));
       i += m[0].length;
       continue;
     }
@@ -131,7 +136,7 @@ export function asciidocInline(s) {
       }
       if (j > i + width) {
         const inner = s.slice(i + width, j);
-        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner) }]);
+        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner, meter) }]);
         i = j + width;
         continue;
       }
@@ -188,9 +193,16 @@ function colsOf(spec) {
 /**
  * An AsciiDoc file's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice
  * { code: 'asciidoc_kept_as_text', kind, path, line, fix } for each kind of thing it kept as words.
+ * `limits` are readMarkdown's (merged over IMPORT_WORK): the import's work is counted on one meter
+ * (import-work.js), and from the block where it passes the budget the rest of the text is one
+ * paragraph of plain text with one { code: 'import_work_spent', rule: 'budget', path, line, lines } notice.
  */
-export function fromAsciiDoc(adoc) {
+export function fromAsciiDoc(adoc, limits) {
+  const meter = meterFor(limits);
   const lines = (typeof adoc === 'string' ? adoc : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+  // Where each line starts in the text, so a step is charged the bytes of the lines it read.
+  const offset = [0];
+  for (const l of lines) offset.push(offset.at(-1) + l.length + 1);
   const attrs = new Map();
   const meta = {};
   const notices = [];
@@ -218,7 +230,7 @@ export function fromAsciiDoc(adoc) {
   };
 
   const subs = (s) => s.replace(/\\?\{([\w-]+)\}/g, (all, name) => (all[0] === '\\' ? all.slice(1) : attrs.has(name) ? attrs.get(name) : Object.hasOwn(BUILTIN, name) ? BUILTIN[name] : all));
-  const inline = (s) => asciidocInline(subs(s));
+  const inline = (s) => asciidocInline(subs(s), meter);
   const kept = (kind, i, fix) => {
     if (kinds.has(kind)) return;
     kinds.add(kind);
@@ -264,7 +276,22 @@ export function fromAsciiDoc(adoc) {
    * file of blocks nested without end keeps its inner ones as words well inside validate's MAX_DEPTH.
    */
   function read(from, to, out, d) {
-    for (let k = from; k < to;) k = step(k, to, out, d, { style: '', id: '', options: new Set(), pos: [], named: {} });
+    for (let k = from; k < to;) {
+      if (meter.over) return spent(k, to, out);
+      const next = step(k, to, out, d, { style: '', id: '', options: new Set(), pos: [], named: {} });
+      meter.spend(offset[next] - offset[k]);
+      k = next;
+    }
+  }
+
+  // Past the budget: lines [k, to) as one paragraph of plain text, and the one notice, at the first cut.
+  let cut = null;
+  // A final newline adds no line to the notice; a cut that keeps no words is the doc's.
+  const counted = lines.at(-1) === '' ? lines.length - 1 : lines.length;
+  function spent(k, to, out) {
+    const words = lines.slice(k, to).join(' ').replace(/\s+/g, ' ').trim();
+    if (!cut && k < counted) notices.push((cut = budgetNotice(meter, words ? `/blocks/${top.length}` : '/blocks', k + 1, counted - k)));
+    if (words) out.push({ type: 'paragraph', content: [text(words)] });
   }
 
   /** The block at lines[i] (after the attribute lines before it) pushed to `out`; the index after it. */
@@ -298,7 +325,7 @@ export function fromAsciiDoc(adoc) {
       const inner = /^\[\[([\w:.-]+)\]\][ \t]*(.*)$/.exec(words);
       const level = sec[1].length;
       if (inner && !pend.id) pend = { ...pend, id: inner[1] };
-      own({ type: 'heading', level, content: asciidocInline((inner ? inner[2] : words).trim()) });
+      own({ type: 'heading', level, content: asciidocInline((inner ? inner[2] : words).trim(), meter) });
       return i + 1;
     }
     if (line === "'''") {

@@ -15,6 +15,7 @@
 
 import { toneOf } from './admonition-import.js';
 import { importMeta } from './import-meta.js';
+import { budgetNotice, meterFor } from './import-work.js';
 import { barePath, safeImageUrl, safeUrl } from './util.js';
 
 const ADORN = /^([!-/:-@[-`{-~])\1{2,}$/;
@@ -58,8 +59,14 @@ function indented(lines, j, first) {
   return [out, k];
 }
 
-/** A reStructuredText file's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice { code: 'rst_kept_as_text', kind, path, line, fix } per kind kept as words. */
-export function fromRst(rst) {
+/**
+ * A reStructuredText file's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice { code: 'rst_kept_as_text', kind, path, line, fix } per kind kept as words.
+ * `limits` are readMarkdown's (merged over IMPORT_WORK): the import's work is counted on one meter
+ * (import-work.js), and from the block where it passes the budget the rest of the text is one
+ * paragraph of plain text with one { code: 'import_work_spent', rule: 'budget', path, line, lines } notice.
+ */
+export function fromRst(rst, limits) {
+  const meter = meterFor(limits);
   const all = (typeof rst === 'string' ? rst : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\t/g, '        ').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
   const targets = new Map();
   const labels = new Map();
@@ -92,6 +99,7 @@ export function fromRst(rst) {
   // `` ``c`` ``, **b**, *i*, :role:`x`, `x <url>`_, `x`_, a bare URL, name_, |sub|.
   const INLINE = /``(.+?)``|\*\*(.+?)\*\*|\*([^*\s](?:.*?[^*\s\\])?)\*|:([\w.+-]+(?::[\w.+-]+)?):`([^`]+)`|`([^`]+)`(__?)?|(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?)'"])|\b([A-Za-z0-9][\w.-]*)_(?!\w)|\|([^|\s][^|]*)\|/g;
   function inline(s, line) {
+    if (!meter.spend(s.length + 1)) return s ? [text(s)] : [];
     const out = [];
     let at = 0;
     const re = new RegExp(INLINE);
@@ -145,7 +153,11 @@ export function fromRst(rst) {
       if (words.length) para(words, 0);
       return;
     }
+    // Each line read is charged its bytes; past the budget the rest is plain text.
+    let charged = 0;
     for (let k = 0; k < lines.length;) {
+      for (; charged < k; charged++) meter.spend(lines[charged].length + 1);
+      if (meter.over) return spent(lines.slice(k), base + k, out);
       const l = lines[k];
       const line = base + k + 1;
       if (blank(l)) {
@@ -235,6 +247,16 @@ export function fromRst(rst) {
       }
       k = j;
     }
+  }
+
+  // Past the budget: `lines` (the first is file line base + 1) as one paragraph of plain text, and
+  // the one notice, at the first cut. A final newline adds no line to it; a cut that keeps no words is the doc's.
+  let cut = null;
+  const counted = all.at(-1) === '' ? all.length - 1 : all.length;
+  function spent(lines, base, out) {
+    const words = lines.join(' ').replace(/\s+/g, ' ').trim();
+    if (!cut && base < counted) notices.push((cut = { ...budgetNotice(meter, '/blocks', base + 1, counted - base), ...(words ? { at: top.length } : {}) }));
+    if (words) out.push({ type: 'paragraph', content: [text(words)] });
   }
 
   /** The directive at lines[k] pushed through `own`; the index after it. */
@@ -349,5 +371,5 @@ export function fromRst(rst) {
   }
   const shift = title === undefined ? 0 : 1;
   const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: top });
-  return { doc, notices: notices.map(({ at, ...n }) => ({ ...n, path: `/blocks/${Math.max(0, at - shift)}` })) };
+  return { doc, notices: notices.map(({ at, ...n }) => (at === undefined ? n : { ...n, path: `/blocks/${Math.max(0, at - shift)}` })) };
 }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parsedWork, readPlan } from './from-markdown.js';
-import { IMPORT_WORK, normalize, planText, prefix } from './import-work.js';
-import { readMarkdown } from './index.js';
+import { IMPORT_WORK, importLimits, normalize, planText, prefix, workMeter } from './import-work.js';
+import { fromAsciiDoc, fromLatex, fromOutliner, fromRst, fromWikitext, readHtml, readMarkdown, readMdx } from './index.js';
 import { CASES, seeded } from './import-work-cases.mjs';
 
 const t = (value) => ({ type: 'text', value });
@@ -213,4 +213,64 @@ test('the fall-back notice counts lines as markdown-it does: CRLF and a lone CR 
   for (const md of ['a\rb\rc', 'a\r\nb\r\nc\r\n', 'a\rb\nc\r']) {
     assert.deepEqual(readMarkdown(md, planted).notices, [{ code: 'import_fell_back', path: '/blocks/0', line: 1, lines: 3 }], JSON.stringify(md));
   }
+});
+
+test('one meter per import: the limits merged as readMarkdown merges them, spend says whether the work is within the budget', () => {
+  assert.deepEqual(importLimits({ budget: NaN, lineBytes: undefined }), { ...IMPORT_WORK });
+  assert.deepEqual(importLimits({ budget: 10 }), { ...IMPORT_WORK, budget: 10 });
+  const meter = workMeter({ budget: 10 });
+  assert.equal(workMeter(meter), meter, 'a meter handed on is the same meter');
+  assert.deepEqual([meter.spend(4), meter.spend(6), meter.over, meter.spend(1), meter.over], [true, true, false, false, true]);
+  assert.equal(meter.stop, Infinity);
+});
+
+test('one meter per import: the Liquid, Pandoc and MDX passes are charged what they write, and one that runs out stops with the budget notice', () => {
+  const words = (blocks) => JSON.stringify(blocks).match(/"value":"[^"]*"/g).join(' ');
+  // A Pandoc simple table: read as one, within the budget; with a budget the rewrite passes, the parse has none left.
+  const pandoc = 'intro\n\n  a   b\n  --- ---\n  1   2\n\nafter words\n\nlast';
+  assert.deepEqual(readMarkdown(pandoc).blocks.map((b) => b.type), ['paragraph', 'table', 'paragraph', 'paragraph']);
+  assert.ok(readMarkdown(pandoc).work > planText(pandoc).work, 'the rewritten lines are counted');
+  const cut = readMarkdown(pandoc, { budget: 30 });
+  assert.deepEqual(cut.notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 9 }]);
+  for (const w of ['intro', 'a', 'b', '1', '2', 'after words', 'last']) assert.match(words(cut.blocks), new RegExp(`\\b${w}\\b`));
+  // A Liquid hint's body: the pass stops where the budget runs out, and the parse keeps the rest as plain text from there.
+  const liquid = '{% hint style="info" %}\none\ntwo\n{% endhint %}\n\nmore';
+  assert.deepEqual(readMarkdown(liquid, { budget: 60 }), {
+    blocks: [{ type: 'callout', tone: 'info', content: [t('one')] }, p('two more')],
+    notices: [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/1', line: 3, lines: 4 }],
+    work: 90,
+  });
+  // An MDX tab: the notice names the MDX's own lines.
+  const mdx = readMdx('<Tabs>\n<TabItem label="a">\n\nx\n\ny\n\n</TabItem>\n</Tabs>\n\nend', { budget: 10 });
+  assert.deepEqual(mdx.notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 2, lines: 10 }]);
+  assert.deepEqual(mdx.blocks, [p('=== "a" x y end')]);
+});
+
+test('one meter per import: every text importer takes the same limits and keeps the rest as plain text with the budget notice, never throwing', () => {
+  const notice = (path, line, lines) => [{ code: 'import_work_spent', rule: 'budget', path, line, lines }];
+  const adoc = fromAsciiDoc('= T\n\npara one\n\n== Sec\n\npara *two*\n\nthree', { budget: 20 });
+  assert.deepEqual(adoc.doc.blocks.at(-1), p('para *two* three'));
+  assert.deepEqual(adoc.notices, notice('/blocks/2', 6, 4));
+  const rst = fromRst('Title\n=====\n\npara one\n\npara *two*\n\nthree', { budget: 20 });
+  assert.deepEqual(rst.doc.blocks.at(-1), p('para *two* three'));
+  assert.deepEqual(rst.notices, notice('/blocks/1', 5, 4));
+  const tex = fromLatex('\\section{A}\npara one\n\npara two\n\nthree', { budget: 20 });
+  assert.deepEqual(tex.doc.blocks.at(-1), p('para two three'));
+  assert.deepEqual(tex.notices, notice('/blocks/2', 4, 3));
+  const wiki = fromWikitext('== A ==\npara one\n\npara two\n\nthree', { budget: 20 });
+  assert.deepEqual(wiki.doc.blocks.at(-1), p('para two three'));
+  assert.deepEqual(wiki.notices, notice('/blocks/2', 3, 4));
+  const page = '<h2>A</h2>\n<p>one</p>\n<p>two</p>';
+  assert.deepEqual(readHtml(page, { limits: { budget: 20 } }), { blocks: [p('A one two')], notices: notice('/blocks/0', 1, 3) });
+  const html = readHtml(page, { limits: { budget: 34 } });
+  assert.deepEqual(html, { blocks: [{ type: 'heading', level: 2, content: [t('A')] }, p('one two')], notices: notice('/blocks/1', 2, 2) });
+  const outline = fromOutliner('- a\n- b\n  - c', { budget: 5 });
+  assert.deepEqual(outline.notices, notice('/blocks/1', 2, 3));
+  // Within the budget nothing is cut; limits that throw when read count as left out.
+  const planted = { get budget() { throw new Error('a planted throw'); } };
+  for (const [read, text] of [[fromAsciiDoc, 'a *b*'], [fromRst, 'a *b*'], [fromLatex, 'a \\emph{b}'], [fromWikitext, "a ''b''"]]) {
+    assert.deepEqual(read(text, planted), read(text));
+    assert.deepEqual(read(text, { budget: 1000 }), read(text));
+  }
+  assert.deepEqual(readHtml('<p>a</p>', { limits: planted }), readHtml('<p>a</p>'));
 });

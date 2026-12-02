@@ -12,6 +12,7 @@
 
 import { readMarkdown } from './heading-attrs.js';
 import { COLON_OPEN } from './admonition-import.js';
+import { workMeter } from './import-work.js';
 
 export const MDX_ESM_DROPPED = 'mdx_esm_dropped';
 export const MDX_COMPONENT_KEPT_AS_TEXT = 'mdx_component_kept_as_text';
@@ -119,9 +120,11 @@ const itemLabels = (v) => (v && typeof v === 'object' ? [...v.expr.matchAll(/(["
 
 /**
  * MDX as { markdown, from, notices }: the Markdown the import reads, `from[k]` the source line
- * (1-based) of its line k + 1, and the notices of what was left out or kept as text.
+ * (1-based) of its line k + 1, and the notices of what was left out or kept as text. `meter` is
+ * the import's (import-work.js): the indent a tab adds is charged on it, and where it runs out the
+ * rest stays as written and `meter.stop` is its first line in `markdown`.
  */
-export function mdxToMarkdown(mdx) {
+export function mdxToMarkdown(mdx, meter = null) {
   const lines = mdx.split(/\r?\n/);
   const out = [];
   const from = [];
@@ -135,9 +138,12 @@ export function mdxToMarkdown(mdx) {
   let expressions = null;
 
   const pad = () => '    '.repeat(tabDepth);
+  // A tab's indent is charged on the import's meter: up to MAX_OPEN × 4 columns a line, the bytes this pass adds.
   const emit = (s, at) => {
-    out.push(s.trim() === '' ? '' : pad() + s);
+    const blank = s.trim() === '';
+    out.push(blank ? '' : pad() + s);
     from.push(at + 1);
+    if (!blank && tabDepth) meter?.spend(4 * tabDepth);
   };
   const notice = (name, at) => {
     if (named.has(name)) return;
@@ -305,7 +311,7 @@ export function mdxToMarkdown(mdx) {
     const end = lines.findIndex((l, k) => k > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(l));
     for (; end > 0 && i <= end; i++) emit(lines[i], i);
   }
-  for (; i < lines.length; i++) {
+  for (; i < lines.length && !meter?.over; i++) {
     let src = lines[i];
     if (fence) {
       const body = strip(src);
@@ -352,6 +358,14 @@ export function mdxToMarkdown(mdx) {
     if (callout) callout.height = Math.max(callout.height, colons[1].length - 2);
     i += line(src, i);
   }
+  if (i < lines.length) {
+    // The meter ran out: the rest as written, each line its own, and the parse keeps it as plain text from here.
+    meter.stop = out.length;
+    for (; i < lines.length; i++) {
+      out.push(lines[i]);
+      from.push(i + 1);
+    }
+  }
   // A callout never closed is no callout: its opener is left out and its body kept.
   for (const s of stack) if (s.kind === 'callout') out[s.open] = '';
   if (esm) notices.unshift(esm);
@@ -365,13 +379,28 @@ export function mdxToMarkdown(mdx) {
  */
 export function readMdx(mdx, limits) {
   const text = typeof mdx === 'string' ? mdx : '';
-  let pass;
+  // One meter for the whole import, the MDX pass and the Markdown read after it; readMarkdown
+  // reads the limits again where it catches, should reading them throw here.
+  let meter;
   try {
-    pass = mdxToMarkdown(text);
+    meter = workMeter(limits);
   } catch {
     return readMarkdown(text, limits);
   }
-  const read = readMarkdown(pass.markdown, limits);
-  const back = (n) => (typeof n.line === 'number' && pass.from[n.line - 1] ? { ...n, line: pass.from[n.line - 1] } : n);
+  let pass;
+  try {
+    pass = mdxToMarkdown(text, meter);
+  } catch {
+    return readMarkdown(text, workMeter(meter.limits));
+  }
+  const read = readMarkdown(pass.markdown, meter);
+  // A notice's lines, as its first and last line of the MDX.
+  const back = (n) => {
+    const { from } = pass;
+    if (typeof n.line !== 'number' || !from[n.line - 1]) return n;
+    const line = from[n.line - 1];
+    const last = typeof n.lines === 'number' ? from[Math.min(n.line + n.lines - 2, from.length - 1)] : undefined;
+    return last >= line ? { ...n, line, lines: last - line + 1 } : { ...n, line };
+  };
   return { ...read, notices: [...pass.notices, ...read.notices.map(back)] };
 }

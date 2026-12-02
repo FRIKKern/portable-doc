@@ -121,8 +121,10 @@ function nest(children) {
 
 /**
  * The tree rewritten in place as plain HTML, and the office title's words (a Title class), if any.
+ * `meter` is the import's (import-work.js): the <style> text and each span's style are charged on it,
+ * and past the budget a span keeps its words and no marks.
  */
-export function officeTree(root, html) {
+export function officeTree(root, html, meter = null) {
   const rules = classRules(html);
   let title;
   const walk = (node) => {
@@ -144,7 +146,9 @@ export function officeTree(root, html) {
         return level ? { ...c, name: `h${level[1]}` } : c;
       }
       if (c.name !== 'span' && c.name !== 'font') return c;
-      const marks = marksOf(styleOf(c, rules));
+      const style = styleOf(c, rules);
+      if (meter && !meter.spend(style.length + 1)) return c;
+      const marks = marksOf(style);
       return marks.reduceRight((inner, mark) => el(mark, [inner]), c);
     });
   };

@@ -833,6 +833,23 @@ Where it differs from Barkpark, on purpose:
     reference. It is charged its bytes once. Inside an open code fence, the
     code after it starts with the fence's opening line again, so it stays
     code; in a list item that opening line makes a new item.
+- One import, one budget. Each import makes one work meter from the same
+  limits (`workMeter` in `import-work.js`), and everything it runs draws
+  from it: the Liquid, Pandoc and MDX passes before the parse are charged
+  the bytes they write (a body's indent, a table's cells, a callout's
+  colons), and the parse's budget is what they left. A pass that runs out
+  stops where it is: the lines from there on stay as written, and the parse
+  keeps them as one plain paragraph with the same `budget` notice.
+  `fromAsciiDoc`, `fromRst`, `fromLatex` and `fromWikitext` take the same
+  `limits` as a second argument, `readHtml` as `options.limits` and
+  `fromOutliner` and `readMdx` hand theirs to `readMarkdown`; each charges
+  the bytes it reads and each run of inline text it parses (an attribute's
+  expansion, a page's styles and each anchor tried too), and from the block
+  where the work passes the budget the rest of the text is one paragraph of
+  plain text, every word, with one
+  `{ code: 'import_work_spent', rule: 'budget', path, line, lines }` notice:
+  that paragraph, its first line and how many lines to the end. None of
+  them throws past it.
 - Behind the text's count, markdown-it's own count runs as a net. It counts
   each container as markdown-it enters it; should that pass the budget where
   the text's count said it would not, that container and the rest, at any

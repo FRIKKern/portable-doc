@@ -18,6 +18,7 @@
 
 import { readMarkdown } from './heading-attrs.js';
 import { importMeta } from './import-meta.js';
+import { meterFor } from './import-work.js';
 
 /** The code of the notice that a ((uuid)) block ref names a block that has no id in the doc: it keeps the words, or the ref, as text. */
 export const OUTLINER_REF_KEPT_AS_TEXT = 'outliner_ref_kept_as_text';
@@ -141,8 +142,12 @@ const wordsOf = (node) =>
     .slice(0, 6)
     .join(' ');
 
-/** A Logseq or Roam page's Markdown as { doc, notices }: the doc { title?, meta?, blocks } as read by the rules above. Never throws. */
-export function fromOutliner(text) {
+/**
+ * A Logseq or Roam page's Markdown as { doc, notices }: the doc { title?, meta?, blocks } as read by
+ * the rules above. `limits` are readMarkdown's, and its read draws on the import's one meter
+ * (import-work.js). Never throws.
+ */
+export function fromOutliner(text, limits) {
   const { head, bullets } = outline(typeof text === 'string' ? text : '');
   const notices = [];
   // Page properties: key:: lines before the first bullet, else a first bullet of nothing but them.
@@ -254,7 +259,7 @@ export function fromOutliner(text) {
   blocks(bullets);
   if (dropped.keys.length) notices.push({ code: OUTLINER_PROPERTIES_DROPPED, path: '/blocks', line: dropped.line, keys: dropped.keys, fix: 'block properties other than id, heading and collapsed are not kept; write what matters as text' });
 
-  const read = readMarkdown(out.map((o) => o.md).join('\n'));
+  const read = readMarkdown(out.map((o) => o.md).join('\n'), meterFor(limits));
   const back = (n) => (typeof n.line === 'number' && out[n.line - 1] ? { ...n, line: out[n.line - 1].at } : n);
   const meta = Object.keys(page.meta).length ? { meta: page.meta } : {};
   const doc = importMeta({ ...(page.title ? { title: page.title } : {}), ...meta, blocks: read.blocks });

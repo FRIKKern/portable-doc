@@ -60,9 +60,10 @@ const plain = (nodes) =>
 /**
  * Gives each heading whose anchor an earlier heading already has an id of its own, in place, as
  * `ids --dedupe` numbers a repeat: usage, usage-2, usage-3, never one another heading's anchor.
- * The numbered headings, as { block, path }.
+ * The numbered headings, as { block, path }. `meter` is the import's (import-work.js): each
+ * heading is charged its anchor's length and each number tried.
  */
-export function numberAnchors(blocks) {
+export function numberAnchors(blocks, meter = null) {
   const list = headings(blocks).map((h) => ({ ...h, base: (typeof h.block.id === 'string' ? h.block.id.trim() : '') || slug(plain(h.block.content).trim()) || 'section' }));
   const taken = new Set(list.map((h) => h.base));
   const seen = new Set();
@@ -74,6 +75,7 @@ export function numberAnchors(blocks) {
     }
     let n = 2;
     while (seen.has(`${h.base}-${n}`) || taken.has(`${h.base}-${n}`)) n++;
+    meter?.spend(h.base.length + n);
     const id = `${h.base}-${n}`;
     seen.add(id);
     h.block.id = id;

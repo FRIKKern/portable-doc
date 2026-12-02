@@ -15,6 +15,7 @@
 //   [[Category:Docs]]                         meta.tags
 // A template {{name|a|b}} keeps its name and plain arguments as words, one notice per name; comments are left out.
 
+import { budgetNotice, meterFor } from './import-work.js';
 import { safeImageUrl, safeUrl } from './util.js';
 
 const KEEP = '\uE001'; // <nowiki> text, by number
@@ -82,8 +83,14 @@ function colon(s) {
   return -1;
 }
 
-/** A MediaWiki page's wikitext as { doc, notices }: the doc { title?, meta?: { tags }, blocks } and one notice { code: 'wikitext_template_kept', name, path, line, fix } per template name. */
-export function fromWikitext(wikitext) {
+/**
+ * A MediaWiki page's wikitext as { doc, notices }: the doc { title?, meta?: { tags }, blocks } and one notice { code: 'wikitext_template_kept', name, path, line, fix } per template name.
+ * `limits` are readMarkdown's (merged over IMPORT_WORK): the import's work is counted on one meter
+ * (import-work.js), and from the block where it passes the budget the rest of the text is one
+ * paragraph of plain text with one { code: 'import_work_spent', rule: 'budget', path, line, lines } notice.
+ */
+export function fromWikitext(wikitext, limits) {
+  const meter = meterFor(limits);
   const kept = [];
   const code = [];
   const notes = [];
@@ -128,7 +135,11 @@ export function fromWikitext(wikitext) {
 
   // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <br>, held text, magic words.
   const INLINE = /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]]+)(?:[ \t]+([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"]*[^\s<>[\]{}|"'.,;:!?)])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__/g;
+  // Text as written, each held piece (nowiki, code, a ref's marker) put back as its words.
+  const plainText = (s) => s.replace(/\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004/g, (m, k, r, c) => (k !== undefined ? kept[Number(k)] ?? '' : r !== undefined ? `[${r}]` : c !== undefined ? code[Number(c)]?.value ?? '' : ''));
+
   function inline(s, linked = false) {
+    if (!meter.spend(s.length + 1)) return s ? [text(decode(plainText(s)))] : [];
     const out = [];
     let at = 0;
     const re = new RegExp(INLINE);
@@ -188,7 +199,17 @@ export function fromWikitext(wikitext) {
     starts.push(line);
   };
   let notesAt = null;
-  for (let k = 0; k < all.length;) {
+  let cut = null;
+  const counted = all.at(-1) === '' ? all.length - 1 : all.length;
+  for (let k = 0, charged = 0; k < all.length;) {
+    // Each block is charged the bytes of its lines; past the budget the rest is one paragraph of plain text.
+    for (; charged < k; charged++) meter.spend(all[charged].length + 1);
+    if (meter.over) {
+      const words = decode(plainText(all.slice(k).join(' '))).replace(/\s+/g, ' ').trim();
+      if (k < counted) cut = { ...budgetNotice(meter, '/blocks', k + 1, counted - k), at: words ? k + 1 : null };
+      if (words) own({ type: 'paragraph', content: [text(words)] }, k + 1);
+      break;
+    }
     const l = all[k];
     const line = k + 1;
     let m;
@@ -322,5 +343,9 @@ export function fromWikitext(wikitext) {
   const pathOf = (line) => `/blocks/${Math.max(0, starts.findLastIndex((s) => s <= line))}`;
   const doc = { ...(title ? { title } : {}), ...(tags.length ? { meta: { tags } } : {}), blocks };
   const notices = found.map(({ name, line }) => ({ code: 'wikitext_template_kept', name, path: pathOf(line), line, fix: `the {{${name}}} template has no doc form; its name and plain arguments are kept as text` }));
+  if (cut) {
+    const { at, ...notice } = cut;
+    notices.push(at === null ? notice : { ...notice, path: pathOf(at) });
+  }
   return { doc, notices };
 }

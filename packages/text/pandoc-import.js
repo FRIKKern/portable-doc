@@ -73,7 +73,7 @@ function calloutOf(attrs) {
 
 // Fenced divs, innermost closed first. When one is a brace div, every closed div's colons are
 // re-counted (one more than any div inside), so the import's ::: rule nests them as Pandoc does.
-function divs(out, code, notices) {
+function divs(out, code, notices, put) {
   const stack = [];
   const closed = [];
   let brace = false;
@@ -94,7 +94,7 @@ function divs(out, code, notices) {
   }
   for (const node of closed) {
     const prefix = (l) => /^[ ]{0,3}/.exec(out[l])[0];
-    if (node.word !== null) out[node.open] = `${prefix(node.open)}${/^[ ]{0,3}(:+)/.exec(out[node.open])[1]}${node.word}`;
+    if (node.word !== null) put(node.open, `${prefix(node.open)}${/^[ ]{0,3}(:+)/.exec(out[node.open])[1]}${node.word}`);
     if (!brace) continue;
     const callout = node.attrs === null ? null : calloutOf(node.attrs);
     node.kept = node.attrs === null || callout.word !== null;
@@ -102,8 +102,8 @@ function divs(out, code, notices) {
     node.colons = Math.max(3, node.inner + 1);
     const colons = ':'.repeat(node.colons);
     if (!node.kept) {
-      out[node.open] = '';
-      out[node.close] = '';
+      put(node.open, '');
+      put(node.close, '');
       notices.push({ code: PANDOC_DIV_UNWRAPPED, path: '/blocks', line: node.open + 1, lines: node.close - node.open + 1, classes: callout.classes });
       continue;
     }
@@ -115,12 +115,12 @@ function divs(out, code, notices) {
         const h = k < node.close && !code[k] ? HEADING.exec(out[k]) : null;
         if (h) {
           title = h[1].replace(/[ \t]+\{[^{}]*\}$/, '').trim();
-          out[k] = '';
+          put(k, '');
         }
       }
-      out[node.open] = `${prefix(node.open)}${colons}${callout.word}${title ? `[${title}]` : ''}`;
-    } else out[node.open] = out[node.open].replace(/^([ ]{0,3}):+/, `$1${colons}`);
-    out[node.close] = `${prefix(node.close)}${colons}`;
+      put(node.open, `${prefix(node.open)}${colons}${callout.word}${title ? `[${title}]` : ''}`);
+    } else put(node.open, out[node.open].replace(/^([ ]{0,3}):+/, `$1${colons}`));
+    put(node.close, `${prefix(node.close)}${colons}`);
   }
 }
 
@@ -155,16 +155,26 @@ function gridCell(lines) {
  * Pandoc Markdown as { markdown, aligned, notices }: the Markdown the import reads, line for line,
  * the lines (from 0) that start a table whose column aligns it keeps, and a PANDOC_DIV_UNWRAPPED
  * notice per div unwrapped and one PANDOC_CITATIONS_KEPT for the citations, by line. Null when
- * the text has none of them.
+ * the text has none of them. `meter` is the import's (import-work.js): each line written is charged
+ * its bytes, and from where it runs out the lines are left as they are and `meter.stop` says where.
  */
-export function pandocToMarkdown(md) {
+export function pandocToMarkdown(md, meter = null) {
   const lines = md.split(/\r\n?|\n/);
   const out = [...lines];
   const n = out.length;
   const code = fenced(lines);
   const notices = [];
   const aligned = new Set();
-  divs(out, code, notices);
+  // Each line written is charged its bytes on the import's meter. From the line where the meter
+  // runs out (or where a pass before this one stopped) no line is written: each keeps its source,
+  // and the parse keeps them as plain text with its budget notice.
+  let stop = meter ? meter.stop : Infinity;
+  const put = (k, s) => {
+    if (k >= stop) return;
+    out[k] = s;
+    if (meter && !meter.spend(s.length + 1)) stop = k;
+  };
+  divs(out, code, notices, put);
 
   const start = (i) => i === 0 || blank(out[i - 1]) || COLON_LINE.test(out[i - 1]);
   const anyCode = (from, to) => code.slice(from, to).some((c) => c);
@@ -206,7 +216,7 @@ export function pandocToMarkdown(md) {
     const headRow = head ? cells(rows.slice(0, head).flatMap((r, k) => (k ? ['', ...r] : r))) : cols.map(() => '');
     const body = rows.slice(head).map(cells);
     const written = [pipe(headRow), delim(aligns), ...body.map(pipe)];
-    for (let k = i; k < end; k++) out[k] = written[k - i] ?? '';
+    for (let k = i; k < end; k++) put(k, written[k - i] ?? '');
     aligned.add(i);
     return end;
   };
@@ -233,7 +243,7 @@ export function pandocToMarkdown(md) {
       return a === 'left' ? null : a;
     });
     const written = [pipe(headless ? groups.map(() => '') : cells(out[i])), delim(aligns), ...rows.map(cells).map(pipe)];
-    for (let k = i; k < end; k++) out[k] = written[k - i] ?? '';
+    for (let k = i; k < end; k++) put(k, written[k - i] ?? '');
     aligned.add(i);
     return end;
   };
@@ -253,7 +263,7 @@ export function pandocToMarkdown(md) {
       const rest = raw.slice(pad);
       let s = rest === '' && !pad ? ' ' : pad ? ' '.repeat(pad) + rest : escLineStart(rest);
       if (k + 1 < j && LINE.test(out[k + 1])) s += s.endsWith('\\') ? '  ' : '\\';
-      out[k] = s;
+      put(k, s);
     }
     return j;
   };
@@ -261,13 +271,13 @@ export function pandocToMarkdown(md) {
   const isTerm = (k) => k < n && !code[k] && !blank(out[k]) && !NOT_TERM.test(out[k]) && !RULE.test(out[k]) && !/(?:\\| {2})$/.test(out[k]);
   const defAt = (k) => (k < n && !code[k] && DEF.test(out[k]) ? k : k + 1 < n && blank(out[k]) && !code[k + 1] && DEF.test(out[k + 1]) ? k + 1 : -1);
   const mark = (k) => {
-    out[k] = out[k].replace(/^([ ]{0,2})[:~]/, '$1 ');
+    put(k, out[k].replace(/^([ ]{0,2})[:~]/, '$1 '));
   };
   const defList = (i) => {
     if (!isTerm(i) || defAt(i + 1) < 0) return null;
     let k = i;
     while (isTerm(k) && defAt(k + 1) >= 0) {
-      out[k] = `- **${out[k].trim()}**`;
+      put(k, `- **${out[k].trim()}**`);
       let j = defAt(k + 1);
       for (;;) {
         while (j < n && (code[j] || !blank(out[j]))) {
@@ -287,7 +297,7 @@ export function pandocToMarkdown(md) {
     return k;
   };
 
-  for (let i = 0; i < n; ) {
+  for (let i = 0; i < n && i < stop; ) {
     if (code[i] || blank(out[i]) || !start(i)) {
       i++;
       continue;
@@ -302,7 +312,7 @@ export function pandocToMarkdown(md) {
   const keys = [];
   let first = -1;
   let last = -1;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n && i < stop; i++) {
     if (code[i] || COLON_LINE.test(out[i]) || !out[i].includes('@')) continue;
     const spans = codeSpans(out[i]);
     const line = out[i].replace(CITE, (m, inner, at) => {
@@ -313,13 +323,15 @@ export function pandocToMarkdown(md) {
       return codeSpan(m);
     });
     if (line !== out[i]) {
-      out[i] = line;
+      put(i, line);
       if (first < 0) first = i;
       last = i;
     }
   }
   if (keys.length) notices.push({ code: PANDOC_CITATIONS_KEPT, path: '/blocks', line: first + 1, lines: last - first + 1, keys });
 
+  for (let k = stop; k < n; k++) out[k] = lines[k];
+  if (meter) meter.stop = stop;
   if (out.every((l, i) => l === lines[i])) return null;
   notices.sort((a, b) => a.line - b.line);
   return { markdown: out.join('\n'), aligned, notices };
