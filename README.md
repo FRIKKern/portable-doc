@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 32 changes · check takes --staged and --since like validate, and hook install --check runs check --staged ([#753](https://github.com/FRIKKern/portable-doc/pull/753))
+- **Today** · 33 changes · MCP server offers a make_accessible prompt: lint fix, images, alt text, link words, table heads and long sentences, then what needs a person ([#756](https://github.com/FRIKKern/portable-doc/pull/756))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
