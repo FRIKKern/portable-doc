@@ -121,6 +121,31 @@ parser.block.ruler.before('paragraph', 'comment_block', (state, startLine, endLi
   return false;
 });
 
+// Obsidian's display maths: a line of $$ alone up to the next line of $$ alone, or $$tex$$ on one
+// line, as a ```math fence, which the import reads as a display equation (from-markdown.js code).
+// One never closed stays a paragraph. It interrupts no paragraph: it starts after a blank line.
+parser.block.ruler.before('paragraph', 'math_block', (state, startLine, endLine, silent) => {
+  if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+  const lineAt = (l) => state.src.slice(state.bMarks[l] + state.tShift[l], state.eMarks[l]).trim();
+  const first = lineAt(startLine);
+  if (!first.startsWith('$$')) return false;
+  let close = startLine;
+  if (first === '$$') {
+    for (close = startLine + 1; close < endLine && lineAt(close) !== '$$'; close++) {
+      if (!state.isEmpty(close) && state.sCount[close] < state.blkIndent) return false;
+    }
+    if (close >= endLine) return false;
+  } else if (!(first.length > 4 && first.endsWith('$$') && first.slice(2, -2).trim() !== '' && !first.slice(2, -2).includes('$$'))) return false;
+  if (silent) return true;
+  const tok = state.push('fence', 'code', 0);
+  tok.info = 'math';
+  tok.markup = '$$';
+  tok.content = close === startLine ? `${first.slice(2, -2).trim()}\n` : state.getLines(startLine + 1, close, state.sCount[startLine], true);
+  tok.map = [startLine, close + 1];
+  state.line = close + 1;
+  return true;
+});
+
 // Comments are dropped once parsed: each is counted on env.comments, when the parse has one,
 // as { count, first, end }: the lines of the blocks that held them, from 0 in the whole text.
 parser.core.ruler.push('drop_comments', (state) => {

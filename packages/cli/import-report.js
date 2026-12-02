@@ -142,9 +142,9 @@ export function unitsOf(text) {
  * change is one hunk: its first source line, the lines as written and as written back, and the code
  * of the first notice whose lines it touches, else null.
  */
-export function noteReport(text, doc, notices) {
+export function noteReport(text, doc, notices, options = {}) {
   const before = unitsOf(text);
-  const after = unitsOf(toMarkdown(doc, { frontMatter: true }));
+  const after = unitsOf(toMarkdown(doc, { ...options, frontMatter: true }));
   if (before.length > MAX_LINES || after.length > MAX_LINES) return { same: false, hunks: [{ line: 1, before: `more than ${MAX_LINES} lines to compare`, after: '', notice: null }] };
   const ops = lineDiff(before.map((u) => u.key), after.map((u) => u.key));
   const changes = [];

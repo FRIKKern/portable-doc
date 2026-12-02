@@ -83,6 +83,18 @@ export interface TextOptions {
    */
   resolveWikilink?: (target: string) => string | null | undefined;
   /**
+   * toMarkdown only: 'obsidian' writes an Obsidian note: callouts as > [!tip]- Title, a relative
+   * link to a doc as [[Note#heading|words]], vault embeds as ![[photo.png|300]], equations as $$
+   * lines or $tex$, and a paragraph's or list item's id a link names (#^id) as a trailing ^id.
+   * Not with callouts or resolveWikilink (a TypeError); round-trip mode refuses it.
+   */
+  flavor?: 'obsidian';
+  /**
+   * toMarkdown with flavor 'obsidian' only: the ids other notes link to, written as ^id too, or
+   * 'always' for every paragraph's and list item's id. Without the flavor it is a TypeError.
+   */
+  blockIds?: 'always' | readonly string[];
+  /**
    * toMarkdown only. 'round-trip' writes Markdown that fromMarkdown reads back as the same
    * blocks, for each block import accepts, and returns { markdown, lost } instead of a string. The default is readable
    * Markdown, one way.

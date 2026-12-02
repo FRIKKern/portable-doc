@@ -11,6 +11,7 @@ import { frontMatterOf, roundTrip } from './round-trip.js';
 import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
 import { sectionOf } from './section.js';
 import { TABS_IMPORT } from './callout-flavors.js';
+import { blockIdsOf, idsToWrite, obsidianOf } from './obsidian-flavor.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -30,8 +31,10 @@ function makeCtx(md, options, depth, state, width = 0) {
   const bare = state.excerpt === true;
   // The baseUrl option: each relative address written full against it.
   const base = state.base ?? null;
-  // Round-trip Markdown writes a note embed as ![[target]] (inline.js).
-  const embeds = md && isMap(options) && options.mode === 'round-trip';
+  // Flavor 'obsidian' (state.obsidian): doc links as wikilinks (inline.js).
+  const obsidian = md && Boolean(state.obsidian);
+  // Round-trip Markdown and flavor 'obsidian' write a note embed as ![[target]] (inline.js).
+  const embeds = (md && isMap(options) && options.mode === 'round-trip') || obsidian;
   // The resolveWikilink option: a wikilink it gives an address is a Markdown link (inline.js).
   const wikilink = state.wikilink ?? null;
   const ctx = {
@@ -42,10 +45,10 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, obsidian }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, obsidian }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, obsidian }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -226,7 +229,9 @@ function render(doc, md, options, width = 0, references = false) {
   // A section's headings keep the anchors the whole doc gives them: the blocks before it take theirs first, unwritten.
   if (anchors && from > 0) renderBlocks(all.slice(0, from), makeCtx(md, opts, 0, { open: [], expanded: 0, refs: null, anchors, omit }, width));
   const wikilink = md && typeof opts.resolveWikilink === 'function' ? opts.resolveWikilink : null;
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink };
+  // Flavor 'obsidian': the paragraph and list item ids it writes as ^id (obsidian-flavor.js).
+  const obsidian = md && obsidianOf(opts) ? { ids: idsToWrite(all, blockIdsOf(opts)) } : null;
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, obsidian };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -301,6 +306,12 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * With `{ resolveWikilink: (target) => address or null }` each [[target]] it gives an address is
  * written [words](address), so a site follows it; one it gives none stays [[target]]. Not a
  * function is a TypeError; round-trip mode refuses it.
+ * With `{ flavor: 'obsidian' }` the doc is written as an Obsidian note: each callout `> [!tip]- Title`
+ * (- folded, + foldable and open), a relative link to a doc (./Note.json#setup) as [[Note#setup|words]],
+ * a vault image, video or note embed as ![[photo.png|300]], an equation as $$ lines or $tex$, and a
+ * paragraph's or list item's id as a trailing ^id when a link in the doc names it (#^id). `blockIds`
+ * adds the ids other notes link to (an array), or writes every id ('always'). Any other flavor is a
+ * TypeError, as are blockIds without it, callouts or resolveWikilink with it; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -314,6 +325,12 @@ export const toMarkdown = (doc, options) => {
   const base = baseUrlOf(options, 'toMarkdown');
   const wiki = isMap(options) ? options.resolveWikilink : undefined;
   if (wiki !== undefined && typeof wiki !== 'function') throw new TypeError('toMarkdown: resolveWikilink must be a function');
+  const obsidian = obsidianOf(options);
+  blockIdsOf(options);
+  if (!obsidian && options?.blockIds !== undefined) throw new TypeError("toMarkdown: blockIds goes with flavor: 'obsidian'");
+  // Obsidian writes its own callouts and keeps each [[target]] as written.
+  if (obsidian && callouts !== 'label') throw new TypeError(`toMarkdown: flavor 'obsidian' cannot take callouts: '${callouts}'`);
+  if (obsidian && wiki) throw new TypeError("toMarkdown: flavor 'obsidian' cannot take resolveWikilink");
   if (!isMap(options) || options.mode !== 'round-trip') {
     const out = render(doc, true, options, width, references);
     return withFront ? frontMatterOf(doc).text + out : out;
@@ -337,6 +354,8 @@ export const toMarkdown = (doc, options) => {
   if (base) throw new TypeError('toMarkdown: round-trip mode cannot take a baseUrl');
   // Import reads [[target]] back as the wikilink, not a link to the page.
   if (wiki) throw new TypeError('toMarkdown: round-trip mode cannot take resolveWikilink');
+  // Round-trip Markdown keeps its own forms, which import reads back as the same blocks.
+  if (obsidian) throw new TypeError("toMarkdown: round-trip mode cannot take flavor: 'obsidian'");
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
   const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));

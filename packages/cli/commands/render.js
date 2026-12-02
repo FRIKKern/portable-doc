@@ -41,7 +41,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor obsidian] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -59,6 +59,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --front-matter        with --format markdown: open with the title and meta as a --- block
   --callouts <c>        with --format markdown: callouts and tabs as GitHub alerts (github), or
                         as MkDocs Material or Docusaurus admonitions and content tabs
+  --flavor <f>          with --format markdown: obsidian, an Obsidian note: > [!type]- callouts, links
+                        to docs as [[Note#heading]], ![[photo.png|300]] embeds, $$ maths, linked ^ids
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
@@ -77,7 +79,7 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -391,6 +393,11 @@ $ cat notes.json | npx portable-doc render --format text
   in, and tabs as \`=== "Label"\`; \`docusaurus\` as \`:::note[Title]\` ...
   \`:::\`, and tabs as \`<Tabs>\` MDX. Each is a usage error where it does not
   apply (exit 2).
+- \`--flavor obsidian\` (markdown) writes an Obsidian note: callouts as
+  \`> [!tip]- Title\`, links to other docs as \`[[Note#heading|words]]\`, vault
+  images as \`![[photo.png|300]]\`, equations as \`$$\` lines, and an id a link
+  names as a trailing \`^id\`; \`import --report --flavor obsidian\` compares a
+  vault's notes with it. With \`--callouts\` or \`--wikilinks\` it is a usage error.
 - \`--round-trip\` writes Markdown that \`import\` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on

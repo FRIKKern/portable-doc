@@ -23,12 +23,12 @@ import { shown } from '../words.js';
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--report [--strict]]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--report [--strict] [--flavor obsidian]]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
-       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
+       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose] [--flavor obsidian]]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
@@ -89,6 +89,8 @@ and its other keys go under meta, when each is key: plain text; else it imports 
                         A folder: one row per note, file: same or file: n changes. --json: { file, same, hunks:
                         [{ line, before, after, notice }] } (a folder's as { ok, files: [...] })
   --strict              with --report: exit 1 when any note is not the same
+  --flavor <f>          with --report: write back as obsidian notes (> [!type]- callouts, [[Note]] links to docs,
+                        ![[embeds]], $$ maths, each ^id), so a vault compares with its own forms
   --verbose             with --report and a folder: each note's changes under its row
   --allow-svg           write data: svg images out as files too (an svg can carry script, so they stay in the doc)
   --keep-data-images    leave data: images in the doc, with one data_images_inline notice of their bytes
@@ -112,11 +114,14 @@ link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--split': 'split' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--flavor': 'flavor=', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--split': 'split' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
+
+// --report --flavor obsidian: toMarkdown's flavor, with each id import read from a ^name (every one, unless --ids gave every block one).
+const reportOptions = (opts) => (opts.flavor === 'obsidian' ? { flavor: 'obsidian', ...(opts.ids ? {} : { blockIds: 'always' }) } : {});
 
 /** A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc; with `ids`, withIds. */
 export function convert(text, ids = false, mdx = false) {
@@ -234,7 +239,7 @@ async function runFolder(folder, outFolder, opts, io) {
       const { doc, notices, images, pictures, failure } = relinked(input.text, opts.ids, note);
       const error = failure ?? write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note))) ?? writeDataImages(pictures, path.dirname(target(note)));
       entry = error ? { ok: false, file: input.name, ...(failure ? {} : { output }), error } : { ok: true, file: input.name, output, notices };
-      if (!error && opts.report && isMarkdown(note)) reports.push({ file: input.name, ...noteReport(input.text, doc, notices) });
+      if (!error && opts.report && isMarkdown(note)) reports.push({ file: input.name, ...noteReport(input.text, doc, notices, reportOptions(opts)) });
     }
     files.push(entry);
     if (opts.report && !entry.ok) reports.push(entry);
@@ -258,6 +263,8 @@ export async function run(args, io) {
   const output = opts.output === '-' ? undefined : opts.output;
   if (!opts.report && (opts.strict || opts.verbose)) throw new UsageError(`${opts.strict ? '--strict' : '--verbose'} goes with --report`);
   if (opts.report && opts.check) throw new UsageError('--report and --check do not go together');
+  if (opts.flavor !== undefined && !opts.report) throw new UsageError('--flavor goes with --report');
+  if (opts.flavor !== undefined && opts.flavor !== 'obsidian') throw new UsageError(`--flavor must be obsidian, not "${shown(opts.flavor)}"`);
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
   if (isEpub(files[0])) return runEpub(files[0], output, opts, io);
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
@@ -282,7 +289,7 @@ export async function run(args, io) {
     const error = write(output, doc, false) ?? writeImages(imported.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
     if (error) return fail(shown(output), error, { output: shown(output) });
   }
-  if (opts.report) return printReport([{ file: input.name, ...noteReport(input.text, doc, notices) }], { ...opts, verbose: true }, io, true);
+  if (opts.report) return printReport([{ file: input.name, ...noteReport(input.text, doc, notices, reportOptions(opts)) }], { ...opts, verbose: true }, io, true);
   if (opts.json) io.stdout(jsonText({ ok: true, file: input.name, ...(output === undefined ? { doc } : { output: shown(output) }), notices }));
   else {
     if (notices.length) io.stderr(notices.map((n) => noticeLine(input.name, n)).join(''));

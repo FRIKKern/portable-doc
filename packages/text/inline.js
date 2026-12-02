@@ -7,13 +7,16 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
+import { docName } from './obsidian-flavor.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
 const STRIKE = { key: 'strike' };
-const link = (href) => {
-  const url = safeUrl(href);
-  return url === null ? null : { key: `link:${url}`, url };
+// With `obs` (flavor 'obsidian') a relative link to a doc, Note.json, keeps the note it names as `doc`.
+const link = (href, obs = false) => {
+  const doc = obs ? docName(href) : null;
+  const url = safeUrl(href) ?? (doc === null ? null : str(href).trim());
+  return url === null ? null : { key: `link:${url}`, url, ...(doc === null ? {} : { doc }) };
 };
 
 /** A text leaf's payload: `value`, else its old name `text`, through the alias table. Any node flattened as text reads so. */
@@ -54,7 +57,7 @@ const markAttr = (m, k) => {
 const hasLink = (marks) => marks.some((m) => m.url !== undefined);
 
 /** A text leaf's own marks, and the text a replacing mark (tag, blockref, …) puts in its place. */
-function leafMarks(node, inherited) {
+function leafMarks(node, inherited, obs) {
   let text = leafValue(node);
   let code = false;
   const own = [];
@@ -69,7 +72,7 @@ function leafMarks(node, inherited) {
       case 'strike': case 's': case 'strikethrough': own.unshift(STRIKE); break;
       case 'code': code = true; break;
       case 'link': {
-        const l = i === firstLink ? link(markAttr(m, 'href')) : null;
+        const l = i === firstLink ? link(markAttr(m, 'href'), obs) : null;
         if (l && !hasLink(inherited)) own.unshift(l);
         break;
       }
@@ -91,25 +94,25 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
  * for each list and each node against validate's MAX_VALUE_DEPTH, so no valid doc reaches the cap.
  * Past it, the words above are kept and the too-deep notice is written once, in place of the rest.
  */
-function flatten(nodes, marks, out, depth) {
+function flatten(nodes, marks, out, depth, obs = false) {
   if (depth >= MAX_VALUE_DEPTH) return void out.push({ text: TOO_DEEP, marks, code: false });
   if (typeof nodes === 'string' || typeof nodes === 'number') return void out.push({ text: str(nodes), marks, code: false });
   if (Array.isArray(nodes)) {
-    for (const n of unwrap(nodes)) flatten(n, marks, out, depth + 1);
+    for (const n of unwrap(nodes)) flatten(n, marks, out, depth + 1, obs);
     return;
   }
   if (!isMap(nodes)) return;
   const n = nodes;
-  const kids = (extra) => flatten(asList(n.children), extra ? [...marks, extra] : marks, out, depth + 1);
+  const kids = (extra) => flatten(asList(n.children), extra ? [...marks, extra] : marks, out, depth + 1, obs);
   const leaf = (text, code = false) => out.push({ text, marks, code });
   switch (str(n.type)) {
-    case 'text': return void out.push(leafMarks(n, marks));
+    case 'text': return void out.push(leafMarks(n, marks, obs));
     case 'strong': case 'bold': return kids(STRONG);
     case 'em': case 'italic': return kids(EM);
     case 'strike': case 's': case 'strikethrough': return kids(STRIKE);
     case 'underline': return kids(null);
     case 'code': return leaf(codeValue(n), true);
-    case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
+    case 'link': return kids(hasLink(marks) ? null : link(str(n.href), obs));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
       return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), target: str(n.target).trim(), embed: n.embed === true });
@@ -132,6 +135,27 @@ const wikiSource = (target, words) => {
   if (!WIKI_PART.test(target) || target.includes('|') || !WIKI_PART.test(words)) return null;
   return words === target ? `[[${target}]]` : `[[${target}|${words}]]`;
 };
+
+/**
+ * Flavor 'obsidian': the leaves under one link to a doc (link's `doc`) as one wikilink leaf,
+ * [[Note#heading|words]], with the marks over all of them. A run holding code, a tag or a
+ * wikilink, or words a wikilink cannot hold, stays a link.
+ */
+function docWikis(leaves) {
+  const out = [];
+  for (let i = 0; i < leaves.length; ) {
+    const m = leaves[i].marks.find((k) => k.doc !== undefined);
+    let j = i + 1;
+    while (m && j < leaves.length && leaves[j].marks.some((k) => k.key === m.key)) j++;
+    const run = leaves.slice(i, j);
+    const text = run.map((l) => l.text).join('');
+    const wiki = m && !run.some((l) => l.code || l.tag || l.wiki !== undefined) ? wikiSource(m.doc, text.trim() || m.doc) : null;
+    if (wiki) out.push({ text: text.trim() === '' ? m.doc : text, code: false, wiki, marks: leaves[i].marks.filter((k) => k !== m && run.every((l) => l.marks.some((x) => x.key === k.key))) });
+    else for (const l of run) out.push(l);
+    i = j;
+  }
+  return out;
+}
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
@@ -216,11 +240,13 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink) {
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
  * With `embeds` (round-trip mode), Markdown writes a note embed as ![[target]], else as [[target]].
  * With `wikilink` ((target) => address or null), Markdown writes a wikilink it gives an address as a link.
+ * With `obsidian` (flavor 'obsidian'), Markdown writes a relative link to a doc as a wikilink (docWikis).
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, obsidian = false } = {}) {
   const leaves = [];
-  flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink).replace(/\r\n?/g, '\n');
+  const obs = md && obsidian;
+  flatten(nodes, [], leaves, 0, obs);
+  const s = emit(obs ? docWikis(leaves) : leaves, md, ref, bare, base, embeds, wikilink).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;

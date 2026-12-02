@@ -9,6 +9,7 @@ import { titled } from './blocks-layout.js';
 import { diffLines } from './diff.js';
 import { itemOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
+import { obsidianMath } from './obsidian-flavor.js';
 
 const one = (ctx, s) => ctx.text(s, { oneLine: true });
 const STATUS_WORD = { allowed: '✓ allowed', denied: '⊘ denied', canceled: '— canceled' };
@@ -197,6 +198,9 @@ function equation(b, ctx) {
   const tex = str(b.tex).trim();
   if (tex === '') return 'equation — no tex source';
   if (!ctx.md) return texText(tex);
+  // Flavor 'obsidian': $$ lines or $tex$, as Obsidian shows maths.
+  const dollars = ctx.state.obsidian ? obsidianMath(tex, b.display === true) : null;
+  if (dollars) return dollars;
   // A ```math fence or a $`…`$ span: the TeX can never become HTML or markup.
   return b.display === true ? fence(tex, 'math') : `$${ctx.code(tex)}$`;
 }

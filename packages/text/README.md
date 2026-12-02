@@ -134,6 +134,14 @@ its target instead.
   `[[target]]` it gives an address as `[words](address)`, so a site follows
   it; one it gives `null` stays `[[target]]`. A function, else a TypeError,
   and round-trip mode refuses it.
+  `{ flavor: 'obsidian' }` (Markdown) writes an Obsidian note, the forms the
+  import reads, so a vault imported and written back stays a vault: callouts
+  as `> [!tip]- Title` (`-` folded, `+` open), a relative link to a doc as
+  `[[Note#heading|words]]`, vault images, videos and note embeds as
+  `![[photo.png|300]]`, equations as `$$` lines or `$tex$`, and a paragraph's
+  or list item's id as a trailing `^id` when a link in the doc names it;
+  `blockIds` adds the ids other notes link to, or `'always'` writes each one.
+  Import reads a `$$` … `$$` block as a display equation.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,

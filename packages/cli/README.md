@@ -456,6 +456,11 @@ $ cat notes.json | npx portable-doc render --format text
   in, and tabs as `=== "Label"`; `docusaurus` as `:::note[Title]` ...
   `:::`, and tabs as `<Tabs>` MDX. Each is a usage error where it does not
   apply (exit 2).
+- `--flavor obsidian` (markdown) writes an Obsidian note: callouts as
+  `> [!tip]- Title`, links to other docs as `[[Note#heading|words]]`, vault
+  images as `![[photo.png|300]]`, equations as `$$` lines, and an id a link
+  names as a trailing `^id`; `import --report --flavor obsidian` compares a
+  vault's notes with it. With `--callouts` or `--wikilinks` it is a usage error.
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on
