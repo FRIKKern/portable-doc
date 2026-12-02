@@ -310,6 +310,29 @@ export function fromOrg(org: string): {
   notices: OrgNotice[];
 };
 
+/** What fromAsciiDoc kept as text, once per kind: ifdef::, include::, a sidebar, a passthrough, a .Title, a [style]. */
+export interface AsciiDocNotice {
+  code: 'asciidoc_kept_as_text';
+  path: string;
+  line: number;
+  kind: string;
+  fix: string;
+}
+
+/**
+ * An AsciiDoc page (an Antora module's .adoc) as a doc: `= Title` the title, its author line and
+ * :name: value entries its meta ({name} replaced after each); == to ====== headings, [[id]] or
+ * [#id] a block's id; * and . lists nested by marker ([start=N]); [source,lang]
+ * ---- and .... as code; |=== tables ([cols], options="header", or a first line then a blank
+ * line as the head); NOTE: TIP: IMPORTANT: WARNING: CAUTION: and [NOTE] ==== blocks as callouts;
+ * ____ a blockquote; image::src[alt,width,height] an image; *b* _i_ `c`, link:url[words],
+ * https://url[words], xref:page.adoc[words] and <<id,words>> as marks and links.
+ */
+export function fromAsciiDoc(adoc: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: AsciiDocNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared

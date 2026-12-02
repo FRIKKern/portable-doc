@@ -34,6 +34,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/react escapeHtml': 'escapes a string for HTML, not a document',
   '@portable-doc/react headingAnchors': 'lists the heading anchors a render writes; writes no HTML',
   '@portable-doc/text aliasTable': 'lists the old field names with their current names and reasons; writes no text',
+  '@portable-doc/text fromAsciiDoc': 'reads an AsciiDoc page into blocks and notices',
   '@portable-doc/text currentNames': 'rewrites old field names in a doc to their current names; returns a doc, writes no text',
   '@portable-doc/text fromHtml': 'reads an HTML page into blocks',
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',

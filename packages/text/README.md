@@ -786,6 +786,27 @@ as `[1]`, their definitions one footnote block at the end. A drawer
 (`:PROPERTIES:` … `:END:`) and any other `#+KEYWORD` line are dropped, and
 `#+INCLUDE` kept as text, each with a notice.
 
+## From AsciiDoc
+
+`fromAsciiDoc(adoc)` reads an AsciiDoc page, such as an Antora module's `.adoc`,
+into `{ doc, notices }`. `= Title` is the doc's `title`, the author line under it
+`meta.author`, and each `:name: value` entry goes under `meta`, its `{name}`
+replaced in the text after it (`{nbsp}` and the other built-ins too). `==` to
+`======` are headings, level 1 to 5, and `[[id]]` or `[#id]` above a block is its
+`id`. `*` and `.` lists nest by marker count, and `[start=N]` numbers one. `[source,lang]` with `----`, a `....`
+literal block and indented lines are code, the language kept. A `|===` table
+takes its column count from `[cols]` (or its first line), and its first row is the
+head with `options="header"` (or `%header`), or when a blank line follows it.
+`NOTE:`, `TIP:`, `IMPORTANT:`, `WARNING:` and `CAUTION:` paragraphs and
+`[NOTE]` `====` blocks are callouts with the tones `> [!type]` gives, a `.Title`
+above one its title; `____` is a blockquote and `image::src[alt,width,height]` an
+image. `*bold*`, `_italic_` and `` `code` `` are marks; `link:url[words]`,
+`https://url[words]`, `xref:page.adoc[words]` and `<<id,words>>` links. Anything
+else keeps its words: `ifdef::` and `include::` lines as text, a sidebar's or
+example's blocks as written, a passthrough as text, a `.Title` it has no place for
+as a paragraph, each kind with one `asciidoc_kept_as_text` notice. `//` comments
+and `////` blocks are dropped.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
