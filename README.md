@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 203 changes · An agent moves a section between the docs it holds over MCP: move_section cuts it from one doc, places it in another and rewrites the #links ([#1201](https://github.com/FRIKKern/portable-doc/pull/1201))
+- **Today** · 204 changes · lint gains heading-case, set to sentence or title case in portable-doc.json, and insecure-link for http:// addresses, in the CLI, MCP and the playground ([#1205](https://github.com/FRIKKern/portable-doc/pull/1205))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
