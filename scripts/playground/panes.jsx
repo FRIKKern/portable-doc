@@ -4,7 +4,10 @@
 // turns pasted Markdown into a doc, and the Find pane.
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
+import { compareWith, secondDoc } from './compare.js';
+import { ACCEPT } from './file-types.js';
 import { MAX_REPLACEMENTS, findIn } from './find.js';
+import { MAX_DOC_BYTES, overCap } from './share.js';
 import { Lint } from './lint-pane.jsx';
 import { Readability } from './readability-pane.jsx';
 import { copyText } from './editing.js';
@@ -49,13 +52,73 @@ function Field({ field }) {
   return <li><code>{field.path}</code>: {words ?? `${field.from} → ${field.to}`}</li>;
 }
 
-/** What changed between `base`, the JSON the editor was opened with, and the view's doc, block by block. */
-function Changes({ base, view }) {
+/**
+ * Compare with…: a second doc opened or pasted (compare.js reads it), held by Outputs in `other` so it
+ * outlasts a tab change, never in the editor or a share link. Swap turns the comparison round; Clear drops it.
+ */
+function CompareBar({ other, setOther, swapped, setSwapped, say }) {
+  const [open, setOpen] = useState(false);
+  const [pasted, setPasted] = useState('');
+  const [error, setError] = useState('');
+  const take = (made) => {
+    setError(made.error ?? '');
+    if (made.error) return say?.(made.error);
+    setOther(made);
+    setSwapped(false);
+    setOpen(false);
+    setPasted('');
+    say?.(`Comparing this doc with ${made.name}.`);
+  };
+  const openFile = async (file) => {
+    if (!file) return;
+    if (overCap(file.size ?? 0)) return take({ error: `${file.name} is too big to compare (over ${MAX_DOC_BYTES / 1_000_000} MB)` });
+    let text;
+    try {
+      text = await file.text();
+    } catch {
+      return take({ error: `Could not read ${file.name}` });
+    }
+    take(secondDoc(text, file.name));
+  };
+  return (
+    <div className="pg-round-trip pg-compare-bar">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Compare with…</button>
+      {other ? (
+        <>
+          {' '}<button type="button" onClick={() => setSwapped(!swapped)}>Swap</button>
+          {' '}<button type="button" onClick={() => { setOther(null); setError(''); say?.('Cleared the comparison: the tab lists the changes since the doc was opened.'); }}>Clear</button>
+        </>
+      ) : null}
+      {open ? (
+        <div className="pg-compare-box">
+          <label>Open a file to compare: <input type="file" accept={ACCEPT} onChange={(event) => { openFile(event.target.files?.[0]); event.target.value = ''; }} /></label>
+          <textarea className="pg-editor pg-markdown" aria-label="Paste a doc to compare: JSON or Markdown" placeholder="Or paste a doc here: JSON or Markdown" value={pasted} spellCheck={false} onChange={(event) => setPasted(event.target.value)} />
+          <button type="button" disabled={!pasted.trim()} onClick={() => take(secondDoc(pasted))}>Compare</button>
+        </div>
+      ) : null}
+      {error ? <span role="alert" className="pg-link-bad">{error}</span> : null}
+    </div>
+  );
+}
+
+/**
+ * What changed between `base`, the JSON the editor was opened with, and the view's doc, block by block;
+ * with a second doc in `compare.other`, what differs between the two, as diff --html shows it.
+ */
+function Changes({ base, view, compare, say }) {
   const shown = useMemo(() => changesOf(base, view.doc), [base, view.doc]);
+  const { other, swapped } = compare;
+  const against = useMemo(() => (other && view.doc !== undefined ? compareWith(view.doc, other, swapped) : null), [other, swapped, view.doc]);
   const stale = view.stale ? <p className="pg-round-trip" data-state="stale">These are the changes in the last good render: the JSON in the editor now does not parse or draw.</p> : null;
-  if (shown.note) return <>{stale}<p className="pg-round-trip" data-state="no-changes">{shown.note}</p></>;
+  const bar = <CompareBar {...compare} say={say} />;
+  if (against) {
+    if (against.note) return <>{bar}{stale}<p className="pg-round-trip" data-state="no-changes">{against.note}</p></>;
+    return <>{bar}{stale}<div className="pg-compare" data-state="compared" aria-label={against.title} dangerouslySetInnerHTML={{ __html: against.html }} /></>;
+  }
+  if (shown.note) return <>{bar}{stale}<p className="pg-round-trip" data-state="no-changes">{shown.note}</p></>;
   return (
     <>
+      {bar}
       {stale}
       <p className="pg-round-trip" data-state="changes">{shown.summary}</p>
       <ul className="pg-round-trip pg-lost" aria-label="Changed blocks">
@@ -106,6 +169,8 @@ function Blocks({ view, onJump }) {
  */
 export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, headingPrefix = '' }) {
   const [tab, setTab] = useState('render');
+  const [other, setOther] = useState(null);
+  const [swapped, setSwapped] = useState(false);
   const buttons = useRef({});
   const choose = (id) => {
     setTab(id);
@@ -228,7 +293,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
         </div>
       ))}
       <div className="pg-source" role="tabpanel" id="pg-panel-changes" aria-labelledby="pg-tab-changes" hidden={tab !== 'changes'} tabIndex={0}>
-        {tab === 'changes' ? <Changes base={base} view={view} /> : null}
+        {tab === 'changes' ? <Changes base={base} view={view} compare={{ other, setOther, swapped, setSwapped }} say={say} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-blocks" aria-labelledby="pg-tab-blocks" hidden={tab !== 'blocks'} tabIndex={0}>
         {tab === 'blocks' ? <Blocks view={view} onJump={onJump} /> : null}

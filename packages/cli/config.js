@@ -52,13 +52,21 @@ export function readConfig(from = process.cwd()) {
   const file = findConfig(from);
   if (!file) return null;
   const name = shown(path.relative(process.cwd(), file) || file);
-  const bad = (what) => new UsageError(`${name}: ${what}`);
   let data;
   try {
     data = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    throw bad(`cannot be read as JSON (${error.message})`);
+    throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
+  return { file, dir: fs.realpathSync(path.dirname(file)), ...parseConfig(data, name, file) };
+}
+
+/**
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget },
+ * or a UsageError starting `name: `. A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
+ */
+export function parseConfig(data, name = 'config', file = null) {
+  const bad = (what) => new UsageError(`${name}: ${what}`);
   if (!isMap(data)) throw bad('must be an object such as { "lint": { "ignore": [] }, "exclude": [] }');
   for (const key of Object.keys(data)) if (!KEYS.includes(key)) throw bad(`unknown key "${shown(key)}"; the keys: ${KEYS.join(', ')}`);
   const lint = data.lint ?? {};
@@ -75,7 +83,7 @@ export function readConfig(from = process.cwd()) {
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"');
   if (lint.terms !== undefined) {
     let terms = lint.terms;
-    if (typeof terms === 'string') {
+    if (typeof terms === 'string' && file) {
       try {
         terms = JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), terms), 'utf8'));
       } catch (error) {
@@ -84,7 +92,7 @@ export function readConfig(from = process.cwd()) {
     }
     const wrong = termsWrong(terms);
     if (wrong) throw bad(shown(`"lint.terms" ${wrong}`));
-    data.lint = { ...lint, terms };
+    data = { ...data, lint: { ...lint, terms } };
   }
   const format = data.format ?? {};
   if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }');
@@ -95,7 +103,7 @@ export function readConfig(from = process.cwd()) {
   if (budgetBad) throw bad(shown(budgetBad));
   const exclude = data.exclude ?? [];
   if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]');
-  return { file, dir: fs.realpathSync(path.dirname(file)), lint: data.lint ?? lint, exclude, format, budget };
+  return { lint: data.lint ?? lint, exclude, format, budget };
 }
 
 /**
