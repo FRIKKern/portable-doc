@@ -6,7 +6,7 @@
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
-// warnings (lsp-links.js) and link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
+// warnings (lsp-links.js) and their fixes (lsp-fix-links.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
 // each live in their own module;
 // the server only routes to them.
 
@@ -20,6 +20,7 @@ import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
+import { deadLinkActions } from './lsp-fix-links.js';
 import { completion } from './lsp-complete.js';
 import { foldingRanges } from './lsp-fold.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -162,7 +163,7 @@ export function server(send, version) {
       case 'initialize':
         roots = workspaceRoots(p);
         return reply(m.id, {
-          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
+          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll', 'source.fixDeadLinks'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'shutdown':
@@ -188,7 +189,8 @@ export function server(send, version) {
       }
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : codeActions(text, p, lintOptions(fileOf(p.textDocument.uri))));
+        const file = fileOf(p.textDocument?.uri ?? '');
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...deadLinkActions(text, p, file)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);

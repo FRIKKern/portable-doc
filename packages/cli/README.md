@@ -2395,7 +2395,9 @@ heading or block it names, a relative `.json` path to that file from the doc's
 folder, `http` and `https` as they are. Each `#anchor` that names no heading
 or block id, and each relative `.json` path that is not there, gets a Warning
 with code `dead-link`, looked up as `links --check` does; web addresses are
-never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
+never fetched. A dead link with one clear match, the one `links --check --fix`
+would write, gets a quick fix that changes just its address, and the source action
+Fix all dead links changes every such one in the doc. A doc over 32 MiB gets no link work, and at most 5,000 links are
 checked per change. Renaming or moving a doc, or a folder of them, in the editor's
 explorer rewrites the links to it first, as `portable-doc rename` does: in every doc
 under the workspace folder, each relative link to it (its `#anchor` kept, the path

@@ -86,10 +86,13 @@ export function documentLinks(text, uri) {
   return out;
 }
 
-/** A dead-link Warning for each #anchor naming no heading or block id, and each relative .json path (from `file`'s folder) that is not there. */
-export function linkDiagnostics(text, file) {
+/**
+ * The dead links of a doc's text: { doc, dead: [{ href, range }] }, each #anchor naming no heading or block id and each
+ * relative .json path (from `file`'s folder) that is not there, at most MAX_LINK_CHECKS links checked; null when the doc gets no link work.
+ */
+export function deadLinks(text, file) {
   const m = model(text);
-  if (!m) return [];
+  if (!m) return null;
   let names;
   const seen = new Map();
   const anchors = new Map();
@@ -111,7 +114,15 @@ export function linkDiagnostics(text, file) {
       }
       ok = seen.get(l.href);
     }
-    if (!ok) out.push({ range: l.range, severity: WARNING, source: 'portable-doc', code: 'dead-link', message: `dead link ${JSON.stringify(l.href)}: ${own ? 'no heading or block id in this doc has that name' : 'no such file from this doc\'s folder, or no such heading or block id in it'}` });
+    if (!ok) out.push(l);
   }
-  return out;
+  return { doc: m.doc, dead: out };
+}
+
+/** A dead-link Warning for each link deadLinks finds. */
+export function linkDiagnostics(text, file) {
+  return (deadLinks(text, file)?.dead ?? []).map((l) => {
+    const own = l.href.startsWith('#');
+    return { range: l.range, severity: WARNING, source: 'portable-doc', code: 'dead-link', message: `dead link ${JSON.stringify(l.href)}: ${own ? 'no heading or block id in this doc has that name' : 'no such file from this doc\'s folder, or no such heading or block id in it'}` };
+  });
 }

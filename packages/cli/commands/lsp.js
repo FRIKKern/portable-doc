@@ -34,8 +34,9 @@ block over more than one line and per heading's section; selection grows from a 
 field, its block, the parent block and the heading's section. Each link mark, link node and
 block href is a document link (a #anchor to its block's line, a relative .json path to that file,
 http and https as they are); each #anchor naming no heading or block id and each relative .json path
-not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. A doc over
-32 MiB gets no link work; at most 5,000 links are checked per change, and at most 10,000
+not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched; one with one
+clear match, as links --check --fix picks it, gets a quick fix to it, and Fix all dead links fixes
+them all. A doc over 32 MiB gets no link work; at most 5,000 links are checked per change, and at most 10,000
 positions per request get a selection range (the rest an empty one). Renaming or moving a doc or
 a folder in the editor rewrites, in every doc under the workspace folder, each relative link to it
 (#anchor kept) and each [[wikilink]] naming it by file name, as rename does; at most 5,000 docs
@@ -110,7 +111,9 @@ heading or block it names, a relative \`.json\` path to that file from the doc's
 folder, \`http\` and \`https\` as they are. Each \`#anchor\` that names no heading
 or block id, and each relative \`.json\` path that is not there, gets a Warning
 with code \`dead-link\`, looked up as \`links --check\` does; web addresses are
-never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
+never fetched. A dead link with one clear match, the one \`links --check --fix\`
+would write, gets a quick fix that changes just its address, and the source action
+Fix all dead links changes every such one in the doc. A doc over 32 MiB gets no link work, and at most 5,000 links are
 checked per change. Renaming or moving a doc, or a folder of them, in the editor's
 explorer rewrites the links to it first, as \`portable-doc rename\` does: in every doc
 under the workspace folder, each relative link to it (its \`#anchor\` kept, the path
