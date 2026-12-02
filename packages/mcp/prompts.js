@@ -27,7 +27,7 @@ const REVIEW_STEPS = [
   'Call `validate` on the doc. If it gives errors, say so first; the review is of a doc that passes.',
   'Call `lint` with the doc and list each problem it gives: its rule, where it is and the fix it names.',
   'Call `links` with the doc and name each address that looks dead or unsafe (a javascript: or data: address, a blank or local host, a typo).',
-  'Call `stats` with the doc and say its size (blocks and words) and its reading time in minutes.',
+  'Call `stats` with the doc and readability: true and say its size (blocks and words), its reading time in minutes, and how hard it is to read: its score and its longest sentence, with that sentence\'s path.',
   'Propose edits with `apply_ops`: ops that name blocks by id, with diff: true. Show the person the changes it gives and apply them only once they agree.',
 ];
 
@@ -42,7 +42,7 @@ const TRANSLATE_STEPS = [
 
 // The summary path: read a long doc a section at a time, so it never has to fit in one reply.
 const SUMMARY_STEPS = (words) => [
-  'Call `stats` with the doc to learn its size: blocks, words and reading time.',
+  'Call `stats` with the doc and readability: true to learn its size (blocks, words and reading time) and how hard it is to read.',
   'Call `outline` with the doc to list its headings, each with its level, path and id.',
   'For each top-level heading, call `section` with the doc and its id (or its path when the id is null), and note that section\'s point in a sentence.',
   `From those notes, write a summary of about ${words} words.`,
