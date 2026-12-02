@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email or LaTeX, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX or a notebook, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -336,6 +336,15 @@ $ cat notes.json | npx portable-doc render --format text
   label in bold, and each `[n]` marker as its footnote. A block with no LaTeX
   form is its plain text. Every special character is escaped outside math and
   verbatim. `-o` and `--section` work as for html.
+- `--format ipynb -o notes.ipynb` writes a Jupyter notebook (nbformat 4.5)
+  that opens and runs: each code block in the notebook's language is a code
+  cell with no outputs, and each run of other blocks one Markdown cell, a
+  heading starting a new one. Code in another language and each terminal
+  block are a fenced Markdown cell of their own. The language is `--language`, else the doc's most
+  common code language, else python, and sets the kernelspec and
+  language_info; the doc's title is the notebook's `metadata.title`. Each
+  cell's id is its first block's id, else `cell-<n>` from the block's place,
+  so a second export diffs cleanly. `import` reads it back to the same blocks.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
