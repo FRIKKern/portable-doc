@@ -60,6 +60,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
+| [`hook <action> [--append]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -1487,6 +1488,34 @@ other again once joined. A bare file link goes to that input's `--headings`
 heading, else its first block. Each is one line on stderr (`link <old> ->
 <new>`); `--keep-links` leaves every address as it was.
 
+## Hook
+
+```console
+$ npx portable-doc hook install
+installed: .git/hooks/pre-commit
+```
+
+Puts a git pre-commit hook in the repo that runs `npx portable-doc validate
+--staged`, so a commit with an invalid doc in it is refused, naming each
+error. The hook goes where git runs hooks from: the folder `core.hooksPath`
+names when it is set (a relative one is from the top of the checkout), else
+the repo's own hooks folder (`git rev-parse --git-path hooks`). Its lines sit
+between a begin and an end comment line, so they can be found again.
+
+A pre-commit hook that is already there and not ours is left alone: `install`
+says so and exits 1. `--append` adds our lines to its end instead, and makes
+it executable. `hook uninstall` removes only our lines, and the file too when
+nothing but `#!/bin/sh` is left. `hook status` prints `installed`, `not
+installed` or `foreign` (a pre-commit hook without our lines) and the file,
+exiting 0 only when installed. Outside a git checkout every action exits 2.
+
+```console
+$ npx portable-doc hook status
+installed: .git/hooks/pre-commit
+$ git commit -m "Add notes"
+docs/notes.json: unknown_block_type at /blocks/1/type: "nope" is not a PortableDoc block type
+```
+
 ## Completion
 
 ```console
@@ -1541,11 +1570,8 @@ unknown key or rule, or a wrong value exits 2 with the file and the key named.
 ## In a pre-commit hook or CI
 
 ```sh
-#!/bin/sh
-# .git/hooks/pre-commit: refuse a commit with an invalid doc in it.
-# -z and xargs -0 keep any file name whole; -r skips the run when no doc is staged.
-git diff --cached --name-only --diff-filter=ACMR -z -- 'docs/*.json' |
-  xargs -0 -r npx portable-doc validate --
+# a pre-commit hook that refuses a commit with an invalid doc in it; see Hook above
+npx portable-doc hook install
 ```
 
 ```yaml
