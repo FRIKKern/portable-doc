@@ -4,11 +4,12 @@
 
 import { anchor } from './heading-anchors.js';
 import { flavorOf, flavoredCallout } from './callout-flavors.js';
+import { calloutTone, toneLabel } from './callout-tone.js';
 import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
 import { inlineText } from './inline.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
+import { asList, fence, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -129,14 +130,13 @@ const orderedList = (b, ctx) => list({ ...b, ordered: true }, ctx);
 /** Set by round-trip mode on a callout it keeps in its own `> [!tone]` Markdown. */
 export const QUOTED = Symbol('a callout written as a > [!tone] quote');
 
-const CALLOUT_TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
 // toMarkdown's callouts: 'github': each tone's GitHub alert; info, neutral and peace are NOTE.
 const ALERTS = { success: 'TIP', warning: 'WARNING', danger: 'CAUTION', loss: 'CAUTION' };
 
 function callout(b, ctx) {
   if (ctx.md && b[QUOTED] === true) return marked(b, ctx);
-  const tone = CALLOUT_TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
-  const label = ctx.text(nonblank(b.title) || capitalize(tone), { oneLine: true });
+  const tone = calloutTone(b.tone);
+  const title = nonblank(b.title) ? ctx.text(nonblank(b.title), { oneLine: true }) : '';
   const content = ctx.inline(body(b));
   // callouts: 'mkdocs' or 'docusaurus': that site's admonition (callout-flavors.js).
   if (flavorOf(ctx)) return flavoredCallout(b, ctx, tone, content, isMap(b.slots) ? asList(b.slots.body) : []);
@@ -150,11 +150,15 @@ function callout(b, ctx) {
     const title = ctx.bold(ctx.text(nonblank(b.title), { oneLine: true }));
     return quote(paras([`[!${ALERTS[tone] ?? 'NOTE'}]`, title].filter(Boolean).join('\n'), within.wrap(content), rest));
   }
-  const head = ctx.md ? `**${label}:**` : `${label}:`;
-  const after = (inner) => (inner === '' ? head.replace(/:(\**)$/, '$1') : /\n/.test(inner) ? `${head}\n\n${inner}` : `${head} ${inner}`);
+  // The tone's label, then the title on the same line and the rest under it: `**Warning:** text`,
+  // `**Warning: Back up first**` over its text.
+  const label = toneLabel(tone);
+  const head = title ? (ctx.md ? `**${label}: ${title}**` : `${label}: ${title}`) : ctx.md ? `**${label}:**` : `${label}:`;
+  const after = (inner) => (inner === '' ? head.replace(/:(\**)$/, '$1') : title || /\n/.test(inner) ? `${head}\n\n${inner}` : `${head} ${inner}`);
   // Its content after the label, then each block of its body: a callout imported from Markdown carries both.
-  // The label and content wrap; the body's blocks wrap (or not) by their own kind.
-  const out = content === '' ? after(rest) : paras(within.wrap(after(content)), rest);
+  // The label and content wrap; the body's blocks wrap (or not) by their own kind. Under a title
+  // the content starts a line, so it is kept from opening a block there.
+  const out = content === '' ? after(rest) : paras(within.wrap(after(title ? ctx.start(content) : content)), rest);
   return ctx.md ? quote(out) : out;
 }
 

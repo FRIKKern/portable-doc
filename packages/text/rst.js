@@ -239,7 +239,7 @@ function list(b, c, ordered = b.ordered === true) {
 
 // Sphinx's admonitions; another tone is the nearest of them.
 const ADMONITIONS = new Set(['attention', 'caution', 'danger', 'error', 'hint', 'important', 'note', 'tip', 'warning']);
-const TONES = { info: 'note', neutral: 'note', success: 'tip', check: 'tip', question: 'hint', warn: 'warning', alert: 'warning', critical: 'danger', failure: 'error', fail: 'error' };
+const TONES = { info: 'note', neutral: 'note', peace: 'note', success: 'tip', check: 'tip', question: 'hint', warn: 'warning', alert: 'warning', critical: 'danger', loss: 'danger', failure: 'error', fail: 'error' };
 // .. note:: and its kin: the title in bold, the content, then every block of the body, indented.
 function callout(b, c) {
   const tone = str(b.tone).trim().toLowerCase();

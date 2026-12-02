@@ -90,11 +90,11 @@ test('two or three columns sit side by side in minipages; more follow one anothe
   assert.match(side, /\\begin\{center\}\n% A map\n\\includegraphics\[width=\\linewidth\]\{map\.png\}\n\nThe map\n\\end\{center\}/);
 });
 
-test('cards and a card are framed, each with its title in bold and its body; a callout framed with its label', () => {
+test('cards and a card are framed, each with its title in bold and its body; a callout framed with its tone label and title over its content', () => {
   assert.equal(latex('cards'), '\\begin{framed}\n\\textbf{Rule one}\n\nThe first rule body.\n\\end{framed}\n\n\\begin{framed}\n\\textbf{Rule two}\n\nThe second rule body.\n\\end{framed}\n');
   const card = latex('card');
   assert.match(card, /^\\begin\{framed\}\n\\textbf\{Card title\}\n\nCard body text\.\n\n[^\n]*Open the board[^\n]*\n\\end\{framed\}\n$/);
-  assert.equal(latex('callout'), '\\begin{framed}\n\\textbf{Heads up:} This is a warning callout body.\n\\end{framed}\n');
+  assert.equal(latex('callout'), '\\begin{framed}\n\\textbf{Warning: Heads up}\n\nThis is a warning callout body.\n\\end{framed}\n');
 });
 
 test('an expandable is its summary in bold, then its body', () => {
