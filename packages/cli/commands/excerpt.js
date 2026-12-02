@@ -44,7 +44,7 @@ function options(opts) {
 }
 
 /** The section key as the doc names it (a leading # dropped), or { missing } naming the closest and every section. */
-function sectionKey(doc, name) {
+export function sectionKey(doc, name) {
   const heads = (Array.isArray(doc) ? doc : doc.blocks).filter((b) => b !== null && typeof b === 'object' && !Array.isArray(b) && typeof b.type === 'string' && isHeading(b));
   const ids = heads.map((b) => (typeof b.id === 'string' && b.id !== '' ? b.id : null)).filter(Boolean);
   const all = [...new Set([...ids, ...anchors(heads.map((b) => ({ id: b.id, text: toPlainText([b]).trim() })))])];
