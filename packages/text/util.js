@@ -115,7 +115,10 @@ export function maxOf(list, floor = -Infinity) {
  * written `/\/`: a reader that links bare URLs would link it as an address. */
 export function escInline(s) {
   const word = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
-  return s.replace(/[\\`*[\]~_<&]|\/(?=\/)/g, (c, i) => {
+  return s.replace(/[\\`*[\]~_<&$]|\/(?=\/)/g, (c, i) => {
+    // A $ that could close $tex$ maths (a non-space before it, no digit after it) or be part of a
+    // $$ is escaped, so words never become an equation; a price, " $5", stays as written.
+    if (c === '$') return s[i - 1] === '$' || s[i + 1] === '$' || (!/\s/.test(s[i - 1] ?? '') && !/[0-9]/.test(s[i + 1] ?? '')) ? '\\$' : c;
     if (c === '/') return word(s[i + 2]) && !word(s[i - 1]) && !/[_:/]/.test(s[i - 1] ?? '') ? '/\\' : c;
     if (c === '_') return word(s[i - 1]) && word(s[i + 1]) ? c : '\\_';
     if (c === '<') return /[A-Za-z/!?]/.test(s[i + 1] ?? '') ? '\\<' : c;

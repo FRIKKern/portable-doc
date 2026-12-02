@@ -133,6 +133,14 @@ its target instead.
   `[[target]]` it gives an address as `[words](address)`, so a site follows
   it; one it gives `null` stays `[[target]]`. A function, else a TypeError,
   and round-trip mode refuses it.
+  `{ math: 'dollar' }` (Markdown), or a doc whose `meta.math` is `'dollar'`,
+  writes equations as Obsidian, GitHub and Pandoc do: a display one as its
+  TeX between `$$` lines, an inline one as `$tex$`, so an Obsidian vault
+  round-trips. TeX that would not read back so (one holding a `$` or a
+  backtick, a blank or indented line, a line that would open a block, an
+  inline one with a digit right after it) is written as `'fence'` writes it.
+  `'fence'` (the default) writes ` ```math ` and `` $`tex`$ ``; any other
+  value is a TypeError. Round-trip mode takes either.
 - **Escaping.** In Markdown, prose is escaped so it cannot turn into markup:
   backslash, backtick, `*`, `[`, `]`, `~` and `_` (outside a word) anywhere,
   `<` before a tag, `&` before an entity, and `#`, `>`, `-`, `+`, `1.`, `1)`,
@@ -140,7 +148,10 @@ its target instead.
   letter or digit, and not after one (nor after `_`, `:` or `/`), is written
   `/\/`, so a reader that links bare URLs cannot link it. A `!` right before a link
   is written `\!`, so `![` cannot open an image. A table cell's `|` is
-  escaped, and so are `&` and backslash in a link URL. Plain text is never
+  escaped, and so are `&` and backslash in a link URL. A `$` that could close
+  `$tex$` maths (after a non-space, and not before a digit) or is part of
+  `$$` is written `\$`, so words never become an equation; `$5` stays as
+  written. Plain text is never
   escaped.
 - **Old names.** A field may still be stored under an old name: a heading's
   `text` for `content`, a code block's `code`, `content` or `text` for `value`,
@@ -459,6 +470,18 @@ or indented code they stay code. Three fences do more:
   loses adds an `old_name_dropped` notice (`OLD_NAME_DROPPED`) with its fix,
   `write <current>`; a value that holds no text (a blank string, an empty
   array) adds none.
+
+Dollar maths, as GitHub, Obsidian, Jupyter and Pandoc notes write it, is
+read too. A paragraph that is only `$$…$$`, on one line or with the `$$` on
+lines of their own, is a display `equation` block of the TeX between them; a
+paragraph that is only `$tex$` is an inline one. Among words, `$tex$` is an
+inline `{ type: 'equation', tex }` node (`$$tex$$` adds `display: true`), by
+Pandoc's rule: the opening `$` has a non-space right after it, and the closing
+`$` a non-space right before it and no digit right after it, so
+`it costs $5 and $10` stays text. `\$` is a dollar sign, a `$` in inline
+code or a code block stays code, and one holding a backtick stays as written.
+A notebook's Markdown cells read it the same way. `toMarkdown` writes it back
+with `math: 'dollar'` (under [The rules](#the-rules)).
 
 It never throws. The result always passes `@portable-doc/validate`; if the
 parser or the walk ever fails, the whole input comes back as one code block.

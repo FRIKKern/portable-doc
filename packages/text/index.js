@@ -34,6 +34,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const embeds = md && isMap(options) && options.mode === 'round-trip';
   // The resolveWikilink option: a wikilink it gives an address is a Markdown link (inline.js).
   const wikilink = state.wikilink ?? null;
+  // toMarkdown's math: 'dollar': equations as $$tex$$ and $tex$ (blocks-apps.js, inline.js).
+  const dollar = md && state.dollar === true;
   const ctx = {
     md,
     options,
@@ -42,10 +44,11 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink }),
+    dollar,
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, dollar }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, dollar }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, dollar }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -208,6 +211,17 @@ function calloutsOf(options) {
   return v ?? 'label';
 }
 
+const MATH = ['fence', 'dollar'];
+/**
+ * Markdown's `math` option: 'fence' (```math and $`tex`$) or 'dollar' ($$tex$$ and $tex$), else a
+ * TypeError. Absent, the doc's meta.math says 'dollar' or not; true for dollar maths.
+ */
+function dollarOf(options, doc) {
+  const v = isMap(options) ? options.math : undefined;
+  if (v !== undefined && !MATH.includes(v)) throw new TypeError("toMarkdown: math must be 'fence' or 'dollar'");
+  return (v ?? (isMap(doc) && isMap(doc.meta) ? doc.meta.math : undefined)) === 'dollar';
+}
+
 function render(doc, md, options, width = 0, references = false) {
   const key = isMap(options) ? options.section : undefined;
   if (key !== undefined && typeof key !== 'string') throw new TypeError(`${md ? 'toMarkdown' : 'toPlainText'}: section must be a string`);
@@ -221,7 +235,8 @@ function render(doc, md, options, width = 0, references = false) {
   // A section's headings keep the anchors the whole doc gives them: the blocks before it take theirs first, unwritten.
   if (anchors && from > 0) renderBlocks(all.slice(0, from), makeCtx(md, opts, 0, { open: [], expanded: 0, refs: null, anchors, omit }, width));
   const wikilink = md && typeof opts.resolveWikilink === 'function' ? opts.resolveWikilink : null;
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink };
+  const dollar = md && dollarOf(options, doc);
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, dollar };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -284,6 +299,10 @@ export { PAGE_PARTS_LEFT_OUT } from './from-html-content.js';
  * With `{ resolveWikilink: (target) => address or null }` each [[target]] it gives an address is
  * written [words](address), so a site follows it; one it gives none stays [[target]]. Not a
  * function is a TypeError; round-trip mode refuses it.
+ * With `{ math: 'dollar' }`, or a doc whose meta.math is 'dollar', equations are written as
+ * Obsidian, GitHub and Pandoc write them: a display one as $$ lines around its TeX, an inline one
+ * as $tex$, each where import reads it back so (else as 'fence' writes it). 'fence' (the default)
+ * writes ```math and $`tex`$; any other value is a TypeError. Round-trip mode takes either.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -293,6 +312,7 @@ export const toMarkdown = (doc, options) => {
   const images = imagesOf(options, 'toMarkdown');
   const withFront = frontMatterFlagOf(options);
   const callouts = calloutsOf(options);
+  const dollar = dollarOf(options, doc);
   omitTypesOf(options, 'toMarkdown');
   const base = baseUrlOf(options, 'toMarkdown');
   const wiki = isMap(options) ? options.resolveWikilink : undefined;
@@ -322,7 +342,9 @@ export const toMarkdown = (doc, options) => {
   if (wiki) throw new TypeError('toMarkdown: round-trip mode cannot take resolveWikilink');
   // The doc's title and meta open the Markdown as front matter, as import reads them back.
   const front = frontMatterOf(doc);
-  const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, options));
+  // The doc's meta.math is not in its blocks: the choice goes along as the option.
+  const math = dollar ? 'dollar' : 'fence';
+  const { markdown, lost } = roundTrip(blocksOf(doc), (blocks) => render(blocks, true, { ...options, math }));
   return { markdown: front.text + markdown, lost: [...front.lost, ...lost] };
 };
 

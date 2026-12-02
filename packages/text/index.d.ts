@@ -83,6 +83,12 @@ export interface TextOptions {
    */
   resolveWikilink?: (target: string) => string | null | undefined;
   /**
+   * toMarkdown only: 'dollar' writes equations as $$ lines around display TeX and $tex$ inline,
+   * where fromMarkdown reads them back so; 'fence' (the default, unless the doc's meta.math is
+   * 'dollar') writes ```math and $`tex`$. Any other value is a TypeError.
+   */
+  math?: 'fence' | 'dollar';
+  /**
    * toMarkdown only. 'round-trip' writes Markdown that fromMarkdown reads back as the same
    * blocks, for each block import accepts, and returns { markdown, lost } instead of a string. The default is readable
    * Markdown, one way.
