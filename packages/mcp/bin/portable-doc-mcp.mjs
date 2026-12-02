@@ -27,6 +27,7 @@ Tools:
   stats            count a doc's blocks, words, headings, links and reading time
   concat           join docs into one, renaming ids that would repeat
   images           list every image with its alt, size and what a reader would miss
+  search           rank the heading sections of docs by how well they answer a few words
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
