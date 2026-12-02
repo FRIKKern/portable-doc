@@ -2,16 +2,24 @@
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
 // Headings become bold lines, tables aligned text in a code fence, images their alt and address.
 // The text is split between blocks into messages under the platform's limit, never inside a fence.
+// Each field is read as toSlackBlocks reads it, and a block with no form of its own (steps, tabs,
+// a footnote, a stat) is its plain text, escaped, so the word test holds both flavours to the same words.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
-import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
+import { body, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
+import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 import { emailHref } from './email-html.js';
-import { inlineText } from './inline.js';
+import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { texText } from './tex-text.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
+
+// No backtick run can close a code span or fence early: each becomes a fullwidth grave accent, no letter.
+const noTicks = (s) => s.replace(/`/g, '｀');
+const same = (s) => s;
 
 const FLAVORS = {
   slack: {
@@ -33,104 +41,151 @@ const FLAVORS = {
     bullet: '-',
   },
 };
+for (const f of Object.values(FLAVORS)) f.code = (s) => `\`${noTicks(f.raw(s))}\``;
+// The words of a table cell, which sits in a code fence: no marks, a link's address after its words.
+const PLAIN = { bold: same, italic: same, strike: same, link: null, esc: same, url: same, raw: same, code: same };
 
 /** Slack's mrkdwn forms (escaping, links, marks), which toSlackBlocks writes its text in too. */
 export const SLACK = FLAVORS.slack;
 
+/* ── inline: each field read as toSlackBlocks reads it, so a chat message keeps the same words ── */
+
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
-const MARKS = { bold: 'bold', strong: 'bold', italic: 'italic', em: 'italic', strike: 'strike', s: 'strike', strikethrough: 'strike', code: 'code' };
+const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
 
-function leaf(f, text, m) {
-  if (text === '') return '';
-  let out = m.code ? `\`${f.raw(text.replace(/`/g, 'ʼ'))}\`` : f.esc(text);
-  // A mark wraps the words, not the spaces round them, so Slack and Discord both read it.
-  const [, lead, core, tail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(out);
-  out = core;
-  if (core !== '') {
-    if (m.strike) out = f.strike(out);
-    if (m.italic) out = f.italic(out);
-    if (m.bold) out = f.bold(out);
-  }
-  return lead + out + tail;
+/** A mark round the words, not the spaces either side, so Slack and Discord both read it. */
+function around(s, wrap) {
+  const core = s.trim();
+  if (core === '' || wrap === same) return s;
+  const lead = s.length - s.trimStart().length;
+  return s.slice(0, lead) + wrap(core) + s.slice(lead + core.length);
 }
 
-function inline(f, nodes, m = {}, depth = 0) {
-  if (depth >= MAX_DEPTH) return '';
-  if (typeof nodes === 'string' || typeof nodes === 'number') return leaf(f, str(nodes), m);
-  if (Array.isArray(nodes)) return nodes.map((n) => inline(f, n, m, depth + 1)).join('');
+/** Linked words: a web or mail address as the platform's link, any other the doc allows written after them. */
+function href(f, url, label) {
+  if (url === null || url.startsWith('#')) return label;
+  const web = f.link && emailHref(url);
+  if (web) return f.link(f.url(web), label);
+  return label.trim() === '' ? f.esc(url) : `${label} (${f.esc(url)})`;
+}
+
+function leaf(f, n, linked) {
+  let text = leafValue(n);
+  let code = false;
+  const wraps = [];
+  let url;
+  const raw = asList(n.marks);
+  const firstLink = raw.findIndex((m) => markName(m) === 'link');
+  // Last to first, as the plain-text writer reads them: the first mark that replaces the text wins.
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const m = raw[i];
+    switch (markName(m)) {
+      case 'bold': case 'strong': wraps.push(f.bold); break;
+      case 'italic': case 'em': wraps.push(f.italic); break;
+      case 'strike': case 's': case 'strikethrough': wraps.push(f.strike); break;
+      case 'code': code = true; break;
+      case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
+      case 'wikilink': text = markAttr(m, 'alias') || text; break;
+      case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
+      case 'tag': text = `#${markAttr(m, 'name')}`; break;
+      case 'valueref': text = markAttr(m, 'fallback'); break;
+      default: break;
+    }
+  }
+  let out = code ? f.code(text) : f.esc(text);
+  for (const w of wraps) out = around(out, w);
+  return url === undefined ? out : href(f, url, out);
+}
+
+function inline(f, nodes, depth = 0, linked = false) {
+  if (depth >= MAX_VALUE_DEPTH) return f.esc(TOO_DEEP);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return f.esc(str(nodes));
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(f, n, depth + 1, linked)).join('');
   if (!isMap(nodes)) return '';
   const n = nodes;
-  const kids = (extra) => inline(f, asList(n.children).length ? n.children : asList(n.content), { ...m, ...extra }, depth + 1);
-  const linkTo = (href, words) => {
-    const url = m.href ? null : emailHref(href);
-    return url === null ? words() : f.link(f.url(url), words({ href: url }));
-  };
+  const kids = (inLink = linked) => inline(f, asList(n.children).length ? n.children : asList(n.content), depth + 1, inLink);
   switch (str(n.type)) {
-    case 'text': {
-      const own = { ...m };
-      let text = str(n.value ?? n.text);
-      let href = null;
-      for (const mark of asList(n.marks)) {
-        const name = markName(mark);
-        if (Object.hasOwn(MARKS, name)) own[MARKS[name]] = true;
-        else if (name === 'link' && !href) href = markAttr(mark, 'href');
-        else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
-        else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
-      }
-      return href === null ? leaf(f, text, own) : linkTo(href, (extra = {}) => leaf(f, text, { ...own, ...extra }));
-    }
-    case 'strong': case 'bold': return kids({ bold: true });
-    case 'em': case 'italic': return kids({ italic: true });
-    case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-    case 'code': return leaf(f, str(n.value ?? n.text), { ...m, code: true });
-    case 'link': return linkTo(str(n.href), (extra = {}) => kids(extra));
-    case 'tag': return leaf(f, `#${str(n.name)}`, m);
+    case 'text': return leaf(f, n, linked);
+    case 'strong': case 'bold': return around(kids(), f.bold);
+    case 'em': case 'italic': return around(kids(), f.italic);
+    case 'strike': case 's': case 'strikethrough': return around(kids(), f.strike);
+    case 'underline': return kids();
+    case 'code': return f.code(codeValue(n));
+    case 'link': return linked ? kids() : href(f, safeUrl(str(n.href)), kids(true));
     case 'hardBreak': case 'break': return '\n';
-    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : leaf(f, str(n.text ?? n.value), m);
+    case 'wikilink': return f.esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
+    case 'blockref': return f.esc(`^${str(n.anchor)}`);
+    case 'tag': return f.esc(`#${str(n.name)}`);
+    case 'chip': return f.esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
+    case 'valueref': return f.esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    default: return asList(n.children).length || 'content' in n ? kids() : f.esc(objectText(n));
   }
 }
 
 /* ── blocks: each is a string, or { fence, lines } for text that stays inside a code fence ── */
 
 const plain = (v) => (typeof v === 'string' ? v : inlineText(v)).replace(/\s+/g, ' ').trim();
+const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
 const quoted = (s) => s.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
 const HEADINGS = new Set(['heading', 'h1', 'h2', 'h3']);
-const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/g, 'ʼʼʼ')}\n\`\`\``;
+const PARAGRAPHS = new Set(['paragraph', 'ingress', 'eyebrow']);
+const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/g, '｀｀｀')}\n\`\`\``;
 /** A block nested in a list item or callout, a fence written out in place. */
 const nestedText = (k) => (typeof k === 'string' ? k : fenced(k.fence, k.lines));
 
 function listOf(f, b, depth, ordered) {
   const start = ordered && Number.isInteger(b.start) ? b.start : 1;
   return asList(b.items).map((item, i) => {
-    const marker = ordered ? `${start + i}.` : f.bullet;
-    const head = inline(f, isMap(item) ? bodyOf(item, 'list.items[]') : item).trim();
-    const kids = isMap(item) ? asList(item.children).map((c) => nestedText(block(f, c, depth + 1))).filter((k) => k !== '') : [];
+    const marker = b.task === true ? (isMap(item) && item.checked === true ? '☑' : '☐') : ordered ? `${start + i}.` : f.bullet;
+    const head = inline(f, itemContent(item)).trim();
+    const kids = listChildren(item).map((c) => nestedText(block(f, c, depth + 1))).filter((k) => k !== '');
     const nested = kids.map((k) => k.replace(/^/gm, '    ')).join('\n');
     return `${marker} ${head}${nested ? `\n${nested}` : ''}`;
   }).join('\n');
 }
 
+/** A table as aligned text in a fence; keyed rows, merged cells and drawn columns as their plain text. */
 function table(f, b) {
-  const cells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
-  const text = (c) => plain(isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
-  const rows = [asList(fieldOf(b, 'head')), ...asList(b.rows).map(cells)].filter((r) => r.length).map((r) => r.map(text));
-  if (!rows.length) return '';
-  const widths = [];
-  for (const r of rows) r.forEach((c, i) => { widths[i] = Math.max(widths[i] ?? 0, [...c].length); });
-  const line = (r) => r.map((c, i) => c + ' '.repeat(widths[i] - [...c].length)).join('  ').trimEnd();
+  const parts = tableParts(b);
+  if (parts === null) return fallback(f, b);
+  const { head, cells, n } = parts;
+  if (n === 0) return '';
+  const rows = (head.length ? [head, ...cells] : cells).map((r) => Array.from({ length: n }, (_, j) => oneLine(inline(PLAIN, cellContent(r[j] ?? '')))));
+  const widths = Array.from({ length: n }, (_, j) => rows.reduce((w, r) => Math.max(w, [...r[j]].length), 0));
+  const line = (r) => r.map((c, j) => c + ' '.repeat(widths[j] - [...c].length)).join('  ').trimEnd();
   const lines = rows.map((r) => f.raw(line(r)));
-  if (asList(fieldOf(b, 'head')).length) lines.splice(1, 0, widths.map((w) => '-'.repeat(w)).join('  '));
+  if (head.length) lines.splice(1, 0, widths.map((w) => '-'.repeat(w)).join('  '));
   return { fence: '', lines };
 }
 
+function image(f, b) {
+  const src = str(b.src).trim();
+  const alt = f.esc(plain(str(b.alt)));
+  // A path with no scheme is kept as written; a scheme only as a link would allow it.
+  const url = src === '' ? null : safeUrl(src) ?? (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') ? null : src);
+  const web = url && emailHref(url, /^https?:/i);
+  return [alt, web ? `<${f.url(web)}>` : url && `(${f.esc(url)})`].filter(Boolean).join(' ');
+}
+
+// Another block (steps, tabs, columns, cards, a footnote, a stat): its plain text, escaped, each equation in it as its TeX in a code span.
+function fallback(f, b) {
+  try {
+    return heldText(b, f.esc, (tex) => f.code(tex)).trim();
+  } catch {
+    return '';
+  }
+}
+
 function block(f, b, depth = 0) {
-  if (!isMap(b) || depth >= MAX_DEPTH) return '';
+  if (!isMap(b)) return '';
+  if (depth >= MAX_DEPTH) return f.esc(TOO_DEEP);
   const type = str(b.type);
   if (HEADINGS.has(type)) {
-    const text = plain(body(b));
-    return text === '' ? '' : f.bold(f.esc(text));
+    const text = oneLine(inline(f, body(b)));
+    return text === '' ? '' : f.bold(text);
   }
+  if (PARAGRAPHS.has(type)) return inline(f, body(b)).trim();
   if (LIST_TYPES.includes(type)) return listOf(f, b, depth, b.ordered === true || type === 'ordered-list' || type === 'numbered_list');
   switch (type) {
     case 'code': {
@@ -150,18 +205,14 @@ function block(f, b, depth = 0) {
     // Chat has no math: an equation reads as plain text writes it (E = mc²), on its own line.
     case 'equation': return str(b.tex).trim() === '' ? '' : f.esc(texText(str(b.tex).trim()));
     case 'divider': return '──────────';
-    case 'image': {
-      const src = emailHref(str(b.src), /^https?:/i);
-      const alt = plain(str(b.alt));
-      return [f.esc(alt), src && `<${f.url(src)}>`].filter(Boolean).join(' ');
-    }
+    case 'image': return image(f, b);
     case 'figure': {
       const child = block(f, b.child, depth + 1);
       const caption = plain(str(b.caption));
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
-    default: return inline(f, body(b)).trim();
+    default: return fallback(f, b);
   }
 }
 

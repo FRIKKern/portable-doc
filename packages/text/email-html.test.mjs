@@ -64,6 +64,22 @@ test('text is escaped, and an empty or odd doc is the bare column', () => {
   for (const odd of [[], null, 'text', { blocks: 'no' }, [null, 3, { type: 'paragraph' }]]) assert.equal(toEmailHtml(odd), empty);
 });
 
+test('tabs, steps and a footnote keep every word, escaped, as styled paragraphs', () => {
+  const p = (value) => ({ type: 'paragraph', content: [text(value)] });
+  const out = toEmailHtml([
+    { type: 'tabs', tabs: [{ label: 'Harbour', blocks: [p('Tide tables')] }, { label: 'Lighthouse', blocks: [p('Lamp <hours>')] }] },
+    { type: 'steps', steps: [{ title: 'Unmoor', blocks: [p('Loosen the bowline')] }, { title: 'Sail', blocks: [p('Hoist the jib')] }] },
+    { type: 'footnote', notes: [{ text: 'Charts from the almanac' }] },
+  ]);
+  const words = new Set(out.replace(/<[^>]*>/g, ' ').match(/\p{L}+/gu));
+  const want = ['Harbour', 'Tide', 'tables', 'Lighthouse', 'Lamp', 'hours', 'Unmoor', 'Loosen', 'bowline', 'Sail', 'Hoist', 'jib', 'Charts', 'almanac'];
+  assert.deepEqual(want.filter((w) => !words.has(w)), [], out);
+  assert.ok(out.includes('Lamp &lt;hours&gt;'), out);
+  // Each paragraph carries the golden's paragraph style; no element goes unstyled.
+  assert.ok(out.includes(`<p style="${styleOf(golden, 'p')}">`), out);
+  assert.doesNotMatch(out, /<(?:p|div|span)>|<p\s(?!style)/);
+});
+
 test('render --format email prints the column, with --section and -o as for html', () => {
   const bin = path.join(root, 'packages', 'cli', 'bin', 'portable-doc.mjs');
   const input = JSON.stringify({

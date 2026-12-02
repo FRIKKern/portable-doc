@@ -13,7 +13,7 @@ import { EDITOR_LOSSES, lossKind } from '../../scripts/lib/editor-losses.mjs';
 import { fixtureCases, json } from '../../scripts/lib/fixture-cases.mjs';
 import { WRITERS } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
-import { toMarkdown, toPlainText, toSlackBlocks } from './index.js';
+import { toChatMessages, toEmailHtml, toMarkdown, toPlainText, toSlackBlocks } from './index.js';
 
 const writerCases = json('writers');
 
@@ -23,6 +23,20 @@ const kitText = (x) =>
 // Slack Block Kit is no registry writer (NOT_A_WRITER: mrkdwn has no escape for * _ ~ or `, so the
 // escape test cannot hold it), but it keeps every word, read as toConfluence reads each field.
 const SLACK_KIT = { name: 'Slack Block Kit', writes: 'slack', write: (blocks) => ({ output: kitText(toSlackBlocks(blocks)) }) };
+// The email body and the Slack and Discord messages are no registry writers either (NOT_A_WRITER),
+// but each keeps every word. `as` names the writers whose LISTED rows excuse them too, and for
+// which fields: what plain text may leave out (a setting, math written as math), and for the email
+// an address, which it writes in an attribute as HTML does. No row names them, so none goes stale.
+const EMAIL = { name: 'email HTML', writes: 'html', as: { 'plain text': null, HTML: ['href', 'src'] }, write: (blocks) => ({ output: toEmailHtml(blocks) }) };
+const CHAT = ['slack', 'discord'].map((flavor) => ({
+  name: `${flavor} chat messages`,
+  writes: flavor,
+  as: { 'plain text': null },
+  write: (blocks) => ({ output: toChatMessages(blocks, { flavor }).join('\n\n') }),
+}));
+/** The LISTED row that excuses `key` for `writer`, by its name or as a writer its `as` names. */
+const rowFor = (writer, key) =>
+  LISTED.find(([field, writers]) => field === key && (writers.includes(writer.name) || Object.entries(writer.as ?? {}).some(([w, fields]) => writers.includes(w) && (fields === null || fields.includes(key)))));
 
 const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
 
@@ -152,7 +166,7 @@ test('every writer keeps every word of every shared case, or lists where it lost
   const namedInBody = [];
   for (const [name, blocks, words = textWords(blocks)] of await cases()) {
     seen++;
-    for (const writer of [...WRITERS, SLACK_KIT]) {
+    for (const writer of [...WRITERS, SLACK_KIT, EMAIL, ...CHAT]) {
       if (big(blocks) && SLOW.includes(writer.name)) {
         bigSeen++;
         continue;
@@ -160,8 +174,8 @@ test('every writer keeps every word of every shared case, or lists where it lost
       const { words: written, lost } = writtenWords(writer, blocks);
       const missing = words.filter(([w, key, path]) => {
         if (written.has(w) || lost.some((l) => path === l || path.startsWith(`${l}/`))) return false;
-        const row = LISTED.find(([field, writers]) => field === key && writers.includes(writer.name));
-        if (row) excused.add(`${row[0]} ${writer.name}`);
+        const row = rowFor(writer, key);
+        if (row?.[1].includes(writer.name)) excused.add(`${row[0]} ${writer.name}`);
         return !row;
       });
       const lostIn = (place) => missing.filter(([, , p]) => p.startsWith(place));

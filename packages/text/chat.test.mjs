@@ -96,6 +96,24 @@ test('text is escaped for each platform, and @everyone does not ping', () => {
   assert.deepEqual(toChatMessages([p(t('*c* @everyone'))], { flavor: 'discord' }), ['\\*c\\* @​everyone']);
 });
 
+// Blocks with no chat form of their own: each reads as its plain text, escaped, never as nothing.
+const NO_FORM = [
+  { type: 'tabs', tabs: [{ label: 'Harbour', blocks: [p(t('Tide tables'))] }, { label: 'Lighthouse', blocks: [p(t('Lamp <hours>'))] }] },
+  { type: 'steps', steps: [{ title: 'Unmoor', blocks: [p(t('Loosen the bowline'))] }, { title: 'Sail', blocks: [p(t('Hoist the jib'))] }] },
+  { type: 'footnote', notes: [{ text: 'Charts from the almanac' }] },
+];
+const NO_FORM_WORDS = ['Harbour', 'Tide', 'tables', 'Lighthouse', 'Lamp', 'hours', 'Unmoor', 'Loosen', 'bowline', 'Sail', 'Hoist', 'jib', 'Charts', 'almanac'];
+
+test('tabs, steps and a footnote keep every word in Slack and in Discord, escaped for each', () => {
+  for (const flavor of ['slack', 'discord']) {
+    const out = toChatMessages(NO_FORM, { flavor }).join('\n\n');
+    const words = new Set(out.match(/\p{L}+/gu));
+    assert.deepEqual(NO_FORM_WORDS.filter((w) => !words.has(w)), [], `${flavor}: ${out}`);
+  }
+  assert.ok(toChatMessages(NO_FORM, { flavor: 'slack' }).join('').includes('Lamp &lt;hours&gt;'));
+  assert.ok(toChatMessages(NO_FORM, { flavor: 'discord' }).join('').includes('Lamp \\<hours\\>'));
+});
+
 test('an empty doc gives no message; a flavor other than slack or discord is a TypeError', () => {
   assert.deepEqual(toChatMessages([], { flavor: 'slack' }), []);
   assert.deepEqual(toChatMessages({ blocks: [p(t(''))] }, { flavor: 'discord' }), []);

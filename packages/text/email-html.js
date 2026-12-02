@@ -2,10 +2,15 @@
 // toEmailHtml: a PortableDoc document as HTML a mail app shows as written. Every element carries
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
+// Each field is read as toSlackBlocks reads it, and a block with no style of its own (steps, tabs,
+// a footnote, a stat) is its plain text as paragraphs, so the word test holds it to the same words.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
-import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { body, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
+import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
+import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { texText } from './tex-text.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
@@ -68,17 +73,24 @@ function wrapText(text, m) {
   return out;
 }
 
+const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
+
 function inline(nodes, m = {}, depth = 0) {
-  if (depth >= MAX_DEPTH) return '';
+  if (depth >= MAX_VALUE_DEPTH) return wrapText(TOO_DEEP, m);
   if (typeof nodes === 'string' || typeof nodes === 'number') return wrapText(str(nodes), m);
-  if (Array.isArray(nodes)) return nodes.map((n) => inline(n, m, depth + 1)).join('');
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, m, depth + 1)).join('');
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (extra) => inline(asList(n.children).length ? n.children : asList(n.content), { ...m, ...extra }, depth + 1);
   switch (str(n.type)) {
     case 'text': {
       const own = { ...m };
-      let text = str(n.value ?? n.text);
+      let text = leafValue(n);
+      let replaced = false;
+      // The first mark that replaces the text wins, as the plain-text writer reads them.
+      const replace = (t) => {
+        if (!replaced) [text, replaced] = [t, true];
+      };
       for (const mark of asList(n.marks)) {
         const name = markName(mark);
         if (name === 'bold' || name === 'strong') own.bold = true;
@@ -90,8 +102,10 @@ function inline(nodes, m = {}, depth = 0) {
         else if (name === 'color' || name === 'textColor') {
           const c = markAttr(mark, 'color') || markAttr(mark, 'value');
           if (COLOR.test(c)) own.color = c;
-        } else if (name === 'tag') text = `#${markAttr(mark, 'name')}`;
-        else if (name === 'wikilink') text = markAttr(mark, 'alias') || text;
+        } else if (name === 'tag') replace(`#${markAttr(mark, 'name')}`);
+        else if (name === 'wikilink' && markAttr(mark, 'alias')) replace(markAttr(mark, 'alias'));
+        else if (name === 'blockref') replace(`^${markAttr(mark, 'anchor')}`);
+        else if (name === 'valueref') replace(markAttr(mark, 'fallback'));
       }
       return wrapText(text, own);
     }
@@ -99,11 +113,15 @@ function inline(nodes, m = {}, depth = 0) {
     case 'em': case 'italic': return kids({ italic: true });
     case 'underline': return kids({ underline: true });
     case 'strike': case 's': case 'strikethrough': return kids({ strike: true });
-    case 'code': return wrapText(str(n.value ?? n.text), { ...m, code: true });
+    case 'code': return wrapText(codeValue(n), { ...m, code: true });
     case 'link': return kids(m.href ? {} : { href: emailHref(str(n.href)) });
     case 'tag': return wrapText(`#${str(n.name)}`, m);
     case 'hardBreak': case 'break': return '<br>';
-    default: return asList(n.children).length || Array.isArray(n.content) ? kids({}) : wrapText(str(n.text ?? n.value), m);
+    case 'wikilink': return wrapText((str(n.alias) || inlineText(n.children) || str(n.target)).trim(), m);
+    case 'blockref': return wrapText(`^${str(n.anchor)}`, m);
+    case 'chip': return wrapText([str(n.text), str(n.note)].filter(Boolean).join(' — '), m);
+    case 'valueref': return wrapText(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), m);
+    default: return asList(n.children).length || 'content' in n ? kids({}) : wrapText(objectText(n), m);
   }
 }
 
@@ -125,8 +143,8 @@ const paragraph = (b) => {
 };
 
 function listItem(item, depth) {
-  const head = inline(isMap(item) ? bodyOf(item, 'list.items[]') : item);
-  const kids = isMap(item) ? asList(item.children).filter((c) => isMap(c) && typeof c.type === 'string') : [];
+  const head = inline(itemContent(item));
+  const kids = listChildren(item);
   return tag('li', S.li, `<span>${head}</span>${blocks(kids, depth + 1)}`);
 }
 
@@ -166,24 +184,37 @@ function image(b) {
   return `<img src="${escapeHtml(src)}" alt="${escapeHtml(str(b.alt))}" style="${S.img}"${size}>`;
 }
 
-const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
-const cellInline = (c) => (isMap(c) && typeof c.text === 'string' ? c.text : isMap(c) && Array.isArray(c.content) ? c.content : c);
-const cell = (name, style, c, attrs = '') => tag(name, style, `<span>${inline(cellInline(c))}</span>`, attrs);
-
+/** A table n columns wide; keyed rows, merged cells and drawn columns as their plain text. */
 function table(b) {
-  let head = asList(fieldOf(b, 'head'));
-  let rows = asList(b.rows);
-  if (!head.length && rows.length && isMap(rows[0]) && rows[0].header === true) [head, rows] = [rowCells(rows[0]), rows.slice(1)];
-  if (!head.length && !rows.length) return '';
-  const thead = head.length ? `<thead><tr>${head.map((c) => cell('th', S.th, c, ' align="left"')).join('')}</tr></thead>` : '';
-  const tbody = `<tbody>${rows.map((r) => `<tr>${rowCells(r).map((c) => cell('td', S.td, c)).join('')}</tr>`).join('')}</tbody>`;
+  const parts = tableParts(b);
+  if (parts === null) return fallback(b);
+  const { head, cells, n } = parts;
+  if (n === 0) return '';
+  const row = (r, name, style, attrs = '') => `<tr>${Array.from({ length: n }, (_, j) => tag(name, style, `<span>${inline(cellContent(r[j] ?? ''))}</span>`, attrs)).join('')}</tr>`;
+  const thead = head.length ? `<thead>${row(head, 'th', S.th, ' align="left"')}</thead>` : '';
+  const tbody = `<tbody>${cells.map((r) => row(r, 'td', S.td)).join('')}</tbody>`;
   return tag('table', S.table, thead + tbody, ' role="presentation"');
+}
+
+/**
+ * Another block (steps, tabs, columns, cards, a footnote, a stat): its plain text, escaped, as
+ * paragraphs, each equation in it as its TeX in a code span.
+ */
+function fallback(b) {
+  let text;
+  try {
+    text = heldText(b, escapeHtml, (tex) => `<code style="${S.code}">${escapeHtml(tex)}</code>`);
+  } catch {
+    return '';
+  }
+  return text.split(/\n[ \t]*\n\s*/).map((t) => t.trim()).filter(Boolean).map((t) => tag('p', S.p, t.replace(/\s*\n\s*/g, '<br>'))).join('');
 }
 
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
-  if (!isMap(b) || depth >= MAX_DEPTH) return '';
+  if (!isMap(b)) return '';
+  if (depth >= MAX_DEPTH) return tag('p', S.p, escapeHtml(TOO_DEEP));
   const type = str(b.type);
   if (type === 'heading') return heading(b, b.level);
   if (Object.hasOwn(HEADINGS, type)) return heading(b, HEADINGS[type]);
@@ -198,8 +229,8 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
-    // A paragraph, and any other block with words of its own, reads as a paragraph.
-    default: return paragraph(b);
+    case 'paragraph': case 'ingress': case 'eyebrow': return paragraph(b);
+    default: return fallback(b);
   }
 }
 
