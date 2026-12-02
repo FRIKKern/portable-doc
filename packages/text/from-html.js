@@ -13,6 +13,7 @@ import { keepContent, leftOutNotice } from './from-html-content.js';
 import { officeNotice, officeOf, officeTree } from './from-html-office.js';
 import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
+import { levelHeadings, numberAnchors } from './import-tidy.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { safeUrl, str } from './util.js';
 
@@ -255,15 +256,23 @@ function content(nodes) {
 
 // ── blocks ──────────────────────────────────────────────────────────────
 
+// Inline content with no words and no link (white space, <br>s, &nbsp;, an empty mark): what lint
+// calls an empty paragraph.
+const hollow = (nodes) => nodes.every((n) => (n.type === 'text' ? n.value.trim() === '' : n.type !== 'link' && Array.isArray(n.children) && hollow(n.children)));
+
 // Words and inline tags between blocks as a paragraph; a run of pictures alone as image blocks.
-function paragraph(nodes) {
+// One with no words (<p>&nbsp;</p>, <p><b><br></b></p>) is left out, its offset kept in ctx.emptied.
+function paragraph(nodes, ctx, at) {
   const solid = nodes.filter((n) => typeof n !== 'string' || !blank(n));
   if (solid.length && solid.every((n) => typeof n !== 'string' && n.name === 'img')) {
     const images = solid.flatMap(image);
     if (images.length === solid.length) return images;
   }
   const inner = content(nodes);
-  return inner.length ? [{ type: 'paragraph', content: inner }] : [];
+  if (!inner.length) return [];
+  if (!hollow(inner)) return [{ type: 'paragraph', content: inner }];
+  ctx.emptied.push(at ?? nodes.find((n) => typeof n !== 'string')?.at ?? 0);
+  return [];
 }
 
 // A leading <input type="checkbox"> (inside a <p>, <label> or <span> too) makes an item a task.
@@ -395,7 +404,7 @@ function flow(nodes, ctx) {
   const out = [];
   let run = [];
   const flush = () => {
-    if (run.length) add(out, paragraph(run));
+    if (run.length) add(out, paragraph(run, ctx));
     run = [];
   };
   for (const node of nodes) {
@@ -410,8 +419,12 @@ function flow(nodes, ctx) {
     if (type) add(out, callout(node, type, ctx));
     else if (level) {
       const inner = content(node.children);
-      if (inner.length) out.push({ type: 'heading', level: Number(level[1]), content: inner });
-    } else if (name === 'p') add(out, paragraph(node.children));
+      if (inner.length) {
+        const heading = { type: 'heading', level: Number(level[1]), content: inner };
+        ctx.at.set(heading, node.at);
+        out.push(heading);
+      }
+    } else if (name === 'p') add(out, paragraph(node.children, ctx, node.at));
     else if (LISTS.has(name)) add(out, list(node, ctx));
     else if (name === 'blockquote') {
       const inner = content(node.children);
@@ -442,6 +455,26 @@ function lineCounter(s) {
   };
 }
 
+/** readHtml's notice that it left out paragraphs with no words: `count` of them, `line` the first's. */
+export const EMPTY_PARAGRAPHS_DROPPED = 'empty_paragraphs_dropped';
+/** readHtml's notice that it moved headings up so levels start at 1 or 2 and never jump. */
+export const HEADING_LEVELS_MOVED = 'heading_levels_moved';
+/** readHtml's notice that it gave repeated headings ids of their own, numbered as `ids --dedupe` numbers them. */
+export const HEADING_ANCHORS_NUMBERED = 'heading_anchors_numbered';
+
+// What readHtml tidied so lint finds no problem the import made, one notice each: the empty
+// paragraphs it left out, then the headings it moved up and the repeats it numbered (import-tidy.js).
+function tidied(blocks, ctx) {
+  const out = [];
+  if (ctx.emptied.length) out.push({ code: EMPTY_PARAGRAPHS_DROPPED, path: '/blocks', line: ctx.lineAt(ctx.emptied.reduce((x, y) => (y < x ? y : x))), count: ctx.emptied.length });
+  const each = (code, list, fix) => {
+    if (list.length) out.push({ code, path: list[0].path, line: ctx.lineAt(ctx.at.get(list[0].block) ?? 0), count: list.length, fix });
+  };
+  each(HEADING_LEVELS_MOVED, levelHeadings(blocks), 'check the outline reads as the page meant; set a heading\'s level to change it');
+  each(HEADING_ANCHORS_NUMBERED, numberAnchors(blocks), 'give a repeated heading other words if links should name it');
+  return out;
+}
+
 // Each notice's path: where its block, or the content a list item or callout took from it, sits.
 function withPaths(blocks, named) {
   const wanted = new Set(named.flatMap((n) => [n.block, n.block.content]).filter(Boolean));
@@ -463,13 +496,17 @@ function withPaths(blocks, named) {
  * first h1 when the <title> holds it and more ("Post | Site"). A NESTING_KEPT_AS_TEXT notice says
  * nesting past the limit kept its words only; a table kept as its words or with its spans spread
  * adds the Markdown import's notice. A page Word or Google Docs wrote is read by its styles and
- * classes too (from-html-office.js), with one OFFICE_HTML_READ notice naming the generator. Never throws.
+ * classes too (from-html-office.js), with one OFFICE_HTML_READ notice naming the generator. So lint
+ * finds no problem the page's markup made, a paragraph with no words is left out (one
+ * EMPTY_PARAGRAPHS_DROPPED notice), headings move up to start at h1 or h2 with no jump (one
+ * HEADING_LEVELS_MOVED) and a repeated heading gets a numbered id (one HEADING_ANCHORS_NUMBERED),
+ * each notice with its `count`. Never throws.
  */
 export function readHtml(html, options) {
   const s = str(html);
   const notices = [];
   const { list: toks, title: pageTitle } = tokens(s);
-  const ctx = { s, lineAt: lineCounter(s), named: [] };
+  const ctx = { s, lineAt: lineCounter(s), named: [], emptied: [], at: new Map() };
   const root = tree(toks, notices, s);
   const generator = officeOf(s);
   const office = generator ? officeTree(root, s) : {};
@@ -486,6 +523,7 @@ export function readHtml(html, options) {
   }
   if (office.title) title = office.title;
   const blocks = flow(nodes, ctx);
+  add(notices, tidied(blocks, ctx));
   if (ctx.named.length) add(notices, withPaths(blocks, ctx.named));
   notices.sort((a, b) => a.line - b.line);
   return { blocks, notices, ...(title ? { title } : {}) };

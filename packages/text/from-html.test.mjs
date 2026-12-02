@@ -17,7 +17,7 @@ const PAGE = `<!DOCTYPE html>
 <h1>Field notes</h1>
 <p>Plain <b>bold</b>, <strong>strong</strong>, <i>it</i>, <em>em</em>, <s>gone</s>, <del>cut</del>, <code>x = 1</code> and <a href="https://example.com/a">a link</a>.<br>Next line.</p>
 <!-- a comment -->
-<h3>Lists</h3>
+<h2>Lists</h2>
 <ul>
   <li>one
     <ul><li>nested</li></ul>
@@ -49,7 +49,7 @@ const EXPECTED = [
       t('.\nNext line.'),
     ],
   },
-  { type: 'heading', level: 3, content: [t('Lists')] },
+  { type: 'heading', level: 2, content: [t('Lists')] },
   { type: 'list', ordered: false, items: [{ content: [t('one')], children: [{ type: 'list', ordered: false, items: [[t('nested')]] }] }, [t('two')]] },
   { type: 'list', ordered: true, items: [[t('third')], [t('fourth')]], start: 3 },
   { type: 'list', ordered: false, task: true, items: [{ content: [t('done')], checked: true }, { content: [t('todo')], checked: false }] },

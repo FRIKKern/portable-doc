@@ -783,6 +783,15 @@ to 6 classes are headings (Title the doc's `title` too), and `<o:p>` filler is
 dropped. One `office_html_read` notice names the generator, `word` or
 `google-docs`.
 
+So `portable-doc lint` finds no problem the page's markup made, a paragraph
+with no words (`<p>&nbsp;</p>`, `<p><b><br></b></p>`) is left out, headings
+move up to start at h1 or h2 with no jump (a page's h1 over h3 sections reads
+h1 over h2), and a heading whose anchor an earlier one has gets a numbered id
+(`usage-2`), as `ids --dedupe` numbers it. Each is one notice with its
+`count`: `empty_paragraphs_dropped`, `heading_levels_moved`,
+`heading_anchors_numbered`. A page that starts at h1 or h2, never jumps and
+repeats no heading reads as written.
+
 ## From Org
 
 `fromOrg(org)` reads an Emacs Org file into `{ doc, notices }`. `#+TITLE` is the
