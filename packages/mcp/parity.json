@@ -35,7 +35,7 @@
     "import": { "tool": "import_markdown", "flags": {
       "--ids": "ids", "--json": { "none": "format" }, "--whole-page": { "none": "tool" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--allow-svg": { "none": "file" }, "--keep-data-images": { "none": "file" },
-      "--check": { "none": "file" }, "--keep-links": { "none": "file" }, "--verbose": { "none": "file" },
+      "--check": { "none": "file" }, "--keep-links": { "none": "file" }, "--notion": { "none": "file" }, "--no-notion": { "none": "file" }, "--verbose": { "none": "file" },
       "--report": { "none": "gap" }, "--strict": { "none": "gap" } } },
     "links": { "tool": "links", "flags": {
       "--by-address": "by_address", "--json": { "none": "format" }, "--csv": { "none": "format" },
