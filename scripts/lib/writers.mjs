@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// The writer registry. Every function a package exports that turns a document into Markdown, text
-// or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
+// The writer registry. Every function a package exports that turns a document into Markdown, text,
+// LaTeX or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/. scripts/writer-registry.test.mjs fails when a package
 // exports a function that is neither a writer here nor named in NOT_A_WRITER, so a new writer
 // cannot go unseen by the word test. So does a method returning a string on an element a package
@@ -11,7 +11,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toMarkdown, toPlainText } from '../../packages/text/index.js';
+import { fromMarkdown, toLatex, toMarkdown, toPlainText } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -23,6 +23,8 @@ import { fromMarkdown, toMarkdown, toPlainText } from '../../packages/text/index
 export const WRITERS = [
   { name: 'readable Markdown', package: '@portable-doc/text', export: 'toMarkdown', writes: 'markdown', write: (blocks) => ({ output: toMarkdown(blocks) }) },
   { name: 'plain text', package: '@portable-doc/text', export: 'toPlainText', writes: 'text', write: (blocks) => ({ output: toPlainText(blocks) }) },
+  // The body of the article render --format latex prints; the preamble around it holds no words of the doc.
+  { name: 'LaTeX', package: '@portable-doc/text', export: 'toLatex', writes: 'latex', write: (blocks) => ({ output: toLatex(blocks, { body: true }) }) },
   {
     name: 'round-trip Markdown',
     package: '@portable-doc/text',

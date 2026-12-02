@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text or email, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email or LaTeX, or write it as a Word file.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { toEmailHtml, toMarkdown, toPlainText } from '@portable-doc/text';
+import { toEmailHtml, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -17,11 +17,11 @@ import { toDocx } from '../docx.js';
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text or email, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text, email or LaTeX, or write a Word file';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
 
-  --format <f>          html, markdown (the default), text, email (html styled inline for mail)
-                        or docx (a Word file; needs -o)
+  --format <f>          html, markdown (the default), text, email (html styled inline for mail),
+                        latex (a LaTeX article) or docx (a Word file; needs -o)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -43,13 +43,13 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
 const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email', 'docx'];
+const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'docx'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email or docx, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex or docx, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -106,6 +106,7 @@ export async function run(args, io) {
       out = standalonePage({ title: titleOf(doc, files[0]), css, body: out, ...pageLang(doc) });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out });
   } else if (format === 'email') out = toEmailHtml(doc);
+  else if (format === 'latex') out = toLatex(doc);
   else if (format === 'docx') {
     const docx = toDocx(doc, { base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     for (const note of docx.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
@@ -197,6 +198,15 @@ $ cat notes.json | npx portable-doc render --format text
   the style strings of \`goldens/email.html\`. A link keeps only an http, https
   or mailto address, an image only http or https. \`-o\` and \`--section\` work
   as for html.
+- \`--format latex\` prints the doc as a LaTeX article (\`pdflatex\` builds it):
+  headings as \`\\section\` to \`\\paragraph\`, lists as itemize and enumerate
+  (a start kept, a checklist with boxes), tables as tabular with booktabs rules
+  and each column's align, code as lstlisting in a language listings knows,
+  else verbatim, equations as their TeX as written, links as \`\\href\`, images
+  as \`\\includegraphics\` with the alt as a comment, a callout framed with its
+  label in bold, and each \`[n]\` marker as its footnote. A block with no LaTeX
+  form is its plain text. Every special character is escaped outside math and
+  verbatim. \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

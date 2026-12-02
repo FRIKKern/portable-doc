@@ -207,6 +207,24 @@ a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https. `portable-doc render --format
 email` prints it.
 
+## LaTeX
+
+`toLatex(doc)` writes the doc as a LaTeX article for `pdflatex`: the article
+class with utf8, amsmath, graphicx, booktabs, listings, framed, ulem and
+hyperref, the doc's title as `\maketitle`, then its blocks. `toLatex(doc, {
+body: true })` writes the blocks alone, to place in a document of your own.
+Headings are `\section`, `\subsection`, `\subsubsection` and `\paragraph` by
+level; lists itemize and enumerate (the start kept, a checklist with boxes);
+tables tabular with booktabs rules and each column's align; code lstlisting in
+a language listings knows, else verbatim, as terminal blocks' code is; an
+equation `equation*` (display) or `$…$` with its TeX as written; links
+`\href`; images `\includegraphics` with the alt as a comment; figure captions
+`\caption`; a callout a framed quote led by its label in bold; and each `[n]`
+marker the note of the doc's footnote block as `\footnote`. Any other block is
+its plain text, an equation in it kept as math. Every special character (`#
+$ % & _ { } ~ ^ \`) is escaped outside math and verbatim. `portable-doc render
+--format latex` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
