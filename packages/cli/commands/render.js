@@ -12,20 +12,25 @@ import { isHeading, levelOf, outline } from './outline.js';
 import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
-import { fillTemplate, templateNames, unknownNames } from '../render-template.js';
+import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
+import { baseUrl, socialTags } from '../social-meta.js';
 import { toDocx } from '../docx.js';
 
 export const order = 3;
 export const synopsis = '[file]';
 export const summary = 'print a doc as html, markdown, text, email or LaTeX, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
                         latex (a LaTeX article) or docx (a Word file; needs -o)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
-                        {{lang}}, {{dir}}, {{description}}, {{date}} and {{meta.key}}; values escaped
+                        {{lang}}, {{dir}}, {{description}}, {{date}}, {{social}} and {{meta.key}}
+  --social              with --template: write the og: and twitter: tags into <head> when the
+                        template has no {{social}}
+  --base-url <url>      with --standalone or --template: the http(s) address the page is published
+                        under, for og:url and to make a relative first image a whole address
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
   --links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
@@ -44,7 +49,7 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'docx'];
 
 export async function run(args, io) {
@@ -55,6 +60,9 @@ export async function run(args, io) {
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
+  if (opts.social && opts.template === undefined) throw new UsageError('--social is for --template');
+  if (opts.baseUrl !== undefined && !opts.standalone && opts.template === undefined) throw new UsageError('--base-url is for --standalone or --template');
+  if (opts.baseUrl !== undefined && !baseUrl(opts.baseUrl)) throw new UsageError(`--base-url must be a whole http or https address, not "${shown(opts.baseUrl)}"`);
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
   const width = opts.width === undefined ? undefined : Number(opts.width);
@@ -73,6 +81,10 @@ export async function run(args, io) {
       template = fs.readFileSync(opts.template, 'utf8');
     } catch (error) {
       return io.stderr(`${shown(opts.template)}: cannot read: ${readWords(error)}\n`), 2;
+    }
+    if (opts.social && !hasSocialSlot(template)) {
+      template = intoHead(template, '{{social}}');
+      if (template === null) return io.stderr(`${shown(opts.template)}: --social needs a </head> to write the tags before, or a {{social}}\n`), 2;
     }
   }
   const input = await load(files[0] ?? '-', io);
@@ -105,8 +117,9 @@ export async function run(args, io) {
     if (opts.standalone) {
       const css = stylesheet();
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
-      out = standalonePage({ title: titleOf(doc, files[0]), css, body: out, ...pageLang(doc) });
-    } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out });
+      const title = titleOf(doc, files[0]);
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: socialTags(doc, { title, base: opts.baseUrl, output }) });
+    } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output });
   } else if (format === 'email') out = toEmailHtml(doc);
   else if (format === 'latex') out = toLatex(doc);
   else if (format === 'docx') {
@@ -225,14 +238,25 @@ $ cat notes.json | npx portable-doc render --format text
   else \`en\`) and \`meta.dir\` (\`ltr\`, \`rtl\` or \`auto\`). It
   opens offline in any browser:
   \`npx portable-doc render notes.json --format html --standalone -o notes.html\`.
-  With any other format it is a usage error (exit 2).
+  With any other format it is a usage error (exit 2). The page's \`<head>\`
+  carries Open Graph and Twitter card tags, so a shared link shows a card:
+  \`og:title\`, \`og:description\` and \`twitter:description\` (the
+  doc's first 160 characters), \`og:type\` article, \`og:image\` and
+  \`twitter:image\` from \`meta.image\` or else the first image block,
+  \`og:locale\` from \`meta.lang\`, and \`twitter:card\`
+  \`summary_large_image\` with an image, else \`summary\`. \`--base-url
+  https://example.org/docs/\` adds \`og:url\` (the base and the \`-o\` file
+  name) and makes a relative image src whole; without it such an image is
+  left out. A value the doc has not is not written.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
   \`{{contents}}\` (a nested list linking each heading), \`{{lang}}\` and
   \`{{dir}}\` (as \`--standalone\` reads them), \`{{description}}\` (the
-  doc's first 160 characters), \`{{date}}\` (\`meta.date\`) and
-  \`{{meta.key}}\` for each string meta value. Every value but body and
-  contents is HTML-escaped. A \`{{name}}\` the doc has no value for exits 2 and
+  doc's first 160 characters), \`{{date}}\` (\`meta.date\`),
+  \`{{social}}\` (the tags \`--standalone\` writes; \`--social\` puts them
+  before \`</head>\` in a template with no \`{{social}}\`) and
+  \`{{meta.key}}\` for each string meta value. Every value but body,
+  contents and social is HTML-escaped. A \`{{name}}\` the doc has no value for exits 2 and
   lists the names there are. It works with \`--section\` and \`-o\`, not with
   \`--standalone\`; [templates/page.html](templates/page.html) is a start.
 - \`--format html --heading-ids\` (with or without \`--standalone\`) gives each
