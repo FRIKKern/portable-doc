@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // fromLatex: a LaTeX article as a doc. The body between \begin{document} and \end{document} (else
-// the whole file) is read; \title, \author and \date, wherever they are, give the title and meta.
+// the whole file) is read; \title, \author and \date, wherever they are, give the title and meta,
+// and babel's main language meta.lang (import-meta.js maps them as every importer does).
 //   \section to \subparagraph (starred too)       headings, a \label after one its id
 //   blank lines, \par                              paragraphs
 //   \textbf \emph \textit \texttt \sout \underline marks; \href{url}{words} and \url links, \ref a #link
@@ -15,6 +16,7 @@
 // its blocks, with one notice per name; \input and \include are not followed, a notice each.
 
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { importMeta } from './import-meta.js';
 import { inlineText } from './inline.js';
 import { safeUrl } from './util.js';
 
@@ -485,12 +487,15 @@ export function fromLatex(latex) {
   const stop = src.indexOf('\\end{document}', from);
   if (begin !== -1) {
     for (const m of src.slice(0, begin).matchAll(/\\(?:title|author|date)(?![A-Za-z])/g)) readBlocks(src.slice(m.index, command(src, m.index, 1).end), m.index, c, 0);
+    // babel's last option is the document's language: \usepackage[english,norsk]{babel} is norsk.
+    const babel = /\\usepackage\[([^\]]*)\]\{babel\}/.exec(src.slice(0, begin))?.[1].split(',').map((o) => o.trim()).filter(Boolean).at(-1);
+    if (babel) c.meta.lang = babel;
   }
   const blocks = readBlocks(src.slice(from, stop === -1 ? src.length : stop), from, c, 0);
   // A \ref to a heading reads as the heading's words.
   const titles = new Map(blocks.filter((b) => b.type === 'heading' && b.id).map((b) => [b.id, inlineText(b.content)]));
   for (const link of c.refs) if (titles.has(link.href.slice(1))) link.children = [text(titles.get(link.href.slice(1)))];
   if (c.notes.length) blocks.push({ type: 'footnote', notes: c.notes.map((t) => ({ text: t })) });
-  const doc = { ...(c.title ? { title: c.title } : {}), ...(Object.keys(c.meta).length ? { meta: c.meta } : {}), blocks };
+  const doc = importMeta({ ...(c.title ? { title: c.title } : {}), meta: c.meta, blocks });
   return { doc, notices: c.notices };
 }

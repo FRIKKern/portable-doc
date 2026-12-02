@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromConfluence, fromLatex, fromOrg, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromConfluence, fromLatex, fromOrg, importMeta, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -114,7 +114,7 @@ export function convert(text, ids = false, mdx = false) {
   const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
-  const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
+  const doc = importMeta({ ...(title === undefined ? {} : { title }), meta, blocks });
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
@@ -131,10 +131,10 @@ export function convertOrg(text, ids = false, read = fromOrg) {
   return ids ? withIds(out.doc, out.notices) : out;
 }
 
-/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title; with `ids`, withIds; with `wholePage`, all of the page. */
+/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title and its meta the doc's; with `ids`, withIds; with `wholePage`, all of the page. */
 export function convertHtml(text, ids = false, wholePage = false) {
-  const { blocks, notices, title } = readHtml(text, { wholePage });
-  const doc = { ...(title ? { title } : {}), blocks };
+  const { blocks, notices, title, meta } = readHtml(text, { wholePage });
+  const doc = { ...(title ? { title } : {}), ...(meta ? { meta } : {}), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 

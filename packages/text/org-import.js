@@ -12,6 +12,7 @@
 // line dropped, each with a notice; a `# ` comment line is dropped as Org drops it.
 
 import { toneOf } from './admonition-import.js';
+import { importMeta } from './import-meta.js';
 import { safeUrl } from './util.js';
 
 const HEADING = /^(\*+)[ \t]+(.*)$/;
@@ -338,6 +339,6 @@ export function fromOrg(org) {
   }
   const blocks = readBlocks(lines, 1, (k) => `/blocks/${k}`, numbers, notices);
   if (notes.length) blocks.push({ type: 'footnote', notes: notes.map((t) => ({ text: t })) });
-  const doc = { ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks };
+  const doc = importMeta({ ...(title ? { title } : {}), meta, blocks });
   return { doc, notices };
 }

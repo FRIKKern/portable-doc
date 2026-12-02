@@ -2,7 +2,17 @@
 // A Jupyter notebook (.ipynb, nbformat 4) read as a doc: Markdown cells as blocks, code cells as code,
 // their text, error and image outputs kept. No Node built-ins, so the playground bundles it too.
 
-import { readMarkdown } from '@portable-doc/text';
+import { importMeta, readMarkdown } from '@portable-doc/text';
+
+// The notebook's own facts: metadata author (or authors, [{ name }]), lang, date and tags (or
+// keywords), each a string or a list of strings; kernelspec's language is its code's, not its words'.
+function notebookMeta(m) {
+  const plain = (v) => typeof v === 'string' || (Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === 'string'));
+  const meta = Object.fromEntries(['author', 'lang', 'date', 'tags', 'keywords'].filter((k) => plain(m?.[k])).map((k) => [k, m[k]]));
+  const names = Array.isArray(m?.authors) ? m.authors.map((a) => (typeof a === 'string' ? a : a?.name)).filter((n) => typeof n === 'string' && n.trim()) : [];
+  if (meta.author === undefined && names.length) meta.author = names;
+  return meta;
+}
 
 /** Whether `file` names a notebook. */
 export const isNotebook = (file) => typeof file === 'string' && file.toLowerCase().endsWith('.ipynb');
@@ -175,6 +185,6 @@ export function readNotebook(text, { images: stem, inline, allCells = false } = 
   if (imagesLeftOut) notices.push({ code: 'notebook_images_left_out', path: '/blocks', count: imagesLeftOut, fix: 'give -o so each image is written beside the doc' });
   const given = typeof nb.metadata?.title === 'string' && nb.metadata.title.trim() ? nb.metadata.title.trim() : undefined;
   const title = given ?? inlineText(blocks.find((b) => b.type === 'heading' && b.level === 1)?.content).trim();
-  const doc = { ...(title ? { title } : {}), blocks };
+  const doc = importMeta({ ...(title ? { title } : {}), meta: notebookMeta(nb.metadata), blocks });
   return { doc, notices, images: files };
 }

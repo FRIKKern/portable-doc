@@ -803,7 +803,7 @@ as `[1]`, their definitions one footnote block at the end. A drawer
 
 `fromLatex(latex)` reads a LaTeX article into `{ doc, notices }`: the body between
 `\begin{document}` and `\end{document}` (else the whole file), `\title` as the doc's
-`title`, `\author` and `\date` under `meta`. `\section` to `\subparagraph` are headings,
+`title`, `\author`, `\date` and babel's main language under `meta`. `\section` to `\subparagraph` are headings,
 a `\label` after one its `id`; `\textbf`, `\emph`, `\textit`, `\texttt`, `\sout` and
 `\underline` marks; `\href`, `\url` links and `\ref{label}` a `#label` link. itemize,
 enumerate and description are lists, equation, align and `\[ \]` display equations that
@@ -828,6 +828,24 @@ their `title`; `expand` is an expandable and `toc` a toc block. An `ac:image` wi
 is an image, and with `ri:attachment` one at `./<file>`, with a notice to copy it beside the
 doc. Any other macro keeps its body's words, one notice per macro name. What `toConfluence`
 writes reads back to the same block types.
+
+## Import meta
+
+Every importer, here and in `portable-doc import`, puts what a source says about
+itself in the same doc fields, through `importMeta(doc)`:
+
+| Field | Holds | From |
+| --- | --- | --- |
+| `title` | the title, trimmed | front matter `title`, `<title>`, `#+TITLE`, `\title`, a notebook's `metadata.title`, `dc:title`, Word's Title style or `dc:title` |
+| `meta.lang` | a BCP 47 tag; a name it knows (`Norwegian`, `norsk`) as its tag (`nb`) | `lang` or `language`, `<html lang>`, `#+LANGUAGE`, babel's last option, `dc:language` |
+| `meta.author` | a string, or a list when the source gives more than one | `author`, `authors` or `creator`, `<meta name="author">`, `#+AUTHOR`, `\author`, `dc:creator` |
+| `meta.date` | ISO 8601 (`2026-12-02`) when it reads as a day (`2 December 2026`, `December 2, 2026`, `<2026-12-02 Wed>`), else as written | `date`, `<meta name="date">`, `#+DATE`, `\date`, `dc:date`, `dcterms:created` |
+| `meta.tags` | a list; one string split at its commas | `tags` or `keywords`, `<meta name="keywords">`, `#+FILETAGS`, `dc:subject`, `cp:keywords` |
+| `meta.source` | where it came from | a web address `import` fetched |
+
+A source's own key (`language`, `creator`, `authors`, `keywords`) moves to the
+shared one only when that is not set too; every other `meta` key stays as it was.
+A CSV's only fact is its file name, its title; Confluence storage format holds none.
 
 ## Round trip
 

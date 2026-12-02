@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { importMeta } from '@portable-doc/text';
 import { writeDataImages } from './data-images.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
@@ -234,9 +235,25 @@ function body(nodes, ctx) {
   }
 }
 
+// docProps/core.xml's own facts: dc:title, dc:creator, dc:language, dcterms:created and cp:keywords
+// as title (when no paragraph has the Title style), author, lang, date and tags; none when it cannot be read.
+const CORE = { title: 'title', creator: 'author', language: 'lang', created: 'date', keywords: 'tags' };
+function coreProps(xml) {
+  const out = {};
+  try {
+    for (const e of xml === undefined ? [] : elements(parseXml(xml))) {
+      const key = CORE[localName(e.name)];
+      if (key && e.text.trim() && out[key] === undefined) out[key] = e.text.trim();
+    }
+  } catch {
+    return {};
+  }
+  return out;
+}
+
 /**
  * Word file `bytes` as { doc, notices, pictures } or { error }: pictures [{ name, data }] the embedded images,
- * each named `<stem>-images/<file>` and pointed at by its image block. Notices name, by kind and count, what was left out.
+ * each named `<stem>-images/<file>` and pointed at by its image block; meta from docProps/core.xml (coreProps). Notices name, by kind and count, what was left out.
  */
 export function readDocx(bytes, { stem = 'doc' } = {}) {
   let files;
@@ -267,7 +284,8 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
     return { error: `${part}: ${error.message}` };
   }
   const notices = [...dropped].map(([what, count]) => ({ code: 'docx_left_out', path: '/blocks', count, fix: `${count} × ${what} left out` }));
-  const doc = { ...(ctx.title ? { title: ctx.title } : {}), blocks: ctx.blocks };
+  const { title, ...meta } = coreProps(text('docProps/core.xml'));
+  const doc = importMeta({ ...(ctx.title || title ? { title: ctx.title || title } : {}), meta, blocks: ctx.blocks });
   return { doc, notices, pictures: [...ctx.images.values()] };
 }
 

@@ -10,6 +10,7 @@
 
 import { toneOf } from './admonition-import.js';
 import { keepContent, leftOutNotice } from './from-html-content.js';
+import { importMeta } from './import-meta.js';
 import { officeNotice, officeOf, officeTree } from './from-html-office.js';
 import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
@@ -454,13 +455,27 @@ function withPaths(blocks, named) {
   return named.map(({ block, notice }) => ({ ...notice, path: found.get(block) ?? found.get(block.content) ?? notice.path }));
 }
 
+// A page's own facts: <html lang>, and <meta name> author, date, keywords (or their dc. names).
+const PAGE_META = { author: 'author', 'dc.creator': 'author', date: 'date', 'dc.date': 'date', 'dcterms.date': 'date', 'dcterms.created': 'date', keywords: 'tags', 'dc.language': 'lang' };
+function pageMeta(toks) {
+  const meta = {};
+  for (const t of toks) {
+    if (t.kind !== 'open') continue;
+    if (t.name === 'html' && t.attrs.get('lang')?.trim()) meta.lang ??= t.attrs.get('lang');
+    const key = t.name === 'meta' ? PAGE_META[(t.attrs.get('name') ?? '').toLowerCase()] : undefined;
+    if (key && t.attrs.get('content')?.trim()) meta[key] ??= t.attrs.get('content');
+  }
+  return meta;
+}
+
 /**
- * An HTML page as { blocks, notices, title? }: headings, paragraphs, lists (a leading checkbox makes
+ * An HTML page as { blocks, notices, title?, meta? }: headings, paragraphs, lists (a leading checkbox makes
  * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
  * boxes as callouts, with bold, italic, strikethrough, code and links inline. Only the page's
  * article is read (from-html-content.js), what it left out counted in one PAGE_PARTS_LEFT_OUT
  * notice; `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's
- * first h1 when the <title> holds it and more ("Post | Site"). A NESTING_KEPT_AS_TEXT notice says
+ * first h1 when the <title> holds it and more ("Post | Site"); `meta` its <html lang> and <meta> author,
+ * date and keywords as lang, author, date and tags (import-meta.js). A NESTING_KEPT_AS_TEXT notice says
  * nesting past the limit kept its words only; a table kept as its words or with its spans spread
  * adds the Markdown import's notice. A page Word or Google Docs wrote is read by its styles and
  * classes too (from-html-office.js), with one OFFICE_HTML_READ notice naming the generator. Never throws.
@@ -488,7 +503,7 @@ export function readHtml(html, options) {
   const blocks = flow(nodes, ctx);
   if (ctx.named.length) add(notices, withPaths(blocks, ctx.named));
   notices.sort((a, b) => a.line - b.line);
-  return { blocks, notices, ...(title ? { title } : {}) };
+  return { blocks, notices, ...importMeta({ ...(title ? { title } : {}), meta: pageMeta(toks) }) };
 }
 
 /** An HTML page as PortableDoc blocks that pass validate (readHtml's blocks). Never throws. */

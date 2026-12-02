@@ -308,7 +308,18 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
   blocks: Block[];
   notices: (PagePartsLeftOutNotice | OfficeHtmlReadNotice | NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
   title?: string;
+  /** <html lang> and <meta> author, date and keywords, as importMeta maps them. */
+  meta?: Record<string, string | string[]>;
 };
+
+/**
+ * An imported doc with its title and meta in the fields every importer shares: title trimmed;
+ * meta.lang a BCP 47 tag (a language name it knows, such as Norwegian, as its tag); meta.author a
+ * string or list; meta.date ISO 8601 when it reads as a day, else as written; meta.tags a list (one
+ * string split at its commas); meta.source as given. A source's language, creator, authors or
+ * keywords key moves to lang, author or tags when that is not set; other keys stay. Never throws.
+ */
+export function importMeta<D extends { title?: string; meta?: Record<string, unknown> }>(doc: D): D;
 
 /** What fromOrg dropped or kept as text: a drawer, a #+KEYWORD, #+INCLUDE, an unknown #+BEGIN block, a [-] box. */
 export interface OrgNotice {
