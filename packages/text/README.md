@@ -538,7 +538,8 @@ Where it differs from Barkpark, on purpose:
   and `<tfoot>`) is a table block. Its first `<thead>` row, else a first row
   of only `<th>` cells, is the head; `<tfoot>` rows come last. Each cell's
   inline HTML (`<a>`, `<b>`, `<strong>`, `<i>`, `<em>`, `<code>`, `<del>`,
-  `<br>`) is read as its Markdown form is. A column's first `align` or
+  `<br>`) is read as its Markdown form is; its words are HTML text, so
+  `*a*`, `` `c` `` or `[d](e)` in a cell stay those words. A column's first `align` or
   `text-align` style (center or right) is set on each of its cells as
   `{ content, align }`. A `colspan` or `rowspan` cell (up to 100) is spread
   over empty cells, with one notice `{ code: 'html_table_spans_spread', path,

@@ -47,6 +47,15 @@ function alignOf(attrs) {
   return ALIGNS.has(value) ? value : null;
 }
 
+// A cell's HTML is read by the Markdown inline parser for its tags and entities, but its words are
+// HTML text, not Markdown: each character that would start Markdown markup is backslash-escaped,
+// so *a*, `c` and [d](e) in a cell stay those words. Tags, comments and bare addresses (which
+// linkify reads as written) are left as they are, and so is an underscore inside a word.
+const LITERAL = /(<!--[\s\S]*?-->|<\/?[a-z][a-z0-9-]*(?:[^>"']|"[^"]*"|'[^']*')*>|(?:https?:\/\/|www\.)[^\s<]*)|[\\`*_[\]~!]/gi;
+const wordChar = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+const literal = (html) =>
+  html.replace(LITERAL, (m, keep, at, s) => (keep !== undefined ? keep : m === '_' && wordChar(s[at - 1]) && wordChar(s[at + 1]) ? m : `\\${m}`));
+
 // A cell's words with the space at its two edges dropped, as a browser shows them.
 function trimmed(nodes) {
   const out = [...nodes];
@@ -173,7 +182,7 @@ export function htmlTable(html, level, past = undefined) {
   // A head cell is at level + 2 (head, cell), a row's at level + 3 (rows, row, cell); { content } is one more.
   const cellOf = (cell, j, at) => {
     const align = aligns[j] === 'left' ? null : aligns[j];
-    const content = cell ? trimmed(inline(tree(parser.parseInline(cell.html, {})), at + (align ? 1 : 0), past)) : [];
+    const content = cell ? trimmed(inline(tree(parser.parseInline(literal(cell.html), {})), at + (align ? 1 : 0), past)) : [];
     return align ? { content, align } : content;
   };
   const row = (r, at) => Array.from({ length: width }, (_, j) => cellOf(r[j] ?? null, j, at));
