@@ -60,14 +60,29 @@ function href(url, label) {
 }
 
 // Plain words, each [n] that names a note of the doc's footnote block written as that footnote.
+// A note's later markers are \footnotemark[k], k the number its first one printed. In a heading or
+// a table cell (`c.held`), where LaTeX loses a \footnote, the marker is a \footnotemark and its
+// \footnotetext[k] is held for the block to write after itself.
 function words(s, c) {
   if (!c.notes) return esc(s);
   return s.split(/(\[\d+\])/).map((part, i) => {
-    const text = i % 2 ? c.notes[Number(part.slice(1, -1)) - 1] : undefined;
+    const n = i % 2 ? Number(part.slice(1, -1)) : 0;
+    const text = n ? c.notes[n - 1] : undefined;
     if (!text) return esc(part);
-    c.placed.add(Number(part.slice(1, -1)));
-    return `\\protect\\footnote{${oneLine(esc(text))}}`;
+    c.placed.add(n);
+    const { printed } = c.marks;
+    if (printed.has(n)) return `\\protect\\footnotemark[${printed.get(n)}]`;
+    printed.set(n, ++c.marks.count);
+    if (!c.held) return `\\protect\\footnote{${oneLine(esc(text))}}`;
+    c.held.push(`\\footnotetext[${printed.get(n)}]{${oneLine(esc(text))}}`);
+    return '\\protect\\footnotemark{}';
   }).join('');
+}
+// A block's own text with its markers' \footnotetext lines held, then those lines after `wrap(text)`.
+function holding(c, write, wrap) {
+  const h = { ...c, held: [] };
+  const t = write(h);
+  return t === '' ? '' : [wrap(t), ...h.held].join('\n');
 }
 
 function leaf(n, c, linked) {
@@ -130,9 +145,8 @@ const TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
 const COUNTERS = ['enumi', 'enumii', 'enumiii', 'enumiv'];
 
 function heading(b, c, fixed) {
-  const t = oneLine(inline(body(b), c));
   const n = fixed ?? (typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level);
-  return t === '' ? '' : `\\${SECTION[Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n - 1 : 1]}{${t}}`;
+  return holding(c, (h) => oneLine(inline(body(b), h)), (t) => `\\${SECTION[Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n - 1 : 1]}{${t}}`);
 }
 
 // A list item stored as a JSON-encoded inline array decodes to that array.
@@ -270,9 +284,9 @@ function table(b, c) {
     const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) ? ALIGN[str(x.align)] : undefined)).find(Boolean);
     return own ?? (types[j] === 'num' ? 'r' : 'l');
   });
-  const row = (r) => `${guard(Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), c))).join(' & '))} \\\\`;
-  const rule = ['\\toprule', ...(head.length ? [row(head), '\\midrule'] : []), ...cells.map(row), '\\bottomrule'];
-  return `\\noindent\n${env('tabular', rule.join('\n'), `{${align.join('')}}`)}`;
+  const row = (r, h) => `${guard(Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), h))).join(' & '))} \\\\`;
+  const rule = (h) => ['\\toprule', ...(head.length ? [row(head, h), '\\midrule'] : []), ...cells.map((r) => row(r, h)), '\\bottomrule'].join('\n');
+  return holding(c, rule, (t) => `\\noindent\n${env('tabular', t, `{${align.join('')}}`)}`);
 }
 
 function footnote(b, c) {
@@ -421,7 +435,7 @@ export function toLatex(doc, options) {
   // The first footnote block at the top: each [n] in the text is its nth note.
   const noteBlock = all.find((b) => isMap(b) && b.type === 'footnote') ?? null;
   const notes = noteBlock ? asList(noteBlock.notes).map((n) => (isMap(n) ? str(n.text) : '')) : null;
-  const c = { depth: 0, enums: 0, notes, noteBlock, placed: new Set() };
+  const c = { depth: 0, enums: 0, notes, noteBlock, placed: new Set(), marks: { count: 0, printed: new Map() }, held: null };
   const out = parasOf(all.map((b) => block(b, c)));
   if (bodyOnly) return out === '' ? '' : `${out}\n`;
   const title = isMap(doc) ? oneLine(esc(doc.title)) : '';
