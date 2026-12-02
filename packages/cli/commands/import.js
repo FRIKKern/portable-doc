@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromOrg, readHtml, readMarkdown } from '@portable-doc/text';
+import { fromOrg, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -51,6 +51,8 @@ An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, he
 A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
 a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
+An MDX file (.mdx) imports as Markdown: import and export lines left out, <Tabs> as tabs, <Admonition> as callouts,
+other components as their words and {expressions} as inline code, each noticed; a code fence stays as written.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -96,9 +98,9 @@ const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) 
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
 
-/** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
-export function convert(text, ids = false) {
-  const { blocks, notices, front } = readMarkdown(text);
+/** A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc; with `ids`, withIds. */
+export function convert(text, ids = false, mdx = false) {
+  const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
   const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
@@ -107,6 +109,7 @@ export function convert(text, ids = false) {
 
 export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(file);
 export const isOrg = (file) => typeof file === 'string' && /\.org$/i.test(file);
+export const isMdx = (file) => typeof file === 'string' && /\.mdx$/i.test(file);
 
 /** An Org file's text as { doc, notices }: fromOrg; with `ids`, withIds. */
 export function convertOrg(text, ids = false) {
@@ -226,7 +229,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)), allCells: opts.allCells }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : convert(input.text, opts.ids, isMdx(files[0])));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));

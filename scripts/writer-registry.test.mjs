@@ -106,6 +106,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text fromOrg', 'reads an Org file into blocks and notices'],
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
+  ['@portable-doc/text readMdx', 'reads MDX, Markdown with JSX, into blocks and notices'],
   ['@portable-doc/text toChatMessages', "writes chat messages, a list of strings under a platform's limit, not one document string; a block it has no form for reads as its words"],
   ['@portable-doc/text toEmailHtml', "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all"],
   ['@portable-doc/text toExcerpt', 'writes the first words of a document as a one-line preview; leaving the rest out is its job'],

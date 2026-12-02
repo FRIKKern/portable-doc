@@ -560,3 +560,23 @@ export function readMarkdown(
   markdown: string,
   limits?: Partial<ImportLimits>,
 ): { blocks: Block[]; notices: ImportNotice[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
+
+/** What readMdx left out or kept as text: import and export lines, a component's tags, an {expression}. */
+export type MdxNotice =
+  | { code: 'mdx_esm_dropped'; path: '/blocks'; line: number; count: number }
+  | { code: 'mdx_component_kept_as_text'; path: '/blocks'; line: number; name: string }
+  | { code: 'mdx_expression_kept_as_code'; path: '/blocks'; line: number; count: number };
+export const MDX_ESM_DROPPED: 'mdx_esm_dropped';
+export const MDX_COMPONENT_KEPT_AS_TEXT: 'mdx_component_kept_as_text';
+export const MDX_EXPRESSION_KEPT_AS_CODE: 'mdx_expression_kept_as_code';
+
+/**
+ * MDX (Markdown with JSX) as readMarkdown reads Markdown: top-level import and export lines left
+ * out, <Tabs>/<TabItem> a tabs block, <Admonition> a callout, {/* comments *\/} left out, any other
+ * component's tags left out and its children kept, an {expression} kept as inline code. Nothing
+ * changes in a code fence. Its notices come first; each line is a line of the MDX. Never throws.
+ */
+export function readMdx(
+  mdx: string,
+  limits?: Partial<ImportLimits>,
+): { blocks: Block[]; notices: (MdxNotice | ImportNotice)[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
