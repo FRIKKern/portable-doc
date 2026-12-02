@@ -519,7 +519,8 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
   listed on stderr with the nearest real one.
 - Local images (`./img/map.png`) are packed into the book; web images stay
   links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
-  named on stderr and left as it was.
+  named on stderr and left as it was. A `data:image/...;base64,` image is packed
+  in too, since the renderer writes no `data:` address.
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   `--force` makes it anyway. It loads the built renderer, so run `npm run
   react:build` once first; without it the command exits 2 and says what to run.

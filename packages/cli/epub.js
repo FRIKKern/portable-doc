@@ -142,11 +142,12 @@ export function bookModified(docs, sourceDateEpoch) {
 /**
  * The book's zip entries, in order, [{ name, data, store }]: the mimetype first and stored, as EPUB needs,
  * then container, package.opf, nav, style.css, the chapterPages `pages` and the `images` [{ name, data, media }].
- * `uuid` names the book; `modified` is its time as an ISO string; `cover`, when the book has one, its page's href.
+ * `uuid` names the book; `modified` is its time as an ISO string; `cover`, when the book has one, its page's href;
+ * `author` its dc:creator; `coverImage` { name, data, media }, the image readers show as its cover.
  * The nav holds the contents, the landmarks and, past one chapter, a page list; the package the schema.org
  * accessibility metadata, alternativeText only when every image has alt text.
  */
-export function epubEntries({ title, lang = 'en', uuid, modified, css = '', pages, images = [], cover }) {
+export function epubEntries({ title, lang = 'en', uuid, modified, css = '', pages, images = [], cover, author, coverImage }) {
   const toc = `<nav epub:type="toc" id="toc">\n<h1>${esc(title)}</h1>\n<ol>${pages.map((c) => `<li>${c.toc}</li>`).join('')}</ol>\n</nav>\n`;
   const landmarks = `<nav epub:type="landmarks" id="landmarks" hidden="hidden">\n<h2>Landmarks</h2>\n<ol>${[
     ...(cover ? [`<li><a epub:type="cover" href="${esc(cover)}">Cover</a></li>`] : []),
@@ -178,6 +179,7 @@ export function epubEntries({ title, lang = 'en', uuid, modified, css = '', page
     '<item id="style" href="style.css" media-type="text/css"/>',
     ...pages.map((c, i) => `<item id="chapter-${i + 1}" href="${c.name}" media-type="application/xhtml+xml"${c.svg ? ' properties="svg"' : ''}/>`),
     ...images.map((p, i) => `<item id="image-${i + 1}" href="${p.name}" media-type="${p.media}"/>`),
+    ...(coverImage ? [`<item id="cover-image" href="${esc(coverImage.name)}" media-type="${esc(coverImage.media)}" properties="cover-image"/>`] : []),
   ];
   const opf = `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" xml:lang="${esc(lang)}">
@@ -185,7 +187,7 @@ export function epubEntries({ title, lang = 'en', uuid, modified, css = '', page
 <dc:identifier id="book-id">urn:uuid:${uuid}</dc:identifier>
 <dc:title>${esc(title)}</dc:title>
 <dc:language>${esc(lang)}</dc:language>
-<meta property="dcterms:modified">${modified.replace(/\.\d+Z$/, 'Z')}</meta>
+${author ? `<dc:creator>${esc(author)}</dc:creator>\n` : ''}${coverImage ? '<meta name="cover" content="cover-image"/>\n' : ''}<meta property="dcterms:modified">${modified.replace(/\.\d+Z$/, 'Z')}</meta>
 ${access.join('\n')}
 </metadata>
 <manifest>
@@ -204,5 +206,6 @@ ${pages.map((_, i) => `<itemref idref="chapter-${i + 1}"/>`).join('\n')}
     { name: 'EPUB/style.css', data: css },
     ...pages.map((c) => ({ name: `EPUB/${c.name}`, data: c.data })),
     ...images.map((p) => ({ name: `EPUB/${p.name}`, data: p.data })),
+    ...(coverImage ? [{ name: `EPUB/${coverImage.name}`, data: coverImage.data }] : []),
   ];
 }
