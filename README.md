@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 27 changes · links --check on one doc finds a [[target]] among the .json docs in its folder ([#745](https://github.com/FRIKKern/portable-doc/pull/745))
+- **Today** · 28 changes · history lists the commits that changed a doc, with words and blocks added and removed ([#746](https://github.com/FRIKKern/portable-doc/pull/746))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
