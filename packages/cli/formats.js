@@ -2,7 +2,7 @@
 // The output formats: one row each, read by `portable-doc render --format` (its check, usage and
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toOrg, toPlainText, toRst, toSlackBlocks, toWikitext } from '@portable-doc/text';
+import { toAsciiDoc, toChatMessages, toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toOrg, toPlainText, toRst, toSlackBlocks, toWikitext } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 
@@ -39,6 +39,7 @@ export const FORMATS = [
   { name: 'wikitext', writer: '@portable-doc/text toWikitext', about: 'MediaWiki markup', key: 'wikitext', mcp: true, options: [], flags: [], write: (doc) => toWikitext(doc) },
   { name: 'rst', writer: '@portable-doc/text toRst', about: 'reStructuredText for Sphinx', key: 'rst', mcp: true, options: [], flags: [], write: (doc) => toRst(doc) },
   { name: 'org', writer: '@portable-doc/text toOrg', about: 'an Emacs Org file', key: 'org', mcp: true, options: [], flags: [], write: (doc) => toOrg(doc) },
+  { name: 'asciidoc', writer: '@portable-doc/text toAsciiDoc', about: 'AsciiDoc for Asciidoctor and Antora', key: 'asciidoc', mcp: true, options: [], flags: [], write: (doc) => toAsciiDoc(doc) },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.
     name: 'docx', writer: '@portable-doc/cli toDocx', about: 'a Word file', key: 'docx', binary: true, mcp: true, options: ['omit_types'], flags: [],

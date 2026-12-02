@@ -3,9 +3,10 @@
 // once, under its own number n. Markdown, plain text, Confluence, a man page and HTML keep the
 // marker as [n] and write the notes numbered where the block is; LaTeX writes \footnote[n],
 // \footnotemark[n] and \footnotetext[n]; wikitext a <ref>; reStructuredText [#note-n]_; Org
-// [fn:n]. A marker that names no note stays as typed. The docs: each golden and shared case
-// (fixtures/) with a footnote block, and the hard doc below; the writers: each in the registry
-// (scripts/lib/writers.mjs) and the email and chat writers.
+// [fn:n]; AsciiDoc footnote:fn-n[text], then footnote:fn-n[] where it comes again. A marker
+// that names no note stays as typed. The docs: each golden and shared case (fixtures/) with a
+// footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs)
+// and the email and chat writers.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
@@ -130,6 +131,11 @@ const FORMATS = {
     note: (o, n) => first(new RegExp(`<ref name="fn-${n}">([\\s\\S]*?)</ref>`), o) ?? first(new RegExp(`^${n}\\. (.*)$`, 'm'), o),
   },
   rst: { plain: unBackslash, markers: (o) => own(o, /\[#note-(\d+)\]_|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\.\\. \\[#note-${n}\\] (.*(?:\\n {3}\\S.*)*)`, 'm'), o) },
+  asciidoc: {
+    plain: (s) => unBackslash(s.replace(/\{empty\}/g, '')),
+    markers: (o) => own(o.replace(/^(?:\{empty\})?\[\d+\] .*$/gm, ''), /footnote:fn-(\d+)\[|\[(\d+)\]/g),
+    note: (o, n) => first(new RegExp(`footnote:fn-${n}\\[((?:\\\\.|[^\\]\\\\])+)\\]`), o) ?? first(new RegExp(`^(?:\\{empty\\})?\\[${n}\\] (.*)$`, 'm'), o),
+  },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
   email: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, null, n) },

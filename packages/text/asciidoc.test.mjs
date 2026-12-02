@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { goldenBlocks } from './golden-reads.mjs';
+import { fromAsciiDoc, toAsciiDoc } from './index.js';
+import { inlineText } from './inline.js';
+
+const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
+const p = (...content) => ({ type: 'paragraph', content });
+const linkTo = (href) => [{ type: 'link', attrs: { href } }];
+const CODE = 'print("a")\n----\nprint("b")';
+
+const DOC = {
+  title: 'Release guide',
+  meta: { lang: 'en', author: 'Ada Lovelace', date: '2026-12-01' },
+  blocks: [
+    { type: 'heading', level: 1, id: 'install', content: [t('Install')] },
+    p(t('Run it '), t('now', ['bold']), t(' or '), t('later', ['italic']), t(', see '), t('the site', linkTo('https://example.com/docs')), t(' and '), t('setup', linkTo('#setup')), t('.[1]')),
+    { type: 'heading', level: 2, id: 'setup', content: [t('Setup')] },
+    { type: 'list', items: [{ content: [t('Back up')], children: [{ type: 'list', ordered: true, items: [[t('Copy')], [t('Check')]] }] }, [t('Upgrade')]] },
+    { type: 'list', task: true, items: [{ content: [t('Done')], checked: true }, { content: [t('Next')] }] },
+    { type: 'code', lang: 'python', value: `${CODE}\n` },
+    { type: 'table', head: [[t('Name')], { content: [t('Count')], align: 'right' }], rows: [[[t('a|b')], [t('7')]]] },
+    { type: 'callout', tone: 'warning', title: 'Mind', content: [t('Back up '), t('first', ['bold']), t('.')] },
+    { type: 'footnote', notes: [{ text: 'See the [notes].' }] },
+  ],
+};
+
+const WANT = [
+  '= Release guide\n:lang: en\n:author: Ada Lovelace\n:revdate: 2026-12-01',
+  '[[install]]\n== Install',
+  'Run it *now* or _later_, see link:https://example.com/docs[the site] and <<setup,setup>>.footnote:fn-1[See the [notes\\].]',
+  '[[setup]]\n=== Setup',
+  '* Back up\n.. Copy\n.. Check\n* Upgrade',
+  '//-',
+  '* [x] Done\n* [ ] Next',
+  `[source,python]\n-----\n${CODE}\n-----`,
+  '[cols="1,>1",options="header"]\n|===\n|Name |Count\n|a\\|b |7\n|===',
+  '.Mind\n[WARNING]\n====\nBack up *first*.\n====',
+].join('\n\n');
+
+test('a doc with a title, two heading levels with ids, a nested list, a python code block holding ----, a table with a head row, a warning callout with a title and a footnote writes AsciiDoc', () => {
+  assert.equal(toAsciiDoc(DOC), `${WANT}\n`);
+});
+
+test('the AsciiDoc reads back as the same title, language and block types, the code as written', () => {
+  const { doc } = fromAsciiDoc(toAsciiDoc(DOC));
+  assert.deepEqual([doc.title, doc.meta.lang], ['Release guide', 'en']);
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph', 'heading', 'list', 'list', 'code', 'table', 'callout']);
+  assert.deepEqual([doc.blocks[0].id, doc.blocks[2].id], ['install', 'setup']);
+  assert.equal(doc.blocks[3].items[0].children[0].ordered, true);
+  assert.deepEqual([doc.blocks[5].value, doc.blocks[5].lang], [CODE, 'python']);
+  assert.deepEqual([doc.blocks[7].tone, doc.blocks[7].title], ['warning', 'Mind']);
+});
+
+test('text AsciiDoc would read as markup keeps its words: a backslash where a mark, macro or reference could open, {empty} at a line start', () => {
+  assert.equal(toAsciiDoc([p(t('*not bold* and snake_case, a {name} and https://x.org[y]'))]), '\\*not bold* and snake_case, a \\{name} and \\https://x.org[y]\n');
+  assert.equal(toAsciiDoc([p(t('* not a list\n. not a list\nNOTE: not a callout'))]), '{empty}* not a list +\n{empty}. not a list +\n{empty}NOTE: not a callout\n');
+  const words = '*a* _b_ `c` {x} <<y>> [[z]] a:: b';
+  assert.equal(inlineText(fromAsciiDoc(toAsciiDoc([p(t(words))])).doc.blocks[0].content), words);
+});
+
+test('a mark inside a word is doubled, inline code is literal, an equation is stem, and a cell ending like a cell spec is kept', () => {
+  assert.equal(toAsciiDoc([p(t('un'), t('real', ['bold']), t('ly'))]), 'un**real**ly\n');
+  assert.equal(toAsciiDoc([p(t('a+b', ['code']), t(' and '), t('c', ['code']))]), '`pass:c[a+b]` and `++c++`\n');
+  assert.equal(toAsciiDoc([{ type: 'equation', tex: 'E = mc^2', display: true }, { type: 'equation', tex: 'x_{[i]}' }]), ':stem: latexmath\n\n[stem]\n++++\nE = mc^2\n++++\n\nstem:[x_{[i\\]}]\n');
+  assert.equal(toAsciiDoc([{ type: 'table', rows: [[[t('Plan a')], [t('x')]]] }]), '[cols="1,1"]\n|===\n|Plan a{empty} |x\n|===\n');
+});
+
+// The block types AsciiDoc carries, and the type each reads back as.
+const READS_AS = { heading: 'heading', paragraph: 'paragraph', ingress: 'paragraph', eyebrow: 'paragraph', list: 'list', code: 'code', table: 'table', callout: 'callout', divider: 'divider', image: 'image', blockquote: 'paragraph', pullquote: 'paragraph', equation: 'paragraph' };
+
+test('every golden of a block type AsciiDoc carries, written as AsciiDoc, reads back with fromAsciiDoc as that block type', () => {
+  const found = goldenBlocks(new Set(Object.keys(READS_AS)));
+  // No skip-pass (Z8): a golden of each type.
+  assert.deepEqual(Object.keys(READS_AS).filter((type) => !found.some(({ block }) => block.type === type)), [], 'a type with no golden');
+  const wrong = found.filter(({ block }) => JSON.stringify(fromAsciiDoc(toAsciiDoc([block])).doc.blocks.map((b) => b.type)) !== JSON.stringify([READS_AS[block.type]]));
+  assert.deepEqual(wrong.map(({ file }) => file), []);
+});
+
+test('render --format asciidoc prints the doc as AsciiDoc', () => {
+  const bin = fileURLToPath(new URL('../cli/bin/portable-doc.mjs', import.meta.url));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-asciidoc-'));
+  const file = path.join(dir, 'guide.json');
+  fs.writeFileSync(file, JSON.stringify({ title: 'Guide', blocks: [{ type: 'heading', level: 1, content: [t('Guide')] }, p(t('Use *this*'))] }));
+  const r = spawnSync(process.execPath, [bin, 'render', file, '--format', 'asciidoc'], { encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '= Guide\n\n== Guide\n\nUse \\*this*\n');
+});

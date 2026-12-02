@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, MediaWiki wikitext, reStructuredText, an Emacs Org file, a Jupyter notebook or Slack Block Kit JSON, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, MediaWiki wikitext, reStructuredText, an Emacs Org file, AsciiDoc, a Jupyter notebook or Slack Block Kit JSON, or write it as a Word file.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +22,7 @@ import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilin
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst or Org, or write a Word file';
+export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file';
 // Lines of the --format help after its first, 24 cells in, at most 76 wide; a word starting with - stays
 // on its line, so no line reads as a flag of its own.
 function wrapped(text) {
@@ -330,6 +330,15 @@ $ cat notes.json | npx portable-doc render --format text
   tables with a rule under the head, callouts as \`#+BEGIN_NOTE\`, \`TIP\` or
   \`WARNING\`, \`[[file:x.png]]\` images with a caption, \`[fn:n]\` notes and
   \`\\[…\\]\` equations. Text Org would read as markup gets a zero-width space.
+  \`-o\` and \`--section\` work as for html.
+- \`--format asciidoc\` prints the doc as AsciiDoc for Asciidoctor and Antora:
+  the \`= Title\`, \`:lang:\`, \`:author:\` and \`:revdate:\`, \`==\` headings after an
+  \`[[id]]\`, \`link:url[words]\` and \`<<id,words>>\` links, \`*\` and \`.\` lists by
+  level with \`[start=N]\` and \`[x]\` boxes, \`[source,lang]\` code with a longer
+  delimiter when the source holds \`----\`, \`|===\` tables with a header row,
+  callouts as \`NOTE:\` or a titled \`[WARNING]\` block, \`image::\` with a caption,
+  \`footnote:[…]\` notes, \`stem:[…]\` and \`[stem]\` equations, and \`'''\`. Text
+  AsciiDoc would read as markup gets a backslash, or \`{empty}\` at a line start.
   \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and

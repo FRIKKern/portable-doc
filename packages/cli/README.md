@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst or Org, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -393,6 +393,15 @@ $ cat notes.json | npx portable-doc render --format text
   tables with a rule under the head, callouts as `#+BEGIN_NOTE`, `TIP` or
   `WARNING`, `[[file:x.png]]` images with a caption, `[fn:n]` notes and
   `\[…\]` equations. Text Org would read as markup gets a zero-width space.
+  `-o` and `--section` work as for html.
+- `--format asciidoc` prints the doc as AsciiDoc for Asciidoctor and Antora:
+  the `= Title`, `:lang:`, `:author:` and `:revdate:`, `==` headings after an
+  `[[id]]`, `link:url[words]` and `<<id,words>>` links, `*` and `.` lists by
+  level with `[start=N]` and `[x]` boxes, `[source,lang]` code with a longer
+  delimiter when the source holds `----`, `|===` tables with a header row,
+  callouts as `NOTE:` or a titled `[WARNING]` block, `image::` with a caption,
+  `footnote:[…]` notes, `stem:[…]` and `[stem]` equations, and `'''`. Text
+  AsciiDoc would read as markup gets a backslash, or `{empty}` at a line start.
   `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and

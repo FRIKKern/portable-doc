@@ -15,6 +15,7 @@
 
 import { toneOf } from './admonition-import.js';
 import { importMeta } from './import-meta.js';
+import { inlineText } from './inline.js';
 import { barePath, safeUrl } from './util.js';
 
 const DELIM = /^(-{4,}|\.{4,}|={4,}|\*{4,}|_{4,}|\+{4,}|\/{4,}|--|\|={3,})$/;
@@ -28,7 +29,7 @@ const ITEM = /^[ \t]*(\*{1,5}|-|\.{1,5}|\d+\.)[ \t]+(\S.*)$/;
 const MACRO = /^([a-z][\w-]*)::(\S*?)\[(.*)\]$/;
 const DESCRIPTION = /\S(?::{2,4}|;;)(?:[ \t]|$)/;
 const STYLES = new Set(['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']);
-const BUILTIN = { empty: '', sp: ' ', nbsp: '\u00a0', amp: '&', lt: '<', gt: '>' };
+const BUILTIN = { empty: '', sp: ' ', nbsp: '\u00a0', amp: '&', lt: '<', gt: '>', plus: '+' };
 
 const text = (value) => ({ type: 'text', value });
 const blank = (l) => /^[ \t]*$/.test(l);
@@ -38,8 +39,10 @@ const comment = (l) => /^\/\/(?!\/\/)/.test(l);
 
 const WORD = /[\p{L}\p{N}_]/u;
 const XREF = /<<([\w:.#/-]+)(?:,[ \t]*([^>]*?))?>>/y;
-const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[([^\]]*)\]/y;
-const BARE_URL = /((?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"])(?:\[([^\]]*)\])?/y;
+const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[((?:\\.|[^\]\\])*)\]/y;
+const BARE_URL = /((?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"])(?:\[((?:\\.|[^\]\\])*)\])?/y;
+// A macro name or address a backslash keeps as text: \link:x[y], \https://x[y].
+const ESCAPED_MACRO = /\\((?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/y;
 
 function merge(nodes) {
   const out = [];
@@ -59,10 +62,18 @@ function address(kind, target) {
 }
 
 function link(href, words, fallback) {
-  const label = words.replace(/\^$/, '').trim();
+  // Words holding = come in double quotes, a \" inside them a quote.
+  const quoted = words.includes('=') ? /^"([\s\S]*)"$/.exec(words.trim()) : null;
+  const label = (quoted ? quoted[1].replace(/\\"/g, '"') : words.replace(/\^$/, '')).trim();
   const children = label ? asciidocInline(label) : [text(fallback)];
   return href === null ? children : [{ type: 'link', href, children }];
 }
+
+// Code's literal forms: `++code++`, `+code+` and `pass:c[code]` hold the code as written.
+const literal = (inner) => {
+  const pass = /^pass:c?\[([\s\S]*)\]$/.exec(inner);
+  return pass ? pass[1].replace(/\\\]/g, ']') : inner.replace(/^(\+\+?)([\s\S]+)\1$/, '$2');
+};
 
 /** One run of AsciiDoc text, attributes already replaced, as inline nodes. */
 export function asciidocInline(s) {
@@ -80,9 +91,16 @@ export function asciidocInline(s) {
   for (let i = 0; i < s.length;) {
     const c = s[i];
     const prev = i > 0 ? s[i - 1] : ' ';
-    if (c === '\\' && /[*_`<#+\\[]/.test(s[i + 1] ?? '')) {
+    if (c === '\\' && /[*_`<#+\\[\]~^&]/.test(s[i + 1] ?? '')) {
       plain += s[i + 1];
       i += 2;
+      continue;
+    }
+    const escaped = c === '\\' ? at(ESCAPED_MACRO, i) : null;
+    if (escaped || (c === '\\' && s.startsWith('((', i + 1))) {
+      const kept = escaped ? escaped[1] : '((';
+      plain += kept;
+      i += 1 + kept.length;
       continue;
     }
     const x = c === '<' ? at(XREF, i) : null;
@@ -113,7 +131,7 @@ export function asciidocInline(s) {
       }
       if (j > i + width) {
         const inner = s.slice(i + width, j);
-        put(type === 'code' ? [{ type: 'code', value: inner }] : [{ type, children: asciidocInline(inner) }]);
+        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner) }]);
         i = j + width;
         continue;
       }
@@ -315,7 +333,7 @@ export function fromAsciiDoc(adoc) {
           const inner = [];
           read(i + 1, end, inner, d + 1);
           const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
-          own({ type: 'callout', tone: toneOf(up), ...(pend.title ? { title: subs(pend.title) } : {}), content: lead, ...(inner.length ? { slots: { body: inner } } : {}) });
+          own({ type: 'callout', tone: toneOf(up), ...(pend.title ? { title: inlineText(inline(pend.title)) } : {}), content: lead, ...(inner.length ? { slots: { body: inner } } : {}) });
           return end + 1;
         }
         // An example, sidebar, quote, passthrough or open block: its blocks in its place.
@@ -331,7 +349,7 @@ export function fromAsciiDoc(adoc) {
       const a = parseAttrs(macro[3]);
       const raw = subs(macro[2]);
       const src = safeUrl(raw) ?? (barePath(raw) ? raw : null);
-      const alt = a.named.alt ?? a.pos[0] ?? pend.title ?? '';
+      const alt = (a.named.alt ?? a.pos[0] ?? pend.title ?? '').replace(/\\(["\]])/g, '$1');
       const size = {};
       for (const [key, k] of [['width', 1], ['height', 2]]) {
         const v = (a.named[key] ?? a.pos[k] ?? '').trim();
@@ -370,7 +388,7 @@ export function fromAsciiDoc(adoc) {
     const adm = ADMONITION.exec(joined);
     const tone = adm ? adm[1] : STYLES.has(style.toUpperCase()) ? style.toUpperCase() : '';
     if (tone) {
-      own({ type: 'callout', tone: toneOf(tone), ...(pend.title ? { title: subs(pend.title) } : {}), content: inline(adm ? adm[2] : joined) });
+      own({ type: 'callout', tone: toneOf(tone), ...(pend.title ? { title: inlineText(inline(pend.title)) } : {}), content: inline(adm ? adm[2] : joined) });
       return k;
     }
     titled();
@@ -433,7 +451,9 @@ export function fromAsciiDoc(adoc) {
       if (blank(l) || comment(l)) {
         let j = k;
         while (j < to && (blank(lines[j]) || comment(lines[j]))) j++;
-        if (j < to && isItem(lines[j])) {
+        // A comment line among blank ones (//-) ends the list, so the next one is a list of its own.
+        const parted = lines.slice(k, j).some(comment) && lines.slice(k, j).some(blank);
+        if (!parted && j < to && isItem(lines[j])) {
           k = j;
           continue;
         }
