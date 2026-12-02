@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // The output formats: one row each, read by `portable-doc render --format` (its check, usage and
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
-// here is in both with no other edit. formats-table.test.mjs holds every registered writer to a row.
-import { toAsciiDoc, toChatMessages, toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toOrg, toPlainText, toRst, toSlackBlocks, toWikitext } from '@portable-doc/text';
+// here is in both with no other edit; one written as text by @portable-doc/text goes in
+// text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
+import { toChatMessages, toSlackBlocks } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
+import { TEXT_FORMATS } from './text-formats.js';
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -25,22 +27,8 @@ export const FORMATS = [
     flags: ['--standalone', '--template', '--social', '--base-url', '--heading-ids', '--wikilinks'],
     write: null, print: (html) => `<div class="bp-paper-surface">${html}</div>\n`,
   },
-  {
-    name: 'markdown', writer: '@portable-doc/text toMarkdown', about: 'Markdown', key: 'markdown', mcp: true, options: ['mode', 'links', 'heading_offset', 'omit_types', 'callouts'],
-    flags: ['--links', '--images', '--front-matter', '--callouts', '--flavor', '--round-trip', '--wikilinks'], write: (doc) => toMarkdown(doc),
-  },
-  { name: 'text', writer: '@portable-doc/text toPlainText', about: 'plain text', key: 'text', mcp: true, options: ['width', 'links', 'omit_types'], flags: ['--width', '--links', '--images'], write: (doc) => toPlainText(doc) },
-  { name: 'email', writer: '@portable-doc/text toEmailHtml', about: 'an email body, HTML styled inline for mail apps', key: 'html', mcp: true, options: [], flags: [], write: (doc) => toEmailHtml(doc) },
-  {
-    name: 'latex', writer: '@portable-doc/text toLatex', about: 'a LaTeX article; build one you did not write with pdflatex -no-shell-escape, openin_any=p and openout_any=p, in an empty folder, never lualatex',
-    key: 'latex', mcp: true, options: ['omit_types', 'body'], flags: [], write: (doc) => toLatex(doc),
-  },
-  { name: 'confluence', writer: '@portable-doc/text toConfluence', about: 'Confluence storage format', key: 'confluence', mcp: true, options: ['omit_types'], flags: [], write: (doc) => toConfluence(doc) },
-  { name: 'man', writer: '@portable-doc/text toMan', about: 'a roff man page', key: 'man', mcp: true, options: [], flags: ['--man-section', '--name'], write: (doc, o = {}) => toMan(doc, { name: o.name, section: o.manSection }) },
-  { name: 'wikitext', writer: '@portable-doc/text toWikitext', about: 'MediaWiki markup', key: 'wikitext', mcp: true, options: [], flags: [], write: (doc) => toWikitext(doc) },
-  { name: 'rst', writer: '@portable-doc/text toRst', about: 'reStructuredText for Sphinx', key: 'rst', mcp: true, options: [], flags: [], write: (doc) => toRst(doc) },
-  { name: 'org', writer: '@portable-doc/text toOrg', about: 'an Emacs Org file', key: 'org', mcp: true, options: [], flags: [], write: (doc) => toOrg(doc) },
-  { name: 'asciidoc', writer: '@portable-doc/text toAsciiDoc', about: 'AsciiDoc for Asciidoctor and Antora', key: 'asciidoc', mcp: true, options: [], flags: [], write: (doc) => toAsciiDoc(doc) },
+  // markdown, text, email, latex, confluence, man, wikitext, rst, org and asciidoc: text-formats.js.
+  ...TEXT_FORMATS,
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.
     name: 'docx', writer: '@portable-doc/cli toDocx', about: 'a Word file', key: 'docx', binary: true, mcp: true, options: ['omit_types'], flags: [],
