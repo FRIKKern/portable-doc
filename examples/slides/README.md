@@ -11,7 +11,8 @@ npm start -- talk.json   # writes talk.html beside it
 Arrow keys, space and Page Up/Down move; the slide number sits in the URL hash (`talk.html#3`), so
 a link opens that slide. Printing gives one slide per page.
 
-The script is [`src/deck.mjs`](src/deck.mjs): `deck(doc)` returns `{ slides, html }`, each slide
-`renderPortableDocument(doc, { section })` for its heading's anchor.
+The CLI does the same: `portable-doc render talk.json --format slides -o talk.html`.
+[`src/deck.mjs`](src/deck.mjs) calls its [`packages/cli/slides.js`](../../packages/cli/slides.js):
+`deck(doc)` returns `{ slides, html, notices }`, a notice for each slide too long to fit.
 [scripts/example-slides.test.mjs](../../scripts/example-slides.test.mjs) runs it on
 [`talk.json`](talk.json).
