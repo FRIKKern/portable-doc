@@ -111,6 +111,23 @@ test('--json gives { ok, doc, changes }', () =>
     );
   }));
 
+test('--json with --write or -o writes the doc, then prints { ok, doc, changes }', () =>
+  withFiles(twoOps, async (file, opsFile) => {
+    const out = path.join(path.dirname(file), 'out.json');
+    const copy = await call(['apply', file, '--ops', opsFile, '--json', '-o', out]);
+    assert.equal(copy.status, 0, copy.stderr);
+    const printed = JSON.parse(copy.stdout);
+    assert.equal(printed.ok, true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')), printed.doc);
+
+    const r = await call(['apply', file, '--ops', opsFile, '--json', '--write']);
+    assert.equal(r.status, 0, r.stderr);
+    const json = JSON.parse(r.stdout);
+    assert.equal(json.ok, true);
+    assert.equal(json.changes.length, 2);
+    assert.equal(fs.readFileSync(file, 'utf8'), `${JSON.stringify(json.doc, null, 2)}\n`);
+  }));
+
 test('usage errors exit 2: doc and ops both on stdin, ops that are not a list', async () => {
   const both = await call(['apply', '-'], JSON.stringify(doc));
   assert.equal(both.status, 2);
