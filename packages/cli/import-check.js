@@ -8,11 +8,11 @@ import { shown } from './words.js';
 
 /** One row per note: { ok, file, output, state } with state 'same', 'missing' or 'differs' (and the first differing
  * line as diff), or { ok: false, file, output?, error } when the note or its doc cannot be read. Writes nothing.
- * `convert(text, ids, note)` gives the { doc } import would write for that note. */
-export async function checkFolder(notes, target, convert, ids, io) {
+ * `convert(text, ids, note)` gives the { doc } import would write for that note; `readNote` reads the note. */
+export async function checkFolder(notes, target, convert, ids, io, readNote = read) {
   const rows = [];
   for (const note of notes) {
-    const input = await read(note, io);
+    const input = await readNote(note, io);
     const output = shown(target(note));
     if (input.failure) {
       rows.push({ ok: false, file: input.name, error: input.failure });

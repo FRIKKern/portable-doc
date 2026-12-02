@@ -41,7 +41,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
 | [`blame <file>`](#blame) | name the last git commit that changed each block of a doc |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
-| [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
+| [`import [file]`](#import) | turn a Markdown, notebook, HTML or Word file into a doc |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`toc <file...>`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
@@ -754,7 +754,18 @@ that `validate` accepts. An HTML page, `import page.html -o page.json` (`.html`
 or `.htm`), reads as [`fromHtml`](../text/README.md#from-html) reads it:
 headings, paragraphs, lists and checklists, quotes, code, dividers, images and
 figures, with bold, italic, strikethrough, code and links; its `<title>` is
-the doc's `title`. A note's front matter (`---` lines at the top) is
+the doc's `title`. A Word file, `import report.docx -o report.json`, reads
+`word/document.xml` with its styles and numbering: the `Title` style (or the
+first one) is the doc's `title`, `Heading1` to `Heading6` and outline levels
+are headings, numbered and bulleted paragraphs are lists nested by their level
+with their start kept, a table is a table whose first row is its `head` when
+Word marks it a header row, hyperlinks are links, and bold, italic, strike and
+monospace runs keep their marks. Each picture is written beside the `-o` doc
+as `report-image-1.png` and so on, an image block whose `alt` is the
+picture's description; on stdout pictures are left out with one
+`docx_images_left_out` notice. Anything else keeps its text, and each thing
+dropped or kept only as text is one notice (`docx_kept_as_text`,
+`docx_image_dropped`, `docx_note_dropped`). A note's front matter (`---` lines at the top) is
 left out of the blocks: its `title:` becomes the doc's `title`, `{ "title":
 "...", "blocks": [...] }`, and its other keys go under `meta`, when each is
 `key: plain text` (or a list of it, `true`, `false` or a plain number such
@@ -777,7 +788,7 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 
-Given a folder, import converts each `.md`, `.markdown`, `.html` and `.htm` file under it,
+Given a folder, import converts each `.md`, `.markdown`, `.html`, `.htm` and `.docx` file under it,
 sorted, skipping dot folders and `node_modules` as `validate` does, into a
 `.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`
 becomes `docs/a/b.json`), front matter included. `-o` is then required; its
