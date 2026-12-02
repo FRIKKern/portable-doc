@@ -87,3 +87,17 @@ test('render --format email prints the column, with --section and -o as for html
   assert.ok(fs.readFileSync(file, 'utf8').includes('Open the harbour map.'));
   fs.rmSync(dir, { recursive: true });
 });
+
+test('a block with no style of its own, tabs, steps and a footnote, keeps every word', () => {
+  const blocks = [
+    { type: 'tabs', tabs: [{ label: 'Harbour', blocks: [{ type: 'paragraph', text: 'Moor at the quay.' }] }, { label: 'Fjord', blocks: [{ type: 'paragraph', text: 'Anchor in the bay.' }] }] },
+    { type: 'steps', steps: [{ title: 'Unpack', blocks: [{ type: 'paragraph', text: 'Lift the lid & look.' }] }, { title: 'Assemble' }] },
+    { type: 'footnote', notes: [{ id: 'fn1', text: 'The tide turns at noon.' }] },
+  ];
+  const out = toEmailHtml(blocks);
+  const shown = new Set(out.replace(/<[^>]*>/g, ' ').match(/\p{L}+/gu));
+  for (const w of ['Harbour', 'Moor', 'quay', 'Fjord', 'Anchor', 'bay', 'Unpack', 'Lift', 'lid', 'look', 'Assemble', 'tide', 'turns', 'noon']) assert.ok(shown.has(w), `${w} in ${out}`);
+  // Written as paragraphs in the golden's style, escaped.
+  assert.ok(out.includes(`<p style="${styleOf(golden, 'p')}">`), out);
+  assert.ok(out.includes('Lift the lid &amp; look.') && !out.includes('lid & look'), out);
+});

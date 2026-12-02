@@ -44,6 +44,20 @@ export function objectText(n) {
   return '';
 }
 
+/**
+ * The words plain text writes for an inline node of its own kind (a wikilink, block reference,
+ * chip or value reference), else null. The email and chat writers write them so too.
+ */
+export function atomText(n) {
+  switch (str(n.type)) {
+    case 'wikilink': return (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
+    case 'blockref': return `^${str(n.anchor)}`;
+    case 'chip': return [str(n.text), str(n.note)].filter(Boolean).join(' — ');
+    case 'valueref': return typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback);
+    default: return null;
+  }
+}
+
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => {
   if (!isMap(m)) return '';

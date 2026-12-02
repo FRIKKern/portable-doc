@@ -101,3 +101,18 @@ test('an empty doc gives no message; a flavor other than slack or discord is a T
   assert.deepEqual(toChatMessages({ blocks: [p(t(''))] }, { flavor: 'discord' }), []);
   for (const options of [undefined, {}, { flavor: 'teams' }]) assert.throws(() => toChatMessages(DOC, options), TypeError);
 });
+
+test('a block with no form of its own, tabs, steps and a footnote, keeps every word in both flavors', () => {
+  const blocks = [
+    { type: 'tabs', tabs: [{ label: 'Harbour', blocks: [p(t('Moor at the quay.'))] }, { label: 'Fjord', blocks: [p(t('Anchor in the bay.'))] }] },
+    { type: 'steps', steps: [{ title: 'Unpack', blocks: [p(t('Lift the lid < look.'))] }, { title: 'Assemble' }] },
+    { type: 'footnote', notes: [{ id: 'fn1', text: 'The tide turns at noon.' }] },
+  ];
+  const words = ['Harbour', 'Moor', 'quay', 'Fjord', 'Anchor', 'bay', 'Unpack', 'Lift', 'lid', 'look', 'Assemble', 'tide', 'turns', 'noon'];
+  for (const flavor of ['slack', 'discord']) {
+    const out = toChatMessages(blocks, { flavor }).join('\n\n');
+    const shown = new Set(out.match(/\p{L}+/gu));
+    for (const w of words) assert.ok(shown.has(w), `${flavor}: ${w} in ${out}`);
+    assert.ok(out.includes(flavor === 'slack' ? 'Lift the lid &lt; look.' : 'Lift the lid \\< look.'), out);
+  }
+});
