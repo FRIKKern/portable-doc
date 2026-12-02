@@ -57,6 +57,7 @@ const RUNS = {
   import: { args: () => ['import', '--json'], stdin: '# Harbour\n\nRead the tides.\n' },
   links: { args: (d) => ['links', d, '--json'] },
   lint: { args: (d) => ['lint', d, '--json', '--no-config'] },
+  'move-section': { args: (d) => ['move-section', `${d}/b.json`, '#tides', `${d}/c.json`, '--root', d, '--json'] },
   outline: { args: (d) => ['outline', d, '--json'] },
   relink: { args: (d) => ['relink', './b.json', 'b.json', d, '--json'] },
   rename: { args: (d) => ['rename', `${d}/b.json`, `${d}/tides.json`, '--root', d, '--json'] },

@@ -1,0 +1,21 @@
+{
+  "description": "move-section <from> <section> <to> --json: the move, each id renamed in the target and each link it rewrote", "type": "object",
+  "additionalProperties": false, "required": ["moved", "renamed", "changed"],
+  "properties": {
+    "moved": {
+      "type": "object", "required": ["from", "to", "section", "blocks"],
+      "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "section": {"type": "string"}, "blocks": {"type": "integer"}}
+    },
+    "renamed": {
+      "type": "array",
+      "items": {"type": "object", "required": ["path", "from", "to"], "properties": {"path": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"}}}
+    },
+    "changed": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "path", "from", "to"],
+        "properties": {"file": {"type": "string"}, "path": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"}}
+      }
+    }
+  }
+}

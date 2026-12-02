@@ -41,7 +41,7 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArra
 const baseOf = (file) => path.basename(file).replace(/\.json$/i, '');
 
 /** The git top above the current folder, else the current folder. */
-function gitTop() {
+export function gitTop() {
   for (let dir = process.cwd(); ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, '.git'))) return dir;
     if (path.dirname(dir) === dir) return process.cwd();
@@ -49,7 +49,7 @@ function gitTop() {
 }
 
 /** The address of `dest` from the folder `from`: a bare name stays bare, else a path in this folder starts ./ */
-function hrefTo(from, dest, part) {
+export function hrefTo(from, dest, part) {
   const bare = pathHref(path.relative(from, dest).split(path.sep));
   return bare.startsWith('../') || !/^\.\.?\//.test(part) ? bare : `./${bare}`;
 }

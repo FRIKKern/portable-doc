@@ -11,7 +11,7 @@ import { hash, headingAnchors } from './merge-links.js';
 const hasId = (b) => typeof b.id === 'string' && b.id.trim() !== '';
 
 /** Each #name `blocks` can reach mapped to its block: heading anchors, then block ids; the first one wins. */
-function places(blocks) {
+export function places(blocks) {
   const out = new Map();
   for (const [anchor, b] of headingAnchors(blocks)) if (!out.has(anchor)) out.set(anchor, b);
   eachBlock(blocks, (b) => void (hasId(b) && !out.has(b.id) && out.set(b.id, b)));
