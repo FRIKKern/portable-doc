@@ -859,6 +859,19 @@ is renamed to the doc import writes for it, `./setup.json` or
 notice, `{ code, path, href, to }`. URLs and links to files that are not among
 the notes stay as written, and `--keep-links` leaves every address as written.
 
+A Notion Markdown export, `import Export/ -o docs/`, is found by its names,
+`Setup 0123…cdef.md` and `Setup 0123…cdef/` ending in Notion's 32-character
+id (`--notion` forces it, `--no-notion` turns it off). Each doc is named
+without the id, as a slug, `setup.json` (`setup-2.json` on a clash), its
+title loses the id, and a link to it, `Setup%200123…cdef.md`, becomes
+`./setup.json`; `--json` gives each renamed file `renamed: { from, to }`.
+An empty property table under a page's title is dropped
+(`notion_properties_dropped`), and the export's database `.csv` files are
+left out with one `notion_databases_left_out` notice. Notion's callout, an
+`<aside>` whose first word is an emoji, is a callout in any note: the emoji
+gives its tone (💡 info, ⚠️ warning, ❗ danger, ✅ success, else info) and is
+dropped, the first paragraph is its content and the rest its body.
+
 `--ids` gives every block of the new doc an id, nested ones too, as
 [`ids`](#ids) does (a heading a slug of its text, `setup`, `setup-2`; any
 other block its type and a number, `paragraph-1`), and lists each on stderr
