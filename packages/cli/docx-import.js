@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { importMeta } from '@portable-doc/text';
+import { MAX_DEPTH } from '@portable-doc/validate';
 import { writeDataImages } from './data-images.js';
 import { withIds } from './import-ids.js';
 import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
@@ -29,6 +30,19 @@ const attr = (node, name) => (node ? Object.entries(node.attrs).find(([k]) => lo
 const on = (node) => !!node && !/^(?:0|false|off|none)$/i.test(attr(node, 'val') ?? '');
 const safeHref = (href) => (/^(?:https?:|mailto:)/i.test(href ?? '') ? href.trim() : null);
 const find = (node, name) => [...elements(node)].filter((e) => localName(e.name) === name);
+// The elements named `name` under `node`, not those inside one found or inside a text box (w:txbxContent)
+// below it: a drawing's own picture and its own text boxes, never a nested box's. Read without recursion.
+function nearest(node, name) {
+  const found = [];
+  const stack = [...node.children].reverse();
+  while (stack.length) {
+    const n = stack.pop();
+    const local = localName(n.name);
+    if (local === name) found.push(n);
+    else if (local !== 'txbxContent') for (let i = n.children.length - 1; i >= 0; i--) stack.push(n.children[i]);
+  }
+  return found;
+}
 
 // The file's own properties (docProps/core.xml): title, creator, language, created and keywords; none when it has none or cannot be read.
 function readCore(xml) {
@@ -126,12 +140,13 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
 }
 
 // A drawing's picture (its r:embed, alt from the description, size from its extent) and its text boxes.
+// Only its nearest text boxes: one nested in them is theirs, read when they are, so each box is read once.
 function media(node, out) {
-  for (const box of find(node, 'txbxContent')) out.boxes.push(box);
-  const blip = find(node, 'blip')[0] ?? find(node, 'imagedata')[0];
+  for (const box of nearest(node, 'txbxContent')) out.boxes.push(box);
+  const blip = nearest(node, 'blip')[0] ?? nearest(node, 'imagedata')[0];
   if (!blip) return;
-  const docPr = find(node, 'docPr')[0];
-  const extent = find(node, 'extent')[0];
+  const docPr = nearest(node, 'docPr')[0];
+  const extent = nearest(node, 'extent')[0];
   const px = (v) => Math.round(Number(v) / EMU_PER_PX);
   const size = px(attr(extent, 'cx')) > 0 && px(attr(extent, 'cy')) > 0 ? { width: px(attr(extent, 'cx')), height: px(attr(extent, 'cy')) } : {};
   out.pictures.push({ id: attr(blip, 'embed') ?? attr(blip, 'id'), alt: (attr(docPr, 'descr') || attr(docPr, 'title') || '').trim(), size });
@@ -230,7 +245,16 @@ function paragraph(p, ctx) {
     }
     add({ type: 'image', src: `./${ctx.images.get(rel.file).name}`, ...(pic.alt ? { alt: pic.alt } : {}), ...pic.size });
   }
-  for (const box of got.boxes) body(box.children, ctx);
+  for (const box of got.boxes) {
+    // A box inside a box inside a box: one nested deeper than a doc's blocks may is left out, with a notice.
+    if (ctx.boxDepth >= MAX_DEPTH) {
+      ctx.drop(`a text box nested more than ${MAX_DEPTH} deep`);
+      continue;
+    }
+    ctx.boxDepth++;
+    body(box.children, ctx);
+    ctx.boxDepth--;
+  }
 }
 
 function body(nodes, ctx) {
@@ -261,7 +285,7 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
   const text = (name) => files.get(name)?.toString('utf8').replace(/^﻿/, '');
   if (text('word/document.xml') === undefined) return { error: 'not a Word file: it has no word/document.xml' };
   const dropped = new Map();
-  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), title: undefined, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), title: undefined, boxDepth: 0, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
   let part = 'word/document.xml';
   try {
     ctx.rels = new Map();

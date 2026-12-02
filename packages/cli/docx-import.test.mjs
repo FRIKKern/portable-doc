@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { readDocx } from './docx-import.js';
 import { zip } from './zip.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -88,4 +90,37 @@ test('import file.docx: a zip with no word/document.xml is refused, exit 2; with
   const bare = run(['import', file]);
   assert.equal(bare.status, 2);
   assert.match(bare.stderr, /needs -o/);
+});
+
+// task-de5f3c6bcd6a99c5: a text box inside a text box was read again at every level above it, 2^depth times.
+const box = (inner) => `<w:r><w:drawing><wp:anchor><a:graphic><a:graphicData><w:txbxContent>${inner}</w:txbxContent></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
+const vmlBox = (inner) => `<w:r><w:pict><v:shape><v:textbox><w:txbxContent>${inner}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
+const nested = (depth, wrap = box) => {
+  let inner = p(r(`box ${depth}`));
+  for (let k = depth - 1; k >= 0; k--) inner = p(r(k ? `box ${k}` : 'page') + wrap(inner));
+  return inner;
+};
+const wordFile = (body) => zip([{ name: 'word/document.xml', data: `<?xml version="1.0"?><w:document ${W} xmlns:v="urn:schemas-microsoft-com:vml"><w:body>${body}</w:body></w:document>` }]);
+
+test('a .docx with 30 nested text boxes, under 1 KB, imports within 1 s, each box read once: 31 paragraphs', () => {
+  const bytes = wordFile(nested(30));
+  assert.ok(bytes.length < 1024, `${bytes.length} bytes`);
+  const got = underBudget(1000, () => readDocx(bytes));
+  assert.equal(got.error, undefined);
+  assert.equal(got.doc.blocks.length, 31);
+  assert.deepEqual(got.doc.blocks.map((b) => b.content[0].value), ['page', ...Array.from({ length: 30 }, (_, k) => `box ${k + 1}`)]);
+});
+
+test('nested VML text boxes, and several nested boxes side by side, are each read once too', () => {
+  const vml = underBudget(1000, () => readDocx(wordFile(nested(30, vmlBox))));
+  assert.equal(vml.doc.blocks.length, 31);
+  const side = underBudget(1000, () => readDocx(wordFile(p(r('two') + box(nested(20)) + box(nested(20))))));
+  assert.equal(side.doc.blocks.length, 1 + 2 * 21);
+});
+
+test('text boxes nested deeper than the cap are left out with a notice, never a stack overflow', () => {
+  const got = underBudget(1000, () => readDocx(wordFile(nested(2000))));
+  assert.equal(got.error, undefined);
+  assert.ok(got.doc.blocks.length > 1 && got.doc.blocks.length < 2000, String(got.doc.blocks.length));
+  assert.match(got.notices.map((n) => n.fix).join('\n'), /text box nested more than \d+ deep/);
 });
