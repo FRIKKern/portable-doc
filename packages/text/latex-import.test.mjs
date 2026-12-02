@@ -1,6 +1,8 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { goldenBlocks } from './golden-reads.mjs';
 import { fromLatex, toLatex } from './index.js';
 
@@ -54,6 +56,23 @@ print("hi")
 \end{figure}
 \end{document}
 `;
+
+
+// `body` (a module's code, `T` this package's exports) run in a child node whose heap is capped at
+// `mb` MB: it ends with an error, and the test fails, when the work needs more than that.
+const withinHeap = (mb, body) => {
+  // The code goes in on stdin, not as an argument: Linux refuses one argument over 128 kB (E2BIG), and the
+  // attack pages are larger than that.
+  const code = `const T = await import(${JSON.stringify(new URL('./index.js', import.meta.url).href)});\n${body}`;
+  const run = spawnSync(process.execPath, [`--max-old-space-size=${mb}`, '--input-type=module'], {
+    input: code,
+    encoding: 'utf8',
+    maxBuffer: 1 << 20,
+    timeout: 120_000, // hang deadline: a child that never ends fails the test
+  });
+  assert.equal(run.error, undefined, `the child could not run: ${run.error?.message}`);
+  assert.equal(run.status, 0, `the child needed more than ${mb} MB of heap or failed: ${String(run.stderr).slice(-400)}`);
+};
 
 test('a LaTeX article reads as a valid doc: title and meta, labelled sections, a ref, nested lists, align, inline math, a tabular, a listing, a figure and footnotes', () => {
   const { doc, notices } = fromLatex(ARTICLE);
@@ -128,4 +147,32 @@ test('every golden block toLatex writes in its own form reads back as the same b
   assert.equal(doc.title, 'Round trip');
   assert.deepEqual(doc.blocks.map((b) => b.type), blocks.map((b) => b.type));
   assert.deepEqual(notices, []);
+});
+
+test('a page full of unclosed { or \\( returns quickly: each group\'s end and each closer is found from one pass, 200 kB in under 1 s', () => {
+  const page = (unit) => unit.repeat(Math.ceil(200_000 / unit.length));
+  for (const unit of ['{', '\\(', '\\[', '\\foo{', '\\textbf{', '\\section{', "\\'{", '\\\\[', '\\begin{x}', '\\begin{verbatim}', '\\begin{x}[\\end{x}']) {
+    const { doc } = underBudget(1000, () => fromLatex(page(unit)));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+  for (const body of ['\\item {', '{ & ']) {
+    const env = body.startsWith('\\item') ? 'itemize' : 'tabular';
+    underBudget(1000, () => fromLatex(`\\begin{${env}}${env === 'tabular' ? '{l}' : ''}${page(body)}\\end{${env}}`));
+  }
+  // Every environment name once, each \begin found by its name, not by a scan from each.
+  underBudget(1000, () => fromLatex(Array.from({ length: 10_000 }, (_, k) => `\\begin{e${k}}a\\end{e${k}}`).join('')));
+  underBudget(1000, () => fromLatex(`${'\\title{'.repeat(20_000)}${'\\usepackage['.repeat(10_000)}\\setdefaultlanguage[{x\\begin{document}a\\end{document}`));
+  // Groups and closers still pair as before.
+  const { doc } = fromLatex('\\textbf{a {b} c} \\(x\\) $y$ \\emph{\\{d\\}} \\href{https://e.example}{f}');
+  assert.deepEqual(doc.blocks[0].content.map((n) => n.type), ['strong', 'text', 'code', 'text', 'code', 'text', 'em', 'text', 'link']);
+});
+
+test('balanced groups nested 100,000 deep, and \\textbf nested 22,000 deep, read with one index of the file: 200 kB in under 1 s and under 64 MB', () => {
+  for (const page of [`${'{'.repeat(100_000)}${'}'.repeat(100_000)}`, `${'\\textbf{'.repeat(22_000)}x${'}'.repeat(22_000)}`, `\\begin{itemize}\\item[${'{'.repeat(60_000)}a${'}'.repeat(60_000)}] b\\end{itemize}`]) {
+    const { doc } = underBudget(1000, () => fromLatex(page));
+    assert.equal(validate(doc).ok, true);
+    withinHeap(64, `T.fromLatex(${JSON.stringify(page)});`);
+  }
+  // Nested groups and marks still read as before, past MAX_DEPTH as their text.
+  assert.deepEqual(fromLatex('{{a}} \\textbf{\\emph{b}}').doc.blocks[0].content, [{ type: 'text', value: 'a ' }, { type: 'strong', children: [{ type: 'em', children: [{ type: 'text', value: 'b' }] }] }]);
 });
