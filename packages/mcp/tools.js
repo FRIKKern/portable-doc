@@ -20,7 +20,8 @@ import { anchorKeys, byAnchor } from '../cli/anchor-key.js';
 import { closest } from '../cli/shared.js';
 import { MAX_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintProblems } from './lint-options.js';
 import { outline } from '../cli/commands/outline.js';
-import { byAddress, links as listLinks } from '../cli/commands/links.js';
+import { byAddress } from '../cli/commands/links.js';
+import { allLinks } from '../cli/wikilinks.js';
 import { statsReply } from './stats-sections.js';
 import { MAX_ALT, imageRows } from './images.js';
 
@@ -257,6 +258,7 @@ export const TOOLS = [
     description:
       "List every link a PortableDoc holds, nested blocks too, as portable-doc links --json does: inline links (a link mark or a link node) and the href, src, poster and url of blocks such as an image or a card's action. " +
       "Gives { links: [{ href, text, path }] } in document order: href the address, text its words (the link text, an image's alt, an action's label), path the JSON pointer of the block that holds it, such as /blocks/2/slots/action/0. " +
+      "A wikilink is listed as href [[target]] with kind 'wikilink' and its target. " +
       'A doc without links gives { links: [] }. Check each address before publishing, then fix a dead or unsafe one with one apply_ops edit to the block at its path. ' +
       'With by_address: true it gives { addresses: [{ href, count, paths }] } instead, as portable-doc links --by-address groups them: each distinct address once, most used first (ties: first seen), paths the JSON pointers using it, so each address is checked once.',
     inputSchema: {
@@ -490,7 +492,7 @@ export function handlers(config) {
     links(args, size) {
       checkDoc(args.doc, size);
       if (Object.hasOwn(args, 'by_address') && typeof args.by_address !== 'boolean') throw bad('by_address must be true or false');
-      const found = listLinks(Array.isArray(args.doc) ? args.doc : args.doc.blocks);
+      const found = allLinks(Array.isArray(args.doc) ? args.doc : args.doc.blocks);
       if (args.by_address !== true) return result({ links: found }, false, 'links');
       return result({ addresses: byAddress([{ links: found }]).map((g) => ({ href: g.href, count: g.count, paths: g.places.map((p) => p.path) })) }, false, 'links');
     },
