@@ -64,6 +64,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`graph <folder or file...>`](#graph) | map which docs link to which, with backlinks and orphans |
 | [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
+| [`rename <old.json> <new.json> [--root <folder>] [--dry-run]`](#rename) | move a doc to a new path and rewrite every link to it across the folder |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
@@ -1845,6 +1846,35 @@ is close: `content/notes.json: ./harbour/tide.json is not there (did you
 mean ./harbour/tides.json?)`. URLs and `/paths` are not looked up. With
 `--json` they are one more entry, `{ warnings: [{ file, to, near }] }`,
 `near` null when nothing is close. The exit codes stay the same.
+
+## Rename
+
+```console
+$ npx portable-doc rename guide/setup.json guide/install.json
+guide/setup.json -> guide/install.json
+guide/intro.json: /blocks/2: ./setup.json#ports -> ./install.json#ports
+notes/todo.json: /blocks/0: ../guide/setup.json -> ../guide/install.json
+notes/todo.json: /blocks/4: [[setup]] -> [[install]]
+```
+
+Moving a doc by hand breaks every link to it, and `relink` needs each old
+and new address worked out per folder. `rename` moves the doc (it never
+overwrites a file) and rewrites, in every doc under the root, each relative
+address to it, its `#fragment` kept and its path made relative to the doc
+that links it, and each `[[wikilink]]` that names it by file name. A
+wikilink by title is left, as the title did not change. The moved doc's own
+relative addresses are rewritten too, so they name the same files from its
+new folder. It prints the move, then one line per address it rewrote.
+
+The root is the git top (the current folder outside git), or `--root
+<folder>`, less the folders `portable-doc.json` excludes. `--dry-run`
+prints the same lines and writes nothing; `--json` prints `{ moved: { from,
+to }, changed: [{ file, path, from, to }] }`. A doc that would not validate
+after the change, or whose rewrite would change a value as `format` sees
+it, refuses the move and nothing is written (exit 2), and so does a new path
+that is there already. It reads at most 10,000 docs, each at most 32 MiB,
+and stops with a message past that; a `.json` file that is not a doc, such
+as `package.json`, is skipped.
 
 ## Replace
 
