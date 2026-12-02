@@ -113,6 +113,7 @@ const SKIP = {
   'portable-doc diff guide.json --rev HEAD~1': 'needs git history',
   'portable-doc diff --git <path> <old-file> <old-hex> <old-mode> <new-file> <new-hex> <new-mode>': 'git runs it, with blobs',
   'portable-doc history guide.json --limit 3': 'needs git history',
+  'portable-doc anchors docs/ --since main --check': 'needs git history',
   'portable-doc blame guide.json': 'needs git history',
   'portable-doc init': 'sets up a git repo and its hook',
   'portable-doc hook install': 'writes a git hook',
