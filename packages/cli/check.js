@@ -48,10 +48,10 @@ export function jsonFiles(folder, config = readConfig()) {
   return filesUnder(folder, ['.json'], '.json', (file) => path.basename(file) === CONFIG_FILE || excluded(file));
 }
 
-/** As jsonFiles, with each .md and .markdown note beside the docs, for the commands that read a note through import. */
-export function docsAndNotes(folder, config = readConfig()) {
+/** As jsonFiles, with each .md and .markdown note (or each file ending in one of `notes`) beside the docs, for the commands that read a note through import. */
+export function docsAndNotes(folder, config = readConfig(), notes = ['.md', '.markdown']) {
   const excluded = excluder(config);
-  return filesUnder(folder, ['.json', '.md', '.markdown'], '.json', (file) => path.basename(file) === CONFIG_FILE || excluded(file));
+  return filesUnder(folder, ['.json', ...notes], '.json', (file) => path.basename(file) === CONFIG_FILE || excluded(file));
 }
 
 // GitHub workflow command escapes: % CR LF in the message, and also : and , in a property.

@@ -18,7 +18,7 @@ function git(args, cwd) {
 
 /**
  * The text of `file` at git commit `ref`: { text } or { error } in plain words. A path that commit
- * does not hold reads as an empty doc, "[]", so every block of the file on disk shows as added.
+ * does not hold reads as an empty doc, "[]" with `missing`, so every block of the file on disk shows as added.
  */
 export function atRev(file, ref) {
   const dir = path.dirname(path.resolve(file));
@@ -27,7 +27,7 @@ export function atRev(file, ref) {
   if (!commit) return { error: `--rev ${shown(ref)}: no such commit in this repository` };
   // "<commit>:./name" is the path relative to the file's own folder, wherever the repository's root is.
   const blob = git(['rev-parse', '--verify', '--quiet', `${commit.toString().trim()}:./${path.basename(file)}`], dir);
-  if (!blob) return { text: '[]' };
+  if (!blob) return { text: '[]', missing: true };
   const bytes = git(['cat-file', 'blob', blob.toString().trim()], dir);
   if (!bytes) return { error: `not a file at ${shown(ref)}` };
   try {
@@ -52,4 +52,5 @@ block as above, naming the old side \`<file>@<ref>\`. It goes with \`--json\`,
 or stdin (exit 2). git runs without a shell. A file that commit does not hold
 counts as an empty doc, so every block shows as added. A ref that is not a
 commit, or a file outside a git repository, exits 2, with \`--json\` as an
-\`errors\` entry on stdout.`;
+\`errors\` entry on stdout. A note, page or notebook (\`guide.md --rev HEAD~1\`)
+is imported on both sides, as below.`;

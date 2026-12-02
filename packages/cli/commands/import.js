@@ -147,6 +147,28 @@ export function convertHtml(text, ids = false, wholePage = false) {
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
+/** The endings of the text formats importText tells by a file's name (any other file imports as Markdown). */
+export const TEXT_ENDINGS = ['.md', '.markdown', '.mdx', '.ipynb', '.html', '.htm', '.org', '.tex', '.csv', '.tsv', '.adoc', '.asciidoc', '.rst'];
+/** True for a file of one of those formats. */
+export const importsText = (file) => typeof file === 'string' && TEXT_ENDINGS.some((end) => file.toLowerCase().endsWith(end));
+
+/**
+ * One file's text as import reads it, its format told by its name (`file`, undefined for stdin: Markdown):
+ * { doc, notices } (a notebook's with `images` to write beside the doc), or { failure } for a notebook it cannot read.
+ * `opts`: ids, wholePage, allCells, and `images`, the file name start for a notebook's images.
+ */
+export function importText(file, text, { ids = false, wholePage = false, allCells = false, images } = {}) {
+  if (isNotebook(file)) return readNotebook(text, { ids, images, allCells });
+  if (isCsv(file)) return readCsv(text, file, ids);
+  if (isHtml(file)) return convertHtml(text, ids, wholePage);
+  if (isOrg(file)) return convertOrg(text, ids);
+  if (isTex(file)) return convertOrg(text, ids, fromLatex);
+  if (isConfluence(file, text)) return convertOrg(text, ids, fromConfluence);
+  if (/\.(?:adoc|asciidoc)$/i.test(file ?? '')) return convertOrg(text, ids, fromAsciiDoc);
+  if (/\.rst$/i.test(file ?? '')) return convertOrg(text, ids, fromRst);
+  return convert(text, ids, isMdx(file));
+}
+
 export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : `${name}${[n.cell && `cell ${n.cell}`, n.line].filter(Boolean).map((x) => `:${x}`).join('')}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
 
 /** Write `doc` to `file`, making its folder when `mkdir`; a failure as { kind: 'write', message }. */
@@ -252,12 +274,12 @@ export async function run(args, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)), allCells: opts.allCells }) : undefined;
-  if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : isTex(files[0]) ? convertOrg(input.text, opts.ids, fromLatex) : isConfluence(files[0], input.text) ? convertOrg(input.text, opts.ids, fromConfluence) : /\.(?:adoc|asciidoc)$/i.test(files[0] ?? '') ? convertOrg(input.text, opts.ids, fromAsciiDoc) : /\.rst$/i.test(files[0] ?? '') ? convertOrg(input.text, opts.ids, fromRst) : convert(input.text, opts.ids, isMdx(files[0])));
+  const imported = importText(files[0], input.text, { ...opts, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
+  if (imported.failure) return fail(input.name, imported.failure);
+  const { doc, notices } = imported;
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
-    const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
+    const error = write(output, doc, false) ?? writeImages(imported.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
     if (error) return fail(shown(output), error, { output: shown(output) });
   }
   if (opts.report) return printReport([{ file: input.name, ...noteReport(input.text, doc, notices) }], { ...opts, verbose: true }, io, true);

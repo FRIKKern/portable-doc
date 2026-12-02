@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc diff <old-folder> <new-folder>`: the .json docs under each folder paired by relative
-// path, one line per doc that was added, removed, moved (./diff-moved.js) or changed, with its block
-// counts, then a total. Each pair is compared by ./diff-core.js; commands/diff.js loads each side.
+// path, with each note, page or notebook import reads (imported by commands/diff.js), one line per doc that
+// was added, removed, moved (./diff-moved.js) or changed, with its block counts, then a total. Each pair is
+// compared by ./diff-core.js; commands/diff.js loads each side.
 
 import path from 'node:path';
-import { isFolder, jsonFiles } from './check.js';
+import { docsAndNotes, isFolder } from './check.js';
+import { TEXT_ENDINGS } from './commands/import.js';
 import { diffDocs, withoutIds } from './diff-core.js';
 import { docSection, page, writePage } from './diff-html.js';
 import { pairMoved } from './diff-moved.js';
@@ -18,11 +20,11 @@ export function countsLine(s) {
   return parts.join(', ') || 'no changes';
 }
 
-// The docs under a folder by relative path, "/"-separated; an empty folder holds none.
+// The docs and notes under a folder by relative path, "/"-separated; an empty folder holds none.
 function docsUnder(folder) {
   let files;
   try {
-    files = jsonFiles(folder);
+    files = docsAndNotes(folder, undefined, TEXT_ENDINGS);
   } catch (error) {
     if (error instanceof UsageError) return new Map();
     throw error;
@@ -44,7 +46,7 @@ export async function diffFolders(files, folders, opts, io, load) {
   const refused = opts.git ? '--git' : opts.text ? '--text' : null;
   if (refused) throw new UsageError(`${refused} cannot go with folders`);
   const [olds, news] = files.map(docsUnder);
-  if (!olds.size && !news.size) throw new UsageError(`no .json file in ${shown(files[0])} or ${shown(files[1])}`);
+  if (!olds.size && !news.size) throw new UsageError(`no .json doc or note in ${shown(files[0])} or ${shown(files[1])}`);
   const paths = [...new Set([...olds.keys(), ...news.keys()])].sort();
   const out = { added: [], removed: [], moved: [], changed: [] };
   const errors = [];
@@ -117,7 +119,8 @@ $ npx portable-doc diff old/ new/
 old/ → new/: 1 added, 1 removed, 1 moved, 1 changed
 \`\`\`
 
-Given two folders, \`diff\` pairs the \`.json\` docs under each by their path
+Given two folders, \`diff\` pairs the \`.json\` docs under each, and the
+notes, pages and notebooks it imports (\`.md\`, \`.html\`, \`.ipynb\`, …), by their path
 inside the folder (dot folders and \`node_modules\` skipped, as \`validate\`
 walks a folder) and prints one line per doc that differs, in path order: \`+\`
 only in the new folder, \`-\` only in the old one, \`~\` in both but different,
