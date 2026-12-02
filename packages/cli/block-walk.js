@@ -35,7 +35,7 @@ function open(nodes) {
 // One JSON Pointer step: ~ and / escaped.
 const at = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 
-const step = (nodes, key) =>
+const stepOnce = (nodes, key) =>
   open(
     nodes.flatMap((n) => {
       if (n === BLOCK) return [];
@@ -45,13 +45,33 @@ const step = (nodes, key) =>
     }),
   );
 
+// step's answer depends only on the nodes and the key (any index reads items), so it is kept: eachBlock
+// asks the same few questions for every block of a long doc. A node's first KEPT keys are kept, so a
+// doc's own map keys cannot grow it without end.
+const KEPT = 256;
+const INDEX = Symbol('index');
+const STEPS = new WeakMap();
+function step(nodes, key) {
+  let known = STEPS.get(nodes);
+  if (!known) STEPS.set(nodes, (known = new Map()));
+  const name = typeof key === 'number' ? INDEX : key;
+  let next = known.get(name);
+  if (next === undefined) {
+    next = stepOnce(nodes, key);
+    if (known.size < KEPT) known.set(name, next);
+  }
+  return next;
+}
+// Each block type's schema nodes, opened once.
+const ROOTS = new Map([...DEFINITIONS].map(([type, def]) => [type, open([def])]));
+
 /** Each block under `blocks`, in document order, nested ones too (where the schema says blocks sit): visit(block, path, depth), depth 0 for a top block. */
 export function eachBlock(blocks, visit) {
   const block = (b, path, depth) => {
     if (!isMap(b) || typeof b.type !== 'string' || depth >= MAX_DEPTH) return;
     visit(b, path, depth);
-    const def = DEFINITIONS.get(b.type);
-    if (def) for (const [k, v] of Object.entries(b)) value(v, step(open([def]), k), `${path}/${at(k)}`, depth);
+    const root = ROOTS.get(b.type);
+    if (root) for (const [k, v] of Object.entries(b)) value(v, step(root, k), `${path}/${at(k)}`, depth);
   };
   const value = (v, nodes, path, depth) => {
     if (!nodes.length) return;

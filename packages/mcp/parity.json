@@ -81,7 +81,8 @@
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--force": { "none": "file" }, "--dry-run": { "none": "file" } } },
     "stats": { "tool": "stats", "flags": {
       "--sections": "sections", "--readability": "readability",
-      "--json": { "none": "format" }, "--csv": { "none": "format" }, "--markdown": { "none": "format" }, "--top": { "none": "file" } } },
+      "--json": { "none": "format" }, "--csv": { "none": "format" }, "--markdown": { "none": "format" }, "--top": { "none": "file" },
+      "--near": { "none": "file" }, "--no-config": { "none": "file" } } },
     "strings": { "tool": "strings", "flags": { "--to": "to", "--format": "format", "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "tasks": { "tool": "tasks", "flags": {
       "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" } } },

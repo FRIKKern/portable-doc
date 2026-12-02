@@ -40,6 +40,10 @@ positions per request get a selection range (the rest an empty one). Renaming or
 a folder in the editor rewrites, in every doc under the workspace folder, each relative link to it
 (#anchor kept) and each [[wikilink]] naming it by file name, as rename does; at most 5,000 docs
 are read, and a rename that would touch more than 1,000 files gets no edit, only a message.
+Every doc under the workspace folder, open or not, gets the same checks from disk, with
+portable-doc.json's budget warnings and its exclude globs: pulled with workspace/diagnostic
+(unchanged docs reported unchanged by resultId), or, for a client that does not pull, pushed
+after initialized and again for each file changed on disk. At most 5,000 docs, 50 at a time.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
