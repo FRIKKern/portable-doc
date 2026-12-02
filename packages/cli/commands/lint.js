@@ -6,11 +6,12 @@
 // twice in a row, a heading not in the team's case (lint.headingCase), an http:// address, alt text that
 // runs long and words the team's terms list (portable-doc.json lint.terms) replaces.
 
+import { LINT_EXAMPLES, LINT_RULES } from '../check-sarif.js';
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
 import { readConfig, withLint } from '../config.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
-import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, closest, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export { RULES };
@@ -19,6 +20,7 @@ export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
 export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write]] [--no-config]
+       portable-doc lint --rules | --explain <rule> [--json]
 
 Each authoring problem the schema accepts, nested blocks too: a heading level that
 skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
@@ -51,12 +53,16 @@ A note is read as import reads it, so block paths in the output are its imported
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
+  --rules    list every rule, one line each: what it flags, whether lint --fix repairs it, and
+             whether it is off until portable-doc.json turns it on
+  --explain <rule>   print what the rule flags, its fix, a doc that fails it with what lint
+             prints for it, and the doc fixed; an unknown rule is a usage error naming the closest
 Then the fixed doc is linted, so the exit says what is left.
 Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON or a file
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig' };
+export const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -92,10 +98,66 @@ export function only(value) {
   return skip;
 }
 
+/** What lint knows of `rule`: { rule, meaning, help, fix (lint --fix repairs it), offUntil (the portable-doc.json key that turns it on, or null) }. */
+export function ruleInfo(rule) {
+  const [meaning, help] = LINT_RULES[rule];
+  const config = LINT_EXAMPLES[rule].config?.lint;
+  return { rule, meaning, help, fix: help.includes('lint --fix'), offUntil: config ? `lint.${Object.keys(config)[0]}` : null };
+}
+
+/** `rule` worked through: ruleInfo's fields, then its example's flags and config, the doc that fails, what lint prints for it, and the doc fixed. */
+export function explainRule(rule) {
+  const { options = {}, flags: given = null, config = null, fails, fixed } = LINT_EXAMPLES[rule];
+  const problems = lint(structuredClone(fails), options);
+  return { ...ruleInfo(rule), flags: given, config, fails: { blocks: fails }, lines: problems.map(line('doc.json')).map((l) => l.trimEnd()), fixed: { blocks: fixed } };
+}
+
+/** lint --rules and lint --explain <rule>: what lint checks, printed from check --sarif's rule metadata. */
+function aboutRules(opts, files, io) {
+  if (opts.rules && opts.explain !== undefined) throw new UsageError('give --rules or --explain, not both');
+  const other = ['fix', 'write', 'output', 'ignore', 'only', 'maxWords', 'maxSentenceWords'].find((k) => opts[k] !== undefined);
+  if (files.length || other) throw new UsageError(`${opts.rules ? '--rules' : '--explain'} reads no doc; give it alone, or with --json`);
+  if (opts.rules) {
+    const rows = RULES.map(ruleInfo);
+    const width = rows.reduce((w, r) => Math.max(w, r.rule.length), 0);
+    const notes = (r) => [r.fix ? 'lint --fix repairs it' : '', r.offUntil ? `off until portable-doc.json sets ${r.offUntil}` : ''].filter(Boolean);
+    io.stdout(opts.json ? jsonText(rows) : rows.map((r) => `${r.rule.padEnd(width)}  ${r.meaning}${notes(r).length ? ` (${notes(r).join('; ')})` : ''}\n`).join(''));
+    return 0;
+  }
+  const rule = opts.explain.trim();
+  if (!RULES.includes(rule)) {
+    const near = closest(rule, RULES);
+    throw new UsageError(`unknown rule ${shown(rule)} for --explain; ${near ? `did you mean ${near}?` : `the rules: ${RULES.join(', ')}`}`);
+  }
+  const e = explainRule(rule);
+  if (opts.json) {
+    io.stdout(jsonText(e));
+    return 0;
+  }
+  const command = `portable-doc lint doc.json${e.flags ? ` ${e.flags}` : ''}`;
+  io.stdout([
+    `${rule}: ${e.meaning}.`,
+    `Fix: ${e.help}`,
+    e.fix ? 'lint --fix repairs it.' : 'lint --fix leaves it to you: the words are yours to choose.',
+    ...(e.offUntil ? [`Off until portable-doc.json sets ${e.offUntil}.`] : []),
+    '',
+    'Fails:',
+    ...(e.config ? ['With this portable-doc.json:', JSON.stringify(e.config, null, 2)] : []),
+    JSON.stringify(e.fails, null, 2),
+    `${command} prints:`,
+    ...e.lines,
+    '',
+    'Fixed:',
+    JSON.stringify(e.fixed, null, 2),
+  ].join('\n') + '\n');
+  return 0;
+}
+
 const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.rules || opts.explain !== undefined) return aboutRules(opts, files, io);
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
