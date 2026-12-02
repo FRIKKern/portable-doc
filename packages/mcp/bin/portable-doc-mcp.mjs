@@ -31,6 +31,8 @@ Tools:
   relink           move one address to another across the doc
   split            cut a doc into one doc per top-level heading, links pointed at their part
   search           rank the heading sections of docs by a query, with snippet and #anchor
+  words            list each distinct word with its count and first block, for a spell check
+  excerpt          give a doc's first words on one line, for a meta description
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
