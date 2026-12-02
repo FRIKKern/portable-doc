@@ -1082,7 +1082,12 @@ term in bold. `{| … |}` tables read `|-` rows, `||` and `!!` cells, a first ro
 `<source lang>` are code with that `lang`; `<pre>` and lines opening with a space code. `<nowiki>`
 text is kept as written, `----` is a divider, `__TOC__` a toc block, and each `[[Category:X]]`
 goes in `meta.tags`. A template `{{name|a|b}}` keeps its name and plain arguments as text, one
-`wikitext_template_kept` notice per name; comments are left out.
+`wikitext_template_kept` notice per name; comments are left out. Templates are replaced in one
+pass, innermost first, as replacing them round after round would: each notice is at the name's
+first use in the order those rounds meet them. Each tag's close (`</ref>`, `</pre>`, `</code>`,
+`</nowiki>`), a mark's closing quotes and a `[url`'s `]` are found from lists made in one pass
+over the text, never by a scan from each opener; each template read is charged on the import's
+meter, so templates nested past the budget stay as written.
 
 ## From Logseq or Roam
 

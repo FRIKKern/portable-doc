@@ -83,6 +83,241 @@ function colon(s) {
   return -1;
 }
 
+// The first of the sorted `list` at `from` or after, else -1: a binary search.
+function firstFrom(list, from) {
+  if (!list) return -1;
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] >= from) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo < list.length ? list[lo] : -1;
+}
+
+/**
+ * `s` with each {{…}} template replaced, innermost first, as replacing /\{\{([^{}]*)\}\}/g again and
+ * again until nothing changes would, in one pass. A run of { opens a template with each pair from
+ * its end (an odd one left over is a {), and a run of } closes the innermost open one with each pair
+ * from its start (an odd one left over is a }); a lone { or } inside a template keeps it, and all
+ * around it, as written, as the regex never matches it. `expand(inner, match, pass, line, at)` gives
+ * a template's text: `pass` is the round of the regex that would have replaced it (1 the innermost),
+ * `line` (from 1) and `at` where its {{ is. Each template read is charged its text on `meter`; past
+ * the budget the rest stay as written.
+ */
+function templates(s, meter, expand) {
+  const breaks = [];
+  for (let k = s.indexOf('\n'); k !== -1; k = s.indexOf('\n', k + 1)) breaks.push(k);
+  const lineAt = (at) => {
+    let lo = 0;
+    let hi = breaks.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (breaks[mid] < at) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo + 1;
+  };
+  const stack = []; // { text, at, pass, kept }: the text inside so far, where its {{ is, its children's deepest pass, kept as written
+  let out = '';
+  const put = (t, keep = false) => {
+    if (!stack.length) out += t;
+    else {
+      stack.at(-1).text += t;
+      if (keep) stack.at(-1).kept = true;
+    }
+  };
+  const runs = /\{+|\}+/g;
+  let at = 0;
+  for (let m = runs.exec(s); m; m = runs.exec(s)) {
+    put(s.slice(at, m.index));
+    at = m.index + m[0].length;
+    const n = m[0].length;
+    if (m[0][0] === '{') {
+      if (n % 2) put('{', true);
+      for (let k = n % 2; k < n; k += 2) stack.push({ text: '', at: m.index + k, pass: 0, kept: false });
+      continue;
+    }
+    let k = 0;
+    for (; k + 2 <= n && stack.length && !stack.at(-1).kept; k += 2) {
+      const t = stack.pop();
+      const match = `{{${t.text}}}`;
+      if (!meter.spend(match.length)) {
+        // Past the budget: this one and every one still open stay as written.
+        stack.push(t);
+        break;
+      }
+      const pass = t.pass + 1;
+      if (stack.length) stack.at(-1).pass = Math.max(stack.at(-1).pass, pass);
+      put(expand(t.text, match, pass, lineAt(t.at), t.at));
+    }
+    if (k < n) put('}'.repeat(n - k), true);
+  }
+  put(s.slice(at));
+  // Templates never closed are as written, each inside the one around it.
+  while (stack.length) {
+    const t = stack.pop();
+    put(`{{${t.text}`, true);
+  }
+  return out;
+}
+
+// INLINE's alternatives, tried at each place in its order: ''''' ''' '' marks, [[ ]], [url words],
+// a bare URL, <code> and <tt>, <br>, held text and magic words. The ones that may scan far for a
+// closer that never comes (a mark's quotes, a [url's ], a <code>'s close) find it from lists made in
+// one pass over the run; the rest are sticky regexes whose scans stop at the next bracket or space.
+const WIKILINK = /\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)/y;
+const EXTERNAL = /\[((?:https?|ftp|mailto):[^\s\]]+)(?:[ \t]+([^\]]*))?\]/y;
+const BARE = /((?:https?|ftp):\/\/[^\s<>[\]{}|"]*[^\s<>[\]{}|"'.,;:!?)])/y;
+const BR = /<br\s*\/?>/y;
+const HELD = /\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004/y;
+const MAGIC = /__[A-Z]+__/y;
+const INLINE_START = /['[hf<_\uE001-\uE004]/g;
+const QUOTES = /'+/g;
+const LINE_END = /[\n\r\u2028\u2029]/g;
+
+/**
+ * The matches of INLINE in `s`, as INLINE.exec would give them from `from` on: exec(from) is
+ * { m, end } (m as the regex's match, end its lastIndex) or null. `from` only grows.
+ */
+function inlineMatches(s) {
+  const lists = new Map();
+  const at = new Map();
+  const firstIn = (key, make, from) => {
+    if (!lists.has(key)) {
+      lists.set(key, make());
+      at.set(key, 0);
+    }
+    const list = lists.get(key);
+    let k = at.get(key);
+    while (k < list.length && list[k] < from) k++;
+    at.set(key, k);
+    return k < list.length ? list[k] : -1;
+  };
+  // Where each run of exactly n quotes starts: a mark's closer ('' or ''' or ''''') is one.
+  const runs = (n) => () => [...s.matchAll(QUOTES)].filter((r) => r[0].length === n).map((r) => r.index);
+  const lineEnd = (from) => {
+    const j = firstIn('break', () => [...s.matchAll(LINE_END)].map((m) => m.index), from);
+    return j === -1 ? s.length : j;
+  };
+  const every = (needle) => () => {
+    const out = [];
+    for (let j = s.indexOf(needle); j !== -1; j = s.indexOf(needle, j + 1)) out.push(j);
+    return out;
+  };
+  const match = (index, text, groups) => {
+    const m = [text, ...Array(13).fill(undefined)];
+    for (const [g, v] of groups) m[g] = v;
+    m.index = index;
+    return { m, end: index + text.length };
+  };
+  const sticky = (re, i, first) => {
+    re.lastIndex = i;
+    const r = re.exec(s);
+    return r && match(i, r[0], r.slice(1).map((v, k) => [first + k, v]));
+  };
+  // ''x'' and the rest: n quotes and no more, then the first run of exactly n on the same line, a character on.
+  const mark = (i, n, group) => {
+    if (!s.startsWith("'".repeat(n), i) || s[i + n] === "'") return null;
+    const j = firstIn(`q${n}`, runs(n), i + n + 1);
+    return j !== -1 && lineEnd(i + n) >= j ? match(i, s.slice(i, j + n), [[group, s.slice(i + n, j)]]) : null;
+  };
+  const tryAt = (i) => {
+    const c = s[i];
+    if (c === "'") return mark(i, 5, 1) ?? mark(i, 3, 2) ?? mark(i, 2, 3);
+    if (c === '[') {
+      if (s[i + 1] === '[') {
+        const r = sticky(WIKILINK, i, 4);
+        if (r) return r;
+      }
+      // [url words]: its ] is the first after it; with none, it is no link.
+      if (firstIn(']', every(']'), i) !== -1) return sticky(EXTERNAL, i, 6);
+      return null;
+    }
+    if (c === 'h' || c === 'f') return sticky(BARE, i, 8);
+    if (c === '<') {
+      const tag = s.startsWith('<code>', i) ? 'code' : s.startsWith('<tt>', i) ? 'tt' : null;
+      if (tag) {
+        const j = firstIn(`</${tag}>`, every(`</${tag}>`), i + tag.length + 2);
+        if (j !== -1) return match(i, s.slice(i, j + tag.length + 3), [[9, tag], [10, s.slice(i + tag.length + 2, j)]]);
+      }
+      return sticky(BR, i, 99);
+    }
+    if (c === '_') return sticky(MAGIC, i, 99);
+    return sticky(HELD, i, 11);
+  };
+  const start = new RegExp(INLINE_START);
+  return {
+    exec(from) {
+      start.lastIndex = from;
+      for (let c = start.exec(s); c; c = start.exec(s)) {
+        const r = tryAt(c.index);
+        if (r) return r;
+        start.lastIndex = c.index + 1;
+      }
+      return null;
+    },
+  };
+}
+
+// Each match of the global `re` in `s` as [index, end], by key(m) (its name, lower case) when given.
+function places(s, re, key = () => '') {
+  const out = new Map();
+  for (const m of s.matchAll(re)) {
+    const k = key(m);
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push([m.index, m.index + m[0].length]);
+  }
+  return out;
+}
+
+// The [index, end] of the first of `list` (sorted [index, end] pairs) at `from` or after, else null.
+function pairFrom(list, from) {
+  if (!list) return null;
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid][0] >= from) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo < list.length ? list[lo] : null;
+}
+
+/**
+ * `s` with each <open …>body</close> replaced as String.replace with
+ * /<(name)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi would replace it, in one pass: `opener` (global) finds
+ * each <name at a word's end, its tag runs to the first > after it, and its close is the first
+ * of `closer`'s matches (global, the name its first group) after that, found by binary search,
+ * not by a scan from each opener. `alone(at, gt)`, when given, may take a tag that is whole by
+ * itself (<ref … />) and return its replacement; `replace(match, name, attrs, body)` the rest.
+ */
+function replacePaired(s, opener, closer, replace, alone = null) {
+  const closes = places(s, closer, (m) => m[1].toLowerCase());
+  let out = '';
+  let at = 0;
+  let gt = -1;
+  const open = new RegExp(opener);
+  for (let m = open.exec(s); m; m = open.exec(s)) {
+    const i = m.index;
+    if (gt < i) gt = s.indexOf('>', i);
+    if (gt === -1) break;
+    const whole = alone?.(i, gt, m);
+    const name = m[1].toLowerCase();
+    const close = whole === undefined || whole === null ? pairFrom(closes.get(name), gt + 1) : null;
+    if ((whole === undefined || whole === null) && !close) {
+      open.lastIndex = i + 1;
+      continue;
+    }
+    const end = close ? close[1] : gt + 1;
+    out += s.slice(at, i) + (close ? replace(s.slice(i, end), m[1], s.slice(i + m[0].length, gt), s.slice(gt + 1, close[0])) : whole);
+    at = end;
+    open.lastIndex = end;
+  }
+  return out + s.slice(at);
+}
+
 /**
  * A MediaWiki page's wikitext as { doc, notices }: the doc { title?, meta?: { tags }, blocks } and one notice { code: 'wikitext_template_kept', name, path, line, fix } per template name.
  * `limits` are readMarkdown's (merged over IMPORT_WORK): the import's work is counted on one meter
@@ -97,44 +332,57 @@ export function fromWikitext(wikitext, limits) {
   const named = new Map();
   const tags = [];
   const found = [];
-  // Code tags and <nowiki> first, as written; then comments, templates and refs. Each keeps its line count.
-  let src = (typeof wikitext === 'string' ? wikitext : '')
-    .replace(/^\uFEFF/, '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/<(syntaxhighlight|source|pre)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi, (m, tag, attrs, body) => {
-      const lang = /\blang\s*=\s*["']?([\w+#.-]+)/i.exec(attrs)?.[1];
-      code.push({ value: (tag.toLowerCase() === 'pre' ? decode(body) : body).replace(/^\n|\n[ \t]*$/g, ''), ...(lang && tag.toLowerCase() !== 'pre' ? { lang: lang.toLowerCase() } : {}) });
-      return `${CODE}${code.length - 1}${CODE}${lines(m)}`;
-    })
-    .replace(/<nowiki>([\s\S]*?)<\/nowiki>|<nowiki\s*\/>/gi, (m, body) => (body === undefined ? '' : (kept.push(decode(body)), `${KEEP}${kept.length - 1}${KEEP}`)))
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, lines);
-  for (let before = ''; before !== src;) {
-    before = src;
-    src = src.replace(/\{\{([^{}]*)\}\}/g, (m, inner, at) => {
-      const [first, ...args] = pipes(inner).map((p) => p.trim());
-      const name = first.replace(/^(?:subst|safesubst|msgnw|Template):/i, '').trim();
-      if (/^(?:reflist|references)$/i.test(name)) return `${NOTES}${lines(m)}`;
-      if (name === '') return lines(m);
-      if (!found.some((f) => f.name === name)) found.push({ name, line: src.slice(0, at).split('\n').length });
-      const plainArgs = args.filter((a) => a !== '' && !/^[^=[\]]*=/.test(a));
-      return `${plainArgs.length ? `${name}: ${plainArgs.join(', ')}` : name}${lines(m)}`;
-    });
-  }
-  src = src
-    .replace(/<ref\b([^>]*?)\/>|<ref\b([^>]*)>([\s\S]*?)<\/ref\s*>/gi, (m, lone, attrs, body) => {
-      const name = /\bname\s*=\s*["']?([^"'/>]+?)["']?\s*(?:\/|$|\s\w+=)/i.exec(lone ?? attrs ?? '')?.[1]?.trim();
-      let n = name && named.get(name);
-      if (!n) {
-        notes.push(body ?? '');
-        n = notes.length;
-        if (name) named.set(name, n);
-      } else if (body && !notes[n - 1]) notes[n - 1] = body;
-      return `${REF}${n}${REF}${lines(m)}`;
-    })
-    .replace(/<references\b[^>]*?\/>|<references\b[^>]*>[\s\S]*?<\/references\s*>/gi, (m) => `${NOTES}${lines(m)}`);
+  // Code tags and <nowiki> first, as written; then comments, templates and refs. Each keeps its line
+  // count. Each is read in one pass: a tag's close is found from a list of every close, not by a
+  // scan from each opener to a close that may never come.
+  let src = (typeof wikitext === 'string' ? wikitext : '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  src = replacePaired(src, /<(syntaxhighlight|source|pre)\b/gi, /<\/(syntaxhighlight|source|pre)\s*>/gi, (m, tag, attrs, body) => {
+    const lang = /\blang\s*=\s*["']?([\w+#.-]+)/i.exec(attrs)?.[1];
+    code.push({ value: (tag.toLowerCase() === 'pre' ? decode(body) : body).replace(/^\n|\n[ \t]*$/g, ''), ...(lang && tag.toLowerCase() !== 'pre' ? { lang: lang.toLowerCase() } : {}) });
+    return `${CODE}${code.length - 1}${CODE}${lines(m)}`;
+  });
+  // <nowiki>…</nowiki> (no attributes) or <nowiki/>: as /<nowiki>([\s\S]*?)<\/nowiki>|<nowiki\s*\/>/gi.
+  src = replacePaired(
+    src,
+    /<(nowiki)(?=>|\s*\/>)/gi,
+    /<\/(nowiki)>/gi,
+    (m, tag, attrs, body) => (kept.push(decode(body)), `${KEEP}${kept.length - 1}${KEEP}`),
+    (i, gt) => (src[i + 7] === '>' ? null : ''),
+  ).replace(/<!--[\s\S]*?(?:-->|$)/g, lines);
+  // Templates, innermost first, as /\{\{([^{}]*)\}\}/g replaced again and again until none is
+  // left: in one pass, a stack of the {{ open, each closed by the }} that would close it there.
+  src = templates(src, meter, (inner, m, depth, line, at) => {
+    const [first, ...args] = pipes(inner).map((p) => p.trim());
+    const name = first.replace(/^(?:subst|safesubst|msgnw|Template):/i, '').trim();
+    if (/^(?:reflist|references)$/i.test(name)) return `${NOTES}${lines(m)}`;
+    if (name === '') return lines(m);
+    found.push({ name, line, depth, at });
+    const plainArgs = args.filter((a) => a !== '' && !/^[^=[\]]*=/.test(a));
+    return `${plainArgs.length ? `${name}: ${plainArgs.join(', ')}` : name}${lines(m)}`;
+  });
+  // A template's notice is at its first use in the order the passes met them: by nesting, then place.
+  found.sort((a, b) => a.depth - b.depth || a.at - b.at);
+  const seen = new Set();
+  for (let k = 0; k < found.length; k++) if (seen.has(found[k].name) || !seen.add(found[k].name)) found[k] = null;
+  for (let k = found.length - 1; k >= 0; k--) if (!found[k]) found.splice(k, 1);
+  const refName = (attrs) => /\bname\s*=\s*["']?([^"'/>]+?)["']?\s*(?:\/|$|\s\w+=)/i.exec(attrs.replace(/\s+/g, ' '))?.[1]?.trim();
+  const ref = (m, attrs, body) => {
+    const name = refName(attrs ?? '');
+    let n = name && named.get(name);
+    if (!n) {
+      notes.push(body ?? '');
+      n = notes.length;
+      if (name) named.set(name, n);
+    } else if (body && !notes[n - 1]) notes[n - 1] = body;
+    return `${REF}${n}${REF}${lines(m)}`;
+  };
+  // <ref … /> (its / just before its first >) or <ref …>…</ref>, as /<ref\b([^>]*?)\/>|<ref\b([^>]*)>([\s\S]*?)<\/ref\s*>/gi.
+  src = replacePaired(src, /<(ref)\b/gi, /<\/(ref)\s*>/gi, (m, tag, attrs, body) => ref(m, attrs, body), (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 4 ? ref(src.slice(i, gt + 1), src.slice(i + 4, gt - 1)) : null));
+  src = replacePaired(src, /<(references)\b/gi, /<\/(references)\s*>/gi, (m) => `${NOTES}${lines(m)}`, (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 11 ? `${NOTES}${lines(src.slice(i, gt + 1))}` : null));
 
   // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <br>, held text, magic words.
-  const INLINE = /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]]+)(?:[ \t]+([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"]*[^\s<>[\]{}|"'.,;:!?)])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__/g;
+  // INLINE, read by inlineMatches without its scans for a closer that never comes:
+  // /'''''(?!')(.+?)(?<!')'''''(?!')|'''(?!')(.+?)(?<!')'''(?!')|''(?!')(.+?)(?<!')''(?!')|\[\[((?:[^[\]]|\[\[[^[\]]*\]\]|\[[^[\]]*\])+)\]\]([a-z]*)|\[((?:https?|ftp|mailto):[^\s\]]+)(?:[ \t]+([^\]]*))?\]|((?:https?|ftp):\/\/[^\s<>[\]{}|"]*[^\s<>[\]{}|"'.,;:!?)])|<(code|tt)>([\s\S]*?)<\/\9>|<br\s*\/?>|\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004|__[A-Z]+__/g
   // Text as written, each held piece (nowiki, code, a ref's marker) put back as its words.
   const plainText = (s) => s.replace(/\uE001(\d+)\uE001|\uE002(\d+)\uE002|\uE003(\d+)\uE003|\uE004/g, (m, k, r, c) => (k !== undefined ? kept[Number(k)] ?? '' : r !== undefined ? `[${r}]` : c !== undefined ? code[Number(c)]?.value ?? '' : ''));
 
@@ -142,10 +390,11 @@ export function fromWikitext(wikitext, limits) {
     if (!meter.spend(s.length + 1)) return s ? [text(decode(plainText(s)))] : [];
     const out = [];
     let at = 0;
-    const re = new RegExp(INLINE);
-    for (let m; (m = re.exec(s));) {
+    const matches = inlineMatches(s);
+    for (let r; (r = matches.exec(at));) {
+      const { m } = r;
       out.push(text(decode(s.slice(at, m.index))));
-      at = re.lastIndex;
+      at = r.end;
       const isLink = m[4] !== undefined || m[6] !== undefined || m[8] !== undefined;
       if (linked && isLink) out.push(text(m[0]));
       else if (m[1] !== undefined) out.push({ type: 'strong', children: [{ type: 'em', children: unfile(inline(m[1], linked)) }] });

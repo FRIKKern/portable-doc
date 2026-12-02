@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromWikitext } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -167,4 +168,21 @@ test('anything at all reads without throwing', () => {
     const { doc } = fromWikitext(s);
     assert.ok(validate(doc).ok, String(s));
   }
+});
+
+test('nested templates, many template names and unclosed tags are each read in one pass: 200 kB of each finishes in under 1 s', () => {
+  const n = 50_000;
+  const nested = underBudget(1000, () => fromWikitext(`${'{{'.repeat(n)}a${'}}'.repeat(n)}`));
+  assert.deepEqual(nested.doc.blocks, [{ type: 'paragraph', content: [t('a')] }]);
+  assert.deepEqual(nested.notices.map((x) => [x.name, x.line]), [['a', 1]]);
+  const distinct = underBudget(1000, () => fromWikitext(Array.from({ length: 20_000 }, (_, k) => `{{t${k}}}\n`).join('')));
+  assert.equal(distinct.notices.length, 20_000);
+  assert.deepEqual(distinct.notices.at(-1), { code: 'wikitext_template_kept', name: 't19999', path: '/blocks/0', line: 20_000, fix: 'the {{t19999}} template has no doc form; its name and plain arguments are kept as text' });
+  const page = (unit) => unit.repeat(Math.ceil(200_000 / unit.length));
+  for (const unit of ['<ref>', '<ref ', '<pre>', '<source>', '<nowiki>', '<references>', '<code>', '<tt>', '[http://a ', "''''''a ", "''''a ", '{{a|']) {
+    const { doc } = underBudget(1000, () => fromWikitext(page(unit)));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+  // A template's notice comes in the order the rounds met it: the inner ones first, then by place.
+  assert.deepEqual(fromWikitext('{{outer|{{inner}}}} {{later}}').notices.map((x) => x.name), ['inner', 'later', 'outer']);
 });
