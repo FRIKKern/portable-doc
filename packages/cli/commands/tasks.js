@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc tasks`: the checklist items across a folder of docs, open ones by default, with the heading each sits under.
+
+import { toPlainText } from '@portable-doc/text';
+import { eachBlock, isHeading } from '../block-walk.js';
+import { isFolder, jsonFiles } from '../check.js';
+import { loadDoc } from '../load-doc.js';
+import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { shown } from '../words.js';
+
+export const order = 7.62;
+export const synopsis = '<file or folder...>';
+export const summary = 'list the open checklist items across docs, with file, the heading above and block path';
+export const usage = `Usage: portable-doc tasks <file | folder...> [--all] [--json] [--markdown | --count] [--check]
+
+Each item of a checklist (a list with task: true), at any depth: in a section, a callout
+body, a tab or a nested list. Prints the open ones grouped by file: the file on its own line,
+then one line per item: [ ], its words, (under <heading>) for the nearest heading before
+it, and its block path as <list path>/items/<index>. A folder stands for every .json file
+under it, with the same skips as check.
+  --all       list the done items too, as [x]
+  --json      print a JSON list of { file, path, index, checked, text, under }: path the
+              list's block path, index the item's place in it, under the heading's text or null
+  --markdown  print one Markdown checklist of the items, to paste into an issue
+  --count     print one line per file with items: the file, its open and its done count;
+              with --json, a list of { file, open, done }
+  --check     exit 1 when any item is open, as for a release checklist in CI
+Exit: 0, or with --check 1 when an item is open; 2 usage error, unreadable file, bad JSON or a
+file that is not a doc.`;
+
+const flags = { '--all': 'all', '--json': 'json', '--markdown': 'markdown', '--count': 'count', '--check': 'check' };
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const collapse = (s) => s.replace(/\s+/g, ' ').trim();
+const words = (value) => [{ type: 'text', value }];
+
+/** A list item's own words as inline content: a string or number, an inline array, or { content | text }. */
+function inlineOf(item) {
+  if (typeof item === 'string' || typeof item === 'number') return words(String(item));
+  if (Array.isArray(item)) return item;
+  if (!isMap(item)) return [];
+  if (Array.isArray(item.content)) return item.content;
+  return typeof item.text === 'string' ? words(item.text) : [];
+}
+
+const itemText = (item) => collapse(toPlainText([{ type: 'paragraph', content: inlineOf(item) }]));
+
+/** Each checklist item under `blocks`, in document order: { path, index, checked, text, under }. */
+export function tasks(blocks) {
+  const out = [];
+  let under = null;
+  eachBlock(blocks, (b, path) => {
+    if (isHeading(b)) under = collapse(toPlainText([b])) || null;
+    if (b.task !== true || !Array.isArray(b.items)) return;
+    b.items.forEach((item, index) => out.push({ path, index, checked: isMap(item) && item.checked === true, text: itemText(item), under }));
+  });
+  return out;
+}
+
+const box = (r) => (r.checked ? '[x]' : '[ ]');
+const tail = (under) => (under === null ? '' : `  (under ${shown(under)})`);
+const line = (r) => `  ${box(r)} ${shown(r.text)}${tail(r.under)}  ${shown(`${r.path}/items/${r.index}`)}\n`;
+const markdownLine = (r) => `- ${box(r)} ${shown(r.text)} (${shown(r.file)}${r.under === null ? '' : `, under ${shown(r.under)}`})\n`;
+
+export async function run(args, io) {
+  const { files, opts } = parseArgs(flags, args);
+  if (!files.length) throw new UsageError('give a file or folder to list the tasks of');
+  if (files.includes('-')) throw new UsageError('tasks reads files and folders, not stdin');
+  if (opts.markdown && (opts.json || opts.count)) throw new UsageError(`--markdown and --${opts.json ? 'json' : 'count'} do not go together`);
+  const rows = [];
+  const counts = [];
+  let failed = false;
+  for (const file of files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f]))) {
+    const input = await loadDoc(file, io);
+    if (input.failure) {
+      failed = true;
+      io.stderr(`${input.name}: ${input.failure.message}\n`);
+      continue;
+    }
+    const found = tasks(Array.isArray(input.doc) ? input.doc : input.doc.blocks);
+    if (found.length) counts.push({ file: input.name, open: found.filter((r) => !r.checked).length, done: found.filter((r) => r.checked).length });
+    for (const r of found) if (opts.all || !r.checked) rows.push({ file: input.name, ...r });
+  }
+  if (opts.count) io.stdout(opts.json ? jsonText(counts) : counts.map((c) => `${shown(c.file)}  ${c.open} open  ${c.done} done\n`).join(''));
+  else if (opts.json) io.stdout(jsonText(rows));
+  else if (opts.markdown) io.stdout(rows.map(markdownLine).join(''));
+  else {
+    let text = '';
+    let last;
+    for (const r of rows) {
+      if (r.file !== last) text += `${shown(r.file)}\n`;
+      last = r.file;
+      text += line(r);
+    }
+    io.stdout(text);
+  }
+  if (failed) return 2;
+  return opts.check && counts.some((c) => c.open > 0) ? 1 : 0;
+}
+
+export const readme = `## Tasks
+
+\`\`\`console
+$ npx portable-doc tasks notes
+notes/standup.json
+  [ ] Book the room  (under Actions)  /blocks/3/items/0
+  [ ] Send the agenda  (under Actions)  /blocks/3/items/0/children/0/items/1
+\`\`\`
+
+The checklist items still open across a folder of docs, so no doc has to be
+opened to see what is left. A checklist is a list with \`task: true\`; its items
+are found at any depth: in a section, a callout body, a tab or a nested list.
+Each line is the item's box, its words, \`(under <heading>)\` for the nearest
+heading before it and its block path, grouped by file. A folder stands for
+every \`.json\` file under it, with the same \`portable-doc.json\` skips as
+\`check\`; a doc with no checklist prints nothing. \`--all\` lists the done items
+too, as \`[x]\`. \`--json\` prints a list of \`{ file, path, index, checked,
+text, under }\`: \`path\` the list's block path and \`index\` the item's place in
+it. \`--markdown\` prints one checklist to paste into an issue, each item with its
+file and heading. \`--count\` prints each file's open and done count, as JSON
+with \`--json\`. Exit 0; with \`--check\` exit 1 while any item is open, for a
+release checklist in CI. Exit 2 for an unreadable file, bad JSON or a file that
+is not a doc.`;
