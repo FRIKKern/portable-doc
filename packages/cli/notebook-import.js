@@ -24,8 +24,8 @@ const fail = (message) => ({ failure: { kind: 'read', message } });
 
 /**
  * A notebook's text as { doc, notices, images }, or { failure: { kind: 'read', message } } when it is not
- * JSON or not nbformat 4 or later. `images` is the file name start for image outputs ('notebook' gives
- * notebook-cell-3.png): each is an image block and an entry { name, data } in images to write beside the
+ * JSON or not nbformat 4 or later. `images` is the file name start for image outputs ('report' gives
+ * report-cell-3.png): each is an image block and an entry { name, data } in images to write beside the
  * doc; left undefined (a doc on stdout), images are left out with one notice. With `ids`, withIds.
  */
 export function readNotebook(text, { ids = false, images: stem } = {}) {

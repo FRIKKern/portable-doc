@@ -48,8 +48,23 @@ test('a notebook imports to a valid doc: Markdown cells as blocks, code as pytho
   assert.match(doc.blocks[5].children[0].value, /^ZeroDivisionError: division by zero$/);
   assert.equal(doc.blocks[5].title, 'ZeroDivisionError');
   assert.equal(all(doc.blocks).some((b) => JSON.stringify(b).includes('\\u001b')), false);
-  assert.equal(doc.blocks[7].src, 'notebook-cell-4.png');
-  assert.deepEqual(fs.readFileSync(path.join(tmp, 'out', 'notebook-cell-4.png')), Buffer.from(PNG, 'base64'));
+  assert.equal(doc.blocks[7].src, 'report-cell-4.png');
+  assert.deepEqual(fs.readFileSync(path.join(tmp, 'out', 'report-cell-4.png')), Buffer.from(PNG, 'base64'));
+});
+
+test('two notebooks imported one after the other into one folder each keep their own images', async () => {
+  const PNG_B = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+  const plot = (png) => ({ ...notebook, cells: [{ cell_type: 'code', metadata: {}, execution_count: 1, source: 'plot()', outputs: [{ output_type: 'display_data', metadata: {}, data: { 'image/png': png } }] }] });
+  const dir = path.join(tmp, 'two');
+  fs.mkdirSync(path.join(dir, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a.ipynb'), JSON.stringify(plot(PNG)));
+  fs.writeFileSync(path.join(dir, 'b.ipynb'), JSON.stringify(plot(PNG_B)));
+  for (const n of ['a', 'b']) assert.equal((await call(['import', path.join(dir, `${n}.ipynb`), '-o', path.join(dir, 'out', `${n}.json`)])).status, 0);
+  for (const [n, png] of [['a', PNG], ['b', PNG_B]]) {
+    const images = JSON.parse(fs.readFileSync(path.join(dir, 'out', `${n}.json`), 'utf8')).blocks.filter((b) => b.type === 'image');
+    assert.equal(images.length, 1);
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'out', images[0].src)), Buffer.from(png, 'base64'));
+  }
 });
 
 test('on stdout the image is left out with one notice', async () => {
