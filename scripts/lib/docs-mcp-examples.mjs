@@ -48,6 +48,7 @@ const NOTEBOOK = {
 
 /** Each tool's example arguments, by tool name; a row may instead be { reason } when a tool cannot show a call. */
 export const EXAMPLES = {
+  anchors: { doc: MOORINGS, before: { ...MOORINGS, blocks: [{ type: 'heading', level: 2, text: 'Mooring' }, para('south-pier', 'Tie up at the south pier.')] } },
   apply_ops: { doc: MOORINGS, ops: [{ op: 'patch-block', id: 'north-pier', patch: { text: 'Tie up at the south pier.' } }] },
   blocks: { type: 'heading' },
   book: { docs: DOCS, title: 'Harbour book' },
