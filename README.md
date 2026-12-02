@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 3 changes · portable-doc lsp shows inlay hints: each #link ends with the heading it points to, each block id with how many links point at it ([#1286](https://github.com/FRIKKern/portable-doc/pull/1286))
+- **Today** · 4 changes · preview's folder page shows each doc's check counts as badges, with a Needs work filter and a sort by problem count ([#1303](https://github.com/FRIKKern/portable-doc/pull/1303))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
