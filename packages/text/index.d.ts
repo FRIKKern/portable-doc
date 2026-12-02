@@ -242,16 +242,38 @@ export function fromMarkdown(markdown: string): Block[];
  * elements as callouts; <b>/<strong>, <i>/<em>, <s>/<del>, <code> and <a href> inline.
  * Script, style and comments are left out; any other tag keeps its words. Passes validate. Never throws.
  */
-export function fromHtml(html: string): Block[];
+export function fromHtml(html: string, options?: ReadHtmlOptions): Block[];
+
+/** `wholePage: true` reads the whole page; else only its article, the page's parts left out. */
+export interface ReadHtmlOptions {
+  wholePage?: boolean;
+}
 
 /**
- * fromHtml, with the page's <title> as `title` and what it noticed, in line order: one
- * `nesting_kept_as_text` notice when elements nest past the limit and keep their words only, and
- * a table kept as its words or with its spans spread noticed as fromMarkdown notices it. Never throws.
+ * What readHtml left out of a page around its article: `left` counts each kind (`navigation`,
+ * `header`, `footer`, `sidebar`, `toc`, `cookie`, `share`, `newsletter`, `breadcrumb`, `hidden`,
+ * `other` for anything else outside the article); `line` is the first one's, from 1.
  */
-export function readHtml(html: string): {
+export interface PagePartsLeftOutNotice {
+  code: 'page_parts_left_out';
+  path: '/blocks';
+  line: number;
+  left: Record<string, number>;
+  fix: string;
+}
+
+export const PAGE_PARTS_LEFT_OUT: 'page_parts_left_out';
+
+/**
+ * fromHtml, with the page's <title> as `title` (or the article's first h1 when the <title> holds it
+ * and more) and what it noticed, in line order: one `page_parts_left_out` notice counting what was
+ * left out around the article (none with `wholePage`), one `nesting_kept_as_text` notice when
+ * elements nest past the limit and keep their words only, and a table kept as its words or with
+ * its spans spread noticed as fromMarkdown notices it. Never throws.
+ */
+export function readHtml(html: string, options?: ReadHtmlOptions): {
   blocks: Block[];
-  notices: (NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
+  notices: (PagePartsLeftOutNotice | NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
   title?: string;
 };
 
