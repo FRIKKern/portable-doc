@@ -1017,7 +1017,11 @@ with `\includegraphics` an image under its `\caption`, and `\footnote` a `[n]` m
 one footnote block at the end. `%` comments are dropped. Any other command keeps its
 argument words, any other environment its blocks, one notice per name; `\input` and
 `\include` are not followed, a notice each. What `toLatex` writes reads back to the same
-block types.
+block types. Each `{…}` and `[…]` group's end, each `$` and `\(` closer and each
+`\begin{name}` and `\end{name}` is found from one pass over the text it is in, so a page of
+openers that never close is read once, not once per opener. `\verb`'s delimiter is a
+printable ASCII character other than a letter or `*` (LaTeX reads a non-ASCII one as several
+bytes); with any other, `\verb` is a command kept as its words.
 
 ## From AsciiDoc
 

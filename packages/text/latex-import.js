@@ -45,8 +45,12 @@ const NAME = /\\([A-Za-z]+\*?|[^A-Za-z]?)/y;
 const GAP = /[ \t]*\n?[ \t]*/y;
 const SPACE = /[\s\uE000]*/y;
 const BEGIN = /\\begin\{([A-Za-z]+\*?)\}/y;
-const VERBATIM = /\\begin\{(verbatim\*?|lstlisting)\}[\s\S]*?\\end\{\1\}|\\verb\*?([^A-Za-z\s*])[^\n]*?\2/y;
-const VERB = /\\verb\*?([^A-Za-z\s*])([^\n]*?)\1/y;
+// \verb's delimiter is a character LaTeX reads as one: printable ASCII, no letter, space or *. So a
+// \verb that never closes on its line is one of at most a few dozen per line, each read to its end once.
+const VERBATIM = /\\begin\{(verbatim\*?|lstlisting)\}[\s\S]*?\\end\{\1\}|\\verb\*?([!-)+-@[-`{-~])[^\n]*?\2/y;
+const VERB = /\\verb\*?([!-)+-@[-`{-~])([^\n]*?)\1/y;
+const VERBATIM_OPEN = /\\begin\{(verbatim\*?|lstlisting)\}/y;
+const ENV = /\\(begin|end)\{([^{}]*)\}/g;
 const BLANK = /\n[ \t]*\n/y;
 const BREAKS = /\\(?:begin\{|\[|(?:sub)*section(?![A-Za-z])|(?:sub)?paragraph(?![A-Za-z])|includegraphics(?![A-Za-z])|input(?![A-Za-z])|include(?![A-Za-z])|hrule(?![A-Za-z])|par(?![A-Za-z]))|\$\$/y;
 const LABEL = /[ \t]*\n?[ \t]*\\label\{([^{}]*)\}/y;
@@ -57,14 +61,108 @@ const clean = (s) => s.replaceAll(HIDDEN, '');
 const unescape = (s) => clean(s).trim().replace(/\\([#%&_$])/g, '$1');
 const sticky = (re, s, i) => ((re.lastIndex = i), re.exec(s));
 
+/**
+ * VERBATIM at s[i], its lazy scan for an \end{verbatim} or \end{lstlisting} run only when one comes
+ * after i: `ends` keeps, per name, where the last one in `s` is (found once).
+ */
+function verbatimAt(s, i, ends) {
+  const open = s.startsWith('\\begin{', i) ? sticky(VERBATIM_OPEN, s, i) : null;
+  if (open) {
+    if (!ends.has(open[1])) ends.set(open[1], s.lastIndexOf(`\\end{${open[1]}}`));
+    if (ends.get(open[1]) < i) return null;
+  }
+  return sticky(VERBATIM, s, i);
+}
+
+/** The first of the sorted `list` above `from`, else -1: a binary search. */
+function firstAfter(list, from) {
+  if (!list) return -1;
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] > from) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo < list.length ? list[lo] : -1;
+}
+
+/**
+ * The places of `s`, found once and kept, that answer the scans a reader would repeat at each
+ * opener: group(s, i, open) for each { and [ (each }, ] and brace depth from one pass, so a page of
+ * groups that never close is read once, not once per opener), the last $ and \) (an inline
+ * equation whose closer never comes), and each \begin{name} and \end{name} by name.
+ */
+function places(s) {
+  let braces = null;
+  let envs = null;
+  const last = new Map();
+  const index = () => {
+    const depth = new Int32Array(s.length + 1);
+    const escaped = new Uint8Array(s.length + 1);
+    const closes = new Map();
+    const brackets = new Map();
+    const push = (map, d, k) => (map.has(d) ? map.get(d).push(k) : map.set(d, [k]));
+    let d = 0;
+    for (let k = 0; k < s.length; k++) {
+      depth[k] = d;
+      const ch = s[k];
+      if (ch === '\\') {
+        depth[k + 1] = d;
+        escaped[k + 1] = 1;
+        k++;
+      } else if (ch === '{') d++;
+      else if (ch === '}') push(closes, d--, k);
+      else if (ch === ']') push(brackets, d, k);
+    }
+    return { depth, escaped, closes, brackets };
+  };
+  return {
+    /** group(s, i, open), answered from the one pass. */
+    group(i, open = '{') {
+      if (s[i] !== open) return null;
+      braces ??= index();
+      // A brace a backslash escapes in the pass is read as group reads it, from i.
+      if (braces.escaped[i]) return group(s, i, open);
+      const d = braces.depth[i];
+      if (open === '{') {
+        const k = firstAfter(braces.closes.get(d + 1), i);
+        return k === -1 ? null : { value: s.slice(i + 1, k), end: k + 1 };
+      }
+      // [ … ]: the first ] at its depth, unless a } closes a brace opened before it first.
+      const k = firstAfter(braces.brackets.get(d), i);
+      const out = firstAfter(braces.closes.get(d), i);
+      return k !== -1 && (out === -1 || k < out) ? { value: s.slice(i + 1, k), end: k + 1 } : null;
+    },
+    /** s.indexOf(needle, from), -1 at once when the last `needle` in s is before `from`. */
+    indexOf(needle, from) {
+      if (!last.has(needle)) last.set(needle, s.lastIndexOf(needle));
+      return last.get(needle) < from ? -1 : s.indexOf(needle, from);
+    },
+    /** s.indexOf(`\\${kind}{${name}}`, from), from the list of each by name. */
+    env(kind, name, from) {
+      if (!envs) {
+        envs = new Map();
+        for (const m of s.matchAll(ENV)) {
+          const key = `${m[1]} ${m[2]}`;
+          if (!envs.has(key)) envs.set(key, []);
+          envs.get(key).push(m.index);
+        }
+      }
+      return firstAfter(envs.get(`${kind} ${name}`), from - 1);
+    },
+  };
+}
+
 /** The text with each % comment dropped, outside verbatim, lstlisting and \verb. */
 function uncomment(s) {
   const out = [];
+  const ends = new Map();
   let lineBlank = true;
   for (let i = 0; i < s.length;) {
     const ch = s[i];
     if (ch === '\\') {
-      const v = sticky(VERBATIM, s, i);
+      const v = verbatimAt(s, i, ends);
       const piece = v ? v[0] : s.slice(i, i + 2);
       out.push(piece);
       i += piece.length;
@@ -97,15 +195,15 @@ function group(s, i, open = '{') {
   return null;
 }
 
-/** The command at s[i]: its name, key (no star), [options], up to `count` {arguments} with their places, and end. */
-function command(s, i, count) {
+/** The command at s[i]: its name, key (no star), [options], up to `count` {arguments} with their places, and end. `at` is places(s). */
+function command(s, i, count, at$) {
   const name = sticky(NAME, s, i)[1];
   const cmd = { name, key: name.replace(/\*$/, ''), opts: [], args: [], at: [], end: NAME.lastIndex };
   if (!/^[A-Za-z]/.test(name)) return cmd;
   while (cmd.args.length < count) {
     sticky(GAP, s, cmd.end);
     const at = GAP.lastIndex;
-    const g = (cmd.args.length === 0 && group(s, at, '[')) || group(s, at);
+    const g = (cmd.args.length === 0 && at$.group(at, '[')) || at$.group(at);
     if (!g) break;
     if (s[at] === '[') cmd.opts.push(g.value);
     else {
@@ -129,6 +227,7 @@ const arity = (key) => {
 /** The [start, end] of each `cut` in `s` (cut(s, k) its length at k, or 0) outside braces and environments. */
 function cuts(s, cut) {
   const out = [];
+  const ends = new Map();
   let braces = 0;
   let envs = 0;
   for (let k = 0; k < s.length; k++) {
@@ -140,7 +239,7 @@ function cuts(s, cut) {
     }
     const ch = s[k];
     if (ch === '\\') {
-      const v = sticky(VERBATIM, s, k);
+      const v = verbatimAt(s, k, ends);
       if (v) k += v[0].length - 1;
       else if (s.startsWith('begin{', k + 1)) envs++;
       else if (s.startsWith('end{', k + 1)) envs = Math.max(0, envs - 1);
@@ -190,11 +289,12 @@ function inline(s, base, c, depth) {
     for (const n of nodes) out.push(n);
   };
   const words = (k, cmd) => inline(cmd.args[k] ?? '', base + (cmd.at[k] ?? 0), c, depth + 1);
+  const at$ = places(s);
   for (let i = 0; i < s.length;) {
     const ch = s[i];
     if (ch === '$' || s.startsWith('\\(', i)) {
       const close = ch === '$' ? '$' : '\\)';
-      const end = s.indexOf(close, i + close.length);
+      const end = at$.indexOf(close, i + close.length);
       if (end !== -1) {
         const tex = clean(s.slice(i + close.length, end)).trim();
         if (tex) put([{ type: 'code', value: tex }]);
@@ -203,7 +303,7 @@ function inline(s, base, c, depth) {
       }
     }
     if (ch === '{') {
-      const g = group(s, i);
+      const g = at$.group(i);
       if (g) {
         put(inline(g.value, base + i + 1, c, depth + 1));
         i = g.end;
@@ -221,19 +321,19 @@ function inline(s, base, c, depth) {
       i += verb[0].length;
       continue;
     }
-    const cmd = command(s, i, arity(sticky(NAME, s, i)[1].replace(/\*$/, '')));
+    const cmd = command(s, i, arity(sticky(NAME, s, i)[1].replace(/\*$/, '')), at$);
     const { key } = cmd;
     const start = i;
     i = cmd.end;
     if (Object.hasOwn(ACCENTS, key)) {
       const at = sticky(GAP, s, i) && GAP.lastIndex;
-      const g = group(s, at);
+      const g = at$.group(at);
       const letter = g ? clean(g.value) : (s[at] ?? '');
       if (letter && !letter.startsWith('\\')) plain += (letter + ACCENTS[key]).normalize('NFC');
       i = g ? g.end : at + 1;
     } else if (Object.hasOwn(WORDS, key)) {
       plain += WORDS[key];
-      if (key === '\\') i = (group(s, s[i] === '*' ? i + 1 : i, '[') ?? { end: s[i] === '*' ? i + 1 : i }).end;
+      if (key === '\\') i = (at$.group(s[i] === '*' ? i + 1 : i, '[') ?? { end: s[i] === '*' ? i + 1 : i }).end;
     } else if (Object.hasOwn(SKIP, key)) continue;
     else if (Object.hasOwn(MARKS, key)) {
       const kids = merge(words(0, cmd));
@@ -353,6 +453,7 @@ function paragraph(raw, base, c, depth) {
 function readBlocks(s, base, c, depth) {
   const blocks = [];
   const add = (b) => b && blocks.push(b);
+  const at$ = places(s);
   // Each block is charged the bytes it read; past the budget the rest is plain text. The block that
   // passed it kept the rest of its words as text, so the notice starts there.
   let last = null;
@@ -373,7 +474,7 @@ function readBlocks(s, base, c, depth) {
     }
     last = { i, before: blocks.length };
     if (s.startsWith('\\[', i) || s.startsWith('$$', i)) {
-      const end = s.indexOf(s[i] === '$' ? '$$' : '\\]', i + 2);
+      const end = at$.indexOf(s[i] === '$' ? '$$' : '\\]', i + 2);
       if (end !== -1) {
         add(equation(s.slice(i + 2, end), true, c));
         i = end + 2;
@@ -382,7 +483,7 @@ function readBlocks(s, base, c, depth) {
     }
     const env = sticky(BEGIN, s, i);
     if (env) {
-      const r = environment(s, i, env[1], base, c, depth);
+      const r = environment(s, i, env[1], base, c, depth, at$);
       for (const b of r.blocks) add(b);
       i = r.end;
       continue;
@@ -395,7 +496,7 @@ function readBlocks(s, base, c, depth) {
       i = end;
       continue;
     }
-    const cmd = command(s, i, arity(key));
+    const cmd = command(s, i, arity(key), at$);
     const arg = cmd.args[0] ?? '';
     const words = () => merge(inline(arg, base + (cmd.at[0] ?? 0), c, depth + 1));
     i = cmd.end;
@@ -417,14 +518,14 @@ function readBlocks(s, base, c, depth) {
   return blocks;
 }
 
-/** The environment `name` that opens at s[i], as { blocks, end }. */
-function environment(s, i, name, base, c, depth) {
+/** The environment `name` that opens at s[i], as { blocks, end }. `at$` is places(s): each \begin and \end found by name, not by a scan from each opener. */
+function environment(s, i, name, base, c, depth, at$) {
   const open = `\\begin{${name}}`;
   const close = `\\end{${name}}`;
   let from = i + open.length;
-  let end = s.indexOf(close, from);
+  let end = at$.env('end', name, from);
   if (!/^(?:verbatim\*?|lstlisting)$/.test(name)) {
-    for (let k = s.indexOf(open, from); k !== -1 && end !== -1 && k < end; k = s.indexOf(open, k + 1)) end = s.indexOf(close, end + 1);
+    for (let k = at$.env('begin', name, from); k !== -1 && end !== -1 && k < end; k = at$.env('begin', name, k + 1)) end = at$.env('end', name, end + 1);
   }
   if (end === -1) return { blocks: [], end: from };
   const after = end + close.length;
@@ -435,9 +536,9 @@ function environment(s, i, name, base, c, depth) {
     return { blocks: [{ type: 'paragraph', content: [text(clean(s.slice(from, end)).trim())] }], end: after };
   }
   if (name === 'verbatim' || name === 'verbatim*') return { blocks: [{ type: 'code', value: s.slice(from, end).replace(/^[ \t]*\n/, '').replace(/\n[ \t]*$/, '') }], end: after };
-  const opt = group(s, from, '[');
+  const opt = at$.group(from, '[');
   if (opt) from = opt.end;
-  for (let n = ENV_ARGS[name] ?? 0; n > 0; n--) from = group(s, sticky(GAP, s, from) && GAP.lastIndex)?.end ?? from;
+  for (let n = ENV_ARGS[name] ?? 0; n > 0; n--) from = at$.group(sticky(GAP, s, from) && GAP.lastIndex)?.end ?? from;
   const body = s.slice(from, end);
   const blocks = (list) => ({ blocks: list.filter(Boolean), end: after });
   if (name === 'lstlisting') {
@@ -510,6 +611,47 @@ function table(body, base, c, depth) {
   return head && rows.length > 1 ? { type: 'table', head: rows[0], rows: rows.slice(1) } : { type: 'table', rows };
 }
 
+// The next index of `ch` at `from` or after, a pointer per character that only moves on: `from` only grows.
+function nextOf(s) {
+  const at = new Map();
+  return (ch, from) => {
+    const k = at.get(ch);
+    if (k !== undefined && (k === -1 || k >= from) && at.get(`${ch} from`) <= from) return k;
+    const j = s.indexOf(ch, from);
+    at.set(ch, j);
+    at.set(`${ch} from`, from);
+    return j;
+  };
+}
+
+// /\\usepackage\[([^\]]*)\]\{babel\}/'s option list, each \usepackage[ read to its first ] once.
+function babelOptions(head) {
+  const next = nextOf(head);
+  for (let p = head.indexOf('\\usepackage['); p !== -1; p = head.indexOf('\\usepackage[', p + 1)) {
+    const q = next(']', p + 12);
+    if (q === -1) return undefined;
+    if (head.startsWith(']{babel}', q)) return head.slice(p + 12, q);
+  }
+  return undefined;
+}
+
+// /\\setdefaultlanguage(?:\[[^\]]*\])?\{([^}]+)\}/'s language, each one read to its first ] and } once.
+function defaultLanguage(head) {
+  const next = nextOf(head);
+  const name = '\\setdefaultlanguage';
+  for (let p = head.indexOf(name); p !== -1; p = head.indexOf(name, p + 1)) {
+    let b = p + name.length;
+    if (head[b] === '[') {
+      const q = next(']', b + 1);
+      if (q !== -1 && head[q + 1] === '{') b = q + 1;
+    }
+    if (head[b] !== '{') continue;
+    const r = next('}', b + 1);
+    if (r > b + 1) return head.slice(b + 1, r);
+  }
+  return undefined;
+}
+
 /**
  * A LaTeX article's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice
  * { code, path, line, fix } for each command or environment kept as words, and each \input or
@@ -527,10 +669,12 @@ export function fromLatex(latex, limits) {
   const from = begin === -1 ? 0 : begin + '\\begin{document}'.length;
   const stop = src.indexOf('\\end{document}', from);
   if (begin !== -1) {
-    for (const m of src.slice(0, begin).matchAll(/\\(?:title|author|date)(?![A-Za-z])/g)) readBlocks(src.slice(m.index, command(src, m.index, 1).end), m.index, c, 0);
+    const at$ = places(src);
+    for (const m of src.slice(0, begin).matchAll(/\\(?:title|author|date)(?![A-Za-z])/g)) readBlocks(src.slice(m.index, command(src, m.index, 1, at$).end), m.index, c, 0);
     // The language: babel's last option (its main one, or main=), else polyglossia's default.
-    const babel = /\\usepackage\[([^\]]*)\]\{babel\}/.exec(src.slice(0, begin))?.[1].split(',').map((o) => o.trim()).filter(Boolean);
-    const lang = babel?.find((o) => o.startsWith('main='))?.slice(5) ?? babel?.filter((o) => !o.includes('=')).at(-1) ?? /\\setdefaultlanguage(?:\[[^\]]*\])?\{([^}]+)\}/.exec(src.slice(0, begin))?.[1];
+    const head = src.slice(0, begin);
+    const babel = babelOptions(head)?.split(',').map((o) => o.trim()).filter(Boolean);
+    const lang = babel?.find((o) => o.startsWith('main='))?.slice(5) ?? babel?.filter((o) => !o.includes('=')).at(-1) ?? defaultLanguage(head);
     if (lang) c.meta = { lang: lang.trim(), ...c.meta };
   }
   const blocks = readBlocks(src.slice(from, stop === -1 ? src.length : stop), from, c, 0);

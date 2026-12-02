@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { goldenBlocks } from './golden-reads.mjs';
 import { fromLatex, toLatex } from './index.js';
 
@@ -128,4 +129,22 @@ test('every golden block toLatex writes in its own form reads back as the same b
   assert.equal(doc.title, 'Round trip');
   assert.deepEqual(doc.blocks.map((b) => b.type), blocks.map((b) => b.type));
   assert.deepEqual(notices, []);
+});
+
+test('a page full of unclosed { or \\( returns quickly: each group\'s end and each closer is found from one pass, 200 kB in under 1 s', () => {
+  const page = (unit) => unit.repeat(Math.ceil(200_000 / unit.length));
+  for (const unit of ['{', '\\(', '\\[', '\\foo{', '\\textbf{', '\\section{', "\\'{", '\\\\[', '\\begin{x}', '\\begin{verbatim}', '\\begin{x}[\\end{x}']) {
+    const { doc } = underBudget(1000, () => fromLatex(page(unit)));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+  for (const body of ['\\item {', '{ & ']) {
+    const env = body.startsWith('\\item') ? 'itemize' : 'tabular';
+    underBudget(1000, () => fromLatex(`\\begin{${env}}${env === 'tabular' ? '{l}' : ''}${page(body)}\\end{${env}}`));
+  }
+  // Every environment name once, each \begin found by its name, not by a scan from each.
+  underBudget(1000, () => fromLatex(Array.from({ length: 10_000 }, (_, k) => `\\begin{e${k}}a\\end{e${k}}`).join('')));
+  underBudget(1000, () => fromLatex(`${'\\title{'.repeat(20_000)}${'\\usepackage['.repeat(10_000)}\\setdefaultlanguage[{x\\begin{document}a\\end{document}`));
+  // Groups and closers still pair as before.
+  const { doc } = fromLatex('\\textbf{a {b} c} \\(x\\) $y$ \\emph{\\{d\\}} \\href{https://e.example}{f}');
+  assert.deepEqual(doc.blocks[0].content.map((n) => n.type), ['strong', 'text', 'code', 'text', 'code', 'text', 'em', 'text', 'link']);
 });
