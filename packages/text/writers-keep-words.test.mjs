@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { renderPortableDocument } from '@portable-doc/react';
 import { EDITOR_LOSSES, lossKind } from '../../scripts/lib/editor-losses.mjs';
 import { fixtureCases, json } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { SENT, WRITERS } from '../../scripts/lib/writers.mjs';
 import { KEEP_BYTES } from '../../scripts/write-shared-cases.mjs';
 import { toMarkdown, toPlainText } from './index.js';
 
@@ -20,8 +20,11 @@ const writerCases = json('writers');
 const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
 
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
+// The email and the Slack and Discord messages: a block they have no form for, or whose form would
+// drop a word, is its plain text, so they lose a field where plain text does, and an address too.
+const SENT_NAMES = SENT.map((w) => w.name);
 // LaTeX, Confluence and the man page read each of these fields as plain text does, so they lose them where plain text does.
-const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', ...HTML, 'editor export'];
+const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', ...HTML, 'editor export', ...SENT_NAMES];
 const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
 // This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases). Each row must excuse a word in this run, so a stale row turns the test red.
@@ -37,12 +40,16 @@ const LISTED = [
   ['id', READABLE, `a block's name; ${PLAIN_STRING}`],
   ['source', READABLE, `a reference, written as an address or a short commit; ${PLAIN_STRING}`],
   ['sourceDefault', READABLE, `a reference, written only when it is an address; ${PLAIN_STRING}`],
-  ['href', HTML, 'an address, written in an attribute; the schema does not specify inline fields'],
-  ['src', HTML, `an address, written in an attribute; ${PLAIN_STRING}`],
+  ['href', [...HTML, ...SENT_NAMES], 'an address, written in an attribute, or in a chat message only when it is http, https or mailto; the schema does not specify inline fields'],
+  ['src', [...HTML, ...SENT_NAMES], `an address, written in an attribute, or in a chat message only when it is http or https; ${PLAIN_STRING}`],
   ['posterAt', READABLE, 'a setting, the frame a player shows before it plays; the schema does not name it'],
-  ['tex', ['plain text', ...HTML], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>; the Markdown writers keep the TeX as written'],
+  ['tex', ['plain text', ...HTML, ...SENT_NAMES], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>; the Markdown writers keep the TeX as written'],
   ['style', READABLE,'a field the schema does not name: blocks are open, and writers read only what it names'],
 ];
+
+// A row's key for the stale check: a field and its writer, or the sent writers as one, since they
+// write one doc three ways and a row stays while any of them needs it.
+const staleKey = (field, writer) => `${field} ${SENT_NAMES.includes(writer) ? 'sent' : writer}`;
 
 // What the schema can tell. Every node's `type` names it: the enum of block types, and the
 // field an inline node must have. A field the schema gives as a const or an enum is a name too:
@@ -145,7 +152,7 @@ test('every writer keeps every word of every shared case, or lists where it lost
   const namedInBody = [];
   for (const [name, blocks, words = textWords(blocks)] of await cases()) {
     seen++;
-    for (const writer of WRITERS) {
+    for (const writer of [...WRITERS, ...SENT]) {
       if (big(blocks) && SLOW.includes(writer.name)) {
         bigSeen++;
         continue;
@@ -154,7 +161,7 @@ test('every writer keeps every word of every shared case, or lists where it lost
       const missing = words.filter(([w, key, path]) => {
         if (written.has(w) || lost.some((l) => path === l || path.startsWith(`${l}/`))) return false;
         const row = LISTED.find(([field, writers]) => field === key && writers.includes(writer.name));
-        if (row) excused.add(`${row[0]} ${writer.name}`);
+        if (row) excused.add(staleKey(row[0], writer.name));
         return !row;
       });
       const lostIn = (place) => missing.filter(([, , p]) => p.startsWith(place));
@@ -179,7 +186,7 @@ test('every writer keeps every word of every shared case, or lists where it lost
   assert.deepEqual(Object.fromEntries(counted), Object.fromEntries(EDITOR_LOSSES.map(([writer, kind, count]) => [`${writer}: ${kind}`, count])), 'editor-losses.mjs: a count moved; a fix brings its row down or out, a new loss is a bug');
   assert.ok(seen > 390, `${seen} cases`);
   assert.ok(bigSeen > 0, 'no case is big enough to skip round-trip Markdown: drop that rule');
-  const stale = LISTED.flatMap(([field, writers]) => writers.map((w) => `${field} ${w}`)).filter((r) => !excused.has(r));
+  const stale = [...new Set(LISTED.flatMap(([field, writers]) => writers.map((w) => staleKey(field, w))))].filter((r) => !excused.has(r));
   assert.deepEqual(stale, [], 'listed rows no case needs');
 });
 

@@ -6,6 +6,7 @@
 import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
+import { keepsWords, plainText } from './sent-plain.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -194,15 +195,34 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
-    // A paragraph, and any other block with words of its own, reads as a paragraph.
-    default: return paragraph(b);
+    case 'paragraph': case 'eyebrow': case 'ingress': return paragraph(b);
+    // Any other block (steps, tabs, columns, a footnote, a stat) writes its words as plain text does.
+    default: return plainParagraphs(b);
   }
 }
 
+/** A block's plain text as paragraphs, a line break kept as <br>. */
+const plainParagraphs = (b) =>
+  plainText(b).split(/\n{2,}/).filter((p) => p.trim() !== '').map((p) => tag('p', S.p, escapeHtml(p).replace(/\r\n?|\n/g, '<br>'))).join('');
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+/** An email body's words as a reader sees them: its text content, and its images' alt text. */
+const htmlText = (html) =>
+  html
+    .replace(/<[^>]*\balt="([^"]*)"[^>]*>/g, ' $1 ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]);
+
 const blocks = (list, depth) => asList(list).map((b) => block(b, depth)).join('');
+
+/** A top-level block in its form, or as plain text where the form would drop a word plain text keeps. */
+function topBlock(b) {
+  const out = block(b, 0);
+  return keepsWords(b, htmlText(out)) ? out : plainParagraphs(b);
+}
 
 /** A doc (an array of blocks, or `{ blocks }`) as one inline-styled HTML column for an email body. */
 export function toEmailHtml(doc) {
   const list = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
-  return `<div style="${S.column}">${blocks(list, 0)}</div>`;
+  return `<div style="${S.column}">${asList(list).map(topBlock).join('')}</div>`;
 }

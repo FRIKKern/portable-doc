@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writer registry. Every function a package exports that turns a document into Markdown, text,
-// LaTeX, Confluence storage format, roff or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
+// LaTeX, Confluence storage format, roff or HTML is a writer here (in WRITERS, or in SENT for an
+// email or a chat post), and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/, as the list test (packages/text/writers-keep-lists.test.mjs)
 // does over every list in them. scripts/writer-registry.test.mjs fails when a package
 // exports a function that is neither a writer here nor named in NOT_A_WRITER, so a new writer
@@ -12,7 +13,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toConfluence, toLatex, toMan, toMarkdown, toPlainText } from '../../packages/text/index.js';
+import { fromMarkdown, toChatMessages, toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toPlainText } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -77,6 +78,18 @@ export const WRITERS = [
 ];
 
 /**
+ * The writers of a doc sent rather than shown: an email body, and chat messages joined as one
+ * string, once for each flavour. The word test runs them as it runs WRITERS; the list, escape,
+ * callout and depth tests walk WRITERS alone, as these write a mail app's or a chat's few forms.
+ */
+const chat = (flavor) => (blocks) => ({ output: toChatMessages(blocks, { flavor }).join('\n\n') });
+export const SENT = [
+  { name: 'email', package: '@portable-doc/text', export: 'toEmailHtml', writes: 'html', write: (blocks) => ({ output: toEmailHtml(blocks) }) },
+  { name: 'Slack', package: '@portable-doc/text', export: 'toChatMessages', writes: 'text', write: chat('slack') },
+  { name: 'Discord', package: '@portable-doc/text', export: 'toChatMessages', writes: 'text', write: chat('discord') },
+];
+
+/**
  * Exported functions, and declared element methods returning a string, that are not writers of a
  * document, each with why. Keyed `<package> <export>` or `<package> <tag>.method`.
  */
@@ -113,8 +126,6 @@ export const NOT_A_WRITER = {
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
   '@portable-doc/text readHtml': 'reads an HTML page into blocks and notices',
   '@portable-doc/text readMarkdown': 'reads Markdown into blocks and notices',
-  '@portable-doc/text toChatMessages': "writes chat messages, a list of strings under a platform's limit, not one document string; a block it has no form for reads as its words",
-  '@portable-doc/text toEmailHtml': "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all",
   '@portable-doc/text toExcerpt': 'writes the first words of a document as a one-line preview; leaving the rest out is its job',
   '@portable-doc/validate compile': 'compiles a schema',
   '@portable-doc/validate validate': 'validates a document',

@@ -87,3 +87,16 @@ test('render --format email prints the column, with --section and -o as for html
   assert.ok(fs.readFileSync(file, 'utf8').includes('Open the harbour map.'));
   fs.rmSync(dir, { recursive: true });
 });
+
+test('tabs, steps and a footnote, which have no form here, keep every word as styled paragraphs', () => {
+  const layout = [
+    { type: 'tabs', tabs: [{ label: 'Mac', blocks: [{ type: 'paragraph', text: 'Drag the app' }] }, { label: 'Linux', blocks: [{ type: 'paragraph', text: 'Unpack the tarball' }] }] },
+    { type: 'steps', steps: [{ title: 'Install', blocks: [{ type: 'paragraph', text: 'Run the installer' }] }, { title: 'Launch' }] },
+    { type: 'footnote', notes: [{ text: 'Footnote words <here>' }] },
+  ];
+  const out = toEmailHtml(layout);
+  const words = new Set(out.replace(/<[^>]*>/g, ' ').match(/\p{L}+/gu));
+  for (const w of 'Mac Drag app Linux Unpack tarball Install Run installer Launch Footnote words here'.split(' ')) assert.ok(words.has(w), `${w}: ${out}`);
+  assert.ok(out.includes('&lt;here&gt;'), out);
+  assert.equal(styleOf(out, 'p'), styleOf(golden, 'p'));
+});

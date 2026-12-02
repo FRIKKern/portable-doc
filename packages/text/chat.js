@@ -8,6 +8,7 @@ import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 import { emailHref } from './email-html.js';
 import { inlineText } from './inline.js';
+import { keepsWords, plainText } from './sent-plain.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -92,6 +93,8 @@ function inline(f, nodes, m = {}, depth = 0) {
 const plain = (v) => (typeof v === 'string' ? v : inlineText(v)).replace(/\s+/g, ' ').trim();
 const quoted = (s) => s.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
 const HEADINGS = new Set(['heading', 'h1', 'h2', 'h3']);
+// A callout's label, when it has no title: its tone's, as plain text and the email write it.
+const CALLOUT_TONES = ['info', 'success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
 const fenced = (lang, lines) => `\`\`\`${lang}\n${lines.join('\n').replace(/```/g, 'ʼʼʼ')}\n\`\`\``;
 /** A block nested in a list item or callout, a fence written out in place. */
 const nestedText = (k) => (typeof k === 'string' ? k : fenced(k.fence, k.lines));
@@ -139,7 +142,7 @@ function block(f, b, depth = 0) {
       return text === '' && cite === '' ? '' : quoted(text + (cite ? `\n— ${f.esc(cite)}` : ''));
     }
     case 'callout': {
-      const head = f.bold(f.esc(nonblank(b.title) || capitalize(/^\w+$/.test(str(b.tone)) ? str(b.tone) : 'note')));
+      const head = f.bold(f.esc(nonblank(b.title) || capitalize(CALLOUT_TONES.includes(str(b.tone)) ? str(b.tone) : 'info')));
       const rest = [inline(f, body(b)).trim(), ...asList(isMap(b.slots) ? b.slots.body : []).map((c) => nestedText(block(f, c, depth + 1)))];
       return quoted([head, ...rest.filter((k) => k !== '')].join('\n'));
     }
@@ -155,8 +158,16 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
-    default: return inline(f, body(b)).trim();
+    case 'paragraph': case 'eyebrow': case 'ingress': return inline(f, body(b)).trim();
+    // Any other block (steps, tabs, columns, a footnote, a stat) writes its words as plain text does.
+    default: return f.esc(plainText(b));
   }
+}
+
+/** A top-level block in its form, or as plain text where the form would drop a word plain text keeps. */
+function topBlock(f, b) {
+  const out = block(f, b);
+  return keepsWords(b, typeof out === 'string' ? out : out.lines.join('\n')) ? out : f.esc(plainText(b));
 }
 
 /* ── splitting ── */
@@ -236,7 +247,7 @@ export function toChatMessages(doc, options) {
   const messages = [];
   let now = '';
   for (const b of list) {
-    const rendered = block(f, b);
+    const rendered = topBlock(f, b);
     if (rendered === '') continue;
     for (const piece of pieces(rendered, max)) {
       if (now !== '' && now.length + 2 + piece.length > max) {
