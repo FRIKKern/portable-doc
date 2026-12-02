@@ -174,6 +174,8 @@ const ATTACKS = [
   '\\left( x',
   'x \\right)',
   '\\text{a\n\nb}',
+  '\\text{a\r\n\r\nb}',
+  'x \n\r y',
 ];
 
 test('an equation is math only when every command in it is a math command: real attack strings are text', () => {
@@ -185,6 +187,15 @@ test('an equation is math only when every command in it is a math command: real 
       const body = out.slice('\\texttt{'.length, out.indexOf('} (equation not written as math'));
       assert.doesNotMatch(body.replace(/\\(textbackslash|textasciicircum|textasciitilde)\{\}|\\[#$%&_{}]/g, ''), /[\\$%#^]/, tex);
     }
+  }
+});
+
+test('a blank line made of CRLF, CR or mixed line ends is refused as one; a single line end is not', () => {
+  for (const tex of ['\\text{a\r\n\r\nb}', 'x \n\r y', 'a\r \rb', 'a\r\n\t\nb']) {
+    assert.match(toLatex([{ type: 'equation', tex }], { body: true }), /equation not written as math: it holds a blank line/, JSON.stringify(tex));
+  }
+  for (const tex of ['a\r\nb', 'a\rb', 'a \r\n b']) {
+    assert.equal(toLatex([{ type: 'equation', tex }], { body: true }), `$${tex}$\n`, JSON.stringify(tex));
   }
 });
 

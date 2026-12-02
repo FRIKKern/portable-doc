@@ -66,7 +66,8 @@ const SYMBOLS = new Set([',', ';', ':', '!', '>', '/', ' ', '\\', '{', '}', '|',
 /** Why `tex` is not written as math, or null when every command in it is a math command named here. */
 export function unsafeMath(tex) {
   if (/[$%#]/.test(tex.replace(/\\./gs, ''))) return 'it holds $, % or #, which end the math, hide TeX or define';
-  if (/\n[ \t]*\n|\r[ \t]*\r|\f/.test(tex)) return 'it holds a blank line, which TeX reads as a paragraph break';
+  // TeX ends a line at CR, LF or CRLF; two line ends with only spaces between are a blank line.
+  if (/(?:\r\n|\r(?!\n)|\n)[ \t]*(?:\r\n|\r|\n)|\f/.test(tex)) return 'it holds a blank line, which TeX reads as a paragraph break';
   if (tex.includes('^^')) return 'it holds ^^, which writes a character by its code';
   // Braces and environments must close inside the equation, or what follows it in the doc
   // (a code block's text, say) would be read as an argument of a command opened here.
