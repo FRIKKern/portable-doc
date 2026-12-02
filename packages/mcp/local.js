@@ -1,9 +1,10 @@
 import { validate } from '@portable-doc/validate';
-import { toChatMessages, toEmailHtml, toMarkdown, toPlainText } from '@portable-doc/text';
+import { toChatMessages, toConfluence, toEmailHtml, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { standalonePage, stylesheet } from '../cli/shared.js';
 import { pageLang } from '../cli/page-lang.js';
+import { omitBlocks } from './render-options.js';
 
-export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email'];
+export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email', 'latex', 'confluence'];
 export const MODES = ['readable', 'round-trip'];
 // Plain text's wrap width, the range toPlainText accepts.
 export const MIN_WIDTH = 20;
@@ -66,6 +67,9 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
   if (format === 'slack' || format === 'discord') return { ok: true, value: { messages: toChatMessages(doc, { flavor: format }) } };
   // An email ready to send: the body styled inline for mail apps, the text part wrapped at 72 with its links as notes.
   if (format === 'email') return { ok: true, value: { html: toEmailHtml(doc), text: toPlainText(doc, { width: 72, links: 'notes' }), subject: subjectOf(doc) } };
+  // LaTeX and Confluence storage format, as portable-doc render --format latex and confluence write them; omitTypes leaves blocks out first.
+  if (format === 'latex') return { ok: true, value: { latex: toLatex(omitBlocks(doc, options.omitTypes), { body: options.body === true }) } };
+  if (format === 'confluence') return { ok: true, value: { confluence: toConfluence(omitBlocks(doc, options.omitTypes)) } };
   if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? options : { ...options, width }) } };
   let renderer;
   try {

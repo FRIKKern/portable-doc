@@ -1,5 +1,5 @@
-// The playground's output tabs (the live render, then its HTML, email HTML, Markdown and
-// text, what changed since the doc was opened, every block with its path, and lint's problems) and
+// The playground's output tabs (the live render, then its HTML, email HTML, Markdown, text,
+// LaTeX and Confluence storage format, what changed since the doc was opened, every block with its path, and lint's problems) and
 // the box that turns pasted Markdown into a doc, and the Find pane.
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
@@ -7,7 +7,7 @@ import { findIn } from './find.js';
 import { Lint } from './lint-pane.jsx';
 import { copyText } from './editing.js';
 import { epubOf } from './epub.js';
-import { copyOf, downloadOf, emailHtmlOf, markdownWithAnchors } from './outputs.js';
+import { confluenceOf, copyOf, downloadOf, emailHtmlOf, latexOf, markdownWithAnchors } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
 
@@ -17,6 +17,8 @@ const TABS = [
   ['email', 'Email'],
   ['markdown', 'Markdown'],
   ['text', 'Text'],
+  ['latex', 'LaTeX'],
+  ['confluence', 'Confluence'],
   ['changes', 'Changes'],
   ['blocks', 'Blocks'],
   ['lint', 'Lint'],
@@ -84,7 +86,7 @@ function Blocks({ view, onJump }) {
 }
 
 /**
- * The live render and the doc's HTML, Markdown and text, one tab each. Arrow keys, Home and
+ * The live render and the doc's HTML, Markdown, text, LaTeX and Confluence storage format, one tab each. Arrow keys, Home and
  * End move between tabs. Download saves the open tab: the doc's `json` on Render, else the
  * tab's output, named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
@@ -119,8 +121,11 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   const emailText = useMemo(() => (forEmail && view.doc !== undefined ? emailTextOf(view.doc) : null), [forEmail, view.doc]);
   // The Email tab's toEmailHtml, worked out only while it is open.
   const email = useMemo(() => (tab === 'email' && view.doc !== undefined ? emailHtmlOf(view.doc) : ''), [tab, view.doc]);
-  const shown = { ...view, ...(roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : anchored === null ? {} : { markdown: anchored }), ...(emailText === null ? {} : { text: emailText }), email };
-  const sources = { html: shown.html, email, markdown: shown.markdown, text: shown.text };
+  // The LaTeX and Confluence tabs' toLatex and toConfluence, each worked out only while it is open.
+  const latex = useMemo(() => (tab === 'latex' && view.doc !== undefined ? latexOf(view.doc) : ''), [tab, view.doc]);
+  const confluence = useMemo(() => (tab === 'confluence' && view.doc !== undefined ? confluenceOf(view.doc) : ''), [tab, view.doc]);
+  const shown = { ...view, ...(roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : anchored === null ? {} : { markdown: anchored }), ...(emailText === null ? {} : { text: emailText }), email, latex, confluence };
+  const sources = { html: shown.html, email, markdown: shown.markdown, text: shown.text, latex, confluence };
   const download = () => {
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
     if (tab === 'blocks') return say?.('Nothing to download from the Blocks tab: it lists the blocks and their paths.');
@@ -140,7 +145,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     say?.(`Saved ${file.name}${view.stale ? ' from the last good render' : ''}.`);
   };
   const copy = async () => {
-    if (tab === 'changes' || tab === 'blocks' || tab === 'lint') return say?.(`Nothing to copy from the ${LABELS[tab]} tab: copy from the Render, HTML, Email, Markdown or Text tab.`);
+    if (tab === 'changes' || tab === 'blocks' || tab === 'lint') return say?.(`Nothing to copy from the ${LABELS[tab]} tab: copy from the Render, HTML, Email, Markdown, Text, LaTeX or Confluence tab.`);
     const copied = copyOf(tab, shown, json);
     if (!copied) return say?.(`Nothing to copy: the ${LABELS[tab]} tab is empty.`);
     const from = view.stale && tab !== 'render' ? ' of the last good render' : '';
