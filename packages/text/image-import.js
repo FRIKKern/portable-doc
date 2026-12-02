@@ -3,6 +3,10 @@
 // or an HTML block of one <img> (a README's <p align="center"><img …></p>). An image among words, a
 // linked image or a row of badges is no such paragraph, and stays inline (from-markdown-inline.js).
 // An address the import refuses gives no block: the paragraph or HTML block reads as before.
+// A picture may also be a base64 data:image URL (png, jpeg, gif, webp or svg), as a pasted screenshot
+// is, or as Google Docs' Markdown export writes each image: ![][image1] with [image1]: <data:image/png;base64,…>
+// at the end, a reference markdown-it reads to the same image. `portable-doc import -o` writes each
+// out as a file beside the doc (packages/cli/data-images.js).
 
 import { attr, flattenText, parser, WORDS_ONLY } from './from-markdown-inline.js';
 import { safeUrl, str } from './util.js';
@@ -19,8 +23,12 @@ const WRAPS = new Set(['p', 'div', 'center']);
 // unclosed tags from costing the tag scan a pass per '<'.
 export const MAX_HTML = 4096;
 
+// A base64 data:image URL a picture block keeps; any other data: URL is refused as before.
+export const DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,([a-z0-9+/=\s]*)$/i;
+const imageUrl = (src) => (typeof src === 'string' && DATA_IMAGE.test(src) ? src : safeUrl(src));
+
 const block = (src, alt, size = {}) => {
-  const url = safeUrl(src);
+  const url = imageUrl(src);
   if (url === null) return null;
   return [{ type: 'image', src: url, ...(alt ? { alt } : {}), ...size }];
 };

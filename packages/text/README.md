@@ -416,6 +416,10 @@ Where it differs from Barkpark, on purpose:
 
 - A picture on a line of its own (`![alt](src)` alone, or one `<img>` in an
   HTML block) is an `image` block, not a link to it.
+  Its `src` may be a base64 `data:image/` URL (png, jpeg, gif, webp or svg), as
+  a pasted screenshot is and as Google Docs' Markdown export writes each image,
+  `![][image1]` with `[image1]: <data:image/png;base64,…>` at the end; any other
+  `data:` URL is refused. `portable-doc import -o` writes each out as a file.
 - `<details><summary>…</summary> … </details>` is an `expandable` block
   holding its body as blocks.
 - A raw `<figure>`, `<video>` or YouTube or Vimeo `<iframe>` is a `figure`,

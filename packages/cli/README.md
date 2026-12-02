@@ -799,6 +799,19 @@ other block its type and a number, `paragraph-1`), and lists each on stderr
 as `file: path: id setup`; with `--json` each is an `id_added` notice,
 `{ code, path, id }`. It works with `-o` and a folder too.
 
+An image whose `src` is a base64 `data:` URL, as a pasted screenshot is or
+as Google Docs' Download as Markdown writes every image (`![][image1]` with
+`[image1]: <data:image/png;base64,…>` at the end), is a file with `-o`:
+`import note.md -o doc.json` writes each png, jpeg, gif or webp to
+`doc-images/<hash>.png` beside the doc, named by a hash of its bytes so a
+second import writes nothing new, and sets the block's `src` to
+`./doc-images/<hash>.png` and its `width` and `height` to the image's own. A
+folder import does the same per note. An svg is written only with
+`--allow-svg`, since an svg can carry script; it, and one that does not decode
+or is over 10 MB, stays as written, one `data_image_kept` notice each. Without
+`-o`, or with `--keep-data-images`, they all stay in the doc, with one
+`data_images_inline` notice giving their count and bytes.
+
 `import notes/ -o docs/ --check` writes nothing: it names each note whose doc is
 missing or is not what import would write now, `notes/a.md: docs/a.json differs`
 and the first differing line, and exits 1 when any does, 0 when all match, so
