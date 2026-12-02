@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { renderPortableDocument } from '@portable-doc/react';
 import { deck } from '../examples/slides/src/deck.mjs';
 
-// The slides example's deck, run against the workspace packages so the example cannot rot.
+// The slides example's deck (the CLI's packages/cli/slides.js), run against the workspace packages so the example cannot rot.
 // Importing it writes nothing: only `npm start` in examples/slides writes an .html file.
 
 const talk = JSON.parse(fs.readFileSync(new URL('../examples/slides/talk.json', import.meta.url), 'utf8'));
@@ -29,6 +29,14 @@ test('the page holds one <section class="slide"> per slide, the CSS inlined and 
   assert.match(html, /<title>Notes that present themselves<\/title>/);
   assert.match(html, /addEventListener\('keydown'/);
   assert.match(html, /location\.hash/);
+  assert.match(html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/);
+  assert.match(html, /<section class="slide"><div class="bp-paper-surface"><h1[^>]*>[^<]*(?:<[^/][^>]*>)*Notes that present themselves/, 'the title slide opens with the title');
+});
+
+test('the example builds the deck render --format slides writes', async () => {
+  const react = await import('@portable-doc/react');
+  const { deck: cliDeck } = await import('../packages/cli/slides.js');
+  assert.equal(deck(talk, { css }).html, cliDeck(talk, { react, css, title: 'PortableDoc slides' }).html);
 });
 
 test('headings without ids still make slides, named by their anchors', () => {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, MediaWiki wikitext, a Jupyter notebook or Slack Block Kit JSON, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, MediaWiki wikitext, a Jupyter notebook or Slack Block Kit JSON, or write it as a Word file or an HTML slide deck.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toPlainText, toSlackBlocks, toWikitext } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
+import { UsageError, closest, errorLine, htmlMissing, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf, outline } from './outline.js';
@@ -15,6 +15,7 @@ import { pageLang } from '../page-lang.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, socialTags } from '../social-meta.js';
 import { toDocx } from '../docx.js';
+import { deck, overflowLines } from '../slides.js';
 import { toIpynb } from '../notebook-export.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
@@ -23,8 +24,8 @@ import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilin
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence, a man page or wikitext, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|wikitext|docx|ipynb|slack-blocks] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence, a man page or wikitext, or write a Word file or a slide deck';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|wikitext|docx|ipynb|slack-blocks|slides] [--heading-level n] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
                         latex (a LaTeX article; build a doc you did not write with
@@ -33,7 +34,10 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
                         storage format), man (a roff man page), wikitext (MediaWiki markup),
                         docx (a Word file; needs -o), ipynb (a Jupyter notebook) or
                         slack-blocks (Slack Block Kit messages as JSON, for a bot to send;
-                        nothing is sent)
+                        nothing is sent) or slides (one offline HTML deck, a slide per
+                        top-level heading; keys move, print gives a slide per page)
+  --heading-level <n>   with --format slides: each heading at level n or above starts a slide,
+                        1 to 6; else the doc's top level
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -67,14 +71,14 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'wikitext', 'docx', 'ipynb', 'slack-blocks'];
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--heading-level': 'headingLevel=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'wikitext', 'docx', 'ipynb', 'slack-blocks', 'slides'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man, wikitext, docx, ipynb or slack-blocks, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man, wikitext, docx, ipynb, slack-blocks or slides, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -91,6 +95,8 @@ export async function run(args, io) {
   if ((opts.manSection !== undefined || opts.name !== undefined) && format !== 'man') throw new UsageError(`${opts.name === undefined ? '--man-section' : '--name'} is for --format man`);
   if (opts.language !== undefined && format !== 'ipynb') throw new UsageError('--language is for --format ipynb');
   if (opts.language !== undefined && !/^[A-Za-z][\w+#.-]*$/.test(opts.language)) throw new UsageError(`--language must be a language name, as python or r, not "${shown(opts.language)}"`);
+  if (opts.headingLevel !== undefined && format !== 'slides') throw new UsageError('--heading-level is for --format slides');
+  if (opts.headingLevel !== undefined && !/^[1-6]$/.test(opts.headingLevel)) throw new UsageError(`--heading-level must be 1 to 6, not "${shown(opts.headingLevel)}"`);
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
@@ -161,6 +167,14 @@ export async function run(args, io) {
       const title = titleOf(doc, files[0]);
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: socialTags(doc, { title, base: opts.baseUrl, output }) });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output });
+  } else if (format === 'slides') {
+    const missing = htmlMissing();
+    const css = missing ? null : stylesheet();
+    if (css === null) return io.stderr(`portable-doc render: ${missing ?? 'slides need @portable-doc/react built; run "npm run react:build" in the repo'}\n`), 2;
+    const [react, fields, embeds] = await Promise.all([import('@portable-doc/react'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
+    const made = deck(isRenderable(doc) ? doc : [], { react, css, blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, headingLevel: opts.headingLevel === undefined ? undefined : Number(opts.headingLevel), title: titleOf(doc, files[0]) });
+    for (const line of overflowLines(input.name, made.slides)) io.stderr(line);
+    out = made.html;
   } else if (format === 'email') out = toEmailHtml(doc);
   else if (format === 'latex') out = toLatex(doc);
   else if (format === 'confluence') out = toConfluence(doc);
@@ -309,6 +323,19 @@ $ cat notes.json | npx portable-doc render --format text
   \`[[File:…|thumb]]\`, footnotes as \`<ref>\`, \`<math>\` and \`----\`. Text the
   wiki would read as markup is wrapped in \`<nowiki>\`. \`-o\` and \`--section\`
   work as for html.
+- \`--format slides\` writes the doc as one HTML deck to present:
+  \`npx portable-doc render talk.json --format slides -o talk.html\`. Each
+  top-level heading starts a slide holding it and the blocks under it; blocks
+  before the first heading, under the doc's title, make a title slide.
+  \`--heading-level 3\` starts a slide at each heading of level 3 or above
+  instead. Arrow keys, space and Page Up and Down move, Home and End jump, and
+  the slide number is the address's hash (\`talk.html#3\`), so a link opens
+  that slide. paper-surface.css and the small script are inline, under a
+  Content-Security-Policy that runs only that script (by its hash), so it
+  opens offline; printing gives a slide per page. \`lang\` and \`dir\` come
+  from meta as for \`--standalone\`. A slide over 150 words is kept whole and
+  named on stderr with its word count. \`-o\` and \`--section\` work as for
+  html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

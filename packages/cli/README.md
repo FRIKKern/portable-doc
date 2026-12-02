@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page or wikitext, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page or wikitext, or write a Word file or a slide deck |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -378,6 +378,19 @@ $ cat notes.json | npx portable-doc render --format text
   `[[File:…|thumb]]`, footnotes as `<ref>`, `<math>` and `----`. Text the
   wiki would read as markup is wrapped in `<nowiki>`. `-o` and `--section`
   work as for html.
+- `--format slides` writes the doc as one HTML deck to present:
+  `npx portable-doc render talk.json --format slides -o talk.html`. Each
+  top-level heading starts a slide holding it and the blocks under it; blocks
+  before the first heading, under the doc's title, make a title slide.
+  `--heading-level 3` starts a slide at each heading of level 3 or above
+  instead. Arrow keys, space and Page Up and Down move, Home and End jump, and
+  the slide number is the address's hash (`talk.html#3`), so a link opens
+  that slide. paper-surface.css and the small script are inline, under a
+  Content-Security-Policy that runs only that script (by its hash), so it
+  opens offline; printing gives a slide per page. `lang` and `dir` come
+  from meta as for `--standalone`. A slide over 150 words is kept whole and
+  named on stderr with its word count. `-o` and `--section` work as for
+  html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
