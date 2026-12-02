@@ -70,7 +70,7 @@ export const SEARCH_SCRIPT = String.raw`'use strict';
   const ask = async () => {
     const q = box.value;
     const mine = ++asked;
-    history.replaceState(null, '', q.trim() ? '#q=' + encodeURIComponent(q) : location.pathname);
+    history.replaceState(null, '', q.trim() ? '#q=' + encodeURIComponent(q) : location.pathname + location.search);
     let answer = { words: [], results: [] };
     if (q.trim()) {
       try {
