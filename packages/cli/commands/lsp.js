@@ -2,7 +2,7 @@
 // `portable-doc lsp`: a language server over stdio, so any editor with an LSP client shows
 // validate errors and lint warnings at their blocks as a doc is typed, fixes them, completes
 // block types and fields, outlines the headings, follows and renames #anchors, formats as format does,
-// and folds and selects by block and section (see ../lsp-core.js).
+// folds and selects by block and section, and makes links clickable with dead ones warned (see ../lsp-core.js).
 
 import fs from 'node:fs';
 import { server } from '../lsp-core.js';
@@ -31,7 +31,11 @@ does, and refuses an id already used or not a valid one. Formatting lays the doc
 portable-doc format writes it (--canonical when portable-doc.json's format.canonical is true),
 or one whole selected block; JSON that does not parse gets no edit. Folding gives a range per
 block over more than one line and per heading's section; selection grows from a value to its
-field, its block, the parent block and the heading's section.
+field, its block, the parent block and the heading's section. Each link mark, link node and
+block href is a document link (a #anchor to its block's line, a relative .json path to that file,
+http and https as they are); each #anchor naming no heading or block id and each relative .json path
+not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. A doc over
+32 MiB gets no link work; at most 5,000 links are checked per change.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
@@ -95,5 +99,12 @@ does not parse, or a doc a rewrite would change a value of, gets no edit.
 Folding gives a range per block over more than one line, nested ones too, and
 per top-level heading's section, from the heading to the block before the next
 heading of its level or higher. Selection ranges grow from a value to its field,
-its block, the parent block and the heading's section. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+its block, the parent block and the heading's section. Each link mark, link node
+and block \`href\` is a clickable document link: a \`#anchor\` to the line of the
+heading or block it names, a relative \`.json\` path to that file from the doc's
+folder, \`http\` and \`https\` as they are. Each \`#anchor\` that names no heading
+or block id, and each relative \`.json\` path that is not there, gets a Warning
+with code \`dead-link\`, looked up as \`links --check\` does; web addresses are
+never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
+checked per change. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;
