@@ -74,6 +74,12 @@ export const RUN = {
   links: (file, doc) => missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
 };
 
+/** lint's options for RUN, from the flags in `opts` and portable-doc.json's lint choices (`config`, null for none). */
+export function lintOptionsOf(opts, config) {
+  const o = withLint(opts, config);
+  return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms };
+}
+
 /** The check names in --skip's value; an unknown one is a usage error that lists the checks. */
 export function skipped(value) {
   if (value === undefined) return new Set();
@@ -110,8 +116,7 @@ export async function run(args, io) {
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
-  const o = withLint(opts, config);
-  const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms };
+  const lintOptions = lintOptionsOf(opts, config);
   const changed = opts.staged || opts.since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
