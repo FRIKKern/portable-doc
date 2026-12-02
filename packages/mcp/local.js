@@ -1,9 +1,10 @@
 import { validate } from '@portable-doc/validate';
-import { toChatMessages, toEmailHtml, toMarkdown, toPlainText } from '@portable-doc/text';
+import { toChatMessages, toConfluence, toEmailHtml, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
+import { eachBlock } from '../cli/block-walk.js';
 import { standalonePage, stylesheet } from '../cli/shared.js';
 import { pageLang } from '../cli/page-lang.js';
 
-export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email'];
+export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email', 'latex', 'confluence'];
 export const MODES = ['readable', 'round-trip'];
 // Plain text's wrap width, the range toPlainText accepts.
 export const MIN_WIDTH = 20;
@@ -50,6 +51,27 @@ export function pageOf(doc, html) {
   return { ok: true, value: { html: standalonePage({ title: titleOf(doc), css, body: `<div class="bp-paper-surface">${html}</div>\n`, ...pageLang(doc) }) } };
 }
 
+// One JSON Pointer step read back: ~1 is /, ~0 is ~.
+const unescape = (key) => key.replace(/~1/g, '/').replace(/~0/g, '~');
+
+/** `doc` with every block of a type in `types` left out, at any depth where the schema puts blocks, as toMarkdown's omitTypes does; `doc` itself when `types` is empty. */
+export function withoutTypes(doc, types) {
+  if (!Array.isArray(types) || types.length === 0) return doc;
+  const omit = new Set(types);
+  const copy = structuredClone(Array.isArray(doc) ? { blocks: doc } : doc);
+  const paths = [];
+  eachBlock(copy.blocks, (b, path) => omit.has(b.type) && paths.push(path));
+  // Last first, so an earlier sibling's index and a parent's path still hold when it is cut.
+  for (const path of paths.reverse()) {
+    const keys = path.slice(1).split('/').map(unescape);
+    const last = keys.pop();
+    const parent = keys.reduce((n, k) => (n === null || typeof n !== 'object' ? undefined : n[k]), copy);
+    if (Array.isArray(parent)) parent.splice(Number(last), 1);
+    else if (parent !== null && typeof parent === 'object') delete parent[last];
+  }
+  return Array.isArray(doc) ? copy.blocks : copy;
+}
+
 export async function renderLocal(doc, format, mode = 'readable', standalone = false, width = undefined, options = {}) {
   const checked = validate(doc);
   if (!checked.ok) {
@@ -66,6 +88,9 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
   if (format === 'slack' || format === 'discord') return { ok: true, value: { messages: toChatMessages(doc, { flavor: format }) } };
   // An email ready to send: the body styled inline for mail apps, the text part wrapped at 72 with its links as notes.
   if (format === 'email') return { ok: true, value: { html: toEmailHtml(doc), text: toPlainText(doc, { width: 72, links: 'notes' }), subject: subjectOf(doc) } };
+  // LaTeX and Confluence storage format, as portable-doc render --format latex and confluence print them; body: true gives the article's body alone.
+  if (format === 'latex') return { ok: true, value: { latex: toLatex(withoutTypes(doc, options.omitTypes), { body: options.body === true }) } };
+  if (format === 'confluence') return { ok: true, value: { confluence: toConfluence(withoutTypes(doc, options.omitTypes)) } };
   if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? options : { ...options, width }) } };
   let renderer;
   try {

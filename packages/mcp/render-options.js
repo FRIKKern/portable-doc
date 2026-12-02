@@ -1,5 +1,5 @@
-// render's options: links, heading_offset, omit_types and callouts, checked for the format and mode they
-// apply to, as toMarkdown and toPlainText take them, and section, cutting the doc before it is
+// render's options: links, heading_offset, omit_types, callouts and body (latex), checked for the
+// format and mode they apply to, as toMarkdown and toPlainText take them, and section, cutting the doc before it is
 // rendered. A wrong one is InvalidParams naming it.
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { blockSchema } from '@portable-doc/validate';
@@ -9,10 +9,12 @@ import { clip, missed, section } from './section.js';
 export const LINKS = { markdown: ['inline', 'reference'], text: ['inline', 'notes'] };
 export const MAX_HEADING_OFFSET = 5;
 export const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
+// The formats omit_types applies to: each writes the doc's blocks as text.
+export const OMIT_FORMATS = ['markdown', 'text', 'latex', 'confluence'];
 
 const bad = (message) => new McpError(ErrorCode.InvalidParams, message);
 
-/** The toMarkdown or toPlainText options that args ask for: { links?, headingOffset?, omitTypes?, callouts? }. */
+/** The toMarkdown, toPlainText or toLatex options that args ask for: { links?, headingOffset?, omitTypes?, callouts?, body? }. */
 export function textOptions(args, format, mode) {
   const options = {};
   if (Object.hasOwn(args, 'links')) {
@@ -30,7 +32,7 @@ export function textOptions(args, format, mode) {
   }
   if (Object.hasOwn(args, 'omit_types')) {
     const types = args.omit_types;
-    if (!LINKS[format]) throw bad(`omit_types applies only to format markdown or text, not ${format}`);
+    if (!OMIT_FORMATS.includes(format)) throw bad(`omit_types applies only to format markdown, text, latex or confluence, not ${format}`);
     if (mode === 'round-trip') throw bad('omit_types applies only to mode readable, not round-trip');
     if (!Array.isArray(types) || !types.every((t) => typeof t === 'string')) throw bad('omit_types must be an array of block types, such as ["code"]');
     const unknown = types.find((t) => !blockSchema.properties.type.enum.includes(t));
@@ -43,6 +45,11 @@ export function textOptions(args, format, mode) {
     if (mode === 'round-trip') throw bad('callouts applies only to mode readable, not round-trip');
     if (!CALLOUTS.includes(args.callouts)) throw bad(`callouts must be ${CALLOUTS.map((v) => `'${v}'`).join(', ')}`);
     options.callouts = args.callouts;
+  }
+  if (Object.hasOwn(args, 'body')) {
+    if (typeof args.body !== 'boolean') throw bad('body must be true or false');
+    if (args.body && format !== 'latex') throw bad(`body applies only to format latex, not ${format}`);
+    if (format === 'latex') options.body = args.body;
   }
   return options;
 }
