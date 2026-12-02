@@ -112,7 +112,7 @@ function flatten(nodes, marks, out, depth) {
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
-      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), embed: n.embed === true });
+      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), target: str(n.target).trim(), embed: n.embed === true });
     }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
     case 'tag': return leaf(`#${str(n.name)}`);
@@ -145,10 +145,11 @@ function escapeBang(out) {
   return (out.length - 1 - k) % 2 === 0 ? out.slice(0, -1) + '\\!' : out;
 }
 
-/** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL;
+/** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL,
+ * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink) {
   let out = '';
   let pending = '';
   const stack = [];
@@ -186,7 +187,9 @@ function emit(leaves, md, ref, bare, base, embeds) {
       }
     }
     // A note embed is ![[target]] in round-trip Markdown (`embeds`), and its link elsewhere.
-    if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
+    const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
+    if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
+    else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
     else out += !md ? core : leaf.code ? codeSpan(core) : escInline(core);
     pending = trail;
   }
@@ -203,11 +206,12 @@ function emit(leaves, md, ref, bare, base, embeds) {
  * for a table cell to write as <br>. `ref` gives a URL its number: a reference link in Markdown, a note in plain text.
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
  * With `embeds` (round-trip mode), Markdown writes a note embed as ![[target]], else as [[target]].
+ * With `wikilink` ((target) => address or null), Markdown writes a wikilink it gives an address as a link.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;

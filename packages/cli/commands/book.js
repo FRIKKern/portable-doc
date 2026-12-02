@@ -17,6 +17,8 @@ import { checkEpub } from '../epub-check.js';
 import { images } from './images.js';
 import { isRelative, target } from './links.js';
 import { outline } from './outline.js';
+import { wikiPages } from '../wikilinks.js';
+import { htmlWikilink, unmatchedLines, wikiResolver } from '../wikilink-links.js';
 
 export const order = 3.2;
 export const synopsis = '<file or folder> -o <out.epub>';
@@ -34,7 +36,8 @@ A folder stands for every .json doc under it, in file-name order, one chapter ea
                         unique ids; the spine; one nav, its links and fragments found; the metadata;
                         each XHTML page well-formed XML. A structural check, not epubcheck.
 Each problem is named on stderr with the file inside the book.
-Local images are packed in; web images stay links.
+Local images are packed in; web images stay links. A [[Target]] wikilink naming a chapter's doc (title,
+file name, Target#heading) links to that chapter; an unmatched one stays as written and is listed on stderr.
 Exit: 0 written (or checked sound), 1 a doc is invalid (without --force) or the check found a problem,
 2 usage error, unreadable file, bad JSON, html asked for before @portable-doc/react is built,
 or an output that cannot be written.`;
@@ -124,8 +127,13 @@ export async function run(args, io) {
   if (css === null) return io.stderr('portable-doc book: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
   const packed = new Map();
   const chapters = [];
-  for (const { file, doc } of docs) {
-    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true });
+  // Each chapter's wikilinks, matched among the book's docs as links --check matches them, link to their chapter.
+  const named = wikiPages(docs);
+  const hrefOf = (p) => `chapter-${named.indexOf(p) + 1}.xhtml`;
+  for (const [i, { file, doc }] of docs.entries()) {
+    for (const line of unmatchedLines(shown(file), file, doc, named)) io.stderr(line);
+    const wikilink = htmlWikilink(wikiResolver(named, named[i], hrefOf));
+    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true, wikilink });
     if (r.missing) return io.stderr(`portable-doc book: ${r.missing}\n`), 2;
     const heads = outline(blocksOf(doc));
     const ids = anchors(heads);
@@ -162,6 +170,11 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - The book's title is \`--title\`, else the doc's \`title\` (for a folder, the
   folder's name); each chapter's is its doc's \`title\`, else its file name. The
   language is the first doc's \`meta.lang\`, else \`en\`.
+- A \`[[Target]]\` wikilink that names one of the book's docs, as \`links
+  --check\` matches it (its title or file name, \`[[Target#heading]]\` a
+  heading or block id in it), links to that doc's chapter, its words kept, so
+  the notes read as linked pages. One that names none stays as written and is
+  listed on stderr with the nearest real one.
 - Local images (\`./img/map.png\`) are packed into the book; web images stay
   links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
   named on stderr and left as it was.
