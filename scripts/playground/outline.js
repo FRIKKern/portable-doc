@@ -90,3 +90,70 @@ export function headingsOf(doc) {
   blocksOf(doc).forEach((b, i) => block(b, `${root}/${i}`, 0));
   return numbered(out);
 }
+
+// The array a block's JSON pointer sits in, with the pointer to it and the block's index; null for none.
+function placeOf(doc, path) {
+  const m = /^(.*)\/(0|[1-9][0-9]*)$/.exec(typeof path === 'string' ? path : '');
+  if (!m) return null;
+  const keys = m[1] === '' ? [] : m[1].slice(1).split('/').map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'));
+  const list = keys.reduce((n, k) => (isMap(n) || Array.isArray(n) ? n[k] : undefined), doc);
+  const index = Number(m[2]);
+  return Array.isArray(list) && index in list ? { list, at: m[1], index } : null;
+}
+const headingAt = (b) => isMap(b) && typeof b.type === 'string' && isHeading(b);
+
+/**
+ * The sections a heading's section may trade places with: each heading in the same blocks array, of
+ * the same level, under the same parent heading (the nearest higher one before it), with where its
+ * section starts and ends, as packages/text/section.js cuts one. null when `path` is no heading.
+ */
+export function siblingsOf(doc, path) {
+  const place = placeOf(doc, path);
+  if (!place || !headingAt(place.list[place.index])) return null;
+  const { list, index } = place;
+  const level = levelOf(list[index]);
+  const higher = (i) => headingAt(list[i]) && levelOf(list[i]) < level;
+  const lo = list.findLastIndex((b, i) => i < index && higher(i)) + 1;
+  const after = list.findIndex((b, i) => i > index && higher(i));
+  const hi = after === -1 ? list.length : after;
+  const out = [];
+  for (let i = lo; i < hi; i++) {
+    if (!headingAt(list[i]) || levelOf(list[i]) !== level) continue;
+    // Up to the next heading of the same or a higher level: one at `hi` is higher, so the section stops there.
+    const end = list.findIndex((b, n) => n > i && headingAt(b) && levelOf(b) <= level);
+    out.push({ path: `${place.at}/${i}`, from: i, to: end === -1 ? hi : end });
+  }
+  return out;
+}
+
+/**
+ * The heading at `path` and its blocks moved into the place of a sibling section: `to` is that
+ * sibling's heading path, or 'up' / 'down' for the one next to it. Moving up puts the section before
+ * the sibling, moving down after the sibling's section. { doc, path } with the heading's new path,
+ * or { error } in plain words; `doc` is left as it was.
+ */
+export function moveSection(doc, path, to) {
+  const siblings = siblingsOf(doc, path);
+  if (!siblings) return { error: 'that is not a heading in this doc' };
+  const k = siblings.findIndex((s) => s.path === path);
+  const j = to === 'up' ? k - 1 : to === 'down' ? k + 1 : siblings.findIndex((s) => s.path === to);
+  if (!siblings[j] || j === k) {
+    if (to === 'up' || to === 'down') return { error: `no heading of the same level to move ${to === 'up' ? 'above' : 'below'} under the same parent` };
+    return { error: 'a section moves only among headings of its own level under the same parent' };
+  }
+  const next = structuredClone(doc);
+  const place = placeOf(next, path);
+  const list = place.list;
+  const s = siblings[k];
+  const t = siblings[j];
+  const moved = list.slice(s.from, s.to);
+  const blocks =
+    j < k
+      ? [...list.slice(0, t.from), ...moved, ...list.slice(t.from, s.from), ...list.slice(s.to)]
+      : [...list.slice(0, s.from), ...list.slice(s.to, t.to), ...moved, ...list.slice(t.to)];
+  blocks.forEach((b, i) => {
+    list[i] = b;
+  });
+  const at = j < k ? t.from : s.from + (t.to - s.to);
+  return { doc: next, path: `${place.at}/${at}` };
+}
