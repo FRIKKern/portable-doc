@@ -188,6 +188,16 @@ export function toMan(doc: Doc | unknown, options?: { name?: string; section?: s
  */
 export function toWikitext(doc: Doc | unknown, options?: { title?: boolean; pagePrefix?: string; calloutTemplate?: string }): string;
 
+/**
+ * The document as an Emacs Org file: #+TITLE, #+LANGUAGE, #+AUTHOR and #+DATE from the doc; * to
+ * ****** headings, an id as :CUSTOM_ID:; *bold* /italic/ _underline_ +strike+ ~code~; [[url][words]]
+ * and [[#id][words]]; - and 1. lists with [ ] and [X] boxes; #+BEGIN_SRC with , escapes; | tables |
+ * with a |---+---| rule under the head; #+BEGIN_QUOTE; callouts as #+BEGIN_NOTE, TIP or WARNING with
+ * a #+CAPTION title; [[file:x.png]] images with #+CAPTION and #+ATTR_HTML; [fn:n] notes defined at
+ * the end; \[…\] and \(…\) equations; -----. Text Org reads as markup gets a zero-width space.
+ */
+export function toOrg(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

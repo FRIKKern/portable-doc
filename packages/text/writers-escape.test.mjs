@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, the small LaTeX, roff, wikitext and XML readers below for those), gives each
+// Markdown, fromHtml for HTML, the small LaTeX, roff, wikitext, Org and XML readers below for those), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -122,6 +122,29 @@ function wikitextWords(wiki) {
   return decode(text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]));
 }
 
+/**
+ * An Org file's words: a #+CAPTION's or #+TITLE's words and an #+ATTR_HTML's :alt; a link as its
+ * words; outside them, the markup toOrg writes read away (#+ lines, heading stars, list marks and
+ * boxes, table bars and rules, \vert{} as |, a \\ line break, the zero-width spaces it parts markup with).
+ * Markup a doc's words made would be read away too, and those words not found.
+ */
+function orgWords(org) {
+  return org
+    .split('\n')
+    .map((l) => {
+      const kw = /^[ \t]*#\+(\w+):[ \t]*(.*)$/.exec(l);
+      if (kw) return /^(?:TITLE|CAPTION|AUTHOR|DATE)$/.test(kw[1]) ? kw[2] : kw[1] === 'ATTR_HTML' ? (/(?:^| ):alt (.*?)(?: :width \S+)?$/.exec(kw[2])?.[1] ?? '') : '';
+      if (/^[ \t]*#\+(?:BEGIN|END)_\w+/.test(l) || /^[ \t]*\|-/.test(l)) return '';
+      const cells = /^[ \t]*\| (.*) \|$/.exec(l);
+      return (cells ? cells[1].split(' | ').join(' ') : l.replace(/^\*+ /, '').replace(/^[ \t]*(?:-|\d+\.)(?: \[[ X]\])?(?: |$)/, '')).replace(/ \\\\$/, '');
+    })
+    .join('\n')
+    .replace(/\[\[[^\]\n]*\]\[([^\n]*?)\]\]/g, ' $1 ')
+    .replace(/\[\[[^\]\n]*\]\]/g, ' ')
+    .replace(/\\vert\{\}/g, '|')
+    .replace(/\u200b/g, '');
+}
+
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const TEX_ARGS = { href: 1, begin: 1, end: 1, includegraphics: 1, setcounter: 2 };
@@ -177,6 +200,7 @@ const READERS = {
   xml: xmlWords,
   roff: roffWords,
   wikitext: wikitextWords,
+  org: orgWords,
   html: (output) => blocksText(fromHtml(output)),
 };
 

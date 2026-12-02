@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, MediaWiki wikitext, a Jupyter notebook or Slack Block Kit JSON, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, MediaWiki wikitext, an Emacs Org file, a Jupyter notebook or Slack Block Kit JSON, or write it as a Word file.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toPlainText, toSlackBlocks, toWikitext } from '@portable-doc/text';
+import { toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toPlainText, toOrg, toSlackBlocks, toWikitext } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -23,17 +23,17 @@ import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilin
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence, a man page or wikitext, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|wikitext|docx|ipynb|slack-blocks] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext or Org, or write a Word file';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|wikitext|org|docx|ipynb|slack-blocks] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
                         latex (a LaTeX article; build a doc you did not write with
                         pdflatex -no-shell-escape, openin_any=p and openout_any=p,
                         in an empty folder, never lualatex), confluence (Confluence
                         storage format), man (a roff man page), wikitext (MediaWiki markup),
-                        docx (a Word file; needs -o), ipynb (a Jupyter notebook) or
-                        slack-blocks (Slack Block Kit messages as JSON, for a bot to send;
-                        nothing is sent)
+                        org (an Emacs Org file), docx (a Word file; needs -o), ipynb (a
+                        Jupyter notebook) or slack-blocks (Slack Block Kit messages as JSON,
+                        for a bot to send; nothing is sent)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -68,13 +68,13 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
 const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'wikitext', 'docx', 'ipynb', 'slack-blocks'];
+const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'wikitext', 'org', 'docx', 'ipynb', 'slack-blocks'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man, wikitext, docx, ipynb or slack-blocks, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man, wikitext, org, docx, ipynb or slack-blocks, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -166,6 +166,7 @@ export async function run(args, io) {
   else if (format === 'confluence') out = toConfluence(doc);
   else if (format === 'man') out = toMan(doc, { name: opts.name, section: opts.manSection });
   else if (format === 'wikitext') out = toWikitext(doc);
+  else if (format === 'org') out = toOrg(doc);
   else if (format === 'ipynb') out = toIpynb(doc, { language: opts.language });
   else if (format === 'slack-blocks') out = `${JSON.stringify(toSlackBlocks(doc), null, 2)}\n`;
   else if (format === 'docx') {
@@ -309,6 +310,14 @@ $ cat notes.json | npx portable-doc render --format text
   \`[[File:…|thumb]]\`, footnotes as \`<ref>\`, \`<math>\` and \`----\`. Text the
   wiki would read as markup is wrapped in \`<nowiki>\`. \`-o\` and \`--section\`
   work as for html.
+- \`--format org\` prints the doc as an Emacs Org file: \`#+TITLE\`,
+  \`#+LANGUAGE\`, \`#+AUTHOR\` and \`#+DATE\`, \`*\` headings with a
+  \`:CUSTOM_ID:\` for an id, \`[[url][words]]\` links, \`-\` and \`1.\` lists with
+  \`[ ]\` and \`[X]\` boxes, \`#+BEGIN_SRC\` code with Org's comma escapes,
+  tables with a rule under the head, callouts as \`#+BEGIN_NOTE\`, \`TIP\` or
+  \`WARNING\`, \`[[file:x.png]]\` images with a caption, \`[fn:n]\` notes and
+  \`\\[…\\]\` equations. Text Org would read as markup gets a zero-width space.
+  \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

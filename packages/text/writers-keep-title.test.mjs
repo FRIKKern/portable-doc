@@ -70,6 +70,7 @@ const LANG = {
   Confluence: null,
   'man page': null,
   wikitext: null,
+  Org: 'nb',
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -109,6 +110,13 @@ function html(out) {
   return { place: title ? count(title[1]) : 0, body: count(textOf(at === -1 ? out : out.slice(at))), lang: /<html[^>]*\slang="([^"]*)"/.exec(out)?.[1] ?? null };
 }
 
+// An Org file's #+TITLE holds the title and #+LANGUAGE the language; the rest is its body.
+function org(out) {
+  const lines = out.split('\n');
+  const place = lines.filter((l) => l.startsWith('#+TITLE: '));
+  return { place: count(place.join('\n')), body: count(lines.filter((l) => !l.startsWith('#+TITLE: ')).join('\n')), lang: /^#\+LANGUAGE: (.+)$/m.exec(out)?.[1] ?? null };
+}
+
 const docx = (parts) => ({ place: 0, body: count(parts.get('word/document.xml')), lang: /<w:lang w:val="([^"]+)"\/>/.exec(parts.get('word/styles.xml'))?.[1] ?? null });
 
 // The book's dc:title holds it, its one chapter's page shows it; dc:language and the page's lang say the same.
@@ -119,7 +127,7 @@ function epub(parts) {
   return { place: count(/<dc:title>([^<]*)</.exec(opf)?.[1] ?? ''), body: count(textOf(page.slice(page.indexOf('<body>')))), lang: langs[0] === langs[1] ? (langs[0] ?? null) : langs.join(' or ') };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), org, html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {

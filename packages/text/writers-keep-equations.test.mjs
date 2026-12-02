@@ -123,6 +123,8 @@ const UNSCRIPT = { ...charMap('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ'
 const flat = (s) => [...s].map((c) => UNSCRIPT[c] ?? c).join('').replace(/[\s(){}^_/]/g, '');
 /** Wikitext: a <math> of the TeX as written, display="block" when displayed. */
 const wikitextHolds = (output, { tex, display }) => [...output.matchAll(/<math( display="block")?>([\s\S]*?)<\/math>/g)].some(([, block, inner]) => Boolean(block) === display && inner === tex);
+/** Org: \[TeX\] displayed, \(TeX\) inline, the TeX as written. */
+const orgHolds = (output, { tex, display }) => output.includes(display ? `\\[${tex}\\]` : `\\(${tex}\\)`);
 
 /** HTML: a <math> whose text reads as the symbols, display="block" when displayed and inline when not. */
 function htmlHolds(output, { tex, display }) {
@@ -144,6 +146,7 @@ const HOLDS = {
   xml: xmlHolds,
   roff: roffHolds,
   wikitext: wikitextHolds,
+  org: orgHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -158,7 +161,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, org: /\\[[[(]/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();
