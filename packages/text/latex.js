@@ -397,10 +397,18 @@ const PREAMBLE = [
   '\\usepackage{framed}',
   '\\usepackage[normalem]{ulem}',
   '\\usepackage{hyperref}',
-].join('\n');
+];
+// babel's name for a doc's meta.lang, by its first subtag; a language not here gets no babel line.
+const BABEL = { da: 'danish', de: 'ngerman', en: 'english', es: 'spanish', fi: 'finnish', fr: 'french', it: 'italian', nb: 'norsk', nl: 'dutch', nn: 'nynorsk', no: 'norsk', pl: 'polish', pt: 'portuguese', sv: 'swedish' };
+const babelOf = (doc) => {
+  const key = isMap(doc) && isMap(doc.meta) ? str(doc.meta.lang).split('-')[0].toLowerCase() : '';
+  return Object.hasOwn(BABEL, key) ? BABEL[key] : '';
+};
 
 /**
- * The document as a LaTeX article: a preamble, the doc's title (when it has one) and its blocks.
+ * The document as a LaTeX article: a preamble (with babel in the language of meta.lang, when babel
+ * names it), the doc's title (when it has one) and its blocks. \maketitle shows the title unless
+ * the first block is a heading that says it already, so the title is shown once.
  * With `{ body: true }`, the blocks alone, to place in a document of your own. Throws a TypeError
  * when `body` is not true or false.
  */
@@ -416,5 +424,8 @@ export function toLatex(doc, options) {
   if (bodyOnly) return out === '' ? '' : `${out}\n`;
   const title = isMap(doc) ? oneLine(esc(doc.title)) : '';
   const top = title ? `\\title{${title}}\n\\date{}\n` : '';
-  return `${PREAMBLE}\n${top}\n\\begin{document}\n${title ? '\\maketitle\n' : ''}${out ? `${out}\n` : ''}\\end{document}\n`;
+  const said = isMap(all[0]) && /^(heading|h[1-6])$/.test(str(all[0].type)) && toPlainText([all[0]]).trim() === nonblank(doc.title);
+  const babel = babelOf(doc);
+  const preamble = babel ? [...PREAMBLE.slice(0, 3), `\\usepackage[${babel}]{babel}`, ...PREAMBLE.slice(3)] : PREAMBLE;
+  return `${preamble.join('\n')}\n${top}\n\\begin{document}\n${title && !said ? '\\maketitle\n' : ''}${out ? `${out}\n` : ''}\\end{document}\n`;
 }
