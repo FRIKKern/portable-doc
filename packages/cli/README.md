@@ -934,8 +934,8 @@ Goes from one format to another in one step: it imports the input as
 through the same code, so `convert a.md a.tex` writes what `import a.md -o
 a.json` and then `render a.json --format latex -o a.tex` would. The formats
 come from the endings: `.md` and `.markdown`, `.html` and `.htm`,
-`.ipynb`, `.csv` and `.tsv`, `.epub` and `.json` (a doc, rendered as
-it is) on the way in; `.md`, `.txt`, `.html`, `.tex`, `.xml`
+`.ipynb`, `.csv` and `.tsv`, `.epub`, `.org` (Emacs Org) and `.json`
+(a doc, rendered as it is) on the way in; `.md`, `.txt`, `.html`, `.tex`, `.xml`
 (Confluence storage format), `.1` to `.9` (a man page in that section),
 `.docx`, `.ipynb` and `.json` (the doc, not rendered) on the way out.
 `--from` and `--to` name a format instead; an ending neither knows is a
