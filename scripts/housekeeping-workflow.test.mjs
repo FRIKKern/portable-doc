@@ -27,8 +27,8 @@ function jobs() {
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.join('\n')]));
 }
 
-const writes = (body) => /^\s+[a-z-]+:\s*write\s*$/m.test(body);
-const runsCode = (body) => /\b(node|npm|npx)\b|setup-node/.test(body);
+const writes = (body) => /:\s*write\b|write-all/.test(body);
+const runsCode = (body) => /\b(node|npm|npx|bash|sh|python3?|make)\b|setup-node|\.\/|uses: \./.test(body);
 
 test('the workflow grants nothing by default; each job names its own permissions', () => {
   assert.match(text, /^permissions: \{\}$/m);
@@ -42,7 +42,9 @@ test('a job that can write runs no node, npm or npx and sets up no Node', () => 
   for (const name of writers) {
     assert.ok(!runsCode(all[name]), `${name} holds a write permission and runs repo code`);
     assert.ok(!/secrets\./.test(all[name]), `${name} reads a secret`);
+    assert.ok(!/submodules:|lfs: true/.test(all[name]), `${name} checks out submodules or LFS files`);
   }
+  assert.match(all.push, /path: \$\{\{ runner\.temp \}\}\//, 'the artifact is downloaded outside the checkout');
 });
 
 test('every generator runs in the read-only job, and a failing one fails it', () => {

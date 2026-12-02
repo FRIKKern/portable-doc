@@ -1,7 +1,7 @@
 # Keeps README's timeline, the roadmap picture, the conformance heatmap and the MCP README's tool table current.
 # Why and how: docs/decisions/0001-one-home.md, docs/decisions/0005-conformance-heatmap.md
 #
-# Two jobs, so no code from this repo ever runs while a token can push to main:
+# Two jobs, so no code from this repo runs in this workflow while a token can push to main:
 # - generate (contents: read, no secrets) installs the workspace and runs every generator. The MCP one imports
 #   every packages/mcp/tools/*.js and what those import, so builder code runs here, and only here. A generator
 #   that fails fails the run, and nothing is committed. It uploads only the generated files.
