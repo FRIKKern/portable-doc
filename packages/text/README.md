@@ -804,6 +804,23 @@ argument words, any other environment its blocks, one notice per name; `\input` 
 `\include` are not followed, a notice each. What `toLatex` writes reads back to the same
 block types.
 
+## From AsciiDoc
+
+`fromAsciiDoc(adoc)` reads an AsciiDoc file (an Antora page, a book chapter) into
+`{ doc, notices }`. `= Title` is the doc's `title`, the author line under it and each
+`:name: value` line go under `meta`, and `{name}` is replaced in the text. `==` to
+`======` are headings level 2 to 6; `*` and `.` lists nest by the marker's count, an
+ordered one keeping `[start=N]`. `[source,lang]` with `----` is code in that `lang`,
+a `....` block or an indented paragraph code too. A `|===` table takes its width from
+`[cols]` or its first line, its head from `options="header"` (or `%header`) or a blank
+line after the first line. `NOTE:`, `TIP:`, `IMPORTANT:`, `WARNING:` and `CAUTION:`
+paragraphs and `[NOTE]` `====` blocks are callouts with the tones `> [!type]` gives.
+`*bold*`, `_italic_` and `` `code` `` are marks; `link:url[words]`, `https://url[words]`
+and `<<id,words>>` links. `image::src[alt,width,height]` is an image block and
+`[[id]]` or `[#id]` the next block's `id`. Anything else (`ifdef::`, `include::`, a
+`.Title`, a `____` or `****` block, another style) keeps its words as text, one
+`asciidoc_kept_as_text` notice per kind; `//` comments are dropped.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

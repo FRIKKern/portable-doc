@@ -310,6 +310,27 @@ export function fromOrg(org: string): {
   notices: OrgNotice[];
 };
 
+/** What fromAsciiDoc kept as text, one notice per kind: ifdef:: or include::, a .Title, a ____ or **** block, another style. */
+export interface AsciiDocNotice {
+  code: 'asciidoc_kept_as_text';
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * An AsciiDoc file as a doc: = Title the title, :name: value lines (and the author line) its meta
+ * with {name} replaced; == to ====== headings, paragraphs, * and . lists nested by marker count
+ * ([start=N]), [source,lang] ---- and .... code, |=== tables ([cols], a head by options="header"
+ * or a blank line after the first), NOTE: TIP: IMPORTANT: WARNING: CAUTION: and [NOTE] ==== callouts,
+ * *b* _i_ `c` marks, link:url[words], https://url[words] and <<id,words>> links, image:: images,
+ * [[id]] and [#id] block ids. Never throws.
+ */
+export function fromAsciiDoc(adoc: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: AsciiDocNotice[];
+};
+
 /** What fromLatex kept as words or did not follow: a command or environment with no doc form (one per name), \input, deep nesting. */
 export interface LatexNotice {
   code: 'latex_command_kept_as_text' | 'latex_environment_unwrapped' | 'latex_input_not_followed' | 'latex_nesting_kept_as_text';
