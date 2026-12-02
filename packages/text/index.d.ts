@@ -468,6 +468,21 @@ export function fromRst(rst: string): {
 };
 
 /**
+ * A Logseq or Roam page as a doc: leading key:: properties as title and meta (title::, tags:: and
+ * alias:: as title, meta.tags and meta.aliases), top-level bullets as paragraphs, # or heading::
+ * bullets as headings, the bullets under them as lists, TODO and DONE as checklists, id:: as the
+ * block's id, ((uuid)) a #link to it with its first words, #[[Long page]] a wikilink. Read as
+ * readMarkdown reads the Markdown the outline means, so notices' lines are that Markdown's. Never throws.
+ */
+export function fromOutliner(text: string): {
+  doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
+  notices: ImportNotice[];
+};
+
+/** True when key:: lines lead `text`, or most of its lines are "- " bullets and one shows an outliner's sign. */
+export function isOutliner(text: string): boolean;
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

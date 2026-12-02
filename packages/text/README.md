@@ -940,6 +940,23 @@ and ` ``code`` ` are marks; `` `words <url>`_ `` and `name_` with a `.. _name: u
 Anything else keeps its words (another directive such as `toctree` its entries, a role its text),
 one `rst_kept_as_text` notice per kind.
 
+## From Logseq and Roam
+
+`fromOutliner(text)` reads a Logseq or Roam page, where every block is a `- ` bullet, into
+`{ doc, notices }`, so a page is not one deep list. `key:: value` lines leading the page are its
+properties: `title::`, `tags::` and `alias::` become `title`, `meta.tags` and `meta.aliases`
+(`[[ ]]` and `#` taken off), any other its own `meta` key. A top-level bullet is a paragraph,
+one starting `#` or with `heading:: true` (or `heading:: 2`) a heading whose bullets are read as
+top-level ones, and the bullets under a paragraph a list. `TODO` (`LATER`, `NOW`, `DOING`) and
+`DONE` bullets, and Roam's `{{[[TODO]]}}`, are checklist items, and a fenced code bullet is code.
+`id:: uuid` under a bullet is its block's `id`, and `((uuid))` (or `{{embed ((uuid))}}`) a
+`#uuid` link with that block's first words; `collapsed::` lines are dropped. `[[Page]]`,
+`#Page` and `#[[Long page]]` are wikilinks and tags as Markdown import reads them. The page is
+rewritten as the Markdown it means and read as `readMarkdown` reads it, so its notices' lines
+are that Markdown's. `isOutliner(text)` tells such a page: `key::` lines lead it, or most lines
+are bullets and one shows a property, block ref, `#[[tag]]`, task marker or tab-indented bullet;
+`portable-doc import` reads those with `fromOutliner` (`--outliner` forces it).
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
