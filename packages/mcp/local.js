@@ -1,9 +1,9 @@
 import { validate } from '@portable-doc/validate';
-import { toChatMessages, toMarkdown, toPlainText } from '@portable-doc/text';
+import { toChatMessages, toEmailHtml, toMarkdown, toPlainText } from '@portable-doc/text';
 import { standalonePage, stylesheet } from '../cli/shared.js';
 import { pageLang } from '../cli/page-lang.js';
 
-export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord'];
+export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email'];
 export const MODES = ['readable', 'round-trip'];
 // Plain text's wrap width, the range toPlainText accepts.
 export const MIN_WIDTH = 20;
@@ -33,6 +33,15 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 const named = (s) => (typeof s === 'string' && s.trim()) || '';
 const titleOf = (doc) => (!Array.isArray(doc) && (named(doc.title) || (doc.meta !== null && typeof doc.meta === 'object' && named(doc.meta.title)))) || 'PortableDoc';
 
+const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
+
+/** An email's subject, as examples/email picks it: the doc's title, else its first heading's text, else PortableDoc. */
+export function subjectOf(doc) {
+  if (!Array.isArray(doc) && typeof doc.title === 'string' && oneLine(doc.title)) return oneLine(doc.title);
+  const first = blocksOf(doc).find((b) => /^(heading|h[1-6])$/.test(b?.type));
+  return (first && oneLine(toPlainText([first]))) || 'PortableDoc';
+}
+
 // One whole page around a render's html, as portable-doc render --standalone writes it:
 // the html inside the paper surface, the built stylesheet inline, the doc's title, and lang and dir from its meta.
 export function pageOf(doc, html) {
@@ -55,6 +64,8 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
   // options: render's links and headingOffset, already checked for this format (render-options.js).
   if (format === 'markdown') return { ok: true, value: { markdown: toMarkdown(doc, options) } };
   if (format === 'slack' || format === 'discord') return { ok: true, value: { messages: toChatMessages(doc, { flavor: format }) } };
+  // An email ready to send: the body styled inline for mail apps, the text part wrapped at 72 with its links as notes.
+  if (format === 'email') return { ok: true, value: { html: toEmailHtml(doc), text: toPlainText(doc, { width: 72, links: 'notes' }), subject: subjectOf(doc) } };
   if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? options : { ...options, width }) } };
   let renderer;
   try {
