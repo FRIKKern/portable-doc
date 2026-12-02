@@ -818,6 +818,14 @@ left out of the blocks: its `title:` becomes the doc's `title`, `{ "title":
 as `weight: 10`); else it imports as before, with a `front_matter_kept`
 notice. Notice lines still count from the note's first line. The rules, and what each Markdown form becomes, are
 `fromMarkdown`'s in [`@portable-doc/text`](../text/README.md#from-markdown).
+A Jupyter notebook (`.ipynb`) follows its cells' Jupyter Book tags (and the
+older `metadata.jupyter` flags): `remove-cell`, `remove-input` and
+`remove-output` leave that part out, `hide-input` and `hide-cell` fold the code
+into an expandable "Show code" (its output still shown), `hide-output` folds the
+outputs into "Show output", each counted in one `notebook_tags_followed`
+notice; `--all-cells` reads every cell as written. A Markdown cell's attachment
+images (`![plot](attachment:plot.png)`) are written beside the `-o` doc as
+`<doc>-cell-N-plot.png`, or kept as `data:image` up to 10 MB on stdout.
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot
 be read, or an output that cannot be written. `-o` works as in render.
 What the import keeps or changes is one notice each on stderr,
