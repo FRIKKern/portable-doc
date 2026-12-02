@@ -14,13 +14,14 @@ import { shown } from '../../cli/words.js';
 import { missingWikilinks, wikiPages } from '../../cli/wikilinks.js';
 import { links } from '../../cli/link-list.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
+import { configSchema, withConfig } from '../lint-config.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 280;
 export const help = 'run validate, lint and the doc\'s own #anchor and [[wikilink]] check with one ok';
-export const flow = 'packages/cli/commands/check.js validate + lint-options.js lint + the doc\'s own #anchors and [[wikilinks]] ─► { ok, counts, problems }';
+export const flow = 'lint-config.js (config, as portable-doc.json) + packages/cli/commands/check.js validate + lint-options.js lint + the doc\'s own #anchors and [[wikilinks]] ─► { ok, counts, problems }';
 export const readme =
-  '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`, `budget`), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` and `fix`, as `lint` takes them, optional `budget` (`docWords`, `docMinutes`, `sectionWords`, `sectionMinutes`, as portable-doc.json\'s budget) | ' +
+  '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`, `budget`), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` and `fix`, as `lint` takes them, optional `budget` (`docWords`, `docMinutes`, `sectionWords`, `sectionMinutes`, as portable-doc.json\'s budget), optional `config` (a `portable-doc.json` as an object, its `lint` keys and `budget` applied as the CLI applies the file, a separate argument given beside it winning; an unknown key or wrong value is `InvalidParams` with the CLI reader\'s message) | ' +
   '`{ ok, counts: { validate, lint, links }, problems: [{ check, rule, path, message }], links: "this doc only" }`, the rows `portable-doc check --json` prints for one file without its `file` key: validate errors (rule the code), lint problems, and as `links` `missing` each `#anchor` link and each `[[target]]` that names no heading anchor or block id of the doc itself (addresses to other files and the web are not judged); ' +
   'with `budget`, a `budget` row per limit the doc or a top-level section goes over (rule `doc-words`, `doc-minutes`, `section-words` or `section-minutes`, the message naming the count and the limit) and a `budget` count; ' +
   'a doc that does not validate skips lint, links and budget, named in `skipped` with why; `skip` leaves checks out, and `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` or `fix` with `skip` `lint` is `InvalidParams`; `fix: true` gives the fixed `doc` and its `fixed` rows first, as `lint` `fix` does, then the checks of the fixed doc; a `doc` that is not a doc is `InvalidParams` |';
@@ -44,7 +45,8 @@ export const schema = {
     'budget, the limits portable-doc.json\'s budget sets ({ docWords, docMinutes, sectionWords, sectionMinutes }, each optional), adds a budget check: a row per limit the doc or a top-level section goes over, counted as the stats tool counts words and minutes, its message naming the count and the limit. ' +
     'ok is true when no check found a problem. A doc that does not validate skips lint, links and budget, and skipped names each with why; fix the validate rows first. ' +
     `skip leaves checks out (${CHECKS.join(', ')}). ignore and only take lint rule names (${RULES.join(', ')}). ignore, only, max_words (default ${MAX_WORDS}), max_sentence_words (default ${MAX_SENTENCE_WORDS}) and terms set lint as the lint tool takes them. ` +
-    'fix: true fixes what lint fix fixes on a copy and gives { doc, fixed } first, then the checks of the fixed doc. Fix each problem with one apply_ops edit to the block at its path.',
+    'fix: true fixes what lint fix fixes on a copy and gives { doc, fixed } first, then the checks of the fixed doc. Fix each problem with one apply_ops edit to the block at its path. ' +
+    'config takes a repo\'s portable-doc.json as an object and applies its lint section and budget as portable-doc check applies the file; ignore, only, max_words, max_sentence_words, terms or budget given beside it wins.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -62,6 +64,7 @@ export const schema = {
         additionalProperties: false,
         description: 'size limits, as portable-doc.json budget: the most words and reading minutes for the doc and for each top-level section',
       },
+      config: configSchema(true),
     },
     required: ['doc'],
     additionalProperties: false,
@@ -104,16 +107,20 @@ export function handler(args, size) {
   const budgetBad = budget === undefined ? null : budgetWrong(budget);
   if (budgetBad) throw bad(budgetBad);
   if (budget !== undefined && skip.has('budget')) throw bad('budget sets the budget check, so it cannot go with skip budget');
-  const fix = fixing(args);
-  const lintArgs = { ...args };
+  // config is portable-doc.json: with skip, its lint and budget are left out as the CLI leaves them, no error.
+  const given = withConfig(args, true);
+  const limits = Object.hasOwn(given, 'budget') ? given.budget : undefined;
+  const fix = fixing(given);
+  const lintArgs = { ...given };
   delete lintArgs.skip;
+  delete lintArgs.budget;
   // lint's options are refused when wrong even if lint does not run, as on a doc that does not validate.
   lintOptions(lintArgs);
   // With fix, lint fix's copy is what the checks see; its problems are those left in it.
   const fixedBy = fix ? lintFix(lintArgs) : null;
   const doc = fixedBy ? fixedBy.doc : args.doc;
-  // budget runs only when given, as check runs it only when portable-doc.json sets one.
-  const run = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || budget !== undefined));
+  // budget runs only when given or config sets one, as check runs it only when portable-doc.json sets one.
+  const run = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || limits !== undefined));
   const why = {};
   for (const c of CHECKS) if (skip.has(c)) why[c] = 'left out by skip';
   const problems = [];
@@ -134,7 +141,7 @@ export function handler(args, size) {
       why[check] = 'the doc does not validate; fix the validate rows first';
       continue;
     }
-    add(check, check === 'lint' ? (fixedBy ? fixedBy.problems : lintProblems(lintArgs)) : check === 'links' ? ownLinks(doc) : overBudget(doc, budget));
+    add(check, check === 'lint' ? (fixedBy ? fixedBy.problems : lintProblems(lintArgs)) : check === 'links' ? ownLinks(doc) : overBudget(doc, limits));
   }
   const reply = {
     ...(fixedBy ? { doc, fixed: fixedBy.fixed } : {}),

@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
+import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { main } from '../cli/index.js';
 import { FORMATS as FROM } from './tools/import.js';
 import { TOOLS, callTool } from './tools.js';
@@ -110,4 +111,29 @@ test('nothing is fetched, html included, even with a Barkpark reader set', async
     globalThis.fetch = real;
   }
   assert.equal(fetched, 0);
+});
+
+test('a text past the import budget, from markdown and from rst, answers within a CPU budget with the import_work_spent notice', async () => {
+  const hostile = {
+    markdown: `${'- '.repeat(100_000)}a0\n\nb0\n\n${'> '.repeat(300)}c0`,
+    rst: `${'= '.repeat(8000)}=\n${'a\n'.repeat(8000)}`,
+  };
+  for (const [from, text] of Object.entries(hostile)) {
+    const started = process.cpuUsage();
+    const { markdown, notices } = await ok({ text, from, to: 'markdown' });
+    const { user, system } = process.cpuUsage(started);
+    withinBudget(2000, user + system, `convert from ${from}`);
+    assert.equal(typeof markdown, 'string', from);
+    assert.ok(notices.some((n) => n.code === 'import_work_spent' && n.rule === 'budget'), `${from}: ${JSON.stringify(notices).slice(0, 300)}`);
+  }
+});
+
+test('from html to html, a page with a script tag and a javascript: link comes back with neither able to run', async () => {
+  const page = '<html><head><script>alert(1)</script></head><body><h1>Tide</h1><script>alert(2)</script><p>Read the <a href="javascript:alert(3)">tides</a> first.</p></body></html>';
+  const { html } = await ok({ text: page, from: 'html', to: 'html' });
+  assert.match(html, /Tide/);
+  assert.match(html, /tides/);
+  assert.doesNotMatch(html, /<script/i);
+  assert.doesNotMatch(html, /javascript:/i);
+  assert.doesNotMatch(html, /alert/);
 });
