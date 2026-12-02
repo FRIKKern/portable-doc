@@ -877,6 +877,17 @@ is renamed to the doc import writes for it, `./setup.json` or
 notice, `{ code, path, href, to }`. URLs and links to files that are not among
 the notes stay as written, and `--keep-links` leaves every address as written.
 
+A Notion export folder imports cleanly: when a file's name ends in Notion's
+32-digit id (`Setup 0123….md`), each doc and folder is named without it as
+`split` names parts (`setup.json`, `-2` for a clash), a link to another page,
+percent-encoded or not, becomes that doc's name (`./setup.json`), a page's
+`# Title` line is its `title`, an empty property table under it is left out
+(`notion_properties_dropped`), and each database `.csv` imports as a table.
+`--json` marks each renamed file `renamed: true`. `--notion` reads a folder so
+when no id is found, and `--no-notion` never does. An `<aside>` (Notion's
+callout) imports as a callout in any Markdown, its first emoji the tone (⚠️
+`warning`, ❗ `danger`, ✅ `success`, else `info`) and left out of its words.
+
 `--ids` gives every block of the new doc an id, nested ones too, as
 [`ids`](#ids) does (a heading a slug of its text, `setup`, `setup-2`; any
 other block its type and a number, `paragraph-1`), and lists each on stderr

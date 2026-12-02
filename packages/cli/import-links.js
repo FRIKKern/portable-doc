@@ -21,16 +21,18 @@ function decoded(part) {
  * lists them) from `note`'s folder: its .md, .markdown or .org ending becomes .json, any ?query and
  * #fragment kept. The out folder mirrors the notes, so the rest of the address stays as written.
  * URLs, rooted paths and links to files that are not among the notes are left. One link_to_doc
- * notice, { code, path, href, to }, per rewrite, added to `notices`.
+ * notice, { code, path, href, to }, per rewrite, added to `notices`. With `rename` (a note's full
+ * path to the address of its doc), each address naming any note of `notes` becomes rename's.
  */
-export function relinkDoc(doc, notices, note, notes) {
+export function relinkDoc(doc, notices, note, notes, rename = undefined) {
   const known = new Set(notes.map((n) => path.resolve(n)));
   const from = path.dirname(path.resolve(note));
   for (const { href, path: at, sets } of addresses(doc.blocks)) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('/') || href.startsWith('\\')) continue;
     const [, file, rest] = href.match(/^([^?#]*)(.*)$/s);
-    if (!NOTE.test(file) || !known.has(path.resolve(from, decoded(file)))) continue;
-    const to = file.replace(NOTE, '.json') + rest;
+    const linked = path.resolve(from, decoded(file));
+    if (!(rename || NOTE.test(file)) || !known.has(linked)) continue;
+    const to = (rename ? rename(linked) : file.replace(NOTE, '.json')) + rest;
     for (const set of sets) set(to);
     notices.push({ code: 'link_to_doc', path: at, href, to });
   }
