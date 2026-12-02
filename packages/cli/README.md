@@ -1767,7 +1767,13 @@ every block type and alias with its tier inside a `"type"` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as `portable-doc types <type>` lists them. The document outline is the doc's
 headings, each nested under the heading above it, as `portable-doc outline`
-lists them, each with its block's range. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+lists them, each with its block's range. Go to definition on a `#link` (a link
+mark or node, an action, card or toc `href`, a `[[#heading]]` wikilink, or
+`./other.json#anchor` in an open or saved doc) opens the block whose id or
+heading anchor it names; references lists every link in the doc to that block;
+rename on a block's `"id"` or a `#link` changes the id and every `#link` to it,
+as `ids --rename` does, and refuses an id already used or one with a space or
+`#`. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade

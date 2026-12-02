@@ -23,6 +23,9 @@ time, laid out as format writes it, give a block with no type the type its field
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
 "type" value, and at a block's key the fields its type has and it lacks, required ones first.
 The outline lists the headings, each under the heading above it, as portable-doc outline does.
+Go to definition on a #link (or ./other.json#anchor, or a [[#heading]] wikilink) opens the block
+whose id or heading anchor it names; references lists every link in the doc to it; rename on a
+block's "id" or a #link changes the id and every #link to it, as ids --rename does.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
