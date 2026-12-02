@@ -296,6 +296,32 @@ export interface OfficeHtmlReadNotice {
 
 export const OFFICE_HTML_READ: 'office_html_read';
 
+/** readHtml left out `count` paragraphs with no words (`&nbsp;`, `<br>`s, an empty mark); `line` is the first one's. */
+export interface EmptyParagraphsDroppedNotice {
+  code: 'empty_paragraphs_dropped';
+  path: '/blocks';
+  line: number;
+  count: number;
+}
+
+/** readHtml moved `count` headings up so levels start at h1 or h2 and never jump; `path` and `line` are the first one's. */
+export interface HeadingLevelsMovedNotice {
+  code: 'heading_levels_moved';
+  path: string;
+  line: number;
+  count: number;
+  fix: string;
+}
+
+/** readHtml gave `count` repeated headings a numbered id of their own (usage-2), as `ids --dedupe` does; `path` and `line` are the first one's. */
+export interface HeadingAnchorsNumberedNotice {
+  code: 'heading_anchors_numbered';
+  path: string;
+  line: number;
+  count: number;
+  fix: string;
+}
+
 /**
  * fromHtml, with the page's <title> as `title` (or the article's first h1 when the <title> holds it
  * and more) and what it noticed, in line order: one `page_parts_left_out` notice counting what was
@@ -306,7 +332,7 @@ export const OFFICE_HTML_READ: 'office_html_read';
  */
 export function readHtml(html: string, options?: ReadHtmlOptions): {
   blocks: Block[];
-  notices: (PagePartsLeftOutNotice | OfficeHtmlReadNotice | NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
+  notices: (PagePartsLeftOutNotice | OfficeHtmlReadNotice | NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | EmptyParagraphsDroppedNotice | HeadingLevelsMovedNotice | HeadingAnchorsNumberedNotice)[];
   title?: string;
 };
 
