@@ -569,6 +569,34 @@ after or before it is a callout of that tone. `{% raw %}` and `{% endraw %}`
 go and the words between stay as written; any other tag stays as written,
 with one `{ code: 'liquid_tag_kept_as_text', path, line, lines, name }`
 (`LIQUID_TAG_KEPT_AS_TEXT`) per tag name.
+Pandoc Markdown's extras are read too (pandoc-import.js), outside fences and
+indented code. A fenced div whose class names a tone, `::: {.note}` (`.tip`,
+`.warning`, `.important`, `.caution`, `.danger`) or Quarto's
+`::: {.callout-tip title="Fast"}` and `::: callout-tip`, up to its closing
+`:::`, is a callout of that tone as a marker's word gives it: its `title`
+from `title=`, else the heading that opens its body; `collapse="true"` gives
+`collapsible: true, collapsed: true` and `collapse="false"` `collapsible:
+true`. A closer closes the innermost div open with as many colons or fewer,
+so divs nest by count or by colons. A div of any other class (`::: {#refs}`,
+`::: {.columns}`) is its blocks, in place, with one `{ code:
+'fenced_div_unwrapped', path, line, lines, attributes }`
+(`FENCED_DIV_UNWRAPPED`); one never closed stays text. A definition list, a
+term line then `:` (or `~`) definitions, each with its lines indented to its
+text, is a bullet list: one item per term, the term in bold, then its
+definitions' blocks, as a list item's. A simple table, a head line over a
+dashed rule of two or more groups (or, with no head, rows between two such
+rules), is a `table` cut at the groups' edges; a head flush right on its
+dashes only gives the column `align: 'right'`, one inside both ends
+`'center'`, as `{ content, align }` cells. A grid table, `+---+` borders,
+`|` between cells and `+===+` under the head, is a `table` too: colons in
+that rule align a column (`---:` right, `:---:` center), a cell's lines are
+one run and a blank line in it a hard break; spans are not read. A line
+block, lines that open with `| `, is one paragraph with a hard break before
+each line after the first, leading spaces kept as no-break spaces. A
+citation, `[@smith2020, p. 4]`, `[-@doe]` or `[see @a; @b]`, is inline code
+of it as written, and the doc gets one `{ code: 'citations_kept_as_code',
+path: '/blocks', line, lines, keys }` (`CITATIONS_KEPT_AS_CODE`) naming each
+key once; a bracket that is a link or a defined reference stays one.
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Three fences do more:

@@ -8,6 +8,7 @@ import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
+import { pandoc } from './pandoc-import.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
 import { asList, isMap, isTagName, safeUrl, str } from './util.js';
@@ -32,6 +33,8 @@ parser.validateLink = () => true;
 parser.normalizeLink = (url) => url;
 // MkDocs and Docusaurus admonitions and content tabs (admonition-import.js).
 parser.use(admonitions);
+// Pandoc's fenced divs, definition lists, simple and grid tables, line blocks and citations (pandoc-import.js).
+parser.use(pandoc);
 // Hugo's {{< highlight >}} shortcode, as a fence (shortcode-import.js).
 parser.use(shortcodes);
 

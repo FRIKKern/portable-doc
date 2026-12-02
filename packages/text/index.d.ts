@@ -676,6 +676,30 @@ export interface CommentsDroppedNotice {
   count: number;
 }
 
+/** The code of the notice that a Pandoc fenced div of no callout's class kept its blocks, unwrapped. */
+export const FENCED_DIV_UNWRAPPED: 'fenced_div_unwrapped';
+
+/** A fenced div unwrapped: its `attributes` as written; `path` its first block's (the blocks around it when it held none). */
+export interface FencedDivUnwrappedNotice {
+  code: 'fenced_div_unwrapped';
+  path: string;
+  line: number;
+  lines: number;
+  attributes: string;
+}
+
+/** The code of the one notice that Pandoc citations stay inline code as written. */
+export const CITATIONS_KEPT_AS_CODE: 'citations_kept_as_code';
+
+/** Citations kept as inline code: their `keys`, once each, in `line` to `line + lines - 1`. `path` is '/blocks'. */
+export interface CitationsKeptAsCodeNotice {
+  code: 'citations_kept_as_code';
+  path: string;
+  line: number;
+  lines: number;
+  keys: string[];
+}
+
 /** The code of the notice that a Jekyll or GitBook Liquid tag the import does not read is kept as written. */
 export const LIQUID_TAG_KEPT_AS_TEXT: 'liquid_tag_kept_as_text';
 
@@ -688,7 +712,7 @@ export interface LiquidTagKeptAsTextNotice {
   name: string;
 }
 
-export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice | BlockIdUsedNotice | CommentsDroppedNotice | LiquidTagKeptAsTextNotice;
+export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice | BlockIdUsedNotice | CommentsDroppedNotice | LiquidTagKeptAsTextNotice | FencedDivUnwrappedNotice | CitationsKeptAsCodeNotice;
 
 /**
  * fromMarkdown, with what it noticed: { blocks, notices, work }. `work` is the import's count

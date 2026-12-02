@@ -21,6 +21,7 @@ import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
+import { CITATIONS_KEPT_AS_CODE, FENCED_DIV_UNWRAPPED } from './pandoc-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -448,15 +449,20 @@ function code(node, state) {
 // ── blocks ──────────────────────────────────────────────────────────────
 
 // A table at value level `level`: its head's cells are two levels down (head, cell), its rows' three
-// (rows, row, cell).
+// (rows, row, cell). A cell with an align (a Pandoc table's, pandoc-import.js) is { content, align }, one more.
 function table(node, past, level) {
+  const cellOf = (c, at) => {
+    const align = c.tok.meta?.align;
+    const content = inline(c.children, at + (align ? 1 : 0), past);
+    return align ? { content, align } : content;
+  };
   const rows = (section, cell) =>
     node.children
       .filter((c) => c.type === section)
       .flatMap((s) => s.children.filter((r) => r.type === 'tr'))
-      .map((r) => r.children.filter((c) => c.type === 'th' || c.type === 'td').map((c) => inline(c.children, cell, past)));
+      .map((r) => r.children.filter((c) => c.type === 'th' || c.type === 'td').map((c) => cellOf(c, cell)));
   // A header row of only blank cells is the one toMarkdown writes for a table with no head: no head.
-  const [head] = rows('thead', level + 2).filter((r) => r.some((c) => !blank(c)));
+  const [head] = rows('thead', level + 2).filter((r) => r.some((c) => !blank(Array.isArray(c) ? c : c.content)));
   return head ? { type: 'table', head, rows: rows('tbody', level + 3) } : { type: 'table', rows: rows('tbody', level + 3) };
 }
 
@@ -625,6 +631,15 @@ function convert(nodes, state, out = [], net = undefined) {
     const node = nodes[i];
     state.count.visits++;
     const at = (state.at = `${state.blocks}/${out.length}`);
+    // A Pandoc div of no callout's class is its blocks, in place, with one notice (pandoc-import.js).
+    if (node.type === 'pandoc_div') {
+      const notice = { code: FENCED_DIV_UNWRAPPED, ...whereOf(node, state), attributes: node.tok.meta.attributes };
+      state.splits.push(notice);
+      const before = out.length;
+      convert(node.children, state, out, net);
+      if (out.length === before) notice.path = state.blocks;
+      continue;
+    }
     const past = (state.past = { past: false });
     const slot = state.splits.length;
     // A <details> takes the nodes up to its </details> as its body (details-import.js); a <table> is a
@@ -643,7 +658,7 @@ function convert(nodes, state, out = [], net = undefined) {
   return out;
 }
 
-export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED };
+export { CITATIONS_KEPT_AS_CODE, FENCED_DIV_UNWRAPPED, HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED };
 
 /**
  * GFM Markdown as { blocks, notices, work }. `blocks` pass @portable-doc/validate. `work` is the
@@ -675,7 +690,9 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, 
  * (table-import.js), and an <iframe> kept as before, not embedded, one { code: IFRAME_NOT_EMBEDDED, path, line, lines, host }
  * (media-import.js), and a paragraph of one Hugo shortcode kept as written one { code: SHORTCODE_KEPT_AS_TEXT, path, line, lines, name }
  * and one read without some arguments one { code: SHORTCODE_OPTIONS_DROPPED, path, line, lines, name, options } (shortcode-import.js),
- * in source order with the splits. Liquid tags (liquid-import.js) are read first: each tag name kept
+ * and a Pandoc div of no callout's class one { code: FENCED_DIV_UNWRAPPED, path, line, lines, attributes } (pandoc-import.js),
+ * in source order with the splits. Pandoc citations add one { code: CITATIONS_KEPT_AS_CODE, path: '/blocks', line, lines, keys },
+ * after the splits. Liquid tags (liquid-import.js) are read first: each tag name kept
  * as written adds one { code: LIQUID_TAG_KEPT_AS_TEXT, path, line, lines, name }, before every other notice. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
@@ -750,13 +767,14 @@ export function readPlan(plan, limits) {
   const state = readState();
   const net = { work: 0, budget: limits.budget };
   const comments = { count: 0 };
+  const citations = { keys: [] };
   const blocks = [];
   // The paths of the paragraphs notices start at, and only those: a text can cut a great many lines.
   const paths = {};
   const lineStarts = new Set(plan.notices.filter((n) => n.rule === 'line').map((n) => n.line));
   for (const part of plan.parts) {
     state.base = part.line;
-    if (part.read !== undefined) convert(tree(parser.parse(part.read, { net, base: part.line, comments }), state.count), state, blocks, net);
+    if (part.read !== undefined) convert(tree(parser.parse(part.read, { net, base: part.line, comments, citations }), state.count), state, blocks, net);
     else {
       if (part.rule !== 'line' || lineStarts.has(part.line + 1)) paths[`${part.rule}:${part.line + 1}`] ??= `/blocks/${blocks.length}`;
       blocks.push({ type: 'paragraph', content: [text(part.plain)] });
@@ -772,6 +790,10 @@ export function readPlan(plan, limits) {
   if (comments.count) {
     const line = comments.first ?? 0;
     notices.push({ code: COMMENTS_DROPPED, path: '/blocks', line: line + 1, lines: Math.max(1, (comments.end ?? line + 1) - line), count: comments.count });
+  }
+  if (citations.keys.length) {
+    const line = citations.first ?? 0;
+    notices.push({ code: CITATIONS_KEPT_AS_CODE, path: '/blocks', line: line + 1, lines: Math.max(1, (citations.end ?? line + 1) - line), keys: citations.keys });
   }
   if (net.fired) notices.push({ code: limits.notice, rule: 'net', path: net.path ?? `/blocks/${Math.max(0, blocks.length - 1)}`, line: net.line, lines: net.lines });
   return { blocks, notices, parsed: net.work, count: state.count, pathKeys: Object.keys(paths).length };
