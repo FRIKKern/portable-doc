@@ -1205,6 +1205,9 @@ notes.json: duplicate-anchor at /blocks/9: the anchor #install is also the headi
 notes.json: bare-url at /blocks/10: the link to https://example.com shows the address as its words; give it words that say where it goes
 notes.json: long-paragraph at /blocks/11: the paragraph has 212 words, more than 150; split it
 notes.json: alt-filename at /blocks/12: the alt text IMG_1234.jpg is a file name; say what the image shows
+notes.json: link-vague at /blocks/13: the link to https://example.com/tides says only "click here"; give it words that say where it goes
+notes.json: table-head at /blocks/14: the table has 4 rows and no head row, so screen readers name no columns; give it a head
+notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 ```
 
 What a doc can do that the schema accepts but readers suffer from, nested
@@ -1214,9 +1217,14 @@ paragraph with no words, two headings with the same anchor (so `#install`
 reaches the first only, in the HTML render with `--heading-ids` and in
 `outline --markdown`), a link whose words are its own address, a paragraph
 of more than 150 words (`--max-words 250` sets the most, a whole number
-from 20), and alt text that is a file name or path, such as `IMG_1234.jpg`
+from 20), alt text that is a file name or path, such as `IMG_1234.jpg`
 or `./img/hero.png` (it ends in an image extension, or has no space and a
-slash or an underscore before digits). One line
+slash or an underscore before digits), a link whose words say nothing of
+where it goes (`click here`, `here`, `read more`, `more`, `this link`,
+`link`, and the Norwegian `her`, `les mer`, `trykk her`: the whole
+words, any case), a table of more than one row with no head row (screen
+readers then name no columns), and alt text of more than 150 characters
+(read in one breath; put the rest in a caption). One line
 each: `file: rule at /path: fix`. A doc's first heading may be any level.
 `--ignore bare-url,duplicate-anchor` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. `--only image-alt,alt-filename`

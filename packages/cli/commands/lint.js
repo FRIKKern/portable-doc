@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc lint`: what the schema accepts but readers suffer from: heading jumps,
 // images without alt text, links without words, empty paragraphs, headings sharing an anchor,
-// links whose words are their address, long paragraphs and alt text that is a file name.
+// links whose words are their address, long paragraphs, alt text that is a file name,
+// links whose words say nothing (click here), tables with no head row and alt text that runs long.
 
 import { isFolder, jsonFiles } from '../check.js';
 import { readConfig, withLint } from '../config.js';
@@ -20,12 +21,15 @@ export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule
 Each authoring problem the schema accepts, nested blocks too: a heading level that
 skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
 two headings with the same anchor, a link whose words are its address, a paragraph
-of more than --max-words words, alt text that is a file name (IMG_1234.jpg, ./img/hero.png).
+of more than --max-words words, alt text that is a file name (IMG_1234.jpg, ./img/hero.png),
+a link whose words say nothing of where it goes (click here, read more, les mer), a table
+of more than one row with no head row, alt text of more than 150 characters.
 One line each: file: rule at /block/path: fix.
 A folder stands for every .json file under it.
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
-             empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename
+             empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
+             link-vague, table-head, alt-long
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --fix      first fix heading jumps (the heading and those under it move up) and remove empty
@@ -117,6 +121,9 @@ notes.json: duplicate-anchor at /blocks/9: the anchor #install is also the headi
 notes.json: bare-url at /blocks/10: the link to https://example.com shows the address as its words; give it words that say where it goes
 notes.json: long-paragraph at /blocks/11: the paragraph has 212 words, more than 150; split it
 notes.json: alt-filename at /blocks/12: the alt text IMG_1234.jpg is a file name; say what the image shows
+notes.json: link-vague at /blocks/13: the link to https://example.com/tides says only "click here"; give it words that say where it goes
+notes.json: table-head at /blocks/14: the table has 4 rows and no head row, so screen readers name no columns; give it a head
+notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 \`\`\`
 
 What a doc can do that the schema accepts but readers suffer from, nested
@@ -126,9 +133,14 @@ paragraph with no words, two headings with the same anchor (so \`#install\`
 reaches the first only, in the HTML render with \`--heading-ids\` and in
 \`outline --markdown\`), a link whose words are its own address, a paragraph
 of more than 150 words (\`--max-words 250\` sets the most, a whole number
-from 20), and alt text that is a file name or path, such as \`IMG_1234.jpg\`
+from 20), alt text that is a file name or path, such as \`IMG_1234.jpg\`
 or \`./img/hero.png\` (it ends in an image extension, or has no space and a
-slash or an underscore before digits). One line
+slash or an underscore before digits), a link whose words say nothing of
+where it goes (\`click here\`, \`here\`, \`read more\`, \`more\`, \`this link\`,
+\`link\`, and the Norwegian \`her\`, \`les mer\`, \`trykk her\`: the whole
+words, any case), a table of more than one row with no head row (screen
+readers then name no columns), and alt text of more than 150 characters
+(read in one breath; put the rest in a caption). One line
 each: \`file: rule at /path: fix\`. A doc's first heading may be any level.
 \`--ignore bare-url,duplicate-anchor\` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. \`--only image-alt,alt-filename\`

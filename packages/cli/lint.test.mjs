@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { main } from './index.js';
+import { lint } from './lint-core.js';
 
 async function call(args, input) {
   const r = { stdout: '', stderr: '' };
@@ -70,4 +71,57 @@ test('lint finds problems in nested blocks and reads a folder', async () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const tides = 'https://example.com/tides';
+const reader = {
+  blocks: [
+    { type: 'paragraph', content: [{ type: 'link', href: tides, children: [{ type: 'text', value: 'Click here' }] }] },
+    { type: 'table', rows: [['Tide', 'Time'], ['High', '06:12'], ['Low', '12:30']] },
+    { type: 'image', src: '/img/harbour.jpg', alt: 'a'.repeat(151) },
+  ],
+};
+const readerRows = [
+  { rule: 'link-vague', path: '/blocks/0', message: `the link to ${tides} says only "Click here"; give it words that say where it goes` },
+  { rule: 'table-head', path: '/blocks/1', message: 'the table has 3 rows and no head row, so screen readers name no columns; give it a head' },
+  { rule: 'alt-long', path: '/blocks/2', message: 'the alt text has 151 characters, more than 150; keep what the image shows and put the rest in a caption' },
+];
+
+test('a click here link, a table with no head row and alt text over 150 characters give link-vague, table-head and alt-long', async () => {
+  const r = await call(['lint', '--json'], JSON.stringify(reader));
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), readerRows);
+  const ignored = await call(['lint', '--json', '--ignore', 'link-vague'], JSON.stringify(reader));
+  assert.deepEqual(JSON.parse(ignored.stdout), readerRows.slice(1));
+  const only = await call(['lint', '--json', '--only', 'table-head,alt-long'], JSON.stringify(reader));
+  assert.deepEqual(JSON.parse(only.stdout), readerRows.slice(1));
+});
+
+test('link-vague takes the whole words in any case, Norwegian too, nested blocks too; words that say more pass', () => {
+  const link = (value) => ({ type: 'paragraph', content: [{ type: 'link', href: tides, children: [{ type: 'text', value }] }] });
+  const vague = ['here', 'READ MORE', 'More…', 'this link', 'Link', 'her', 'Les mer', 'trykk  her', '(click here)'];
+  assert.deepEqual(lint(vague.map(link)).map((p) => p.rule), vague.map(() => 'link-vague'));
+  assert.deepEqual(lint(['here is the tide table', 'Read more about tides', 'Hermit crabs', 'Tide table'].map(link)), []);
+  const nested = [{ type: 'callout', content: [{ type: 'text', value: 'Note' }], slots: { body: [link('les mer')] } }];
+  assert.deepEqual(lint(nested).map((p) => [p.rule, p.path]), [['link-vague', '/blocks/0/slots/body/0']]);
+});
+
+test('table-head passes a table with a head, header, columns or a head first row, and one of a single row', () => {
+  const rows = [['Tide', 'Time'], ['High', '06:12']];
+  const headed = [
+    { type: 'table', head: ['Tide', 'Time'], rows },
+    { type: 'table', header: true, rows },
+    { type: 'table', columns: [{ text: 'Tide' }, { text: 'Time' }], rows },
+    { type: 'table', rows: [{ header: true, cells: ['Tide', 'Time'] }, { cells: ['High', '06:12'] }] },
+    { type: 'table', rows: [{ cells: [{ text: 'Tide', header: true }, { text: 'Time', header: true }] }, { cells: ['High', '06:12'] }] },
+    { type: 'table', rows: [['High', '06:12']] },
+  ];
+  assert.deepEqual(lint(headed), []);
+  assert.deepEqual(lint([{ type: 'table', header: false, rows }]).map((p) => p.rule), ['table-head']);
+});
+
+test('alt-long counts characters, not UTF-16 units, and lets 150 pass', () => {
+  const image = (alt) => ({ type: 'image', src: '/img/harbour.jpg', alt });
+  assert.deepEqual(lint([image('a'.repeat(150)), image(`  ${'ø'.repeat(150)}  `), image('🌊'.repeat(150))]), []);
+  assert.deepEqual(lint([image('🌊'.repeat(151))]).map((p) => p.message), ['the alt text has 151 characters, more than 150; keep what the image shows and put the rest in a caption']);
 });

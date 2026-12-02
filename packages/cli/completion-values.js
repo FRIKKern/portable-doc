@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // The values the completion scripts offer, written into the script when it is printed:
 // block types and aliases (as `types` lists them), reason codes (as `codes` lists them), and the
-// values a flag or a first argument takes where its usage names them as a|b|c.
+// values a flag or a first argument takes where its usage names them as a|b|c, and lint's rules.
 
 import { CODES, blockSchema } from '@portable-doc/validate';
+import { RULES } from './lint-core.js';
 
 // Only plain words go into a script, so no name can break its quoting.
 const plain = (words) => words.filter((w) => /^[A-Za-z0-9_-]+$/.test(w));
@@ -39,9 +40,11 @@ const firstArgValues = (commands) =>
     return m ? [[c.name, plain(m[1].split('|'))]] : [];
   }));
 
-/** { types, codes, args, flags }: the type words, the code words, which command takes which as its one argument, and each command's flag values. */
+/** { types, codes, args, flags }: the type words, the code words, which command takes which as its one argument, and each command's flag values (lint --ignore and --only take its rules). */
 export function completionValues(commands = new Map()) {
   const types = typeWords();
   const codes = codeWords();
-  return { types, codes, args: { ...firstArgValues(commands), types, codes }, flags: flagValues(commands) };
+  const flags = flagValues(commands);
+  if (commands.has('lint')) flags.lint = { ...flags.lint, '--ignore': plain(RULES), '--only': plain(RULES) };
+  return { types, codes, args: { ...firstArgValues(commands), types, codes }, flags };
 }
