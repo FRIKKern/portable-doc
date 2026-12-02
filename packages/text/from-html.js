@@ -538,8 +538,16 @@ export function readHtml(html, options) {
   const ctx = { s, lineAt: lineCounter(s), named: [], emptied: [], at: new Map(), meter, cut: null, extra: [] };
   const root = tree(toks, notices, s);
   const generator = officeOf(s);
-  const office = generator ? officeTree(root, s, meter) : {};
-  if (generator) notices.push(officeNotice(generator));
+  let office = {};
+  if (generator) {
+    // The office pass never throws the import: should it, the page reads as plain HTML.
+    try {
+      office = officeTree(root, s, meter);
+    } catch {
+      office = {};
+    }
+    notices.push(officeNotice(generator));
+  }
   let nodes = root.children;
   let title = pageTitle;
   if (options?.wholePage !== true) {
@@ -555,6 +563,8 @@ export function readHtml(html, options) {
   add(notices, tidied(blocks, ctx));
   if (ctx.named.length) add(notices, withPaths(blocks, ctx.named));
   add(notices, ctx.extra);
+  // The office pass ran out first: its spans from there kept their words and lost their marks.
+  if (office.cut !== undefined && !ctx.cut) notices.push(budgetNotice(meter, '/blocks', ctx.lineAt(office.cut), ctx.lineAt(s.length) - ctx.lineAt(office.cut) + 1));
   notices.sort((a, b) => a.line - b.line);
   return { blocks, notices, ...(title ? { title } : {}) };
 }
