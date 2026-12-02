@@ -16,6 +16,7 @@ import { chapterPages, epubEntries } from '../epub.js';
 import { images } from './images.js';
 import { isRelative, target } from './links.js';
 import { outline } from './outline.js';
+import { bookWikilinks } from '../wiki-render.js';
 
 export const order = 3.2;
 export const synopsis = '<file or folder> -o <out.epub>';
@@ -26,7 +27,8 @@ A folder stands for every .json doc under it, in file-name order, one chapter ea
   -o, --output <file>   the EPUB to write; never the input file
   --title <text>        the book's title; else the doc's title, or for a folder its name
   --force               make the book even when a doc fails validation
-Local images are packed in; web images stay links.
+Local images are packed in; web images stay links. A [[Target]] wikilink that names one of its docs
+(title or file name, #heading too) links to that chapter; one that names none is listed on stderr.
 Exit: 0 written, 1 a doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
 html asked for before @portable-doc/react is built, or an output that cannot be written.`;
 
@@ -93,8 +95,10 @@ export async function run(args, io) {
   if (css === null) return io.stderr('portable-doc book: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
   const packed = new Map();
   const chapters = [];
-  for (const { file, doc } of docs) {
-    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true });
+  const wikis = bookWikilinks(docs);
+  for (const [i, { file, doc }] of docs.entries()) {
+    for (const line of wikis[i].unmatched(shown(file))) io.stderr(line);
+    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true, wikilink: wikis[i].html });
     if (r.missing) return io.stderr(`portable-doc book: ${r.missing}\n`), 2;
     const heads = outline(blocksOf(doc));
     const ids = anchors(heads);
@@ -134,6 +138,10 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - Local images (\`./img/map.png\`) are packed into the book; web images stay
   links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
   named on stderr and left as it was.
+- A wikilink (\`[[Guide]]\`, \`[[Guide#install]]\`) that names one of the book's
+  docs, by title or file name as \`links --check\` matches it, links to that
+  chapter and heading, its words kept; one that names none stays as written and
+  is listed on stderr, with the nearest name when one is close.
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   \`--force\` makes it anyway. It loads the built renderer, so run \`npm run
   react:build\` once first; without it the command exits 2 and says what to run.`;

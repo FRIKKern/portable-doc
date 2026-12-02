@@ -9,6 +9,7 @@ import { eachBlock } from './block-walk.js';
 import { anchorsOf } from './doc-anchors.js';
 import { links } from './link-list.js';
 import { closest } from './shared.js';
+import { shown } from './words.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
@@ -88,3 +89,44 @@ export function missingWikilinks(file, doc, pages, nearby = () => []) {
   }
   return { missing, checked: list.length };
 }
+
+/**
+ * The doc and anchor a [[target]] names among `pages` (wikiPages), matched as missingWikilinks matches:
+ * { page, anchor }, anchor '' for the whole doc, or undefined. `file` is the doc the link is in, for [[#heading]].
+ */
+export function wikiTarget(target, pages, file) {
+  const cut = target.indexOf('#');
+  const name = (cut < 0 ? target : target.slice(0, cut)).trim();
+  const heading = cut < 0 ? '' : target.slice(cut + 1).trim();
+  const page = name === '' ? pages.find((p) => p.file === file) : pages.find((p) => p.keys.has(name.toLowerCase()));
+  if (page === undefined || heading === '') return page && { page, anchor: '' };
+  const anchor = page.anchors.find((a) => a.toLowerCase() === heading.toLowerCase()) ?? page.anchors.find((a) => a.toLowerCase() === slug(heading));
+  return anchor === undefined ? undefined : { page, anchor };
+}
+
+/**
+ * A resolveWikilink for the doc in `file`: target → `href(page)` of the doc it names, with #anchor for a heading
+ * (#anchor alone for one in this doc), or undefined when it names none.
+ */
+export function wikiResolver(pages, file, href) {
+  return (target) => {
+    const hit = wikiTarget(target, pages, file);
+    if (hit === undefined) return undefined;
+    const fragment = hit.anchor === '' ? '' : `#${encodeURIComponent(hit.anchor)}`;
+    return hit.page.file === file && fragment !== '' ? fragment : href(hit.page) + fragment;
+  };
+}
+
+const escAttr = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The React renderer's wikilink option for `resolve`: a resolved wikilink as an <a> with the words it had; others as they were. */
+export const wikiHtml = (resolve) => (node, html) => {
+  const target = typeof node.target === 'string' ? node.target : isMap(node.attrs) && typeof node.attrs.target === 'string' ? node.attrs.target : '';
+  const href = resolve(target);
+  if (href === undefined || href === '') return html;
+  return `<a href="${escAttr(href)}" class="bp-wikilink">${html.replace(/^<span[^>]*>/, '').replace(/<\/span>$/, '')}</a>`;
+};
+
+/** Each wikilink of `doc` that names no doc among `pages`, as a stderr line for `name`, with did-you-mean. */
+export const unmatchedLines = (name, file, doc, pages) =>
+  missingWikilinks(file, doc, pages).missing.map((m) => `${name}: wikilink ${shown(m.href)} at ${shown(m.path)} names no doc, left as written${m.near === undefined ? '' : `; did you mean ${shown(m.near)}?`}\n`);

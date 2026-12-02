@@ -53,6 +53,14 @@ const markAttr = (m, k) => {
 
 const hasLink = (marks) => marks.some((m) => m.url !== undefined);
 
+// The resolveWikilink option for the render under way (a render never yields): target → address, or not a string to keep the wikilink.
+let wikiHref = null;
+const wikiLink = (target, marks) => {
+  if (wikiHref === null || hasLink(marks)) return null;
+  const href = wikiHref(target.trim());
+  return typeof href === 'string' && href !== '' ? link(href) : null;
+};
+
 /** A text leaf's own marks, and the text a replacing mark (tag, blockref, …) puts in its place. */
 function leafMarks(node, inherited) {
   let text = leafValue(node);
@@ -73,7 +81,12 @@ function leafMarks(node, inherited) {
         if (l && !hasLink(inherited)) own.unshift(l);
         break;
       }
-      case 'wikilink': text = markAttr(m, 'alias') || text; break;
+      case 'wikilink': {
+        text = markAttr(m, 'alias') || text;
+        const l = wikiLink(markAttr(m, 'target'), [...inherited, ...own]);
+        if (l) own.unshift(l);
+        break;
+      }
       case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
       case 'tag': text = `#${markAttr(m, 'name')}`; break;
       case 'valueref': text = markAttr(m, 'fallback'); break;
@@ -112,6 +125,8 @@ function flatten(nodes, marks, out, depth) {
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
+      const to = wikiLink(str(n.target), marks);
+      if (to) return void out.push({ text: words, marks: [...marks, to], code: false });
       return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words) });
     }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
@@ -197,10 +212,17 @@ function emit(leaves, md, ref, bare, base) {
  * asks for the line-start escape; with `breaks` too, a break stays one "\n",
  * for a table cell to write as <br>. `ref` gives a URL its number: a reference link in Markdown, a note in plain text.
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
+ * With `wiki` (target → address), a wikilink it gives an address is written as a link there, its words kept.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, wiki = null } = {}) {
   const leaves = [];
-  flatten(nodes, [], leaves, 0);
+  const prev = wikiHref;
+  wikiHref = typeof wiki === 'function' ? wiki : null;
+  try {
+    flatten(nodes, [], leaves, 0);
+  } finally {
+    wikiHref = prev;
+  }
   const s = emit(leaves, md, ref, bare, base).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
