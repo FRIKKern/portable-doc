@@ -7,14 +7,14 @@ import { changes, patternOf, places, rewrite } from '../../cli/commands/replace.
 import { listTypes } from '../../cli/commands/types.js';
 import { closest } from '../../cli/shared.js';
 import { clip } from '../section.js';
-import { REGEX_TIME_MS, withinTime } from '../time-limit.js';
+import { MATCH_TIME_MS, MAX_PATTERN, withinTime } from '../time-limit.js';
 import { DOC, LOCAL, MAX_REPLY_BYTES, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 340;
 export const help = 'rewrite a word or phrase in the text of a doc, leaving ids and addresses alone';
 export const flow = 'packages/cli/commands/replace.js places + rewrite on a copy ─► { doc, changes: [{ path, before, after }], count, split }';
 export const readme =
-  '| `replace` | `doc`, `old`, `new`, optional `ignore_case`, `word` or `regex` (not both), `type` | `{ doc, changes: [{ path, before, after }], count, split }`, as `portable-doc replace --write` rewrites a file and `--json` lists it, on a copy: `old` is found in the words a reader sees (each inline text leaf\'s value and the `text`, `title`, `caption`, `alt` and `label` of blocks, nested ones too) and becomes `new`; ids, types, addresses and code marks are left alone; `changes` has one row per match, `path` the block\'s JSON pointer, `before` and `after` the text around it; `count` the matches changed, `split` the ones split across marks, not changed; `word` matches whole words only, `regex` reads `old` as a JavaScript regular expression and `new` as its replacement (`$1`, `$<name>`), `type` (a block type or alias) changes only blocks of that type; an empty `old`, a bad pattern, `word` with `regex`, an unknown type (naming the closest) a rewrite after which a doc that validated would not, a `regex` whose matching runs past 500 ms (a pattern such as `(a+)+$` that backtracks without end is stopped, so later calls still answer) or changes too big for one reply is `InvalidParams` |';
+  '| `replace` | `doc`, `old`, `new`, optional `ignore_case`, `word` or `regex` (not both), `type` | `{ doc, changes: [{ path, before, after }], count, split }`, as `portable-doc replace --write` rewrites a file and `--json` lists it, on a copy: `old` is found in the words a reader sees (each inline text leaf\'s value and the `text`, `title`, `caption`, `alt` and `label` of blocks, nested ones too) and becomes `new`; ids, types, addresses and code marks are left alone; `changes` has one row per match, `path` the block\'s JSON pointer, `before` and `after` the text around it; `count` the matches changed, `split` the ones split across marks, not changed; `word` matches whole words only, `regex` reads `old` as a JavaScript regular expression and `new` as its replacement (`$1`, `$<name>`), `type` (a block type or alias) changes only blocks of that type; an empty `old`, a bad pattern, `word` with `regex`, an unknown type (naming the closest), a rewrite after which a doc that validated would not, an `old` over 4096 characters, matching that runs past 500 ms (a `regex` such as `(a+)+$` that backtracks without end is stopped, so later calls still answer) or changes too big for one reply is `InvalidParams` |';
 
 export const schema = {
   annotations: LOCAL,
@@ -23,7 +23,7 @@ export const schema = {
     "old is found in the words a reader sees: each inline text leaf's value and the text, title, caption, alt and label of blocks, nested ones too; ids, types, addresses and code marks are left alone. " +
     'Gives { doc, changes: [{ path, before, after }], count, split }: one change per match, the rows portable-doc replace --json lists without their file, path the JSON pointer of the block; count the matches changed; split the matches that only appear across neighbouring text leaves (such as bold and plain), which are not changed. ' +
     'ignore_case matches whatever the case; word matches whole words only; regex reads old as a JavaScript regular expression (u flag) and new as its replacement, with $1 and $<name>; type changes only blocks of that type (an alias such as h2 means its type). ' +
-    'InvalidParams: an empty old, old equal to new, a pattern that does not compile or matches empty text, word with regex, an unknown type, a rewrite after which a doc that validated would not, a regex whose matching runs past 500 ms (such as (a+)+$, which backtracks without end; it is stopped), and changes too big for one reply. The doc sent is not changed.',
+    'InvalidParams: an empty old, old equal to new, a pattern that does not compile or matches empty text, word with regex, an unknown type, a rewrite after which a doc that validated would not, an old over 4096 characters, matching that runs past 500 ms (such as the regex (a+)+$, which backtracks without end; it is stopped), and changes too big for one reply. The doc sent is not changed.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -71,13 +71,13 @@ export function handler(args, size) {
   for (const key of ['ignore_case', 'word', 'regex']) if (Object.hasOwn(args, key) && typeof args[key] !== 'boolean') throw bad(`${key} must be true or false`);
   const regex = args.regex === true;
   if (regex && args.word === true) throw bad('word cannot go with regex; write \\b in the pattern');
-  // An agent's pattern may backtrack without end, such as (a+)+$; the server answers one call at a time, so it is given a hard time limit.
-  const timeout = () => bad(`regex: matching old ${JSON.stringify(clip(args.old))} took longer than ${REGEX_TIME_MS} ms, so it was stopped; a pattern with a repeat inside a repeat, such as (a+)+, can take forever`);
-  if (regex) withinTime(REGEX_TIME_MS, () => checkRegex(args.old), timeout);
+  // A pattern is compiled before the clock can stop it, so its length is capped first.
+  if (args.old.length > MAX_PATTERN) throw bad(`old is ${args.old.length} characters; at most ${MAX_PATTERN} are matched`);
   if (Object.hasOwn(args, 'type')) checkType(args.type);
-  const pattern = patternOf(args.old, { regex, word: args.word === true, ignoreCase: args.ignore_case === true });
   const doc = structuredClone(args.doc);
   const work = () => {
+    if (regex) checkRegex(args.old);
+    const pattern = patternOf(args.old, { regex, word: args.word === true, ignoreCase: args.ignore_case === true });
     const seen = places(Array.isArray(doc) ? doc : doc.blocks, pattern, args.type);
     // The changes are built only while they could still fit in one reply; past that the reply would be refused anyway.
     const budget = { chars: MAX_REPLY_BYTES, over: false };
@@ -89,7 +89,12 @@ export function handler(args, size) {
     for (const p of seen.out) p.set(rewrite(p.text, pattern, args.new, regex));
     return { seen, rows };
   };
-  const { seen, rows } = regex ? withinTime(REGEX_TIME_MS, work, timeout) : work();
+  // Matching runs under a hard time limit, words too: the server answers one call at a time, a pattern may backtrack
+  // without end, such as (a+)+$, and even plain words with ignore_case cost the text's length times theirs.
+  const timeout = () =>
+    bad(`matching old ${JSON.stringify(clip(args.old))} took longer than ${MATCH_TIME_MS} ms, so it was stopped; ${regex ? 'a pattern with a repeat inside a repeat, such as (a+)+, can take forever' : 'send fewer blocks or shorter words'}`);
+  const tooLarge = (error) => bad(`not replaced: the match or the text it makes is too large (${error.message}); send fewer blocks, or a shorter old or new`);
+  const { seen, rows } = withinTime(MATCH_TIME_MS, work, timeout, tooLarge);
   // A doc that validated and would not after the rewrite is refused; one that did not validate is the sender's to fix.
   const check = rows.length ? validate(doc) : { ok: true };
   if (!check.ok && validate(args.doc).ok) {
