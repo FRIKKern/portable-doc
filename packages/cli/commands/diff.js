@@ -152,14 +152,37 @@ function blockLine(c, st) {
   }
 }
 
-/** --text: each side's plain text, every line escaped as other doc strings are, diffed line by line. */
-function textDiff(sides, names, paint, io) {
-  const texts = sides.map(({ doc }) => linesOf(toPlainText({ ...doc.rest, blocks: doc.blocks })).map(shown));
+/**
+ * --text for two docs ({ blocks, rest }): each side's plain text, every line escaped as other doc strings
+ * are, diffed line by line. { lines } (none when the text is the same), or { long } naming a side past MAX_LINES.
+ */
+export function textLines(docs, names, paint = (op, text) => text) {
+  const texts = docs.map((doc) => linesOf(toPlainText({ ...doc.rest, blocks: doc.blocks })).map(shown));
   const long = texts.map((t, k) => t.length > MAX_LINES && `${names[k]}: ${t.length} lines of text, more than --text compares (${MAX_LINES.toLocaleString('en')})`).filter(Boolean);
-  if (long.length) return io.stderr(long.map((l) => `${l}\n`).join('')), 2;
-  const lines = unified(lineDiff(texts[0], texts[1]), names[0], names[1], paint);
+  return long.length ? { long } : { lines: unified(lineDiff(texts[0], texts[1]), names[0], names[1], paint) };
+}
+
+function textDiff(sides, names, paint, io) {
+  const { long, lines } = textLines(sides.map((s) => s.doc), names, paint);
+  if (long) return io.stderr(long.map((l) => `${l}\n`).join('')), 2;
   if (lines.length) io.stdout(`${lines.join('\n')}\n`);
   return lines.length ? 1 : 0;
+}
+
+// The counts after the names on the first line of the listing.
+function countsText(s) {
+  const docKeys = s.doc ? ', doc keys changed' : '';
+  return `${s.added} added, ${s.removed} removed, ${s.moved} moved, ${s.changed} changed${docKeys}`;
+}
+
+/** --markdown: a diffDocs result as the lines of a Markdown list for a review comment, the first naming the two sides. */
+export const markdownLines = (result, names) => [`${mdEscape(names[0])} → ${mdEscape(names[1])}: ${countsText(result.summary)}`, '', ...result.changes.map((c) => blockLine(c, markdownStyle))];
+
+/** --html: a diffDocs result of docs a and b as the one page, titled by the two sides' names. */
+export function htmlPage(result, a, b, names) {
+  const counts = countsLine(result.summary);
+  const title = `${names[0]} → ${names[1]}`;
+  return page({ title, summary: counts, sections: [docSection({ title, counts, result, a, b })] });
 }
 
 /** Run `portable-doc diff <args>`. Resolves to the exit code. */
@@ -185,24 +208,15 @@ export async function run(args, io) {
   const [a, b] = sides.map((side) => (opts.ignoreIds ? withoutIds(side.doc) : side.doc));
   const result = diffDocs(a, b);
   const ok = result.equal ? 0 : 1;
-  if (opts.html) {
-    const counts = countsLine(result.summary);
-    const title = `${names[0]} → ${names[1]}`;
-    return writePage(page({ title, summary: counts, sections: [docSection({ title, counts, result, a, b })] }), opts.output, io, ok);
-  }
+  if (opts.html) return writePage(htmlPage(result, a, b, names), opts.output, io, ok);
   if (opts.stat) return io.stdout(`${countsLine(result.summary)}\n`), ok;
   if (opts.json) return io.stdout(jsonText({ equal: result.equal, from: names[0], to: names[1], summary: result.summary, changes: result.changes })), opts.git ? 0 : ok;
   if (result.equal) {
     if (opts.git) io.stdout(`${head}: the same blocks; only the JSON layout differs\n`);
     return 0;
   }
-  const s = result.summary;
-  const docKeys = s.doc ? ', doc keys changed' : '';
-  const counts = `${s.added} added, ${s.removed} removed, ${s.moved} moved, ${s.changed} changed${docKeys}`;
-  if (opts.markdown) {
-    const lines = [`${mdEscape(names[0])} → ${mdEscape(names[1])}: ${counts}`, '', ...result.changes.map((c) => blockLine(c, markdownStyle))];
-    return io.stdout(`${lines.join('\n')}\n`), ok;
-  }
+  if (opts.markdown) return io.stdout(`${markdownLines(result, names).join('\n')}\n`), ok;
+  const counts = countsText(result.summary);
   const lines = [`${head}: ${counts}`, ...result.changes.map((c) => blockLine(c, textStyle(paint)))];
   io.stdout(`${lines.join('\n')}\n`);
   return opts.git ? 0 : ok;

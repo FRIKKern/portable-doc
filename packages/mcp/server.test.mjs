@@ -16,6 +16,12 @@ import { withinBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { HANG_MS } from '../../scripts/lib/hang.mjs';
 import { READER_WAIT, REQUEST } from './test/request.mjs';
 
+// The tools are the files in tools/, in the order each file's `order` gives, then by name.
+const toolsDir = new URL('./tools/', import.meta.url);
+const TOOL_NAMES = (await Promise.all(fs.readdirSync(toolsDir).filter((f) => /^[a-z][a-z0-9_]*\.js$/.test(f))
+  .map(async (f) => ({ name: f.slice(0, -3), order: (await import(new URL(f, toolsDir))).order }))))
+  .sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : 1)).map((t) => t.name);
+
 const BIN = fileURLToPath(new URL('bin/portable-doc-mcp.mjs', import.meta.url));
 const CPU_REPORT = fileURLToPath(new URL('test/cpu-report.mjs', import.meta.url));
 const FETCH_PROBE = fileURLToPath(new URL('test/fetch-probe.mjs', import.meta.url));
@@ -119,9 +125,11 @@ describe('over stdio with the SDK client', () => {
     assert.equal(client.getServerVersion().version, version);
   });
 
-  test('lists twenty-three tools, each with an input schema', async () => {
+  test('lists one tool per file in tools/, in order, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
-    assert.deepEqual(tools.map((t) => t.name), ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink', 'split', 'search', 'strings']);
+    assert.ok(TOOL_NAMES.length >= 23, `tools/ holds ${TOOL_NAMES.length} tool files`);
+    assert.deepEqual(TOOL_NAMES.slice(0, 6), ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render']);
+    assert.deepEqual(tools.map((t) => t.name), TOOL_NAMES);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
   });
 
@@ -294,7 +302,7 @@ describe('over stdio with the SDK client', () => {
   });
 
   test('the server still answers after every bad call', async () => {
-    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, 23);
+    assert.equal((await client.listTools(undefined, REQUEST)).tools.length, TOOL_NAMES.length);
   });
 });
 
@@ -541,7 +549,9 @@ describe('the bin run in a terminal', () => {
     const { status, stdout } = run('--help');
     assert.equal(status, 0);
     assert.match(stdout, /^Usage: portable-doc-mcp/m);
-    for (const word of ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink', 'split', 'search', 'strings', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
+    for (const word of [...TOOL_NAMES, 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
+    const listed = stdout.slice(stdout.indexOf('\nTools:\n'), stdout.indexOf('\nEnvironment:')).split('\n').slice(2, -1).map((l) => l.trim().split(/\s+/)[0]);
+    assert.deepEqual(listed, TOOL_NAMES, 'one --help line per tool file, in order');
   });
 
   test('--version prints the package version and exits 0', () => {

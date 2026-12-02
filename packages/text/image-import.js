@@ -2,7 +2,10 @@
 // A picture on a line of its own as an image block: a Markdown paragraph that is only ![alt](src),
 // or an HTML block of one <img> (a README's <p align="center"><img …></p>). An image among words, a
 // linked image or a row of badges is no such paragraph, and stays inline (from-markdown-inline.js).
-// An address the import refuses gives no block: the paragraph or HTML block reads as before.
+// An address the import refuses gives no block: the paragraph or HTML block reads as before. A
+// base64 data:image address (a pasted screenshot, or Google Docs' `![][image1]` with `[image1]:
+// <data:image/png;base64,…>` at the end, which markdown-it resolves as any reference) is kept as
+// written, so the CLI import can write it out as a file (packages/cli/data-images.js).
 
 import { attr, flattenText, parser, WORDS_ONLY } from './from-markdown-inline.js';
 import { safeUrl, str } from './util.js';
@@ -18,9 +21,11 @@ const WRAPS = new Set(['p', 'div', 'center']);
 // The longest HTML block read for a picture: one <img> is short, and a cap keeps a long block of
 // unclosed tags from costing the tag scan a pass per '<'.
 export const MAX_HTML = 4096;
+// A base64 picture in its address: png, jpeg, gif, webp or svg, nothing but base64 after the comma.
+export const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]*={0,2}$/i;
 
 const block = (src, alt, size = {}) => {
-  const url = safeUrl(src);
+  const url = typeof src === 'string' && DATA_IMAGE.test(src) ? src : safeUrl(src);
   if (url === null) return null;
   return [{ type: 'image', src: url, ...(alt ? { alt } : {}), ...size }];
 };

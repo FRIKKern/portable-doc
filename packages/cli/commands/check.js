@@ -44,8 +44,8 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --skip   leave these checks out, comma-separated: validate, lint, links
   --ignore leave these lint rules out (and unfixed with --fix), as lint --ignore
   --max-words <n>   the most words a paragraph may hold, as lint --max-words (default 150)
-  --fix    first rewrite each doc in place as upgrade --write and lint --fix do, naming each
-           file it changed (file: fixed 3 (upgrade 1, lint 2)), then check what is left; a doc
+  --fix    first rewrite each doc in place as upgrade --write, lint --fix and links --check --fix do, naming each
+           file it changed (file: fixed 3 (upgrade 1, lint 2)) and each link it mended, then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named
   --staged the staged version of each added, copied, modified or renamed .json doc, as validate
            --staged reads it; the files given are git pathspecs. Cannot go with --fix
@@ -214,7 +214,9 @@ links: 0 problems
 
 \`--fix\` first rewrites each doc in place the way \`upgrade --write\` (old
 field names to current) and \`lint --fix\` (heading jumps, empty paragraphs)
-do, and names each file it changed with how many fixes of each, then runs the
+do, and names each file it changed with how many fixes of each; then it mends
+each dead link with one clear match as \`links --check --fix\` does, a line each
+(\`content/old.json: fixed #instal -> #install at /blocks/5\`), then runs the
 checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With \`--json\` the fixed files are named on stderr;

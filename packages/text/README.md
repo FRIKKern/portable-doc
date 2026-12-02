@@ -250,6 +250,24 @@ set in the environment: TeX Live's default is `openin_any=a`, any file, and
 folder holding only the .tex and its images, as a user who can read nothing
 else. A web image is written as a link, since pdflatex cannot fetch it.
 
+## Confluence
+
+`toConfluence(doc)` writes the doc's blocks as Confluence storage format, the
+XHTML a Confluence page body is saved as, to paste in the storage format editor
+or send as a page body. Headings are `<h1>` to `<h6>`; paragraphs keep strong,
+em, s, u, code and `<a href>`; lists `<ul>` and `<ol start>`; a checklist an
+`ac:task-list` with each task `complete` or `incomplete`; tables a `<th>` head
+row; code the `code` macro with its language as Confluence names it (`py` is
+`python`, an unknown one `none`) and the source in CDATA, each `]]>` in it split
+across two sections; an equation the `code` macro in `latex`; a callout the
+`info` (info, neutral), `tip` (success), `note` (warning, Confluence's yellow
+panel) or `warning` (danger, loss, its red one) macro with its title and its
+content and body as rich text; an expandable the `expand` macro with its summary
+as title; images `ac:image` with `ri:url`; dividers `<hr />`. Any other block is
+its plain text, an equation in it kept as its TeX in a code span. Text is
+escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
+--format confluence` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
@@ -344,7 +362,10 @@ is a quote and `> [!tone]` a callout, `---` a divider. A paragraph that is
 only `![alt](src)`, or an HTML block of one `<img>` (in `<p>`, `<div>` or
 `<center>` tags, and no text), is an `image` block, with the tag's `alt`,
 `width` and `height`; an image among words, a linked image or a row of badges
-stays inline. An HTML block that is one `<figure>` holding one picture (an
+stays inline. Such an image whose address is a base64 `data:image` (png, jpeg,
+gif, webp or svg), as a pasted screenshot or Google Docs' `![][image1]` with
+`[image1]: <data:image/png;base64,…>` at the end, keeps that address as its
+`src`; `portable-doc import -o` writes it out as a file. An HTML block that is one `<figure>` holding one picture (an
 `<img>` or `![alt](src)`) and at most one `<figcaption>` is a `figure` block,
 the image its `child` and the caption's words its `caption`. One `<video>` (an
 HTML block, or a paragraph that is only `<video …></video>`) is a `video` block:

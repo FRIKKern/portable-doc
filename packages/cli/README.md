@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email or LaTeX, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX or Confluence, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -335,16 +335,19 @@ $ cat notes.json | npx portable-doc render --format text
   as `\includegraphics` with the alt as a comment, a callout framed with its
   label in bold, and each `[n]` marker as its footnote. A block with no LaTeX
   form is its plain text. Every special character is escaped outside math and
-  verbatim. An equation is written as math only when every command in it is a
-  math command (amsmath and amssymb symbols, `\frac`, `\left`, `\text`, ...)
-  and it holds no `$`, `%`, `#` or `^^`; any other, such as `\input{/etc/passwd}`
-  or `\UseName{input}{x}`, is written as escaped text with a notice. An image is
-  included from a web address or a path inside the doc's folder only.
-  **Building a doc you did not write:** run `pdflatex -no-shell-escape` (never
-  lualatex, whose Lua reads any file) with `openin_any=p` and `openout_any=p`
-  set in the environment (TeX Live's default is `openin_any=a`, any file; `p`
-  only refuses absolute and parent paths), in an empty folder
-  holding only the .tex and its images. `-o` and `--section` work as for html.
+  verbatim. An equation whose TeX reads or writes files or defines commands
+  (`\input`, `\openin`, `\write`, `\catcode`, `\def` and the like) is written as
+  escaped text with a notice. Build a doc you did not write with
+  `pdflatex -no-shell-escape` and `openin_any=p`, so an image path cannot reach
+  files outside its folder. `-o` and `--section` work as for html.
+- `--format confluence` prints the doc as Confluence storage format, the
+  XHTML a Confluence page body is saved as: headings h1 to h6, lists (a start
+  kept), checklists as Confluence tasks, tables with a header row, code as the
+  code macro in a language Confluence names (else none), equations as code in
+  latex, callouts as the info, tip, note (a warning) or warning (danger) macro
+  with their title, expandables as the expand macro, and images by address. A
+  block with no storage form is its plain text. Paste it in the storage format
+  editor or send it as a page body. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
@@ -439,6 +442,12 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   `--force` makes it anyway. It loads the built renderer, so run `npm run
   react:build` once first; without it the command exits 2 and says what to run.
+- `book --check book.epub` checks an EPUB's structure: the mimetype first,
+  stored and exact, every manifest file there, unique ids, the spine, one nav
+  whose links and fragments are found, the metadata, and each XHTML page as
+  XML. Each problem is named with its file inside the book and the exit is 1.
+  `--verify` runs the same check on the book just written. It is a structural
+  check, not epubcheck.
 
 ## Post
 
@@ -837,6 +846,18 @@ row per Markdown note, `notes/a.md: same` or `notes/b.md: 3 changes`, and
 the changes too with `--verbose`. `--json` prints `{ file, same, hunks:
 [{ line, before, after, notice }] }` (`notice` null for other), a folder's as
 `{ ok, files: [...] }`. The exit is 0, or 1 with `--strict` when a note is not the same.
+
+A picture pasted into a note, or Google Docs' *Download as Markdown*, which
+writes each image as `![][image1]` with `[image1]: <data:image/png;base64,…>`
+at the end, puts the image's bytes in its address. With `-o`, import writes
+each lone base64 `data:` png, jpeg, gif or webp to a file beside the doc,
+`notes.json` giving `notes-images/<hash>.png`, named by its bytes so a
+second import writes nothing new, and points the image block there with its
+`width` and `height`; a folder import does the same per note. An svg stays
+in the doc (it can carry script) unless `--allow-svg` is given, and one that
+does not decode or is over 10 MB stays as written, each with a
+`data_image_kept` notice. Without `-o`, or with `--keep-data-images`, they
+all stay in the doc, with one `data_images_inline` notice of their bytes.
 
 ## Outline
 
@@ -1435,6 +1456,24 @@ instead, `near` the did-you-mean address or `null`, so a script or a bot can pos
 each dead link where it is; a file that cannot be read adds `errors: [{ file,
 message }]` and exits 2.
 
+```console
+$ npx portable-doc links --check --fix docs
+docs/guide.json: fixed ./setup.json#ports -> ./set-up.json#ports at /blocks/2
+docs/guide.json: fixed #instal -> #install at /blocks/5
+docs/guide.json: missing ./img/map.png at /blocks/4
+2 fixed, 1 left missing
+```
+
+`--check --fix` rewrites each missing relative `.json` address, `#name` or
+`[[target]]` that has one clear match (one nearest file, heading anchor, block
+id or title within two edits, none tied) in place, in every place `relink`
+writes, keeping the `#name` when only the file moved, and lists the rest as
+`--check` does; it exits 0 only when nothing is left missing. A `.md` note, or a
+doc the rewrite would make invalid, is not written. `--dry-run` prints `would
+fix` lines and writes nothing. `--json` prints `{ fixed: [{ file, path, from,
+to }], left: [{ file, href, path, near }] }`. `check --fix` runs it too, after
+`lint --fix`.
+
 ## Graph
 
 ```console
@@ -1721,7 +1760,9 @@ links: 0 problems
 
 `--fix` first rewrites each doc in place the way `upgrade --write` (old
 field names to current) and `lint --fix` (heading jumps, empty paragraphs)
-do, and names each file it changed with how many fixes of each, then runs the
+do, and names each file it changed with how many fixes of each; then it mends
+each dead link with one clear match as `links --check --fix` does, a line each
+(`content/old.json: fixed #instal -> #install at /blocks/5`), then runs the
 checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With `--json` the fixed files are named on stderr;
