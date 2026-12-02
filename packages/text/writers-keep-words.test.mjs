@@ -20,8 +20,8 @@ const writerCases = json('writers');
 const wordsIn = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
 
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
-// LaTeX and Confluence read each of these fields as plain text does, so they lose them where plain text does.
-const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', ...HTML, 'editor export'];
+// LaTeX, Confluence and the man page read each of these fields as plain text does, so they lose them where plain text does.
+const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', ...HTML, 'editor export'];
 const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
 // This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases). Each row must excuse a word in this run, so a stale row turns the test red.

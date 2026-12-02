@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writer registry. Every function a package exports that turns a document into Markdown, text,
-// LaTeX, Confluence storage format or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
+// LaTeX, Confluence storage format, roff or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/. scripts/writer-registry.test.mjs fails when a package
 // exports a function that is neither a writer here nor named in NOT_A_WRITER, so a new writer
 // cannot go unseen by the word test. So does a method returning a string on an element a package
@@ -11,7 +11,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toConfluence, toLatex, toMarkdown, toPlainText } from '../../packages/text/index.js';
+import { fromMarkdown, toConfluence, toLatex, toMan, toMarkdown, toPlainText } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -27,6 +27,8 @@ export const WRITERS = [
   { name: 'LaTeX', package: '@portable-doc/text', export: 'toLatex', writes: 'latex', write: (blocks) => ({ output: toLatex(blocks, { body: true }) }) },
   // Confluence storage format is XML: its words are read from the whole output, a code macro's CDATA too.
   { name: 'Confluence', package: '@portable-doc/text', export: 'toConfluence', writes: 'xml', write: (blocks) => ({ output: toConfluence(blocks) }) },
+  // A roff man page: its escapes (\f[B], \[rs], \-, \&) part words, never join them.
+  { name: 'man page', package: '@portable-doc/text', export: 'toMan', writes: 'roff', write: (blocks) => ({ output: toMan(blocks) }) },
   {
     name: 'round-trip Markdown',
     package: '@portable-doc/text',

@@ -122,7 +122,7 @@ function heading(b, fixed) {
 }
 
 // A list item stored as a JSON-encoded inline array decodes to that array.
-function itemContent(item) {
+export function itemContent(item) {
   if (typeof item === 'string' && item.trim().startsWith('[')) {
     try {
       const parsed = JSON.parse(item.trim());
@@ -133,7 +133,7 @@ function itemContent(item) {
   }
   return isMap(item) ? bodyOf(item, 'list.items[]') : item;
 }
-const listChildren = (item) => (isMap(item) ? asList(item.children).filter((k) => isMap(k) && typeof k.type === 'string' && (Array.isArray(k.items) || !LIST_TYPES.includes(k.type))) : []);
+export const listChildren = (item) => (isMap(item) ? asList(item.children).filter((k) => isMap(k) && typeof k.type === 'string' && (Array.isArray(k.items) || !LIST_TYPES.includes(k.type))) : []);
 
 function list(b, c, ordered = b.ordered === true) {
   const items = asList(b.items);
@@ -194,7 +194,7 @@ function figure(b, c) {
 }
 
 // A table cell's inline nodes, as the plain-text writer reads them.
-function cellContent(cell) {
+export function cellContent(cell) {
   if (isMap(cell) && typeof cell.text === 'string') return cell.text;
   if (Array.isArray(cell)) return cell;
   if (isMap(cell) && Array.isArray(cell.content)) return cell.content.flatMap((n) => (isMap(n) && Array.isArray(n.content) ? n.content : [n]));
@@ -202,7 +202,11 @@ function cellContent(cell) {
 }
 const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
 
-function table(b, c) {
+/**
+ * A table's head and rows of cells, n columns wide, or null where the plain-text writer's form is
+ * kept: keyed rows, merged cells and drawn columns (delta, spark).
+ */
+export function tableParts(b) {
   let head = asList(fieldOf(b, 'head'));
   let rows = asList(b.rows);
   const columns = readField(b, 'columns').name === 'columns' ? asList(b.columns) : [];
@@ -210,11 +214,17 @@ function table(b, c) {
   const keyed = columns.length && columns.every(isMap) && !columns.every((x) => typeof x.text === 'string') && columns.every((x) => typeof x.key === 'string' && x.key !== '');
   const spans = asList(b.spans).some((s) => isMap(s) && (Number(s.colspan) > 1 || Number(s.rowspan) > 1));
   // Keyed rows, merged cells and drawn columns (delta, spark) keep the plain-text writer's form.
-  if (keyed || spans || types.some((t) => t === 'delta' || t === 'spark')) return fallback(b, c);
+  if (keyed || spans || types.some((t) => t === 'delta' || t === 'spark')) return null;
   if (!head.length && columns.length && columns.every(isMap)) head = columns.map((x) => itemOf(x, 'table.columns[]', 'text') ?? str(x.key));
   else if (!head.length && rows.length && isMap(rows[0]) && (rows[0].header || rowCells(rows[0]).every((x) => isMap(x) && !!x.header))) [head, rows] = [rowCells(rows[0]), rows.slice(1)];
   const cells = rows.map(rowCells);
-  const n = cells.reduce((m, r) => Math.max(m, r.length), head.length);
+  return { head, cells, n: cells.reduce((m, r) => Math.max(m, r.length), head.length) };
+}
+
+function table(b, c) {
+  const parts = tableParts(b);
+  if (parts === null) return fallback(b, c);
+  const { head, cells, n } = parts;
   if (n === 0) return '';
   const row = (r, tag) => `<tr>${Array.from({ length: n }, (_, j) => `<${tag}>${oneLine(inline(cellContent(r[j] ?? '')))}</${tag}>`).join('')}</tr>`;
   return `<table><tbody>${head.length ? row(head, 'th') : ''}${cells.map((r) => row(r, 'td')).join('')}</tbody></table>`;
@@ -233,11 +243,13 @@ function hold(x, found, depth = 0) {
   if (x.type === 'equation' && str(x.tex).trim() !== '') return { type: 'paragraph', text: `${found.push(x) - 1}` };
   return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, hold(v, found, depth + 1)]));
 }
-function fallback(b) {
+/** A block's plain text, put through `escape`, with each equation in it as `math(tex)`. */
+export function heldText(b, escape, math) {
   const found = [];
   const text = toPlainText([hold(b, found)]);
-  return lines(esc(text)).replace(HELD, (held, i) => (!found[i] ? held : `<code>${esc(str(found[i].tex).trim())}</code>`));
+  return escape(text).replace(HELD, (held, i) => (!found[i] ? held : math(str(found[i].tex).trim())));
 }
+const fallback = (b) => heldText(b, (text) => lines(esc(text)), (tex) => `<code>${esc(tex)}</code>`);
 
 const HANDLERS = {
   heading: (b) => heading(b),

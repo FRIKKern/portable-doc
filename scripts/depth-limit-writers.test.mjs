@@ -19,7 +19,7 @@ const chains = {
 const count = (s, part) => s.split(part).length - 1;
 
 test('each text writer and React write a doc MAX_DEPTH deep whole, and one level more as that, then the too-deep notice once', () => {
-  assert.deepEqual(OURS.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'round-trip Markdown', 'HTML', 'HTML page', 'HTML with field and embed blocks']);
+  assert.deepEqual(OURS.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'round-trip Markdown', 'HTML', 'HTML page', 'HTML with field and embed blocks']);
   for (const [shape, chain] of Object.entries(chains)) {
     const at = [chain(MAX_DEPTH)];
     const past = [chain(MAX_DEPTH + 1)];
@@ -58,7 +58,7 @@ const textWriters = OURS.filter((w) => w.package === '@portable-doc/text' && w.n
 const DEEPEST_EM = (MAX_VALUE_DEPTH - 6) / 2;
 
 test('the deepest valid doc of nested em under a wikilink or old code children is MAX_VALUE_DEPTH deep, and one em more is refused', () => {
-  assert.deepEqual(textWriters.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence']);
+  assert.deepEqual(textWriters.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page']);
   for (const [shape, doc] of Object.entries(flat)) {
     assert.equal(walkDepth(doc(DEEPEST_EM)), MAX_VALUE_DEPTH, shape);
     assert.deepEqual([validate(doc(DEEPEST_EM)).ok, validate(doc(DEEPEST_EM + 1)).errors.map((e) => e.code)], [true, ['too_deep']], shape);

@@ -165,6 +165,14 @@ export function toLatex(doc: Doc | unknown, options?: { body?: boolean }): strin
  */
 export function toConfluence(doc: Doc | unknown): string;
 
+/**
+ * The document as a roff man page: .TH from `name` (else the title, else the first h1) upper-cased,
+ * `section` (default 1), meta.date and meta.version; NAME from the first h1 (else the title) with
+ * the first paragraph as its description; h1 and h2 as .SH, deeper as .SS; lists as .IP, nested in
+ * .RS/.RE; code as .EX/.EE; tables through tbl. A block with no man form is its plain text.
+ */
+export function toMan(doc: Doc | unknown, options?: { name?: string; section?: string }): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 
