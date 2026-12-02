@@ -294,7 +294,7 @@ test('the "last good render" note sits outside the tablist, which holds only tab
   assert.deepEqual(tablist.replace(/<button[^>]*role="tab"[^>]*>[^<]*<\/button>/g, ''), '', 'nothing in the tablist but tabs');
   assert.ok(html.includes('last good render'), 'the note is still shown');
   const panels = html.match(/<div[^>]*role="tabpanel"[^>]*>/g) ?? [];
-  assert.equal(panels.length, 15, 'Render, HTML, Email, Markdown, Text, LaTeX, Confluence, Man page, Wikitext, reStructuredText, Org, AsciiDoc, Changes, Blocks and Lint panels');
+  assert.equal(panels.length, 16, 'Render, HTML, Email, Markdown, Text, LaTeX, Confluence, Man page, Wikitext, reStructuredText, Org, AsciiDoc, Changes, Blocks, Lint and Readability panels');
   const labels = { latex: 'LaTeX', confluence: 'Confluence', man: 'Man page', wikitext: 'Wikitext', rst: 'reStructuredText', org: 'Org', asciidoc: 'AsciiDoc' };
   for (const [id, label] of Object.entries(labels)) assert.match(html, new RegExp(`<button[^>]*id="pg-tab-${id}"[^>]*>${label}</button>`), `the ${id} tab`);
   for (const panel of panels) assert.match(panel, /tabindex="0"/, `every output panel takes keyboard focus: ${panel}`);
