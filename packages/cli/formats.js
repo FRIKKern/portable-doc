@@ -16,7 +16,8 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
  * takes besides --format, --section, -o and --force), `write(doc, o)` (the value under `key`;
  * docx gives { data, notes }; o holds name, manSection, language and base from the CLI) and
  * `print` (that value as the CLI prints it, when it is not the value itself). html, markdown and
- * text are written where their many options are read: commands/render.js and mcp/local.js.
+ * text are written where their many options are read: commands/render.js and mcp/local.js; slides by
+ * commands/render.js through slides.js.
  */
 export const FORMATS = [
   {
@@ -57,6 +58,10 @@ export const FORMATS = [
   {
     name: 'discord', writer: '@portable-doc/text toChatMessages', about: 'Discord Markdown chat messages, each under 2000 characters, as a JSON list', key: 'messages', mcp: true, options: [], flags: [],
     write: (doc) => toChatMessages(doc, { flavor: 'discord' }), print: json,
+  },
+  {
+    // A whole page, written by commands/render.js through slides.js; not in MCP yet.
+    name: 'slides', writer: '@portable-doc/cli deck', about: 'one offline HTML page, a slide per top-level section, keys to move and a slide per printed page', key: 'html', mcp: false, options: [], flags: ['--heading-level'], write: null,
   },
 ];
 

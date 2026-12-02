@@ -74,6 +74,7 @@ test('every function a package exports is a writer in the registry, or named wit
 // review reads it. A changed reason or a name taken out is red the same way.
 const NOT_A_WRITER_PINNED = [
   ['@portable-doc/cli closestCommand', 'names the command closest to a mistyped one'],
+  ['@portable-doc/cli deck', "writes a slide deck page by running renderPortableDocument, the HTML writer above, on each slide's blocks"],
   ['@portable-doc/cli main', 'runs the CLI; its render and preview call the writers above'],
   ['@portable-doc/cli mainUsage', "writes the CLI's usage text"],
   ['@portable-doc/code escapeHtml', 'escapes a string for HTML, not a document'],
