@@ -64,6 +64,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
+| [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems in any editor as a doc is typed |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
@@ -1617,6 +1618,25 @@ A save that changes nothing prints nothing, and saves within 150 ms count as
 one. Dot folders, `node_modules`, `portable-doc.json` and editor temp files
 are left out. `--skip`, `--ignore`, `--max-words`, `--no-config` and
 `portable-doc.json` work as for `check`. Ctrl-C stops it with exit 0.
+
+## Lsp
+
+```lua
+vim.lsp.start({ name = 'portable-doc', cmd = { 'npx', 'portable-doc', 'lsp', '--stdio' } })
+```
+
+A language server for any editor with an LSP client (Neovim, Helix, Zed, Sublime
+Text, VS Code with a generic client): start `portable-doc lsp` and it talks
+Language Server Protocol on stdin and stdout. Each open `.json` doc gets
+diagnostics as it is typed, without a save: bad JSON at its line and column,
+every `validate` error as an Error and every `lint` problem as a Warning, each
+at the line of the block it names, its code the reason code or the rule.
+`portable-doc.json` above the doc sets the lint rules as it does for `lint`.
+A `.json` file that is not a doc (no blocks, such as `package.json`) gets
+none, and closing a doc clears them. Hover on a block's `"type"` value shows
+that type's fields, as `portable-doc types <type>` prints them. `--stdio` is
+accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+`exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
 

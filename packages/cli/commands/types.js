@@ -95,7 +95,7 @@ const table = (rows) => {
   return rows.map((r) => `  ${r.map((cell, i) => (i === r.length - 1 ? cell : cell.padEnd(widths[i]))).join('  ')}`.trimEnd()).join('\n');
 };
 
-function detailText(d) {
+export function detailText(d) {
   const head = `${d.type}: ${d.tier ?? 'block'}${d.aliasOf ? `, an alias of ${d.aliasOf}${Object.keys(d.sets).length ? ` with ${setWords(d.sets)}` : ''}` : ''}`;
   if (!d.fields.length) return `${head}\n  no fields of its own\n`;
   const rows = d.fields.map((f) => [f.name, f.type, ...fieldRow(f)]);
