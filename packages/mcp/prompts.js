@@ -34,7 +34,7 @@ const REVIEW_STEPS = [
 // The translate path: set-text rewords a block by id, so ids, levels and every other field are kept.
 const TRANSLATE_STEPS = [
   'Call `ids` with the doc so every block has an id; keep the doc it gives.',
-  'For a long doc, call `section` with the id of its first heading and go on with next until it is null, so you translate one section at a time.',
+  'For a long doc, call `section` with the id of its first heading and go on with next until it is null, so you translate one section at a time. Or call `strings` with action export, translate each unit of the XLIFF it gives, keeping its placeholders, and call `strings` with action import and that file: it gives the translated doc and lists the units left untranslated, for the next step.',
   'Translate each heading, paragraph and quote: call `apply_ops` with one op "set-text" per block, { op: "set-text", id, text }, the text being its translated words. Leave code, addresses and ids as they are.',
   'Call `validate` on the doc until it gives { ok: true }.',
   'Call `render` with the doc (format markdown) and show it to the user.',
@@ -102,7 +102,7 @@ export const PROMPTS = [
   },
   {
     name: 'translate_doc',
-    description: 'Translate a PortableDoc into a language, keeping ids and structure: ids, section, apply_ops with set-text, validate, render.',
+    description: 'Translate a PortableDoc into a language, keeping ids and structure: ids, section (or strings export and import for a long doc), apply_ops with set-text, validate, render.',
     arguments: [
       { name: 'doc', description: "The doc's JSON text", required: true },
       { name: 'language', description: 'The language to translate into, such as Norwegian', required: true },
