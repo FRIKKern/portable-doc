@@ -768,6 +768,17 @@ CI can keep Markdown notes the source of the docs beside them. `--json` prints
 `{ ok, files: [{ file, output, state }] }`, `state` `"same"`, `"missing"` or
 `"differs"`; with `--ids` (or `--keep-links`) it compares the docs that import would write.
 
+A Word file, `import report.docx -o report.json`, imports too: its Title
+paragraph becomes the doc's `title`, Heading 1 to Heading 6 styles (or outline
+levels) headings, numbered and bulleted paragraphs nested lists (a list's start
+kept), tables (the first row as `head` when Word marks it a header row), links,
+bold, italic, strike and monospace runs marks, and each embedded picture an image
+block whose `alt` is the picture's description, written beside the doc as
+`report-image-1.png`. Other content keeps its text. On stdout pictures are left
+out with one notice; each other thing left out (a chart, an equation's layout, a
+footnote, a link inside the document) is one notice. A folder imports its `.docx`
+files with its notes.
+
 ## Outline
 
 ```console

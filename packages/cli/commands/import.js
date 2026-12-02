@@ -8,6 +8,7 @@ import { filesUnder, isFolder } from '../check.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
+import { isDocx, readDocx, readDocxFile } from '../docx-import.js';
 import { relinkDoc } from '../import-links.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -23,6 +24,9 @@ A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blo
 the kernel's language, stream, text and error outputs as terminal blocks without colour codes, and png or jpeg
 outputs written beside the -o doc as notebook-cell-N.png image blocks (left out on stdout, one notice);
 HTML outputs are left out with a notice. Its title is the notebook's metadata title, else the first # heading.
+A Word file (.docx) imports too: its Title paragraph as the title, heading styles as headings, numbered and bulleted
+paragraphs as nested lists, tables, links, bold, italic, strike and monospace runs, and pictures written beside the
+-o doc as name-image-N.png image blocks (left out on stdout, one notice); each other thing left out is one notice.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -36,7 +40,7 @@ Each notice (text cut by the work budget or a line limit, the cut runs past the 
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
 stderr as file:line: code at path: fix. They do not change the exit.
-A folder imports each .md, .markdown and .ipynb file under it (sorted; dot folders and node_modules skipped)
+A folder imports each .md, .markdown, .ipynb and .docx file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
@@ -57,6 +61,9 @@ export function convert(text, ids = false) {
 
 export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : `${name}${[n.cell && `cell ${n.cell}`, n.line].filter(Boolean).map((x) => `:${x}`).join('')}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
 
+// A note's text as read gives it; a Word file's bytes, as text.
+const readNote = (file, io) => (isDocx(file) ? readDocxFile(file) : read(file, io));
+
 /** Write `doc` to `file`, making its folder when `mkdir`; a failure as { kind: 'write', message }. */
 function write(file, doc, mkdir) {
   try {
@@ -73,22 +80,23 @@ async function runFolder(folder, outFolder, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
-  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb)$/i, '.json'));
+  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.docx'], 'Markdown (.md or .markdown)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|docx)$/i, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
   // A notebook's images are named for it (a.ipynb's as a-cell-3.png), so two notebooks in one folder do not share one.
   const relinked = (text, ids, note) => {
-    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : convert(text, ids);
+    const images = path.basename(note, path.extname(note));
+    const out = isNotebook(note) ? readNotebook(text, { ids, images }) : isDocx(note) ? readDocx(text, { ids, images }) : convert(text, ids);
     if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return out;
   };
-  if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
+  if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io, readNote), opts.json, io);
   const files = [];
   for (const note of notes) {
-    const input = await read(note, io);
+    const input = await readNote(note, io);
     const output = shown(target(note));
     let entry;
     if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
@@ -118,14 +126,15 @@ export async function run(args, io) {
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
-  const input = await read(files[0] ?? '-', io);
+  const input = await readNote(files[0] ?? '-', io);
   const fail = (said, error, extra = {}) => {
     if (opts.json) io.stdout(jsonText({ ok: false, file: input.name, ...extra, error }));
     else io.stderr(`${said}: ${error.message}\n`);
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : 'notebook' }) : undefined;
+  const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : 'notebook' })
+    : isDocx(files[0]) ? readDocx(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(files[0], path.extname(files[0])) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
   const { doc, notices } = notebook ?? convert(input.text, opts.ids);
   if (output !== undefined) {
@@ -198,4 +207,15 @@ missing or is not what import would write now, \`notes/a.md: docs/a.json differs
 and the first differing line, and exits 1 when any does, 0 when all match, so
 CI can keep Markdown notes the source of the docs beside them. \`--json\` prints
 \`{ ok, files: [{ file, output, state }] }\`, \`state\` \`"same"\`, \`"missing"\` or
-\`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.`;
+\`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.
+
+A Word file, \`import report.docx -o report.json\`, imports too: its Title
+paragraph becomes the doc's \`title\`, Heading 1 to Heading 6 styles (or outline
+levels) headings, numbered and bulleted paragraphs nested lists (a list's start
+kept), tables (the first row as \`head\` when Word marks it a header row), links,
+bold, italic, strike and monospace runs marks, and each embedded picture an image
+block whose \`alt\` is the picture's description, written beside the doc as
+\`report-image-1.png\`. Other content keeps its text. On stdout pictures are left
+out with one notice; each other thing left out (a chart, an equation's layout, a
+footnote, a link inside the document) is one notice. A folder imports its \`.docx\`
+files with its notes.`;
