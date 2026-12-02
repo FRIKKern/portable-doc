@@ -8,6 +8,7 @@ import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { isDocx, runDocx } from '../docx-import.js';
+import { isEnex, runEnex } from '../enex-import.js';
 import { isEpub, runEpub } from '../epub-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
@@ -26,6 +27,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
+       portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
@@ -53,6 +55,13 @@ numbered and bulleted paragraphs as nested lists (start kept), tables (a header 
 strike and monospace runs as marks, and embedded png, jpeg, gif or webp images written beside the doc as
 <doc>-images/<file>, alt from the picture's description; other content keeps its words, and what is left out
 is one docx_left_out notice per kind, with its count.
+An Evernote export (.enex) imports too, -o a folder: one doc per note, <slug of its title>.json (-2, -3 for a clash),
+its title, tags, created and updated dates as title, meta.tags, meta.date and meta.updated (ISO 8601); its ENML read
+as an HTML page is, en-todo lines as checklists, en-crypt left out (enex_encrypted_left_out). Each attachment is
+written under <doc>-files/ by its file name, else its hash, and its en-media is an image block (png, jpeg, gif, webp)
+or a link to the file; one over 25 MB is left out (enex_resource_too_large). A link to another note of the export
+(evernote:///view/…, matched by its text, the note's title) becomes ./<its doc>.json, else stays (enex_note_link_kept).
+The export is read a note at a time, never whole.
 An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, headings, lists with checkboxes,
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
 A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
@@ -231,6 +240,7 @@ export async function run(args, io) {
   if (isEpub(files[0])) return runEpub(files[0], output, opts, io);
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
   if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
+  if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
