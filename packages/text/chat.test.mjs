@@ -101,3 +101,17 @@ test('an empty doc gives no message; a flavor other than slack or discord is a T
   assert.deepEqual(toChatMessages({ blocks: [p(t(''))] }, { flavor: 'discord' }), []);
   for (const options of [undefined, {}, { flavor: 'teams' }]) assert.throws(() => toChatMessages(DOC, options), TypeError);
 });
+
+test('tabs, steps and a footnote keep every word in both flavors, as their plain text', () => {
+  const blocks = [
+    { type: 'tabs', tabs: [{ label: 'Harbour', blocks: [p(t('Moor at the north quay.'))] }, { label: 'Fjord', blocks: [p(t('Anchor off the skerry.'))] }] },
+    { type: 'steps', steps: [{ title: 'Check the tide', blocks: [p(t('Read the gauge.'))] }, { title: 'Cast off' }] },
+    { type: 'footnote', notes: [{ text: 'Charts from the pilot book.' }] },
+  ];
+  const words = (s) => s.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [];
+  const want = ['Harbour', 'Moor', 'at', 'the', 'north', 'quay', 'Fjord', 'Anchor', 'off', 'skerry', 'Check', 'tide', 'Read', 'gauge', 'Cast', 'Charts', 'from', 'pilot', 'book'];
+  for (const flavor of ['slack', 'discord']) {
+    const shown = new Set(words(toChatMessages(blocks, { flavor }).join('\n\n')));
+    assert.deepEqual(want.filter((w) => !shown.has(w)), [], flavor);
+  }
+});

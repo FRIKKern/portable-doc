@@ -79,7 +79,7 @@ const listChildren = (item) =>
   isMap(item) ? asList(item.children).filter((c) => isMap(c) && typeof c.type === 'string' && (Array.isArray(c.items) || !LIST_TYPES.includes(c.type))) : [];
 
 /** A list item stored as a JSON-encoded inline array decodes to that array. */
-function itemContent(item) {
+export function itemContent(item) {
   if (typeof item === 'string' && item.trim().startsWith('[')) {
     try {
       const parsed = JSON.parse(item.trim());

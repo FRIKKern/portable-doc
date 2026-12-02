@@ -87,3 +87,20 @@ test('render --format email prints the column, with --section and -o as for html
   assert.ok(fs.readFileSync(file, 'utf8').includes('Open the harbour map.'));
   fs.rmSync(dir, { recursive: true });
 });
+
+// Blocks with no email form of their own: each is its plain text, as paragraphs.
+const OTHER_BLOCKS = [
+  { type: 'tabs', tabs: [{ label: 'Harbour', blocks: [{ type: 'paragraph', text: 'Moor at the north quay.' }] }, { label: 'Fjord', blocks: [{ type: 'paragraph', text: 'Anchor off the skerry.' }] }] },
+  { type: 'steps', steps: [{ title: 'Check the tide', blocks: [{ type: 'paragraph', text: 'Read the gauge.' }] }, { title: 'Cast off' }] },
+  { type: 'footnote', notes: [{ text: 'Charts from the pilot book.' }] },
+];
+const wordsOf = (x) => (typeof x === 'string' ? x.match(/\p{L}[\p{L}\p{N}]*/gu) ?? [] : Array.isArray(x) ? x.flatMap(wordsOf) : x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (k === 'type' ? [] : wordsOf(v))) : []);
+
+test('tabs, steps and a footnote keep every word, as styled paragraphs of their plain text', () => {
+  const html = toEmailHtml(OTHER_BLOCKS);
+  const shown = new Set(wordsOf(html.replace(/<[^>]*>/g, ' ')));
+  assert.deepEqual(wordsOf(OTHER_BLOCKS).filter((w) => !shown.has(w)), []);
+  const para = (s) => `<p style="${styleOf(golden, 'p')}">${s}</p>`;
+  assert.ok(html.includes(para('Harbour') + para('Moor at the north quay.')), html);
+  assert.doesNotMatch(html, /\sclass=/);
+});
