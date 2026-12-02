@@ -214,8 +214,9 @@ toExcerpt(doc, { chars: 20 }); // 'Release notes Read…'
 column, every element styled inline, with the style strings of
 [`goldens/email.html`](../../goldens/email.html), so a mail app with no
 stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
-code, dividers, images, tables, links and inline marks; another block reads as
-a paragraph of its words. Text is escaped; a link keeps only an http, https or
+code, dividers, images, tables, links and inline marks; a footnote block's
+notes as paragraphs `[n] note`; another block reads as a paragraph of its
+words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https (any other is its alt as a
 paragraph). `portable-doc render --format
 email` prints it.
@@ -236,7 +237,10 @@ tabs and diffs too, a source holding one form's `\end` written in the other; an
 equation `equation*` (display) or `$…$` with its TeX as written; links
 `\href`; images `\includegraphics` with the alt as a comment and a pixel width as `px`; figure captions
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
-marker the note of the doc's footnote block as `\footnote`. The composed blocks
+marker the note of the doc's footnote block as `\footnote[n]`, numbered as the doc
+numbers it: a note already set is a `\footnotemark[n]` again, and in a heading
+or a table cell a `\footnotemark[n]` with its `\footnotetext[n]` after the
+block. The composed blocks
 each have a form of their own too, and read their fields as plain text does, so
 they keep the same words:
 
@@ -330,8 +334,9 @@ read as markup (`''`, `[[`, `{{`, `|`, `<`, `~~~`, a line opening with `*`,
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
 messages: Slack's mrkdwn (`*bold*`, `_italic_`, `~strike~`, `<url|words>`) or
 Discord's Markdown. Headings become bold lines, lists keep their bullets and
-numbers, code keeps its fence, a table becomes aligned text in a code fence and
-an image its alt and address. The messages are split between blocks under the
+numbers, code keeps its fence, a table becomes aligned text in a code fence,
+an image its alt and address and a footnote block its notes as lines
+`[n] note`. The messages are split between blocks under the
 platform's limit (`CHAT_LIMITS`: Slack 4000, Discord 2000); a code fence is
 never cut, a long one is closed and opened again.
 

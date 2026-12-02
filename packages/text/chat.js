@@ -6,7 +6,7 @@
 import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
-import { emailHref } from './email-html.js';
+import { emailHref, notesOf } from './email-html.js';
 import { inlineText } from './inline.js';
 import { texText } from './tex-text.js';
 
@@ -161,6 +161,8 @@ function block(f, b, depth = 0) {
       return typeof child !== 'string' ? child : [child, caption && f.italic(f.esc(caption))].filter(Boolean).join('\n');
     }
     case 'table': return table(f, b);
+    // Each note a line led by its number, as the [n] markers in the text name it.
+    case 'footnote': return notesOf(b).map(([n, t]) => `[${n}] ${f.esc(t)}`).join('\n');
     default: return inline(f, body(b)).trim();
   }
 }

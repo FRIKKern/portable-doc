@@ -181,6 +181,8 @@ function table(b) {
 }
 
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
+/** A footnote block's notes with words, each with its number in the block, its text on one line. */
+export const notesOf = (b) => asList(b.notes).map((note, i) => [i + 1, isMap(note) ? str(note.text).replace(/\s+/g, ' ').trim() : '']).filter(([, t]) => t !== '');
 
 function block(b, depth) {
   if (!isMap(b) || depth >= MAX_DEPTH) return '';
@@ -198,6 +200,8 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
+    // Each note a paragraph led by its number, as the [n] markers in the text name it.
+    case 'footnote': return notesOf(b).map(([n, t]) => tag('p', S.p, `[${n}] ${escapeHtml(t)}`)).join('');
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }

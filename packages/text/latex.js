@@ -59,15 +59,28 @@ function href(url, label) {
   return `\\href{${addr(url)}}{${label.trim() === '' ? esc(url) : label}}`;
 }
 
-// Plain words, each [n] that names a note of the doc's footnote block written as that footnote.
+// Plain words, each [n] that names a note of the doc's footnote block written as that footnote,
+// numbered n as the doc numbers it. A note already set is its \footnotemark again. In a heading or
+// a table cell (c.held), where \footnote cannot stand, it is a \footnotemark and its
+// \footnotetext is held for after the block.
 function words(s, c) {
   if (!c.notes) return esc(s);
   return s.split(/(\[\d+\])/).map((part, i) => {
-    const text = i % 2 ? c.notes[Number(part.slice(1, -1)) - 1] : undefined;
+    const n = i % 2 ? Number(part.slice(1, -1)) : 0;
+    const text = n >= 1 ? c.notes[n - 1] : undefined;
     if (!text) return esc(part);
-    c.placed.add(Number(part.slice(1, -1)));
-    return `\\protect\\footnote{${oneLine(esc(text))}}`;
+    if (c.placed.has(n)) return `\\protect\\footnotemark[${n}]`;
+    c.placed.add(n);
+    if (!c.held) return `\\protect\\footnote[${n}]{${oneLine(esc(text))}}`;
+    c.held.push(`\\footnotetext[${n}]{${oneLine(esc(text))}}`);
+    return `\\protect\\footnotemark[${n}]`;
   }).join('');
+}
+// A block written with `c.held`, then the \footnotetext of each note it marked.
+function holding(c, write) {
+  const held = [];
+  const out = write({ ...c, held });
+  return out === '' || !held.length ? out : `${out}\n${held.join('\n')}`;
 }
 
 function leaf(n, c, linked) {
@@ -130,6 +143,9 @@ const TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
 const COUNTERS = ['enumi', 'enumii', 'enumiii', 'enumiv'];
 
 function heading(b, c, fixed) {
+  return holding(c, (h) => sectionOf(b, h, fixed));
+}
+function sectionOf(b, c, fixed) {
   const t = oneLine(inline(body(b), c));
   const n = fixed ?? (typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level);
   return t === '' ? '' : `\\${SECTION[Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n - 1 : 1]}{${t}}`;
@@ -270,9 +286,11 @@ function table(b, c) {
     const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) ? ALIGN[str(x.align)] : undefined)).find(Boolean);
     return own ?? (types[j] === 'num' ? 'r' : 'l');
   });
-  const row = (r) => `${guard(Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), c))).join(' & '))} \\\\`;
-  const rule = ['\\toprule', ...(head.length ? [row(head), '\\midrule'] : []), ...cells.map(row), '\\bottomrule'];
-  return `\\noindent\n${env('tabular', rule.join('\n'), `{${align.join('')}}`)}`;
+  return holding(c, (h) => {
+    const row = (r) => `${guard(Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), h))).join(' & '))} \\\\`;
+    const rule = ['\\toprule', ...(head.length ? [row(head), '\\midrule'] : []), ...cells.map(row), '\\bottomrule'];
+    return `\\noindent\n${env('tabular', rule.join('\n'), `{${align.join('')}}`)}`;
+  });
 }
 
 function footnote(b, c) {
