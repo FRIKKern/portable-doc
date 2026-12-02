@@ -28,6 +28,23 @@ export const parser = new MarkdownIt('default', { html: true, linkify: true, typ
 parser.validateLink = () => true;
 parser.normalizeLink = (url) => url;
 
+// A wikilink, as Barkdown and Obsidian notes write one: [[Target]], [[Target|words]] or
+// [[Target#Heading]], on one line, with no bracket inside. It is read before links, so the
+// outer [ never opens one; code spans and a backslash before the first [ come first and keep it text.
+export const WIKILINK = /^\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/;
+parser.inline.ruler.before('link', 'wikilink', (state, silent) => {
+  if (state.src.charCodeAt(state.pos) !== 0x5b || state.src.charCodeAt(state.pos + 1) !== 0x5b) return false;
+  const m = WIKILINK.exec(state.src.slice(state.pos, state.pos + 2048));
+  if (!m || m[1].trim() === '' || (m[2] !== undefined && m[2].trim() === '')) return false;
+  if (!silent) {
+    const tok = state.push('wikilink', '', 0);
+    tok.meta = { target: m[1].trim() };
+    tok.content = (m[2] ?? m[1]).trim();
+  }
+  state.pos += m[0].length;
+  return true;
+});
+
 // What markdown-it re-scans, counted as it parses (env.work): each tokenize call adds the
 // lines it took and their characters, so a line nested d deep counts d + 1 times, in
 // whichever parse reaches it. The import's budget is counted from the text before parsing
@@ -400,7 +417,7 @@ function link(href, children) {
 // MAX_VALUE_DEPTH; past that it is its plain text, and every word is kept. `level` is the level of
 // the list the node goes into.
 function inlineNode(node, level, past) {
-  if ((node.children.length || node.type === 'link' || node.type === 'image') && level + 3 > MAX_VALUE_DEPTH) {
+  if ((node.children.length || ['link', 'image', 'wikilink'].includes(node.type)) && level + 3 > MAX_VALUE_DEPTH) {
     if (past) past.past = true;
     return [text(flattenText([node]))];
   }
@@ -423,6 +440,8 @@ function inlineNode(node, level, past) {
     case 'softbreak': return [text(' ')];
     case 'hardbreak': return [text('\n')];
     case 'link': return link(attr(node, 'href'), inner());
+    // [[Target|words]]: its words are its children, and [[Target]] reads as its target.
+    case 'wikilink': return [{ type: 'wikilink', target: node.tok.meta.target, children: [text(str(node.tok.content))] }];
     case 'image': {
       // An image is a link to it, labelled by its alt text (Barkpark's chat rule), or by its
       // address when that is safe. An unsafe address never shows, not even as text.
