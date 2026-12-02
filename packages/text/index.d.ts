@@ -412,7 +412,32 @@ export interface IframeNotEmbeddedNotice {
   host: string;
 }
 
-export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice;
+/** The code of the notice that a paragraph of one Hugo shortcode the import does not read is kept as written. */
+export const SHORTCODE_KEPT_AS_TEXT: 'shortcode_kept_as_text';
+
+/** A paragraph of one Hugo shortcode kept as written at `path`: `name` is the shortcode's name. */
+export interface ShortcodeKeptAsTextNotice {
+  code: 'shortcode_kept_as_text';
+  path: string;
+  line: number;
+  lines: number;
+  name: string;
+}
+
+/** The code of the notice that a Hugo shortcode was read without some of its arguments: no block field holds them. */
+export const SHORTCODE_OPTIONS_DROPPED: 'shortcode_options_dropped';
+
+/** A Hugo shortcode read as the block at `path` without `options`, its dropped arguments as written. */
+export interface ShortcodeOptionsDroppedNotice {
+  code: 'shortcode_options_dropped';
+  path: string;
+  line: number;
+  lines: number;
+  name: string;
+  options: string;
+}
+
+export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice;
 
 /**
  * fromMarkdown, with what it noticed: { blocks, notices, work }. `work` is the import's count
