@@ -124,3 +124,34 @@ test('text boxes nested deeper than the cap are left out with a notice, never a 
   assert.ok(got.doc.blocks.length > 1 && got.doc.blocks.length < 2000, String(got.doc.blocks.length));
   assert.match(got.notices.map((n) => n.fix).join('\n'), /text box nested more than \d+ deep/);
 });
+
+// A paragraph nested in a table cell's paragraph (under w:hyperlink, w:ins, w:smartTag) was read again for each paragraph around it.
+test('a table cell of paragraphs nested 1400 deep around 40,000 runs, under 3 KB, imports within 1 s, its words read once', () => {
+  for (const wrap of ['w:hyperlink', 'w:ins', 'w:smartTag']) {
+    let inner = '<w:r><w:t>x</w:t></w:r>'.repeat(40_000);
+    for (let k = 0; k < 1400; k++) inner = `<w:p><${wrap}>${inner}</${wrap}></w:p>`;
+    const bytes = wordFile(`<w:tbl><w:tr><w:tc>${inner}</w:tc></w:tr></w:tbl>`);
+    assert.ok(bytes.length < 3072, `${bytes.length} bytes`);
+    const got = underBudget(1000, () => readDocx(bytes));
+    assert.equal(got.error, undefined, wrap);
+    assert.deepEqual(got.doc.blocks[0].rows, [[[text('x'.repeat(40_000))]]], wrap);
+  }
+});
+
+test('a table cell keeps the words of its own paragraphs, a nested table and its text boxes, once each', () => {
+  const cellBody = p(r('one') + box(p(r('in box') + box(p(r('deeper')))))) + '<w:tbl><w:tr><w:tc>' + p(r('nested cell')) + '</w:tc></w:tr></w:tbl>' + p(r('two'));
+  const got = readDocx(wordFile(`<w:tbl><w:tr><w:tc>${cellBody}</w:tc></w:tr></w:tbl>`));
+  const [cellContent] = got.doc.blocks[0].rows[0];
+  assert.deepEqual(cellContent.map((n) => n.value), ['one', '\n', 'in box', '\n', 'deeper', '\n', 'nested cell', '\n', 'two']);
+});
+
+test('wrappers nested 100,000 deep around the body or a paragraph cost no call stack', () => {
+  for (const [open, close] of [['<w:sdt><w:sdtContent>', '</w:sdtContent></w:sdt>'], ['<w:ins>', '</w:ins>']]) {
+    const deep = open.repeat(100_000) + p(r('deep')) + close.repeat(100_000);
+    for (const body of [deep, p(open.repeat(100_000) + r('deep') + close.repeat(100_000))]) {
+      const got = underBudget(1000, () => readDocx(wordFile(body)));
+      assert.equal(got.error, undefined);
+      assert.deepEqual(got.doc.blocks, [{ type: 'paragraph', content: [text('deep')] }]);
+    }
+  }
+});

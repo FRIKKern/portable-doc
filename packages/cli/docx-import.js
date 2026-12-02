@@ -117,10 +117,17 @@ function runMarks(rPr, styles) {
 
 // A paragraph's (or cell's) inline parts: text pieces with their marks and link, pictures and text boxes.
 function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxes: [] }) {
-  for (const n of nodes) {
+  // Depth first, in document order, with a stack of [node, marks around it] instead of recursion, so wrappers nested deep cost no call stack.
+  const stack = [];
+  const push = (children, around) => {
+    for (let i = children.length - 1; i >= 0; i--) stack.push([children[i], around]);
+  };
+  push(nodes, outer);
+  while (stack.length) {
+    const [n, around] = stack.pop();
     const name = localName(n.name);
     if (name === 'r') {
-      const own = { ...outer, ...runMarks(child(n, 'rPr'), ctx.styles) };
+      const own = { ...around, ...runMarks(child(n, 'rPr'), ctx.styles) };
       for (const c of n.children) {
         const k = localName(c.name);
         const piece = k === 't' ? decode(c.text) : k === 'tab' ? '\t' : k === 'noBreakHyphen' ? '-' : k === 'cr' || (k === 'br' && !/^(?:page|column)$/.test(attr(c, 'type') ?? '')) ? '\n' : null;
@@ -132,9 +139,9 @@ function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxe
       const rel = ctx.rels.get(attr(n, 'id'));
       const href = rel?.external ? safeHref(rel.target) : null;
       if (!href) ctx.drop(attr(n, 'anchor') !== undefined ? 'a link to a place within the document (its words kept)' : 'a link that is not http, https or mailto (its words kept)');
-      inlineOf(n.children, ctx, href ? { ...outer, href } : outer, out);
-    } else if (name === 'AlternateContent') inlineOf(n.children.slice(0, 1), ctx, outer, out);
-    else if (!['pPr', 'rPr', 'del', 'moveFrom'].includes(name)) inlineOf(n.children, ctx, outer, out);
+      push(n.children, href ? { ...around, href } : around);
+    } else if (name === 'AlternateContent') push(n.children.slice(0, 1), around);
+    else if (!['pPr', 'rPr', 'del', 'moveFrom'].includes(name)) push(n.children, around);
   }
   return out;
 }
@@ -171,18 +178,29 @@ function inline(pieces) {
   return out;
 }
 
+// A cell's words into `content`, one line per paragraph: its own paragraphs (a nested table's too), not one
+// inside another, which that one's inlineOf already reads; then each one's nearest text boxes, read the same
+// way. So every paragraph is read once, however deep the wrappers around it.
+function cellWords(node, ctx, content, depth = 0) {
+  for (const p of nearest(node, 'p')) {
+    const got = inlineOf(p.children, ctx);
+    if (got.pictures.length) ctx.drop('an image in a table cell');
+    const words = inline(got.pieces);
+    if (content.length && words.length) content.push({ type: 'text', value: '\n' });
+    for (const w of words) content.push(w);
+    for (const box of got.boxes) {
+      if (depth >= MAX_DEPTH) ctx.drop(`a text box nested more than ${MAX_DEPTH} deep`);
+      else cellWords(box, ctx, content, depth + 1);
+    }
+  }
+}
+
 function table(tbl, ctx) {
   const rows = kids(tbl, 'tr').map((tr) => ({
     head: on(child(child(tr, 'trPr'), 'tblHeader')),
     cells: kids(tr, 'tc').flatMap((tc) => {
       const content = [];
-      for (const p of find(tc, 'p')) {
-        const got = inlineOf(p.children, ctx);
-        if (got.pictures.length) ctx.drop('an image in a table cell');
-        const words = inline(got.pieces);
-        if (content.length && words.length) content.push({ type: 'text', value: '\n' });
-        for (const w of words) content.push(w);
-      }
+      cellWords(tc, ctx, content);
       const span = Math.min(Number(attr(child(child(tc, 'tcPr'), 'gridSpan'), 'val')) || 1, 64);
       return [content, ...Array.from({ length: span - 1 }, () => [])];
     }),
@@ -258,7 +276,13 @@ function paragraph(p, ctx) {
 }
 
 function body(nodes, ctx) {
-  for (const n of nodes) {
+  // In document order with a stack, not recursion, so wrappers (w:sdt, w:ins) nested deep cost no call stack.
+  const stack = [...nodes].reverse();
+  const push = (children) => {
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  };
+  while (stack.length) {
+    const n = stack.pop();
     const name = localName(n.name);
     if (name === 'p') paragraph(n, ctx);
     else if (name === 'tbl') {
@@ -266,8 +290,8 @@ function body(nodes, ctx) {
       const t = table(n, ctx);
       if (t) ctx.blocks.push(t);
     } else if (name === 'altChunk') ctx.drop('an embedded file (altChunk)');
-    else if (name === 'AlternateContent') body(n.children.slice(0, 1), ctx);
-    else if (!['sectPr', 'del', 'moveFrom'].includes(name)) body(n.children, ctx);
+    else if (name === 'AlternateContent') push(n.children.slice(0, 1));
+    else if (!['sectPr', 'del', 'moveFrom'].includes(name)) push(n.children);
   }
 }
 
