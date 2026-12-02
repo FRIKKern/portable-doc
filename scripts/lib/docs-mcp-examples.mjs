@@ -53,6 +53,7 @@ export const EXAMPLES = {
   book: { docs: DOCS, title: 'Harbour book' },
   check: { doc: TIDES },
   concat: { docs: [TIDES, MOORINGS] },
+  convert: { text: '# Tides\n\nTides turn **twice** a day.\n', from: 'markdown', to: 'latex' },
   diff: { a: MOORINGS, b: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } },
   excerpt: { doc: TIDES, words: 8 },
   explain: { errors: [{ code: 'unknown_block_type', path: '/blocks/0' }], doc: { blocks: [{ type: 'paragraf', text: 'Tides turn twice a day.' }] } },
