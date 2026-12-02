@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromOrg, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromLatex, fromOrg, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -48,6 +48,8 @@ its meta lang, author and date; its images written beside the doc as <doc>-image
 chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is refused, exit 2.
 An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, headings, lists with checkboxes,
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
+A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
+figures and footnotes; other commands keep their words and \\input is not followed, each noticed.
 A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
 a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
@@ -93,7 +95,7 @@ Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is 
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--split': 'split' };
-const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file);
+const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
@@ -109,11 +111,12 @@ export function convert(text, ids = false, mdx = false) {
 
 export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(file);
 export const isOrg = (file) => typeof file === 'string' && /\.org$/i.test(file);
+export const isTex = (file) => typeof file === 'string' && /\.tex$/i.test(file);
 export const isMdx = (file) => typeof file === 'string' && /\.mdx$/i.test(file);
 
-/** An Org file's text as { doc, notices }: fromOrg; with `ids`, withIds. */
-export function convertOrg(text, ids = false) {
-  const out = fromOrg(text);
+/** An Org file's text as { doc, notices }: fromOrg (or `read`, such as fromLatex); with `ids`, withIds. */
+export function convertOrg(text, ids = false, read = fromOrg) {
+  const out = read(text);
   return ids ? withIds(out.doc, out.notices) : out;
 }
 
@@ -229,7 +232,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)), allCells: opts.allCells }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : convert(input.text, opts.ids, isMdx(files[0])));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : isTex(files[0]) ? convertOrg(input.text, opts.ids, fromLatex) : convert(input.text, opts.ids, isMdx(files[0])));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));

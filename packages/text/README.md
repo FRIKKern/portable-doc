@@ -786,6 +786,22 @@ as `[1]`, their definitions one footnote block at the end. A drawer
 (`:PROPERTIES:` … `:END:`) and any other `#+KEYWORD` line are dropped, and
 `#+INCLUDE` kept as text, each with a notice.
 
+## From LaTeX
+
+`fromLatex(latex)` reads a LaTeX article into `{ doc, notices }`: the body between
+`\begin{document}` and `\end{document}` (else the whole file), `\title` as the doc's
+`title`, `\author` and `\date` under `meta`. `\section` to `\subparagraph` are headings,
+a `\label` after one its `id`; `\textbf`, `\emph`, `\textit`, `\texttt`, `\sout` and
+`\underline` marks; `\href`, `\url` links and `\ref{label}` a `#label` link. itemize,
+enumerate and description are lists, equation, align and `\[ \]` display equations that
+keep their TeX, and a paragraph of one `$…$` an equation. tabular is a table (the first row
+its head when `\hline` or `\midrule` follows it), verbatim and lstlisting code, a figure
+with `\includegraphics` an image under its `\caption`, and `\footnote` a `[n]` marker with
+one footnote block at the end. `%` comments are dropped. Any other command keeps its
+argument words, any other environment its blocks, one notice per name; `\input` and
+`\include` are not followed, a notice each. What `toLatex` writes reads back to the same
+block types.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
