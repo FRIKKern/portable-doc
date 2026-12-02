@@ -849,6 +849,21 @@ is renamed to the doc import writes for it, `./setup.json` or
 notice, `{ code, path, href, to }`. URLs and links to files that are not among
 the notes stay as written, and `--keep-links` leaves every address as written.
 
+A Notion export (Markdown & CSV), where every page and folder name ends in a
+32-character hex id (`Setup 0123….md`), is found by those ids, or read so with
+`--notion`; `--no-notion` turns that off. Each doc is named without the id,
+as a slug, the way `split` names its parts (`Setup 0123….md` becomes
+`setup.json`, `-2` when two would clash; `--json` marks each such file
+`renamed: true`), and its `title` is its first `#` heading's words without
+the id. Links between its pages, percent-encoded as Notion writes them
+(`Setup%200123….md`), name the new docs (`./setup.json`). An `<aside>`
+block, Notion's callout, is a callout whose tone is its first emoji's (💡 and ℹ️
+info, ✅ success, ⚠️ warning, 🚨 or ❗ danger, any other info), the emoji left
+out of its words; that holds for any note. An empty property table right after
+the title is dropped with a `notion_properties_dropped` notice, and the
+export's database `.csv` files, which import does not read, are named in one
+`notion_databases_left_out` notice.
+
 `--ids` gives every block of the new doc an id, nested ones too, as
 [`ids`](#ids) does (a heading a slug of its text, `setup`, `setup-2`; any
 other block its type and a number, `paragraph-1`), and lists each on stderr

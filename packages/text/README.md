@@ -485,6 +485,10 @@ Where it differs from Barkpark, on purpose:
   HTML block) is an `image` block, not a link to it.
 - `<details><summary>…</summary> … </details>` is an `expandable` block
   holding its body as blocks.
+- `<aside>💡 … </aside>`, Notion's exported callout, is a `callout` block: its
+  first emoji the tone (💡 and ℹ️ info, ✅ success, ⚠️ warning, 🚨 or ❗
+  danger, any other info) and left out of its words, the words after it its
+  content and the blocks up to `</aside>` its body.
 - A raw `<figure>`, `<video>` or YouTube or Vimeo `<iframe>` is a `figure`,
   `video` or `embed` block, not its words.
 - Only URLs the renderer allows become links; any other link or image keeps
