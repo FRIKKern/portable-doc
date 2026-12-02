@@ -112,7 +112,7 @@ function flatten(nodes, marks, out, depth) {
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
-      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words) });
+      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), target: str(n.target).trim() });
     }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
     case 'tag': return leaf(`#${str(n.name)}`);
@@ -132,6 +132,17 @@ const wikiSource = (target, words) => {
   if (!WIKI_PART.test(target) || target.includes('|') || !WIKI_PART.test(words)) return null;
   return words === target ? `[[${target}]]` : `[[${target}|${words}]]`;
 };
+
+// The resolveWikilink option: a wikilink whose target it gives an address for becomes a link to it, its
+// words kept; one it gives none (or one already inside a link) stays as written.
+function resolveWikis(leaves, wiki) {
+  for (const leaf of leaves) {
+    if (leaf.target === undefined || hasLink(leaf.marks)) continue;
+    const href = wiki(leaf.target);
+    const mark = typeof href === 'string' && href !== '' ? link(href) : null;
+    if (mark) Object.assign(leaf, { marks: [...leaf.marks, mark], wiki: null });
+  }
+}
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
@@ -197,10 +208,12 @@ function emit(leaves, md, ref, bare, base) {
  * asks for the line-start escape; with `breaks` too, a break stays one "\n",
  * for a table cell to write as <br>. `ref` gives a URL its number: a reference link in Markdown, a note in plain text.
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
+ * With `wiki` (the resolveWikilink option), a wikilink it gives an address for is written as a link there.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, wiki = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
+  if (wiki) resolveWikis(leaves, wiki);
   const s = emit(leaves, md, ref, bare, base).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
