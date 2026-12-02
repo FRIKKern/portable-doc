@@ -698,6 +698,27 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+## From AsciiDoc
+
+`fromAsciiDoc(adoc)` reads an AsciiDoc file, as Antora sites and Asciidoctor
+write it, into `{ doc, notices }`. `= Title` is the doc's `title` (the line under
+it its `meta.author`), and each `:name: value` goes into `meta`, `{name}` replaced
+after it. `==` to `======` are headings, `[[id]]` and `[#id]` the next block's
+`id`. `*` and `.` lists nest by marker count, `[start=N]` on an ordered one.
+`[source,lang]` with `----` is code with its `lang`; `....` and an indented
+paragraph are code. A `|===` table takes its columns from `[cols]` or its first
+line, its head from `options="header"` (`%header`) or a first row alone on its
+line before a blank line. `NOTE:`, `TIP:`, `IMPORTANT:`, `WARNING:` and
+`CAUTION:` paragraphs and `[NOTE]` `====` blocks are callouts with the tones
+`> [!type]` uses, a `.Title` above as their `title`; `____` is a blockquote.
+`*bold*`, `_italic_`, `` `code` ``, `link:url[words]`, `https://url[words]`,
+`<<id,words>>` and `xref:file.adoc#id[words]` are marks and links;
+`image::src[alt,width,height]` is an image (under `:imagesdir:`). Anything else,
+`ifdef::`, `include::`, a block title, an example or sidebar block, a description
+list, keeps its words (an example block its inside) with one
+`asciidoc_kept_as_text` notice per kind; `//` comments are dropped.
+`portable-doc import guide.adoc` reads `.adoc` and `.asciidoc` files with it.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

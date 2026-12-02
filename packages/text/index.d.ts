@@ -277,6 +277,28 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
   title?: string;
 };
 
+/** What fromAsciiDoc kept as text, once per kind: `ifdef::`, `include::`, `block title`, `example block`, ... */
+export interface AsciiDocNotice {
+  code: 'asciidoc_kept_as_text';
+  kind: string;
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * An AsciiDoc file as a doc: = Title the title and each :name: value its meta ({name} replaced);
+ * == to ====== headings; * and . lists nested by marker count ([start=N]); [source,lang] ----
+ * and .... as code; |=== tables (a head from options="header" or a first row on its own line
+ * before a blank line); NOTE: TIP: IMPORTANT: WARNING: CAUTION: and [NOTE] ==== as callouts;
+ * *b* _i_ `c`, link:url[w], https://url[w] and <<id,w>> as marks and links; image::src[alt,w,h]
+ * as images; [[id]] and [#id] as block ids. Anything else is kept as text with an AsciiDocNotice.
+ */
+export function fromAsciiDoc(adoc: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: AsciiDocNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
