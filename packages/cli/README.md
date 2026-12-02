@@ -77,6 +77,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
 | [`hook <action> [--append] [--check]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
+| [`doctor [folder] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -2461,6 +2462,34 @@ installed: .git/hooks/pre-commit
 $ git commit -m "Add notes"
 docs/notes.json: unknown_block_type at /blocks/1/type: "nope" is not a PortableDoc block type
 ```
+
+## Doctor
+
+```console
+$ npx portable-doc doctor
+ok node: v22.12.0 (needs >=22)
+problem config: no portable-doc.json from here up to the git root; fix: echo '{ "lint": {}, "exclude": [] }' > portable-doc.json
+problem hook: not installed: .git/hooks/pre-commit; fix: npx portable-doc hook install
+ok editor: no .vscode folder; not checked
+ok react: no package.json script runs render, preview or book; not needed
+ok docs: 12 docs, 0 failing validate
+```
+
+Checks a repo's setup in one run, so a missing piece shows before a command
+fails on it, and prints one line per check: `ok`, or `problem` with the
+command that fixes it, run from the folder checked (the current one, or the
+folder given). Node must be at or above the CLI's `engines` field;
+`portable-doc.json` must be found and pass the same strict reader every
+command uses, so an unknown key is named; the git pre-commit hook must be
+installed and call portable-doc, as `hook status` reports. With a `.vscode`
+folder, its `settings.json` must map `*.pdoc.json` or `docs/` to a schema
+(see [examples/vscode](../../examples/vscode/README.md)). When a `package.json` script
+runs render, preview or book, `@portable-doc/react` must be built. The
+`docs/` folder must hold docs; doctor counts them and how many fail validate,
+reading at most its first 10,000 files so a huge repo stays fast.
+
+`--json` prints `{ "checks": [{ "name", "ok", "detail", "fix" }] }`, `fix`
+null for a check that passed. Exit 0 when every check passes, 1 otherwise.
 
 ## Completion
 

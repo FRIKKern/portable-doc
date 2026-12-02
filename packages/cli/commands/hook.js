@@ -32,22 +32,22 @@ export const END = '# <<< portable-doc validate --staged <<<';
 const block = (command) => `${BEGIN}\n# Added by "portable-doc hook install"; "portable-doc hook uninstall" removes it.\nnpx portable-doc ${command} --staged || exit $?\n${END}\n`;
 const SHEBANG = '#!/bin/sh\n';
 
-const git = (args) => spawnSync('git', args, { encoding: 'utf8' });
+const git = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 const out = (r) => (r.status === 0 ? r.stdout.replace(/\n$/, '') : undefined);
 
-/** The pre-commit hook file git runs here, or undefined outside a git checkout. */
-function hookFile() {
-  const hooks = out(git(['rev-parse', '--path-format=absolute', '--git-path', 'hooks']));
+/** The pre-commit hook file git runs in `cwd`, or undefined outside a git checkout. */
+export function hookFile(cwd = process.cwd()) {
+  const hooks = out(git(['rev-parse', '--path-format=absolute', '--git-path', 'hooks'], cwd));
   if (hooks === undefined) return undefined;
-  const set = out(git(['config', '--path', '--get', 'core.hooksPath']));
+  const set = out(git(['config', '--path', '--get', 'core.hooksPath'], cwd));
   if (!set) return path.resolve(hooks, 'pre-commit');
   // A relative core.hooksPath is from where hooks run: the top of the checkout, or the git folder of a bare repo.
-  const base = out(git(['rev-parse', '--show-toplevel'])) || out(git(['rev-parse', '--absolute-git-dir']));
+  const base = out(git(['rev-parse', '--show-toplevel'], cwd)) || out(git(['rev-parse', '--absolute-git-dir'], cwd));
   return path.resolve(base, set, 'pre-commit');
 }
 
 /** The hook's text without our lines, or undefined when they are not in it. */
-function withoutOurs(text) {
+export function withoutOurs(text) {
   const lines = text.split('\n');
   const start = lines.indexOf(BEGIN);
   const end = lines.indexOf(END, start + 1);
