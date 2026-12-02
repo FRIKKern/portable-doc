@@ -2437,7 +2437,11 @@ heading or block it names, a relative `.json` path to that file from the doc's
 folder, `http` and `https` as they are. Each `#anchor` that names no heading
 or block id, and each relative `.json` path that is not there, gets a Warning
 with code `dead-link`, looked up as `links --check` does; web addresses are
-never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
+never fetched. Inlay hints, for the range the editor asks, follow each `#anchor`
+link with the text of the heading or block it names (`→ Set up the database`),
+or `→ nothing`, and each block `"id"` with how many links in the doc point at
+that block (`2 links`; none when no link does), resolved as the dead-link
+check reads anchors. A doc over 32 MiB gets no link work and no hints, and at most 5,000 links are
 checked per change. Renaming or moving a doc, or a folder of them, in the editor's
 explorer rewrites the links to it first, as `portable-doc rename` does: in every doc
 under the workspace folder, each relative link to it (its `#anchor` kept, the path

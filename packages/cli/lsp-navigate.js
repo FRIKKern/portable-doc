@@ -54,7 +54,7 @@ function wikiAnchor(target) {
 }
 
 /** A doc's text read for anchors: its block ids and links, each with the offsets of its JSON string; null for bad JSON or a file that is not a doc. */
-function model(text) {
+export function model(text) {
   const parsed = parseText(text);
   if (!parsed || !isRenderable(parsed.doc)) return null;
   const { body, shift, doc } = parsed;
