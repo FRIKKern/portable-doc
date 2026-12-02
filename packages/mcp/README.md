@@ -96,7 +96,7 @@ Other limits: 16 MiB per message in, 200,000 JSON values per call, a doc no deep
 
 ## Prompts
 
-A client that lists prompts shows four, each one user message. The first two walk the model through the safe path: draft in Markdown, `import_markdown`, `validate`, `explain` on errors, `apply_ops` by block id, `render` to show it. `fix_doc` starts from a doc that fails: `upgrade` old field names, `validate`, `explain` the errors, `find` a block by its words, `apply_ops` by id with `diff: true` to show what changed, `validate` until `{ ok: true }`, `render` markdown. `review_doc` reviews a doc: `validate`, `lint` and list each problem, `links` and name dead or unsafe addresses, `stats` with `readability: true` for size, reading time and how hard it is to read, then `apply_ops` edits by id with `diff: true`, shown to the person before they land.
+A client that lists prompts shows eight, each one user message. The first two walk the model through the safe path: draft in Markdown, `import_markdown`, `validate`, `explain` on errors, `apply_ops` by block id, `render` to show it. `fix_doc` starts from a doc that fails: `upgrade` old field names, `validate`, `explain` the errors, `find` a block by its words, `apply_ops` by id with `diff: true` to show what changed, `validate` until `{ ok: true }`, `render` markdown. `review_doc` reviews a doc: `validate`, `lint` and list each problem, `links` and name dead or unsafe addresses, `stats` with `readability: true` for size, reading time and how hard it is to read, then `apply_ops` edits by id with `diff: true`, shown to the person before they land. `make_accessible` makes a doc work for screen readers: `lint` with `fix: true`, `ids`, `images` and `lint` again, then `apply_ops` edits by id with `diff: true`: alt text written from the words around each image (or `alt: ""` for one that only decorates, named for a person to confirm), link words that say where they go (a `patch-block` of the block's content, since `set-text` would drop the link), a head row for each table; `stats` with `readability: true` until no sentence runs over 35 words, `validate`, and a closing list of what changed and what needs a person.
 
 | Prompt | Takes | Gives |
 |---|---|---|
@@ -104,8 +104,10 @@ A client that lists prompts shows four, each one user message. The first two wal
 | `draft_from_markdown` | `markdown` | the steps, with the Markdown as the draft |
 | `fix_doc` | `doc` | the repair steps, with the doc's JSON text |
 | `review_doc` | `doc` | the review steps, with the doc's JSON text |
+| `translate_doc` | `doc`, `language` | `ids`, `section` a part at a time, `apply_ops` with `set-text` per block, `validate`, `render` markdown |
 | `summarize_doc` | `doc`, `length` (optional words, default 100) | `stats`, `outline`, then `section` per top-level heading, a summary of about that length and a one-line excerpt |
 | `edit_section` | `doc`, `section` (a heading id or anchor such as `#install`), `request` | `section` to read only that part, `apply_ops` by id (`set-text`, `add-item`) with `diff: true` shown to the person, `validate`, `render` markdown of that section |
+| `make_accessible` | `doc`, `lang` (optional, the language new words are in; default the doc's own) | the accessibility steps, with the doc's JSON text |
 
 A missing or blank argument, or an unknown prompt, is `InvalidParams` naming it. The prompts name only tools in this server; `prompts.test.mjs` checks each against `TOOLS`.
 

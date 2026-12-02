@@ -58,6 +58,21 @@ const EDIT_STEPS = (section) => [
   'Call `render` with the doc (format markdown) and show the person that section of it.',
 ];
 
+// The accessibility path: the fixes that need no words first, then images, link words, table heads and long sentences.
+// set-text would drop a link, so link words change by a patch-block that keeps the link node.
+const ACCESS_STEPS = (lang) => [
+  'Call `lint` with the doc and fix: true, and keep the doc it gives: heading jumps and empty paragraphs are fixed.',
+  'Call `ids` with that doc so every block has an id, and keep the doc it gives.',
+  'Call `images` and `lint` again with that doc. For each problem, call `get` with the doc and its path to read the block and its id.',
+  `Make each edit below with \`apply_ops\` and diff: true, ops naming blocks by id, and keep the doc it gives; write every new word in ${lang}. A refused op changes nothing; read its error and try again.`,
+  'For each image with no-alt, alt-filename or alt-long, write alt text from the words around it: what the image shows, in at most 150 characters; anything longer belongs in the text around it. Send { op: "patch-block", id, patch: { alt } }. An image that only decorates gets alt "" and you say so; lint still flags it, so a person confirms it.',
+  'For each link-vague problem, give the link words that say where it goes. set-text would turn the block into plain text and drop the link, so send { op: "patch-block", id, patch: { content } }: the block\'s inline nodes as they are, with only that link\'s children changed.',
+  'For each table-head problem, send { op: "patch-table-structure", id, shape, action: "add-header" }, the shape built from the table block, then { op: "patch-table-cells", id, shape, cells } with area head to name each column.',
+  'Call `stats` with the doc and readability: true. While longest.words is over 35, split that sentence, in the block at longest.path, into shorter ones that mean the same (set-text for plain words, else a patch-block of its content), then call `stats` again. A sentence that cannot be split without changing its meaning is left for a person.',
+  'Call `validate` on the doc until it gives { ok: true }.',
+  'Finish with a short list: what changed, block by block, and what needs a person (decorative images, alt text you were unsure of, sentences left long).',
+];
+
 const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
@@ -112,6 +127,18 @@ export const PROMPTS = [
       { name: 'request', description: 'What to change in that section', required: true },
     ],
     text: ({ doc, section, request }) => `Edit the section ${JSON.stringify(section)} of this PortableDoc. The request:\n\n${request}\n\nThe doc:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(EDIT_STEPS(section))}`,
+  },
+  {
+    name: 'make_accessible',
+    description: 'Make a PortableDoc work for every reader and screen reader: lint with fix, ids, images, alt text, link words and table heads by apply_ops, stats readability for long sentences, validate, then a list of what changed and what needs a person.',
+    arguments: [
+      { name: 'doc', description: "The doc's JSON text", required: true },
+      { name: 'lang', description: "The language new words are written in, such as Norwegian (default the doc's own)", required: false },
+    ],
+    text: ({ doc, lang }) => {
+      const words = typeof lang === 'string' && lang.trim() ? lang.trim() : "the doc's language (its meta.lang, else the language of its text)";
+      return `Make this PortableDoc work for every reader, screen readers too:\n\n${doc}\n\nUse the portable-doc tools in this order:\n${steps(ACCESS_STEPS(words))}`;
+    },
   },
 ];
 
