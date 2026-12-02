@@ -65,6 +65,23 @@ test('feed --format json writes the same entries as a JSON Feed 1.1, and -o, --l
   assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')).items.map((i) => i.url), ['https://example.org/notes/b/']);
 });
 
+test('feed --format json -o into the folder works again on the next run, the feed it wrote not read as a doc', async () => {
+  const out = path.join(blog, 'feed.json');
+  try {
+    const args = ['feed', blog, '--base-url', 'https://example.org', '--format', 'json', '-o', out];
+    const first = await call(args);
+    assert.equal(first.status, 0, first.stderr);
+    const items = JSON.parse(fs.readFileSync(out, 'utf8')).items;
+    assert.equal(items.length, 2);
+    const second = await call(args);
+    assert.equal(second.status, 0, second.stderr);
+    assert.doesNotMatch(second.stderr, /not a doc/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')).items, items);
+  } finally {
+    fs.rmSync(out, { force: true });
+  }
+});
+
 test('feed refuses a missing or non-http --base-url, and a file or stdin for the folder, as usage errors', async () => {
   for (const [args, words] of [
     [[blog], /give the address the pages live under with --base-url/],

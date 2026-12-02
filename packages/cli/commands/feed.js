@@ -6,7 +6,7 @@ import path from 'node:path';
 import { toExcerpt, toPlainText } from '@portable-doc/text';
 import { isHeading } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
-import { UsageError, isRenderable, jsonText, load, parseArgs, renderHtml, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonText, load, parseArgs, renderHtml, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 7.67;
@@ -19,7 +19,7 @@ heading, else its file name), meta.date or meta.published as the date, meta.upda
 changed, a 160-character excerpt as the summary and a link to its path under --base-url with .json
 replaced by --ext. A doc with meta.draft true is left out; so is one with no ISO date, named on stderr.
   --base-url <url>   the http or https address the pages live under (required)
-  -o, --output <f>   the file to write (stdout when not given)
+  -o, --output <f>   the file to write (stdout when not given); inside the folder it is not read as a doc
   --format <f>       atom (the default, Atom 1.0) or json (JSON Feed 1.1)
   --title <T>        the feed's title (the folder's name when not given)
   --author <A>       the feed's author (the title when not given)
@@ -130,7 +130,10 @@ export async function run(args, io) {
   const { folder, root, format, limit, ext } = options(files, opts);
   const entries = [];
   let failed = false;
+  // The feed written last time (-o posts/feed.json) is not a doc; read it as one and the next run fails.
+  const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   for (const file of jsonFiles(folder)) {
+    if (output !== null && sameFile(file, output)) continue;
     const input = await load(file, io);
     const why = input.failure ? input.failure.message : isRenderable(input.doc) ? null : 'not a doc: a blocks array or { "blocks": [...] }';
     if (why) {
