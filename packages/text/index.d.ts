@@ -264,16 +264,27 @@ export interface PagePartsLeftOutNotice {
 
 export const PAGE_PARTS_LEFT_OUT: 'page_parts_left_out';
 
+/** readHtml read a page Word or Google Docs wrote by its styles and classes; `generator` names which. */
+export interface OfficeHtmlReadNotice {
+  code: 'office_html_read';
+  path: '/blocks';
+  line: 1;
+  generator: 'word' | 'google-docs';
+}
+
+export const OFFICE_HTML_READ: 'office_html_read';
+
 /**
  * fromHtml, with the page's <title> as `title` (or the article's first h1 when the <title> holds it
  * and more) and what it noticed, in line order: one `page_parts_left_out` notice counting what was
  * left out around the article (none with `wholePage`), one `nesting_kept_as_text` notice when
  * elements nest past the limit and keep their words only, and a table kept as its words or with
- * its spans spread noticed as fromMarkdown notices it. Never throws.
+ * its spans spread noticed as fromMarkdown notices it. A Word or Google Docs page is read by its
+ * styles and classes too, with one `office_html_read` notice naming the generator. Never throws.
  */
 export function readHtml(html: string, options?: ReadHtmlOptions): {
   blocks: Block[];
-  notices: (PagePartsLeftOutNotice | NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
+  notices: (PagePartsLeftOutNotice | OfficeHtmlReadNotice | NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
   title?: string;
 };
 

@@ -249,6 +249,7 @@ export { fromHtml, readHtml } from './from-html.js';
 export { fromOrg } from './org-import.js';
 export { MDX_COMPONENT_KEPT_AS_TEXT, MDX_ESM_DROPPED, MDX_EXPRESSION_KEPT_AS_CODE, readMdx } from './mdx-import.js';
 export { PAGE_PARTS_LEFT_OUT } from './from-html-content.js';
+export { OFFICE_HTML_READ } from './from-html-office.js';
 
 /**
  * The document as CommonMark with GFM tables, task lists and strikethrough: readable, one way.

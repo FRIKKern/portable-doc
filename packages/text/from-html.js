@@ -10,6 +10,7 @@
 
 import { toneOf } from './admonition-import.js';
 import { keepContent, leftOutNotice } from './from-html-content.js';
+import { officeNotice, officeOf, officeTree } from './from-html-office.js';
 import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
@@ -461,7 +462,8 @@ function withPaths(blocks, named) {
  * notice; `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's
  * first h1 when the <title> holds it and more ("Post | Site"). A NESTING_KEPT_AS_TEXT notice says
  * nesting past the limit kept its words only; a table kept as its words or with its spans spread
- * adds the Markdown import's notice. Never throws.
+ * adds the Markdown import's notice. A page Word or Google Docs wrote is read by its styles and
+ * classes too (from-html-office.js), with one OFFICE_HTML_READ notice naming the generator. Never throws.
  */
 export function readHtml(html, options) {
   const s = str(html);
@@ -469,6 +471,9 @@ export function readHtml(html, options) {
   const { list: toks, title: pageTitle } = tokens(s);
   const ctx = { s, lineAt: lineCounter(s), named: [] };
   const root = tree(toks, notices, s);
+  const generator = officeOf(s);
+  const office = generator ? officeTree(root, s) : {};
+  if (generator) notices.push(officeNotice(generator));
   let nodes = root.children;
   let title = pageTitle;
   if (options?.wholePage !== true) {
@@ -479,6 +484,7 @@ export function readHtml(html, options) {
     if (title && said && title !== said && title.includes(said)) title = said;
     add(notices, leftOutNotice(kept, ctx.lineAt));
   }
+  if (office.title) title = office.title;
   const blocks = flow(nodes, ctx);
   if (ctx.named.length) add(notices, withPaths(blocks, ctx.named));
   notices.sort((a, b) => a.line - b.line);
