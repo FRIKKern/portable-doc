@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: Apache-2.0
+// The check MCP tool: validate, lint and the doc's own links in one call with one ok, as
+// portable-doc check --json does for one file. tools.js lists this file as the tool check, at its
+// order; the bin's --help and the README's tool table are built from help, flow and readme.
+
+import { validate } from '@portable-doc/validate';
+import { CHECKS, RUN } from '../../cli/commands/check.js';
+import { fragment } from '../../cli/commands/links.js';
+import { anchorsOf } from '../../cli/doc-anchors.js';
+import { eachBlock } from '../../cli/block-walk.js';
+import { closest } from '../../cli/shared.js';
+import { shown } from '../../cli/words.js';
+import { missingWikilinks, wikiPages } from '../../cli/wikilinks.js';
+import { links } from '../../cli/link-list.js';
+import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintProblems } from '../lint-options.js';
+import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
+
+export const order = 280;
+export const help = 'run validate, lint and the doc\'s own #anchor and [[wikilink]] check with one ok';
+export const flow = 'packages/cli/commands/check.js validate + lint-options.js lint + the doc\'s own #anchors and [[wikilinks]] ─► { ok, counts, problems }';
+export const readme =
+  '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` and `fix`, as `lint` takes them | ' +
+  '`{ ok, counts: { validate, lint, links }, problems: [{ check, rule, path, message }], links: "this doc only" }`, the rows `portable-doc check --json` prints for one file without its `file` key: validate errors (rule the code), lint problems, and as `links` `missing` each `#anchor` link and each `[[target]]` that names no heading anchor or block id of the doc itself (addresses to other files and the web are not judged); ' +
+  'a doc that does not validate skips lint and links, named in `skipped` with why; `skip` leaves checks out, and `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` or `fix` with `skip` `lint` is `InvalidParams`; `fix: true` gives the fixed `doc` and its `fixed` rows first, as `lint` `fix` does, then the checks of the fixed doc; a `doc` that is not a doc is `InvalidParams` |';
+
+const LINT_KEYS = ['ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'fix'];
+const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
+
+export const schema = {
+  annotations: LOCAL,
+  description:
+    'Run validate, lint and a check of the doc\'s own links in one call, as portable-doc check --json does for one file. ' +
+    'Gives { ok, counts: { validate, lint, links }, problems: [{ check, rule, path, message }], links: "this doc only" }: validate errors (rule the code), lint problems (rule the lint rule), ' +
+    'and as links rule missing each #anchor link and each [[target]] wikilink that names no heading anchor or block id of this doc (addresses to other files and the web are not judged). ' +
+    'ok is true when no check found a problem. A doc that does not validate skips lint and links, and skipped names each with why; fix the validate rows first. ' +
+    `skip leaves checks out (${CHECKS.join(', ')}). ignore, only, max_words (default ${MAX_WORDS}), max_sentence_words (default ${MAX_SENTENCE_WORDS}) and terms set lint as the lint tool takes them. ` +
+    'fix: true fixes what lint fix fixes on a copy and gives { doc, fixed } first, then the checks of the fixed doc. Fix each problem with one apply_ops edit to the block at its path.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      doc: DOC,
+      skip: { type: 'array', items: { type: 'string', enum: CHECKS }, description: 'checks to leave out, as portable-doc check --skip' },
+      ignore: { type: 'array', items: { type: 'string', enum: RULES }, description: 'lint rules to leave out, as the lint tool' },
+      only: { type: 'array', items: { type: 'string', enum: RULES }, description: 'just these lint rules, as the lint tool; not with ignore' },
+      max_words: { type: 'integer', minimum: MIN_WORDS, default: MAX_WORDS, description: 'the long-paragraph limit, as the lint tool' },
+      max_sentence_words: { type: 'integer', minimum: MIN_SENTENCE_WORDS, default: MAX_SENTENCE_WORDS, description: 'the long-sentence limit, as the lint tool' },
+      terms: { type: 'object', additionalProperties: { type: 'string', minLength: 1 }, description: 'the team\'s words, as the lint tool' },
+      fix: { type: 'boolean', default: false, description: 'true fixes what lint fix fixes first and gives the fixed doc and its fixed rows' },
+    },
+    required: ['doc'],
+    additionalProperties: false,
+  },
+};
+
+/** The checks `args.skip` leaves out; anything but an array of check names is InvalidParams naming them. */
+function skipped(args) {
+  if (!Object.hasOwn(args, 'skip')) return new Set();
+  if (!Array.isArray(args.skip)) throw bad(`skip must be an array of check names: ${CHECKS.join(', ')}`);
+  for (const name of args.skip) {
+    if (typeof name === 'string' && CHECKS.includes(name)) continue;
+    const near = typeof name === 'string' ? closest(name, CHECKS) : undefined;
+    throw bad(`unknown check ${JSON.stringify(typeof name === 'string' ? [...name].slice(0, 100).join('') : name)} in skip; the checks: ${CHECKS.join(', ')}${near === undefined ? '' : `. Did you mean ${near}?`}`);
+  }
+  return new Set(args.skip);
+}
+
+/** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
+export function ownLinks(doc) {
+  const blocks = blocksOf(doc);
+  const names = anchorsOf(doc);
+  const anchorsMissing = links(blocks).filter((l) => l.href.startsWith('#') && fragment(l.href) !== '' && !names.has(fragment(l.href)));
+  // [[Title]] and [[#anchor]] resolve against this doc alone; a [[target]] that is itself one of its anchors or ids counts too.
+  const lower = new Set([...names].map((n) => n.toLowerCase()));
+  const wikiMissing = missingWikilinks('-', doc, wikiPages([{ file: '-', doc }])).missing.filter((w) => !lower.has(w.href.slice(2, -2).trim().replace(/^#/, '').toLowerCase()));
+  const rank = new Map();
+  eachBlock(blocks, (_, at) => rank.set(at, rank.size));
+  return [...anchorsMissing, ...wikiMissing]
+    .sort((a, b) => (rank.get(a.path) ?? 0) - (rank.get(b.path) ?? 0))
+    .map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` }));
+}
+
+export function handler(args, size) {
+  checkDoc(args.doc, size);
+  const skip = skipped(args);
+  const lintSet = LINT_KEYS.filter((k) => Object.hasOwn(args, k));
+  if (skip.has('lint') && lintSet.length) throw bad(`${lintSet.join(', ')} set lint, so ${lintSet.length === 1 ? 'it cannot' : 'they cannot'} go with skip lint`);
+  const fix = fixing(args);
+  const lintArgs = { ...args };
+  delete lintArgs.skip;
+  // With fix, lint fix's copy is what the checks see; its problems are those left in it.
+  const fixedBy = fix ? lintFix(lintArgs) : null;
+  const doc = fixedBy ? fixedBy.doc : args.doc;
+  const run = CHECKS.filter((c) => !skip.has(c));
+  const why = {};
+  for (const c of CHECKS) if (skip.has(c)) why[c] = 'left out by skip';
+  const problems = [];
+  const counts = {};
+  const add = (check, rows) => {
+    counts[check] = rows.length;
+    for (const p of rows) problems.push({ check, rule: p.rule, path: p.path, message: p.message });
+  };
+  let valid = true;
+  if (run.includes('validate')) {
+    const rows = RUN.validate('-', doc);
+    valid = rows.length === 0;
+    add('validate', rows);
+  } else valid = validate(doc).ok;
+  for (const check of ['lint', 'links']) {
+    if (!run.includes(check)) continue;
+    if (!valid) {
+      why[check] = 'the doc does not validate; fix the validate rows first';
+      continue;
+    }
+    add(check, check === 'lint' ? (fixedBy ? fixedBy.problems : lintProblems(lintArgs)) : ownLinks(doc));
+  }
+  const reply = {
+    ...(fixedBy ? { doc, fixed: fixedBy.fixed } : {}),
+    ok: problems.length === 0 && valid,
+    counts,
+    problems,
+    ...(Object.hasOwn(counts, 'links') ? { links: 'this doc only' } : {}),
+    ...(Object.keys(why).length ? { skipped: why } : {}),
+  };
+  return result(reply, false, 'check');
+}
