@@ -27,6 +27,8 @@ Tools:
   stats            count a doc's blocks, words, headings, links and reading time
   concat           join docs into one, renaming ids that would repeat
   images           list every image with its alt, size and what a reader would miss
+  toc              write or refresh the toc block from the headings
+  relink           move one address to another across the doc
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)

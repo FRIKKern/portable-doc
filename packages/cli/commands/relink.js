@@ -42,7 +42,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** A prefix ends with / or is a whole scheme and host, so /docs never matches /docs-old. */
 const SITE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+$/i;
-const isPrefix = (p) => p.endsWith('/') || SITE.test(p);
+export const isPrefix = (p) => p.endsWith('/') || SITE.test(p);
 
 /** `href` with <old> swapped for <new>, its #fragment kept; null when it is not <old>.
  * With `prefix`, any `href` under <old> moves under <new>, the rest of it kept. */
