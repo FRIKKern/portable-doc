@@ -45,7 +45,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
-| [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, or name the ones lost since a git commit |
+| [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
@@ -1230,6 +1230,10 @@ guide.json:
 $ npx portable-doc anchors docs/ --since main --check
 docs/guide.json: #install removed (was "Install"), likely now #installation
 docs/guide.json: #intro removed
+$ npx portable-doc anchors docs/ --unused --min-level 2
+docs/guide.json:
+  #upgrading  h2 Upgrading
+  #p7  (block id)
 ```
 
 `anchors` lists the names a `#link` can reach in each doc: its heading
@@ -1247,6 +1251,15 @@ that lost any (`deleted: true` for a deleted one), or without `--since`
 `{ file, anchors: [{ anchor, heading }] }`. git runs without a shell. At most
 10,000 docs at once. Exit 2 outside a git repository or for a ref that is not a
 commit.
+
+`--unused` lists the sections only reached by scrolling: each heading anchor
+and block id that no doc given links to, by a `#name` in its own doc, a
+`file.json#name` from another, a `[[Doc#Heading]]` wikilink or a toc block's
+item (`--ignore-toc` leaves toc blocks out), resolved as `links --check`
+resolves them. Each doc's list puts top-level headings first and block ids last;
+`--min-level 2` leaves out h1s. `--json` prints
+`{ file, unused: [{ anchor, text, level }] }` for each doc with any, `level`
+null for a block id.
 
 ## Toc
 
