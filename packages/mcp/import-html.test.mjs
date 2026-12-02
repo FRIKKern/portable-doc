@@ -23,12 +23,12 @@ const PAGE = [
 const call = async (args) => (await callTool({}, 'import_html', args)).structuredContent;
 const find = (blocks, type) => JSON.stringify(blocks).includes(`"type":"${type}"`);
 
-test('import_html is listed, local, read-only and idempotent, takes html and base_url, and says it never fetches', () => {
+test('import_html is listed, local, read-only and idempotent, takes html, base_url and whole_page, and says it never fetches', () => {
   const tool = TOOLS.find((t) => t.name === 'import_html');
   assert.ok(tool);
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
   assert.deepEqual(tool.inputSchema.required, ['html']);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['html', 'base_url']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['html', 'base_url', 'whole_page']);
   assert.match(tool.description, /never fetches anything/);
 });
 
@@ -63,6 +63,20 @@ test('with no <title> the first h1 names the doc; style, form and iframe each ge
   assert.deepEqual(notices.find((n) => n.element === 'iframe').hosts, ['maps.example.net']);
 });
 
+test('whole_page: true keeps the header the article read leaves out, as import --whole-page does', async () => {
+  const html = '<header><p>Kept</p></header><p>Body</p>';
+  const whole = await call({ html, whole_page: true });
+  assert.deepEqual(whole.doc.blocks, readHtml(html, { wholePage: true }).blocks);
+  const texts = JSON.stringify(whole.doc.blocks);
+  assert.ok(texts.includes('Kept') && texts.includes('Body'), texts);
+  assert.equal(whole.doc.blocks.filter((b) => b.type === 'paragraph').length, 2);
+  assert.equal(whole.notices.find((n) => n.code === 'page_parts_left_out'), undefined);
+  const article = await call({ html });
+  assert.ok(!JSON.stringify(article.doc.blocks).includes('Kept'));
+  assert.ok(article.notices.find((n) => n.code === 'page_parts_left_out'));
+  assert.deepEqual((await call({ html, whole_page: false })).doc.blocks, article.doc.blocks);
+});
+
 test('the tool never calls fetch, for addresses in the HTML or base_url', async () => {
   const calls = [];
   const real = globalThis.fetch;
@@ -80,8 +94,8 @@ test('the tool never calls fetch, for addresses in the HTML or base_url', async 
   assert.deepEqual(calls, []);
 });
 
-test('a non-string html, a bad base_url and an unknown argument are InvalidParams', async () => {
-  for (const args of [{}, { html: 1 }, { html: null }, { html: ['<p>x</p>'] }, { html: '<p>x</p>', base_url: 'img/' }, { html: '<p>x</p>', base_url: 'ftp://example.org/' }, { html: '<p>x</p>', base_url: 3 }, { html: '', doc: {} }]) {
+test('a non-string html, a bad base_url, a non-boolean whole_page and an unknown argument are InvalidParams', async () => {
+  for (const args of [{}, { html: 1 }, { html: null }, { html: ['<p>x</p>'] }, { html: '<p>x</p>', base_url: 'img/' }, { html: '<p>x</p>', base_url: 'ftp://example.org/' }, { html: '<p>x</p>', base_url: 3 }, { html: '', doc: {} }, { html: '<p>x</p>', whole_page: 'yes' }]) {
     await assert.rejects(callTool({}, 'import_html', args), (e) => e.code === ErrorCode.InvalidParams, JSON.stringify(args));
   }
 });

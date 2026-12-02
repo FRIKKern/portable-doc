@@ -91,10 +91,11 @@ const words = (v) => (Array.isArray(v) ? v.map(words).join('') : v && typeof v =
 /**
  * HTML as { doc, notices }: doc { title?, meta: { lang }?, blocks }, its blocks readHtml's, its
  * title the <title> or else the first top-level h1's words; with `base`, each relative link and
- * image address made full against it. Fetches nothing.
+ * image address made full against it; with `wholePage`, all of the page, not its article only.
+ * Fetches nothing.
  */
-export function importHtml(html, base) {
-  const { blocks, notices, title } = readHtml(html);
+export function importHtml(html, base, wholePage = false) {
+  const { blocks, notices, title } = readHtml(html, { wholePage });
   const h1 = blocks.find((b) => b.type === 'heading' && b.level === 1);
   const named = title || (h1 ? words(h1.content).replace(/\s+/g, ' ').trim() : '');
   const lang = langOf(html);
