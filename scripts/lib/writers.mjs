@@ -104,6 +104,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/text currentNames': 'rewrites old field names in a doc to their current names; returns a doc, writes no text',
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
   '@portable-doc/text readMarkdown': 'reads Markdown into blocks and notices',
+  '@portable-doc/text toChatMessages': "writes a list of chat messages in Slack's or Discord's own marks for the block kinds a chat shows; a block it has no form for reads as its words or not at all",
   '@portable-doc/text toEmailHtml': "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all",
   '@portable-doc/text toExcerpt': 'writes the first words of a document as a one-line preview; leaving the rest out is its job',
   '@portable-doc/validate compile': 'compiles a schema',

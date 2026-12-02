@@ -223,6 +223,7 @@ function render(doc, md, options, width = 0, references = false) {
   return `${out}${defs}\n`;
 }
 
+export { toChatMessages } from './chat.js';
 export { currentNames } from './current-names.js';
 export { toEmailHtml } from './email-html.js';
 export { aliasTable } from './read-aliases.js';

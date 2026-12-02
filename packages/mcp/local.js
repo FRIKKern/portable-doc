@@ -1,9 +1,9 @@
 import { validate } from '@portable-doc/validate';
-import { toMarkdown, toPlainText } from '@portable-doc/text';
+import { toChatMessages, toMarkdown, toPlainText } from '@portable-doc/text';
 import { standalonePage, stylesheet } from '../cli/shared.js';
 import { pageLang } from '../cli/page-lang.js';
 
-export const FORMATS = ['html', 'markdown', 'text'];
+export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord'];
 export const MODES = ['readable', 'round-trip'];
 // Plain text's wrap width, the range toPlainText accepts.
 export const MIN_WIDTH = 20;
@@ -54,6 +54,8 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
   }
   // options: render's links and headingOffset, already checked for this format (render-options.js).
   if (format === 'markdown') return { ok: true, value: { markdown: toMarkdown(doc, options) } };
+  // Slack mrkdwn or Discord Markdown, cut into messages under the app's limit.
+  if (format === 'slack' || format === 'discord') return { ok: true, value: { messages: toChatMessages(doc, { flavor: format }) } };
   if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? options : { ...options, width }) } };
   let renderer;
   try {

@@ -207,6 +207,17 @@ a paragraph of its words. Text is escaped; a link keeps only an http, https or
 mailto address, an image only http or https. `portable-doc render --format
 email` prints it.
 
+## Chat
+
+`toChatMessages(doc, { flavor })` writes the doc as messages for a chat app:
+`'slack'` as Slack mrkdwn (`*bold*`, `_italic_`, `~strike~`, `<url|words>`),
+`'discord'` as Discord Markdown. Headings become bold lines, lists keep their
+bullets and numbers, code keeps its fence, a table is aligned text in a code
+fence, an image is its alt and address. The doc is cut between blocks into
+messages of at most 4000 characters for Slack and 2000 for Discord; a code
+fence too long for one message is closed and opened again in each. The MCP
+`render` tool's `slack` and `discord` formats give these as `{ messages }`.
+
 ## From Markdown
 
 ```js

@@ -143,6 +143,16 @@ export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
 export function toEmailHtml(doc: Doc | unknown): string;
 
 /**
+ * The document as chat messages: 'slack' writes Slack mrkdwn (*bold*, _italic_, ~strike~,
+ * <url|words>), 'discord' Discord Markdown. Headings become bold lines, lists keep bullets and
+ * numbers, code keeps its fence, a table is aligned text in a code fence, an image its alt and
+ * address. The doc is cut between blocks into messages of at most 4000 characters for Slack and
+ * 2000 for Discord; a code fence too long for one is closed and opened again in each message.
+ * Throws a TypeError for any other flavor.
+ */
+export function toChatMessages(doc: Doc | unknown, options: { flavor: 'slack' | 'discord' }): string[];
+
+/**
  * The first `words` words of the document's readable text as one line, ending in "…" when it
  * cut: for a link preview, a search result or a page's meta description. With `chars`, the line,
  * "…" included, is at most that many graphemes, cut after a whole word (a first word too long for
