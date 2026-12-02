@@ -52,6 +52,36 @@ test('Discord: a long doc splits into messages under 2000 characters with no fen
   assert.ok(messages.every((m) => m.split('\n\n').every((part) => part.startsWith('```') || part === words)));
 });
 
+test('Discord: a long code block in a callout or a list item is cut into whole fences', () => {
+  const code = Array.from({ length: 120 }, (_, i) => `const line${i} = ${i};`).join('\n');
+  const block = { type: 'code', lang: 'js', value: code };
+  const docs = {
+    '> ': [{ type: 'callout', tone: 'info', slots: { body: [block] } }],
+    '    ': [{ type: 'list', items: [{ content: [t('Item')], children: [block] }] }],
+  };
+  for (const [prefix, doc] of Object.entries(docs)) {
+    const messages = toChatMessages(doc, { flavor: 'discord' });
+    assert.ok(messages.length > 1, `${messages.length}`);
+    const kept = [];
+    for (const m of messages) {
+      assert.ok(m.length <= CHAT_LIMITS.discord, `${m.length}`);
+      assert.equal(fences(m) % 2, 0, `a fence cut: ${m.slice(0, 80)}`);
+      // Every code line sits between an opening and a closing fence of this message.
+      let inside = false;
+      for (const line of m.split('\n')) {
+        if (line.trimStart().replace(/^> ?/, '').trimStart().startsWith('```')) inside = !inside;
+        else if (/const line\d+/.test(line)) {
+          assert.ok(inside, `a code line outside a fence: ${line}`);
+          assert.ok(line.startsWith(prefix), line);
+          kept.push(line);
+        }
+      }
+      assert.equal(inside, false);
+    }
+    assert.equal(kept.length, 120);
+  }
+});
+
 test('Slack: the limit is 4000; a paragraph over it is cut at a space', () => {
   const long = 'word '.repeat(1500).trim();
   const messages = toChatMessages([p(t(long))], { flavor: 'slack' });

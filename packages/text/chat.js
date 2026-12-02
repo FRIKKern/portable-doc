@@ -174,9 +174,40 @@ function cut(s, max) {
   return [...out, s];
 }
 
+/** A fence's opening or closing line, under any list indent or quote marks of the block it sits in. */
+const FENCE = /^((?:> |    )*)```(\w*)$/;
+
+/**
+ * `s` cut between lines into pieces of at most `max`; a fence nested in a list item or callout that
+ * runs over a cut is closed at the end of one piece and reopened at the start of the next.
+ */
+function cutNested(s, max) {
+  const out = [];
+  let lines = [];
+  let open = null; // the fence `lines` ends inside: its opening line, closing line and prefix
+  const own = () => lines.length > (open ? 1 : 0);
+  for (const raw of s.split('\n')) {
+    const m = FENCE.exec(raw);
+    const next = !m ? open : open ? null : { start: raw, end: `${m[1]}\`\`\``, prefix: m[1] };
+    const pad = open ? open.prefix : '';
+    const room = max - (open ? open.start.length + open.end.length + 2 : 0) - pad.length;
+    const parts = raw.length <= room + pad.length ? [raw] : cut(raw.slice(pad.length), room).map((c) => pad + c);
+    for (const line of parts) {
+      if (own() && [...lines, line, ...(next ? [next.end] : [])].join('\n').length > max) {
+        out.push([...lines, ...(open ? [open.end] : [])].join('\n'));
+        lines = open ? [open.start] : [];
+      }
+      lines.push(line);
+    }
+    open = next;
+  }
+  if (own()) out.push([...lines, ...(open ? [open.end] : [])].join('\n'));
+  return out;
+}
+
 /** A block as one or more pieces each within `max`; a fenced block is cut between lines into whole fences. */
 function pieces(b, max) {
-  if (typeof b === 'string') return b.length <= max ? [b] : cut(b, max);
+  if (typeof b === 'string') return b.length <= max ? [b] : b.split('\n').some((l) => FENCE.test(l)) ? cutNested(b, max) : cut(b, max);
   const room = max - fenced(b.fence, ['']).length;
   const out = [];
   let lines = [];
