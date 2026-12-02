@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml, readMarkdown } from '@portable-doc/text';
+import { readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -46,6 +46,9 @@ chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is r
 A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
 a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
+An MDX page (.mdx) imports as Markdown with its top-level import and export statements and {/* comments */} left out,
+<Tabs> of <TabItem> as a tabs block, <Admonition type title> as a callout, any other component kept as its children's
+Markdown (one mdx_component_kept_as_words notice per name) and {expressions} as inline code; code fences stay as written.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -76,7 +79,7 @@ Each notice (text cut by the work budget or a line limit, the cut runs past the 
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
 stderr as file:line: code at path: fix. They do not change the exit.
-A folder imports each .md, .markdown, .ipynb, .html and .htm file under it (sorted; dot folders and node_modules skipped)
+A folder imports each .md, .markdown, .mdx, .ipynb, .html and .htm file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
@@ -90,9 +93,9 @@ const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file);
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
 
-/** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
-export function convert(text, ids = false) {
-  const { blocks, notices, front } = readMarkdown(text);
+/** A note's text as { doc, notices }: readMarkdown (readMdx for an .mdx `file`), its front matter's title and meta on the doc; with `ids`, withIds. */
+export function convert(text, ids = false, file = '') {
+  const { blocks, notices, front } = (/\.mdx$/i.test(file) ? readMdx : readMarkdown)(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
   const doc = { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks };
@@ -149,14 +152,14 @@ async function runFolder(folder, outFolder, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
-  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?)$/i, '.json'));
+  const notes = filesUnder(folder, ['.md', '.markdown', '.mdx', '.ipynb', '.html', '.htm'], 'Markdown (.md or .markdown)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:mdx?|markdown|ipynb|html?)$/i, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
   // A notebook's images are named for it (a.ipynb's as a-cell-3.png), so two notebooks in one folder do not share one.
   const relinked = (text, ids, note) => {
-    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : convert(text, ids);
+    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : convert(text, ids, note);
     if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
@@ -213,7 +216,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids, files[0]));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));

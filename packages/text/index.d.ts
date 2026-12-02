@@ -538,3 +538,25 @@ export function readMarkdown(
   markdown: string,
   limits?: Partial<ImportLimits>,
 ): { blocks: Block[]; notices: ImportNotice[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
+
+/** What an .mdx page lost on import: its import and export statements, a component kept as its words (by `name`), or {expressions} kept as code. `path` is '/blocks'. */
+export interface MdxNotice {
+  code: 'mdx_statements_dropped' | 'mdx_component_kept_as_words' | 'mdx_expressions_kept_as_code';
+  path: string;
+  line: number;
+  lines?: number;
+  count?: number;
+  name?: string;
+  fix: string;
+}
+
+/**
+ * An .mdx page read as readMarkdown reads Markdown: top-level import and export statements left out,
+ * <Tabs> of <TabItem label value> a tabs block, <Admonition type title> a callout, {/* comments *\/} left
+ * out, any other component its children's Markdown and {expressions} inline code, each with an MdxNotice
+ * (those first); code fences unchanged. Never throws.
+ */
+export function readMdx(
+  mdx: string,
+  limits?: Partial<ImportLimits>,
+): { blocks: Block[]; notices: (MdxNotice | ImportNotice)[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };

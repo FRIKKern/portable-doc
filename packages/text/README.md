@@ -379,6 +379,15 @@ readMarkdown('```portabledoc\nnope\n```');
 //   work: … }
 ```
 
+`readMdx(mdx, limits?)` reads an `.mdx` page (Docusaurus, Nextra, Astro) as
+`readMarkdown` does, after one pass that keeps each line where it was: top-level
+`import … from` and `export const …` statements are left out (one
+`mdx_statements_dropped` notice), `<Tabs>` of `<TabItem label value>` is a
+`tabs` block, `<Admonition type title>` a callout, `{/* comments */}` are left
+out, any other component keeps its children's Markdown (one
+`mdx_component_kept_as_words` notice per name) and `{expressions}` are inline
+code (one `mdx_expressions_kept_as_code` notice). Code fences are not changed.
+
 `BLOCK_TYPES` lists, sorted, every block type (aliases included) that has its
 own text handler; any other type is read as an unknown block.
 
