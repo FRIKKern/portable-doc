@@ -46,6 +46,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`toc <file...>`](#toc) | write or refresh a doc's toc block from its headings |
+| [`anchors <file or folder...> [--since ref] [--check]`](#anchors) | list a doc's heading anchors and block ids, or those removed since a git commit |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
@@ -1210,6 +1211,43 @@ folders (`toc --check docs/`): each doc out of date is named on stdout,
 current ones are not, and a folder's docs with no `toc` block are left
 alone. A doc whose repeated key or inexact number a rewrite would change is
 refused (exit 2), as `merge` refuses it.
+
+## Anchors
+
+```console
+$ npx portable-doc anchors guide.json
+guide.json: #harbour-guide (Harbour guide)
+guide.json: #welcome
+guide.json: #install (Install)
+guide.json: #install-cli
+guide.json: #berths (Berths)
+guide.json: #piers
+guide.json: #north
+guide.json: #south
+```
+
+Lists each doc's heading anchors, as `render --heading-ids` writes them, and
+its block ids, in document order: the names a `#link` to the doc can reach. A
+folder stands for every .json doc under it.
+
+Docs are linked from other sites, chat and bookmarks by `#anchor`, and
+renaming a heading silently breaks those links. `--since <ref>` reads each
+doc at that git commit and names every anchor or id it held then and holds no
+more, with the heading's text then and the closest anchor now, likely its new
+name:
+
+```console
+$ npx portable-doc anchors docs --since origin/main --check
+docs/guide.json: #install removed (was Install), closest now #installation
+docs/guide.json: #intro removed
+```
+
+A doc deleted since, under a folder given, is named with every anchor it
+held; one git sees as renamed (`git mv`) is compared under its new name.
+`--json` prints
+`[{ file, removed: [{ anchor, was, closest }] }]` (without `--since`,
+`[{ file, anchors }]`), and `--check` exits 1 when any was removed, for a
+docs site's CI. At most 10,000 docs, each at most 32 MiB.
 
 ## Tree
 

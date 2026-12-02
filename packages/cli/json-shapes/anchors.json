@@ -1,0 +1,26 @@
+{
+  "description": "anchors <folder> --json: each doc's heading anchors and block ids; with --since, those removed since the commit",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file"],
+    "properties": {
+      "file": {"type": "string"},
+      "anchors": {
+        "type": "array",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["anchor", "heading"],
+          "properties": {"anchor": {"type": "string"}, "heading": {"type": ["string", "null"]}}
+        }
+      },
+      "from": {"type": "string"},
+      "deleted": {"type": "boolean"},
+      "removed": {
+        "type": "array",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["anchor", "was", "closest"],
+          "properties": {"anchor": {"type": "string"}, "was": {"type": ["string", "null"]}, "closest": {"type": ["string", "null"]}}
+        }
+      }
+    }
+  }
+}

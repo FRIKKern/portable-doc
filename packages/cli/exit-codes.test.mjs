@@ -79,6 +79,7 @@ const CASES = [
   ...read('lint'),
   ['lint', 'lint problem', [jump], /problems listed/],
   ...read('outline'),
+  ...read('anchors'),
   ...read('words'),
   ...read('excerpt'),
   ...read('tasks'),
