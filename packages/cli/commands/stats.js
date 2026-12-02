@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc stats`: how big a doc is: its blocks by type, words, headings, links, images and reading time.
 
+import { budgetUse, limitsFor, peakOf } from '../budget.js';
 import { docsAndNotes, isFolder } from '../check.js';
+import { readConfig } from '../config.js';
 import { csvRow } from '../csv.js';
 import { byName, minutes, stats } from '../doc-stats.js';
 import { readability } from '../readability.js';
@@ -16,7 +18,7 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--json | --csv | --markdown]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--no-config] [--json | --csv | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -26,6 +28,10 @@ A note is read as import reads it, so block paths in the output are its imported
   --readability  add the prose's sentences, words a sentence on average, the longest sentence
                (its words and block path) and a reading ease score: Flesch for English (meta.lang
                absent or en), else LIX; code, terminal, tables and equations are left out
+  --near percent  only the docs at or over this percent (90 when no number follows) of the size
+               budget in portable-doc.json, as check counts it, highest first: words, minutes and
+               each section's; text or --json { near, docs: [{ file, percent, budget }] } only
+  --no-config  leave portable-doc.json out: no budget percents
   --top N      only the N docs with the most words, most first (ties by file name):
                file, words, minutes and blocks, then the total line of every doc
   --json       print the same as JSON: one doc's object, or { docs, total }; with --top, { top, total }
@@ -33,9 +39,12 @@ A note is read as import reads it, so block paths in the output are its imported
                links, images; a total row when more than one doc (not with --json or --sections)
   --markdown   print the same counts as a Markdown table, a bold Total row for more than one doc;
                with --sections, each doc's sections as indented rows under it (not with --json or --csv)
+With a budget in portable-doc.json (as check reads it, paths folders included), each doc and section
+shows the percent of its limits it uses (budget words 95%, minutes 41%), --json as budget: { words,
+minutes, sections }, --csv as budget_words and budget_minutes; with no budget, nothing is added.
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON.`;
 
-export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=' };
+export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -60,15 +69,30 @@ const byType = (types) => {
   const list = Object.entries(types).map(([type, n]) => `${shown(type)} ${n}`);
   return list.length ? ` (${list.join(', ')})` : '';
 };
+/** A budget use ({ words, minutes }, percents) as words: 'words 95%, minutes 41%'; '' with neither. */
+const percents = (b) => [b.words === null ? '' : `words ${b.words}%`, b.minutes === null ? '' : `minutes ${b.minutes}%`].filter(Boolean).join(', ');
+const budgeted = (b) => (b && percents(b) ? `, budget ${percents(b)}` : '');
 const line = (name, s) =>
-  `${name}: ${s.docs === undefined ? '' : `${counted(s.docs, 'doc')}, `}${counted(s.blocks, 'block')}${byType(s.types)}, ${counted(s.words, 'word')}, ${counted(s.headings, 'heading')}, ${counted(s.links, 'link')}, ${counted(s.images, 'image')}, ${s.minutes} min read${readable(s.readability)}\n`;
+  `${name}: ${s.docs === undefined ? '' : `${counted(s.docs, 'doc')}, `}${counted(s.blocks, 'block')}${byType(s.types)}, ${counted(s.words, 'word')}, ${counted(s.headings, 'heading')}, ${counted(s.links, 'link')}, ${counted(s.images, 'image')}, ${s.minutes} min read${readable(s.readability)}${budgeted(s.budget)}\n`;
 
 const docBlocks = (doc) => (Array.isArray(doc) ? doc : Array.isArray(doc?.blocks) ? doc.blocks : []);
-const sectionLine = (s) =>
-  `  ${s.heading === null ? '(intro)' : s.heading === '' ? '(no text)' : shown(s.heading)}: ${counted(s.words, 'word')}, ${s.minutes} min read, ${counted(s.blocks, 'block')}${readable(s.readability)}\n`;
-const lines = (d) => line(d.file, d) + (d.sections ? d.sections.map(sectionLine).join('') : '');
+const headingOf = (s) => (s.heading === null ? '(intro)' : s.heading === '' ? '(no text)' : shown(s.heading));
+// A section's budget percents, found by its path in its doc's budget.sections.
+const sectionBudget = (d, s) => d.budget?.sections.find((b) => b.path === s.path);
+const sectionLines = (d) =>
+  (d.sections ?? []).map((s) => `  ${headingOf(s)}: ${counted(s.words, 'word')}, ${s.minutes} min read, ${counted(s.blocks, 'block')}${readable(s.readability)}${budgeted(sectionBudget(d, s))}\n`).join('');
+const lines = (d) => line(d.file, d) + sectionLines(d);
 const topLine = (d) =>
-  `${d.file}: ${counted(d.words, 'word')}, ${d.minutes} min read, ${counted(d.blocks, 'block')}${readable(d.readability)}\n` + (d.sections ? d.sections.map(sectionLine).join('') : '');
+  `${d.file}: ${counted(d.words, 'word')}, ${d.minutes} min read, ${counted(d.blocks, 'block')}${readable(d.readability)}${budgeted(d.budget)}\n` + sectionLines(d);
+/** A doc's highest budget percent: its own words and minutes and each section's; -1 with no budget. */
+const peak = (d) => (d.budget ? (d.budget.sections ?? []).reduce((m, s) => Math.max(m, peakOf(s)), peakOf(d.budget)) : -1);
+/** The docs at or over `near` percent of their budget, highest first (ties by file name). */
+const nearList = (list, near) =>
+  list.filter((d) => peak(d) >= near).sort((a, b) => peak(b) - peak(a) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+// --near's text: the doc's highest percent and its own, then each section at or over `near`.
+const nearLines = (d, near) =>
+  `${d.file}: ${peak(d)}% of its budget${percents(d.budget) ? `: ${percents(d.budget)}` : ''}\n` +
+  d.budget.sections.filter((b) => peakOf(b) >= near).map((b) => `  ${headingOf(b)} at ${b.path}: ${percents(b)}\n`).join('');
 /** The `n` docs with the most words, most first; ties keep file-name order. */
 const longest = (list, n) =>
   [...list].sort((a, b) => b.words - a.words || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)).slice(0, n);
@@ -76,13 +100,25 @@ const COLUMNS = ['words', 'minutes', 'blocks', 'headings', 'links', 'images'];
 const READABILITY = ['sentences', 'average_words', 'longest_words', 'longest_path', 'measure', 'score'];
 // The readability cells of a CSV row: empty for the total row, which has none.
 const readableCells = (r) => (r ? [r.sentences, r.averageWords, r.longestWords, r.longestPath ?? '', r.measure, r.score ?? ''] : READABILITY.map(() => ''));
-const csvLine = (file, s, withReadability) => csvRow([file, ...COLUMNS.map((k) => s[k]), ...(withReadability ? readableCells(s.readability) : [])]);
+const csvLine = (file, s, withReadability, withBudget) =>
+  csvRow([file, ...COLUMNS.map((k) => s[k]), ...(withReadability ? readableCells(s.readability) : []), ...(withBudget ? [s.budget?.words ?? '', s.budget?.minutes ?? ''] : [])]);
 
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  // A bare --near (no number after it) is --near 90; after -- it is a file name.
+  const end = args.includes('--') ? args.indexOf('--') : args.length;
+  const given = args.map((a, i) => (i < end && a === '--near' && !/^[0-9]/.test(args[i + 1] ?? '') ? '--near=90' : a));
+  const { files, opts } = parseArgs(flags, given);
   if (opts.markdown && (opts.json || opts.csv)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--csv'}`);
   if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
   if (opts.top !== undefined && !/^[1-9][0-9]*$/.test(opts.top)) throw new UsageError(`--top takes a whole number from 1, not ${shown(opts.top)}`);
+  const config = opts.noConfig ? null : readConfig();
+  const near = opts.near === undefined ? undefined : Number(opts.near);
+  if (near !== undefined) {
+    if (!/^[1-9][0-9]*$/.test(opts.near)) throw new UsageError(`--near takes a whole number from 1, not ${shown(opts.near)}`);
+    const other = ['csv', 'markdown', 'top'].find((k) => opts[k] !== undefined);
+    if (other) throw new UsageError(`--near cannot be used with --${other}`);
+    if (!config?.budget) throw new UsageError(`--near needs a budget in portable-doc.json${opts.noConfig ? ', which --no-config leaves out' : ''}`);
+  }
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -100,19 +136,28 @@ export async function run(args, io) {
       const lang = Array.isArray(input.doc) ? undefined : input.doc?.meta?.lang;
       if (opts.readability) doc.readability = readability(docBlocks(input.doc), lang);
       if (opts.sections) doc.sections = sectionStats(docBlocks(input.doc), opts.readability ? (blocks, at) => ({ readability: readability(blocks, lang, at) }) : undefined);
+      const use = config?.budget ? budgetUse(input.doc, limitsFor(config.budget, config.dir, file)) : null;
+      if (use) doc.budget = { words: use.words, minutes: use.minutes, ...(opts.sections || near !== undefined ? { sections: use.sections } : {}) };
       docs.push(doc);
     }
   }
   const read = docs.filter((d) => !d.error);
+  if (near !== undefined) {
+    const list = nearList(read, near);
+    if (opts.json) io.stdout(jsonText({ near, docs: list.map((d) => ({ file: d.file, percent: peak(d), budget: d.budget })) }));
+    else io.stdout(list.length ? list.map((d) => nearLines(d, near)).join('') : `no doc is at or over ${near}% of its budget\n`);
+    return failed ? 2 : 0;
+  }
   if (opts.markdown) {
     io.stdout(statsTable(opts.top === undefined ? read : longest(read, Number(opts.top)), docs.length > 1 ? total(read) : null, opts.readability));
     return failed ? 2 : 0;
   }
   if (opts.csv) {
     const rows = opts.top === undefined ? read : longest(read, Number(opts.top));
-    let out = csvRow(['file', ...COLUMNS, ...(opts.readability ? READABILITY : [])]);
-    for (const d of rows) out += csvLine(d.file, d, opts.readability);
-    if (docs.length > 1) out += csvLine('total', total(read), opts.readability);
+    const withBudget = Boolean(config?.budget);
+    let out = csvRow(['file', ...COLUMNS, ...(opts.readability ? READABILITY : []), ...(withBudget ? ['budget_words', 'budget_minutes'] : [])]);
+    for (const d of rows) out += csvLine(d.file, d, opts.readability, withBudget);
+    if (docs.length > 1) out += csvLine('total', total(read), opts.readability, withBudget);
     io.stdout(out);
     return failed ? 2 : 0;
   }
@@ -178,4 +223,19 @@ longestWords, longestPath, measure, score }\`, \`measure\` \`Flesch\` or
 \`LIX\`, \`longestPath\` and \`score\` null with no sentence; \`--csv\` adds
 the columns \`sentences,average_words,longest_words,longest_path,measure,score\`
 and \`--markdown\` the columns Sentences, Words a sentence, Longest and Score.
+With a \`budget\` in \`portable-doc.json\`, the one \`check\` reads (its
+\`paths\` folders included), each doc's line ends with the share of its
+limits it uses, \`budget words 95%, minutes 41%\` (rounded down; only the
+limits set), and with \`--sections\` each section's line with its share of
+\`sectionWords\` and \`sectionMinutes\`. In JSON a doc gains
+\`budget: { words, minutes }\`, null where a limit is unset, with
+\`sections: [{ heading, path, words, minutes }]\` under \`--sections\`;
+\`--csv\` adds \`budget_words,budget_minutes\`. With no budget nothing is
+added; \`--no-config\` leaves the file out. \`--near 90\` (90 when no number
+follows) prints only the docs at or over that percent of any limit, the doc's
+or a section's, highest first: one line each with its highest percent, then
+each section at or over it, or \`no doc is at or over 90% of its budget\`; in
+JSON \`{ near, docs: [{ file, percent, budget }] }\`. A CI step can warn with
+it before \`check\` fails. It needs a budget and cannot go with \`--csv\`,
+\`--markdown\` or \`--top\`.
 An unreadable file or bad JSON exits 2 and gets no row.`;
