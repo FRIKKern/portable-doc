@@ -25,7 +25,8 @@ two headings with the same anchor, a link whose words are its address, a paragra
 of more than --max-words words, alt text that is a file name (IMG_1234.jpg, ./img/hero.png),
 a link whose words say nothing of where it goes (click here, read more, les mer), a table
 of more than one row with no head row, a sentence of prose of more than
---max-sentence-words words, a word twice in a row (the the), alt text of more than
+--max-sentence-words words, a word twice in a row (the the), two links with the
+same words to different places, a heading with no words, alt text of more than
 150 characters, a word portable-doc.json's lint.terms replaces (e-mail for email),
 outside code and maths.
 One line each: file: rule at /block/path: fix.
@@ -34,7 +35,8 @@ A note is read as import reads it, so block paths in the output are its imported
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
-             link-vague, table-head, long-sentence, repeated-word, alt-long, terms
+             link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
+             heading-empty, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -144,6 +146,8 @@ notes.json: link-vague at /blocks/13: the link to https://example.com/tides says
 notes.json: table-head at /blocks/14: the table has 4 rows and no head row, so screen readers name no columns; give it a head
 notes.json: long-sentence at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
 notes.json: repeated-word at /blocks/18: "the the" has the word twice in a row; remove one
+notes.json: link-ambiguous at /blocks/20: the link to tides.json reads "the guide", as does the link to fuel.json at /blocks/19; give each words that say where it goes
+notes.json: heading-empty at /blocks/21: the h2 heading has no words; write some or remove it
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 \`\`\`
@@ -165,7 +169,11 @@ readers then name no columns), a sentence of more than 35 words in prose
 (\`--max-sentence-words 45\` sets the most, a whole number from 10; headings,
 code, tables and terminals are left out), the same word twice in a row
 (\`the the\`, any case, across bold or italic too; numbers and pairs often
-meant, such as \`that that\` and \`had had\`, are left alone), and alt text of more than 150 characters
+meant, such as \`that that\` and \`had had\`, are left alone), two links
+whose words are the same, any case and spacing, but whose addresses differ
+once an \`#anchor\` and a trailing slash are left off (a screen reader says
+the words, not the address; named once, at the second, with both addresses),
+a heading with no words (empty, or only whitespace), and alt text of more than 150 characters
 (read in one breath; put the rest in a caption), and a word the team's
 terms list replaces. The list is \`lint.terms\` in \`portable-doc.json\`, such as
 \`{ "e-mail": "email", "Github": "GitHub" }\`, or the path of a JSON file
