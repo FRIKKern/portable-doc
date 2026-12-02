@@ -1,5 +1,5 @@
 // Every writer keeps every equation: as its TeX where the format has math or code (Markdown's
-// $`…`$ and ```math, LaTeX's $…$ and equation*, Confluence's latex code macro, a man page's
+// $`…`$ and ```math, LaTeX's $…$ and equation*, Confluence's latex code macro, wikitext's <math>, a man page's
 // example), as the symbols plain text writes (E = mc², one path: tex-text.js) where it has neither
 // (plain text, email, chat), or as MathML whose text reads as those symbols (HTML). An inline
 // equation stays inline where the format has an inline form, and a display one is its own block
@@ -140,6 +140,8 @@ const HOLDS = {
   latex: latexHolds,
   xml: xmlHolds,
   roff: roffHolds,
+  // Wikitext: <math> of the TeX, display="block" when displayed.
+  wikitext: (output, { tex, display }) => output.includes(`<math${display ? ' display="block"' : ''}>${tex}</math>`),
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -154,7 +156,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

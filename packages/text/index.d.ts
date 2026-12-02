@@ -171,6 +171,16 @@ export function toLatex(doc: Doc | unknown, options?: { body?: boolean }): strin
 export function toConfluence(doc: Doc | unknown): string;
 
 /**
+ * The document as MediaWiki wikitext: == headings ==, ''italic'' and '''bold''', [url words] and
+ * [[Page|words]] links (another doc's .json named by its file, after `pagePrefix`), * and # lists
+ * with checklists as ☐ and ☑, wikitable tables, <syntaxhighlight> code, <math>, callouts as a
+ * <div> (or the `template` named), [[File:…]] images, footnotes as <ref> with <references /> at the
+ * end. The title is a bold first line unless `title` is false or the first heading says it. Text
+ * wikitext would read as markup is wrapped in <nowiki>.
+ */
+export function toWikitext(doc: Doc | unknown, options?: { title?: boolean; pagePrefix?: string; template?: string }): string;
+
+/**
  * The document as a roff man page: .TH from `name` (else the title, else the first h1) upper-cased,
  * `section` (default 1), meta.date and meta.version; NAME from the first h1 (else the title) with
  * the first paragraph as its description; h1 and h2 as .SH, deeper as .SS; lists as .IP, nested in

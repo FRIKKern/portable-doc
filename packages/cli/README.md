@@ -354,6 +354,15 @@ $ cat notes.json | npx portable-doc render --format text
   with their title, expandables as the expand macro, and images by address. A
   block with no storage form is its plain text. Paste it in the storage format
   editor or send it as a page body. `-o` and `--section` work as for html.
+- `--format wikitext` prints the doc as MediaWiki wikitext for a company
+  wiki: `== headings ==`, `'''bold'''` and `''italic''`, `[url words]` links
+  and `[[Page|words]]` for wikilinks and links to another doc's .json, `*` and
+  `#` lists (checklists as ☐ and ☑), wikitable tables, code in
+  `<syntaxhighlight>`, equations in `<math>`, callouts as a `<div>`, images as
+  `[[File:…]]` and footnotes as `<ref>` with `<references />` at the end. The
+  title is a bold first line unless the first heading says it. Text wikitext
+  would read as markup is wrapped in `<nowiki>`. `-o` and `--section` work as
+  for html.
 - `--format man` prints the doc as a roff man page for `man`: a `.TH` header
   with `--name` (else the title) upper-cased, `--man-section` (1 unless
   given), meta.date and meta.version; NAME from the first h1 (else the title)

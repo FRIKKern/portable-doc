@@ -21,6 +21,7 @@ const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const EXCUSED = HTML.map((w) => [w, 'checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"]);
 // Writers this test does not read yet, each with why.
 const UNREAD = {
+  Wikitext: 'a wikitext # list always counts from 1, so this test has no reader for it yet; packages/text/wikitext.test.mjs pins its *, # and *# lines and checklist boxes',
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
 };

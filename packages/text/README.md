@@ -296,6 +296,23 @@ its plain text, an equation in it kept as its TeX in a code span. Text is
 escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
 --format confluence` prints it.
 
+## Wikitext
+
+`toWikitext(doc, { title, pagePrefix, template })` writes the doc as MediaWiki
+wikitext for a company wiki: `== headings ==`, `'''bold'''`, `''italic''`,
+`<s>` and `<code>`; `[url words]` links, `[[Page|words]]` for a wikilink or a
+link to another doc's `.json` (the page its file name, after `pagePrefix`) and
+`[[#anchor|words]]`; `*`, `#` and nested `*#` lists, checklists as ☐ and ☑;
+`{| class="wikitable"` tables with `!` head cells; code in `<syntaxhighlight>`
+(a language Pygments does not name is left off); equations in `<math>`; a
+callout a `<div class="pd-callout pd-callout-<tone>">` with its title (else its
+tone) in bold, or the `template` named; images `[[File:name|thumb|alt=…|caption]]`;
+footnote markers `<ref>` with `<references />` at the end; dividers `----`. The
+title is a bold first line unless `title` is false or the first heading says it.
+`&` and `<` are entities, and each run wikitext reads as markup (`''`, `[[`,
+`|`, `{{`, `~~~`, a `#` opening a line) is wrapped in `<nowiki>`. `portable-doc
+render --format wikitext` prints it.
+
 ## Man page
 
 `toMan(doc, { name, section })` writes the doc as a roff man page: `.TH` from

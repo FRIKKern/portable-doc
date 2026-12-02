@@ -119,6 +119,9 @@ function readXml(output) {
   }));
 }
 
+/** Wikitext: each <syntaxhighlight> body between its tags' lines, and each <pre> (code holding the end tag) read back. */
+const readWiki = (output) => [...output.matchAll(/<syntaxhighlight[^>]*>\n([\s\S]*?)\n<\/syntaxhighlight>|<pre>([\s\S]*?)<\/pre>/g)].map(([, code, pre]) => ({ source: code ?? unescapeHtml(pre), lang: null }));
+
 /** roff: each .nf run, a line's leading \& and the \[rs] and \- escapes read back. */
 function readRoff(output) {
   return [...output.matchAll(/^\.nf\n([\s\S]*?)\n\.fi$/gm)].map(([, body]) => ({
@@ -133,7 +136,7 @@ function readRoff(output) {
 /** Read-back blocks: each code, code-tabs and diff block's code, as unitOf reads it. */
 const readBlocks = (blocks) => codeIn(blocks).flatMap(([, b]) => unitOf(b)?.code ?? []);
 
-const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, roff: readRoff };
+const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, roff: readRoff, wikitext: readWiki };
 
 /** What a writer loses of a unit's code: a Set of 'source' and 'language'. */
 function losses(writer, unit) {

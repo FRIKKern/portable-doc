@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, the small LaTeX, roff and XML readers below for those), gives each
+// Markdown, fromHtml for HTML, the small LaTeX, roff, XML and wikitext readers below for those), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -151,7 +151,23 @@ function latexWords(tex) {
   return out;
 }
 
+/**
+ * Wikitext's words: each <nowiki> run as written, entities read; tags, quote runs, line marks and
+ * table bars as no word; a link's address and target, and a file's name and options, left out.
+ */
+function wikiWords(wiki) {
+  const kept = [];
+  const out = wiki
+    .replace(/<nowiki>([\s\S]*?)<\/nowiki>/g, (_, s) => `\0${kept.push(s) - 1}\0`)
+    .replace(/\[\[File:[^|\]]*([^\]]*)\]\]/g, (_, opts) => opts.split('|').map((o) => o.replace(/^(?:thumb|link=.*)$/, '').replace(/^alt=/, '')).join(' '))
+    .replace(/\[\[[^|\]]*\|?|\]\]|\[(?:https?|mailto|tel):\S*|\]/g, ' ')
+    .replace(/<[^>]*>|'{2,}|^(?:[*#:;]+|=+|\{\||\|-|\|\}|!|\|)|=+$/gm, ' ')
+    .replace(/\0(\d+)\0/g, (_, i) => kept[i]);
+  return decode(out);
+}
+
 const READERS = {
+  wikitext: wikiWords,
   markdown: (output, readBack) => blocksText(readBack ?? fromMarkdown(output)),
   text: (output) => output,
   latex: latexWords,
