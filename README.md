@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 87 changes · Import writes data: URI images out as files beside the doc, Google Docs' Markdown export included ([#913](https://github.com/FRIKKern/portable-doc/pull/913))
+- **Today** · 88 changes · MCP tools are one file each in packages/mcp/tools/, so adding a tool touches no shared line ([#903](https://github.com/FRIKKern/portable-doc/pull/903))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
