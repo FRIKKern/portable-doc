@@ -8,7 +8,8 @@
 //   [https://x words], a bare URL             links
 //   * # *# and ; term : text                  lists nested by marker count; a definition a bold term then its text
 //   {| … |} with ! |- || !!                   tables, a first row of ! cells the head
-//   <ref>…</ref> <ref name=a /> <references/> [n] markers, one footnote block at <references/> (else at the end)
+//   <ref>…</ref> <ref name=a /> <references/> [n] markers, one footnote block at <references/> (else at the end);
+//                                             refs all named fn-1 to fn-n keep those numbers
 //   <syntaxhighlight lang> <source lang>      code with its lang; <pre> and lines opening with a space code
 //   <nowiki>…</nowiki>                        its text as written
 //   ---- and __TOC__                          a divider and a toc block
@@ -113,13 +114,20 @@ export function fromWikitext(wikitext) {
       return `${plainArgs.length ? `${name}: ${plainArgs.join(', ')}` : name}${lines(m)}`;
     });
   }
+  const REFS = /<ref\b([^>]*?)\/>|<ref\b([^>]*)>([\s\S]*?)<\/ref\s*>/gi;
+  const refName = (lone, attrs) => /\bname\s*=\s*["']?([^"'/>]+?)["']?\s*(?:\/|$|\s\w+=)/i.exec(lone ?? attrs ?? '')?.[1]?.trim();
+  // toWikitext names each note fn-n by its number: when every ref is so named, 1 to n with none
+  // missing, each note keeps its number, though a later one is cited first; else notes count up as cited.
+  const nums = [...src.matchAll(REFS)].map((m) => Number(/^fn-([1-9]\d*)$/.exec(refName(m[1], m[2]) ?? '')?.[1]));
+  const numbered = nums.length > 0 && nums.every((n) => n > 0) && new Set(nums).size === nums.reduce((a, b) => Math.max(a, b), 0);
   src = src
-    .replace(/<ref\b([^>]*?)\/>|<ref\b([^>]*)>([\s\S]*?)<\/ref\s*>/gi, (m, lone, attrs, body) => {
-      const name = /\bname\s*=\s*["']?([^"'/>]+?)["']?\s*(?:\/|$|\s\w+=)/i.exec(lone ?? attrs ?? '')?.[1]?.trim();
+    .replace(REFS, (m, lone, attrs, body) => {
+      const name = refName(lone, attrs);
       let n = name && named.get(name);
       if (!n) {
-        notes.push(body ?? '');
-        n = notes.length;
+        if (numbered) n = Number(name.slice(3));
+        else n = notes.push('');
+        notes[n - 1] = body ?? '';
         if (name) named.set(name, n);
       } else if (body && !notes[n - 1]) notes[n - 1] = body;
       return `${REF}${n}${REF}${lines(m)}`;
@@ -245,7 +253,7 @@ export function fromWikitext(wikitext) {
     }
   }
 
-  /** A {| … |} table's inner lines as a table: |- parts rows, ! and | open cells, a first row of ! cells the head. */
+  /** A {| … |} table's inner lines as a table: |- parts rows, ! and | open cells, a first row of ! cells the head (a table of that row alone a head with no rows). */
   function table(rows) {
     const out = [];
     let row = null;
@@ -264,7 +272,7 @@ export function fromWikitext(wikitext) {
     }
     const cells = (r) => r.map((c) => flat(inline(c.words)));
     const filled = out.filter((r) => r.length);
-    const hasHead = filled.length > 1 && filled[0].every((c) => c.head);
+    const hasHead = filled.length > 0 && filled[0].every((c) => c.head);
     return { type: 'table', ...(hasHead ? { head: cells(filled[0]) } : {}), rows: filled.slice(hasHead ? 1 : 0).map(cells) };
   }
 

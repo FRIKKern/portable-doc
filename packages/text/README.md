@@ -348,7 +348,7 @@ saying it gets none), `= headings =` with one `=` a level, `''italic''`,
 relative `.json` link (the page its file name, after `pagePrefix`); `*` and `#`
 lists, nested, checklists as ☐ and ☑; `{| class="wikitable"` tables with `!`
 head cells and a number column right-aligned; `<syntaxhighlight lang="…">`
-code (a language it does not know written with none); callouts as a
+code, `lang` or `language` (a language it does not know written with none); callouts as a
 `<div class="pd-callout pd-callout-warning">` with a bold label, or as the
 `calloutTemplate` named; `[[File:x.png|thumb|alt=…|caption]]` images (a web
 address is a link); a `[n]` footnote marker as a `<ref>` and `<references />`
@@ -1037,9 +1037,10 @@ a first `= Title =`, when no other heading has one `=`, is the doc's `title`. `'
 wikilinks, so `links --check` and `graph` work across an imported wiki; `[[File:x.png|thumb|caption]]`
 is an image, a figure when framed with a caption; `[https://x words]` and bare URLs are links. `*`,
 `#` and `*#` lists nest by marker count; `; term : text` (or a `:` line after it) is an item with the
-term in bold. `{| … |}` tables read `|-` rows, `||` and `!!` cells, a first row of `!` cells the head.
-`<ref>…</ref>` (and `<ref name=a />` again) is an `[n]` marker, the notes one footnote block where
-`<references/>` (or `{{reflist}}`) stands, else at the end. `<syntaxhighlight lang>` and
+term in bold. `{| … |}` tables read `|-` rows, `||` and `!!` cells, a first row of `!` cells the head
+(a table of that row alone a head with no rows). `<ref>…</ref>` (and `<ref name=a />` again) is an
+`[n]` marker, the notes one footnote block where `<references/>` (or `{{reflist}}`) stands, else at
+the end; refs all named `fn-1` to `fn-n`, as `toWikitext` writes them, keep those numbers. `<syntaxhighlight lang>` and
 `<source lang>` are code with that `lang`; `<pre>` and lines opening with a space code. `<nowiki>`
 text is kept as written, `----` is a divider, `__TOC__` a toc block, and each `[[Category:X]]`
 goes in `meta.tags`. A template `{{name|a|b}}` keeps its name and plain arguments as text, one
