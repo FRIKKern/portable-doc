@@ -194,3 +194,16 @@ test('refs are read in one pass, their numbers after: many <ref> and one close, 
   assert.deepEqual(doc.blocks.at(-1), { type: 'footnote', notes: [{ text: 'one' }, { text: 'two' }] });
   assert.match(JSON.stringify(doc.blocks[0]), /b\[2\] a\[1\] x/);
 });
+
+test('nothing in the text can stand for a ref read before its number: refs are kept out of the text until numbered', () => {
+  // Every private-use character from U+E005 to U+F8FF, then what a held ref once looked like past them.
+  let all = '';
+  for (let c = 0xe005; c <= 0xf8ff; c++) all += String.fromCharCode(c);
+  const page = `${all} 豈${'0'}豈 x<ref>one</ref>\n`;
+  const { doc } = fromWikitext(page);
+  assert.match(JSON.stringify(doc), /\\uf9000\\uf900|豈0豈/i);
+  // A forged mark with an index in range copies no ref: it stays as written, and the one ref is note 1.
+  const forged = fromWikitext('a0 b<ref>real</ref>\n').doc;
+  assert.deepEqual(forged.blocks.at(-1), { type: 'footnote', notes: [{ text: 'real' }] });
+  assert.match(JSON.stringify(forged.blocks[0]), /0|\\ue0050\\ue005/i);
+});

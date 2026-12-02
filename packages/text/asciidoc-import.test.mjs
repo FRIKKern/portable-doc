@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -7,6 +8,17 @@ import { fromAsciiDoc } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
 const strong = (value) => ({ type: 'strong', children: [t(value)] });
+
+
+// `body` (a module's code, `T` this package's exports) run in a child node whose heap is capped at
+// `mb` MB: it ends with an error, and the test fails, when the work needs more than that.
+const withinHeap = (mb, body) => {
+  const run = spawnSync(process.execPath, [`--max-old-space-size=${mb}`, '--input-type=module', '-e', `const T = await import(${JSON.stringify(new URL('./index.js', import.meta.url).href)});\n${body}`], {
+    encoding: 'utf8',
+    timeout: 120_000, // hang deadline: a child that never ends fails the test
+  });
+  assert.equal(run.status, 0, `the child needed more than ${mb} MB of heap or failed: ${run.stderr.slice(-400)}`);
+};
 
 test('an AsciiDoc page reads as a valid doc: title and meta, sections with ids, a nested list, source, a table, a warning, an image, and an ifdef:: kept as text', () => {
   const adoc = [
@@ -200,10 +212,8 @@ test('a block macro line of many [ and no closing ], and image:: macros by the t
 });
 
 test('a [cols] table is charged every cell it will hold, the padding too, before it is built: 7,000 one-cell tables of 1,024 columns stop at the budget, small', () => {
-  global.gc?.();
-  const heap = process.memoryUsage().heapUsed;
   const { notices } = underBudget(1000, () => fromAsciiDoc('[cols="1024*"]\n|===\n|\n|===\n\n'.repeat(7000)));
-  assert.ok(process.memoryUsage().heapUsed - heap < 64e6, `${Math.round((process.memoryUsage().heapUsed - heap) / 1e6)} MB`);
+  withinHeap(64, `T.fromAsciiDoc('[cols="1024*"]\\n|===\\n|\\n|===\\n\\n'.repeat(7000));`);
   assert.deepEqual(notices.map((n) => n.code), ['import_work_spent']);
   assert.deepEqual(fromAsciiDoc('[cols="3*"]\n|===\n|a |b\n|===').doc.blocks[0].rows, [[[{ type: 'text', value: 'a' }], [{ type: 'text', value: 'b' }], []]]);
 });

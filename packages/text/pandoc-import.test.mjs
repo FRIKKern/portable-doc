@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pandoc Markdown's extras import (pandoc-import.js): fenced-div callouts, definition lists, simple
 // and grid tables, line blocks and citations, each read as the blocks the import already makes.
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -46,6 +47,17 @@ const PAGE = [
   'See [@smith2020, p. 4] and [-@doe2021].', // 33
   '',
 ].join('\n');
+
+
+// `body` (a module's code, `T` this package's exports) run in a child node whose heap is capped at
+// `mb` MB: it ends with an error, and the test fails, when the work needs more than that.
+const withinHeap = (mb, body) => {
+  const run = spawnSync(process.execPath, [`--max-old-space-size=${mb}`, '--input-type=module', '-e', `const T = await import(${JSON.stringify(new URL('./index.js', import.meta.url).href)});\n${body}`], {
+    encoding: 'utf8',
+    timeout: 120_000, // hang deadline: a child that never ends fails the test
+  });
+  assert.equal(run.status, 0, `the child needed more than ${mb} MB of heap or failed: ${run.stderr.slice(-400)}`);
+};
 
 test('a Pandoc page imports as a callout, a list of bold terms, two tables, a paragraph with breaks and a citation notice', () => {
   const { blocks, notices } = readMarkdown(PAGE);
@@ -122,10 +134,8 @@ test('a pipe table, a GFM line of dashes and a mail address read as before', () 
 
 test('a simple table with a wide rule line is charged its cells before it is written: 5 kB of 1,500 columns ends in the budget notice, fast and small', () => {
   const md = `h\n${'-- '.repeat(1500)}\n${'a\n'.repeat(300)}`;
-  const heap = process.memoryUsage().heapUsed;
   const { blocks, notices } = underBudget(1000, () => readMarkdown(md));
-  const grew = process.memoryUsage().heapUsed - heap;
-  assert.ok(grew < 50e6, `${grew} bytes`);
+  withinHeap(64, `T.readMarkdown(${JSON.stringify(md)});`);
   // 301 rows of 1,500 cells pass the budget: the table and the rest are plain text, every word, with one notice.
   assert.deepEqual(notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: 302 }]);
   assert.equal(blocks.length, 1);

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
@@ -55,6 +56,17 @@ print("hi")
 \end{figure}
 \end{document}
 `;
+
+
+// `body` (a module's code, `T` this package's exports) run in a child node whose heap is capped at
+// `mb` MB: it ends with an error, and the test fails, when the work needs more than that.
+const withinHeap = (mb, body) => {
+  const run = spawnSync(process.execPath, [`--max-old-space-size=${mb}`, '--input-type=module', '-e', `const T = await import(${JSON.stringify(new URL('./index.js', import.meta.url).href)});\n${body}`], {
+    encoding: 'utf8',
+    timeout: 120_000, // hang deadline: a child that never ends fails the test
+  });
+  assert.equal(run.status, 0, `the child needed more than ${mb} MB of heap or failed: ${run.stderr.slice(-400)}`);
+};
 
 test('a LaTeX article reads as a valid doc: title and meta, labelled sections, a ref, nested lists, align, inline math, a tabular, a listing, a figure and footnotes', () => {
   const { doc, notices } = fromLatex(ARTICLE);
@@ -151,11 +163,9 @@ test('a page full of unclosed { or \\( returns quickly: each group\'s end and ea
 
 test('balanced groups nested 100,000 deep, and \\textbf nested 22,000 deep, read with one index of the file: 200 kB in under 1 s and under 64 MB', () => {
   for (const page of [`${'{'.repeat(100_000)}${'}'.repeat(100_000)}`, `${'\\textbf{'.repeat(22_000)}x${'}'.repeat(22_000)}`, `\\begin{itemize}\\item[${'{'.repeat(60_000)}a${'}'.repeat(60_000)}] b\\end{itemize}`]) {
-    global.gc?.();
-    const heap = process.memoryUsage().heapUsed;
     const { doc } = underBudget(1000, () => fromLatex(page));
-    assert.ok(process.memoryUsage().heapUsed - heap < 64e6, `${Math.round((process.memoryUsage().heapUsed - heap) / 1e6)} MB`);
     assert.equal(validate(doc).ok, true);
+    withinHeap(64, `T.fromLatex(${JSON.stringify(page)});`);
   }
   // Nested groups and marks still read as before, past MAX_DEPTH as their text.
   assert.deepEqual(fromLatex('{{a}} \\textbf{\\emph{b}}').doc.blocks[0].content, [{ type: 'text', value: 'a ' }, { type: 'strong', children: [{ type: 'em', children: [{ type: 'text', value: 'b' }] }] }]);

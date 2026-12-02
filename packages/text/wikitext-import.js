@@ -295,8 +295,17 @@ function pairFrom(list, from) {
  * itself (<ref … />) and return its replacement; `replace(match, name, attrs, body)` the rest.
  */
 function replacePaired(s, opener, closer, replace, alone = null) {
+  return pairedParts(s, opener, closer, replace, alone).join('');
+}
+
+/**
+ * replacePaired's text as its parts, in order: the text between the tags as strings, and each
+ * tag's replacement as `replace` or `alone` gave it, kept out of the text (a ref read before its
+ * number is known), so nothing in the text can stand for one.
+ */
+function pairedParts(s, opener, closer, replace, alone = null) {
   const closes = places(s, closer, (m) => m[1].toLowerCase());
-  let out = '';
+  const parts = [];
   let at = 0;
   let gt = -1;
   const open = new RegExp(opener);
@@ -312,11 +321,12 @@ function replacePaired(s, opener, closer, replace, alone = null) {
       continue;
     }
     const end = close ? close[1] : gt + 1;
-    out += s.slice(at, i) + (close ? replace(s.slice(i, end), m[1], s.slice(i + m[0].length, gt), s.slice(gt + 1, close[0])) : whole);
+    parts.push(s.slice(at, i), close ? replace(s.slice(i, end), m[1], s.slice(i + m[0].length, gt), s.slice(gt + 1, close[0])) : whole);
     at = end;
     open.lastIndex = end;
   }
-  return out + s.slice(at);
+  parts.push(s.slice(at));
+  return parts;
 }
 
 /**
@@ -368,31 +378,29 @@ export function fromWikitext(wikitext, limits) {
   for (let k = found.length - 1; k >= 0; k--) if (!found[k]) found.splice(k, 1);
   const refName = (attrs) => /\bname\s*=\s*["']?([^"'/>]+?)["']?\s*(?:\/|$|\s\w+=)/i.exec(attrs.replace(/\s+/g, ' '))?.[1]?.trim();
   // <ref … /> (its / just before its first >) or <ref …>…</ref>, as /<ref\b([^>]*?)\/>|<ref\b([^>]*)>([\s\S]*?)<\/ref\s*>/gi,
-  // read in one pass: each ref is held by its number in the text (a mark no text holds) until all
-  // are read, as the numbers depend on every ref's name.
-  const used = new Set();
-  for (let k = 0; k < src.length; k++) if (src.charCodeAt(k) >= 0xe005 && src.charCodeAt(k) <= 0xf8ff) used.add(src.charCodeAt(k));
-  let mark = 0xe005;
-  while (used.has(mark)) mark++;
-  const HOLD = String.fromCharCode(mark);
-  const found$ = [];
-  const hold = (m, attrs, body) => `${HOLD}${found$.push({ m, name: refName(attrs ?? ''), body }) - 1}${HOLD}`;
-  src = replacePaired(src, /<(ref)\b/gi, /<\/(ref)\s*>/gi, (m, tag, attrs, body) => hold(m, attrs, body), (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 4 ? hold(src.slice(i, gt + 1), src.slice(i + 4, gt - 1)) : null));
+  // read in one pass. The numbers depend on every ref's name, so each ref is kept out of the text,
+  // as its own part, until all are read: nothing in the text can stand for one.
+  const hold = (m, attrs, body) => ({ m, name: refName(attrs ?? ''), body });
+  const parts = pairedParts(src, /<(ref)\b/gi, /<\/(ref)\s*>/gi, (m, tag, attrs, body) => hold(m, attrs, body), (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 4 ? hold(src.slice(i, gt + 1), src.slice(i + 4, gt - 1)) : null));
+  const found$ = parts.filter((p) => typeof p !== 'string');
   // toWikitext names each note fn-n by its number: when every ref is so named, 1 to n with none
   // missing, each note keeps its number, though a later one is cited first; else notes count up as cited.
   const nums = found$.map((r) => Number(/^fn-([1-9]\d*)$/.exec(r.name ?? '')?.[1]));
   const numbered = nums.length > 0 && nums.every((n) => n > 0) && new Set(nums).size === nums.reduce((a, b) => Math.max(a, b), 0);
-  src = src.replace(new RegExp(`${HOLD}(\\d+)${HOLD}`, 'g'), (x, k) => {
-    const { m, name, body } = found$[Number(k)];
-    let n = name && named.get(name);
-    if (!n) {
-      if (numbered) n = Number(name.slice(3));
-      else n = notes.push('');
-      notes[n - 1] = body ?? '';
-      if (name) named.set(name, n);
-    } else if (body && !notes[n - 1]) notes[n - 1] = body;
-    return `${REF}${n}${REF}${lines(m)}`;
-  });
+  src = parts
+    .map((p) => {
+      if (typeof p === 'string') return p;
+      const { m, name, body } = p;
+      let n = name && named.get(name);
+      if (!n) {
+        if (numbered) n = Number(name.slice(3));
+        else n = notes.push('');
+        notes[n - 1] = body ?? '';
+        if (name) named.set(name, n);
+      } else if (body && !notes[n - 1]) notes[n - 1] = body;
+      return `${REF}${n}${REF}${lines(m)}`;
+    })
+    .join('');
   src = replacePaired(src, /<(references)\b/gi, /<\/(references)\s*>/gi, (m) => `${NOTES}${lines(m)}`, (i, gt) => (src[gt - 1] === '/' && gt - 1 >= i + 11 ? `${NOTES}${lines(src.slice(i, gt + 1))}` : null));
 
   // ''''' ''' '' (an edge ' left for the outer run), [[ ]] with one level of [[ ]] or [ ] inside, [url words], a bare URL, <code>, <br>, held text, magic words.
