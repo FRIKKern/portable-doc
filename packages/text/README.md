@@ -957,6 +957,26 @@ text is kept as written, `----` is a divider, `__TOC__` a toc block, and each `[
 goes in `meta.tags`. A template `{{name|a|b}}` keeps its name and plain arguments as text, one
 `wikitext_template_kept` notice per name; comments are left out.
 
+## From Logseq or Roam
+
+`fromOutliner(markdown)` reads a Logseq or Roam page, Markdown written as one outline, into
+`{ doc, notices }`; read as plain Markdown the whole page would be one deep list. Leading
+`key:: value` lines (or a first bullet of nothing but them) are the page's properties: `title::` is
+the doc's `title`, `tags::` `meta.tags` and `alias::` `meta.aliases` (comma lists, `[[…]]` and `#`
+taken off), any other key `meta` under its name, as `importMeta` reads it. A `# ` bullet (or one with
+`heading:: true`, or `heading:: 3`) is a heading, its children its section; any other top-level
+bullet is a paragraph, its children a nested list under it; a fenced bullet is code; `TODO` and
+`DONE` bullets (`DOING`, `NOW`, `LATER`, `WAITING`, Roam's `{{[[TODO]]}}`) are a checklist, `DONE`
+checked. A paragraph's or heading's `id:: uuid` is its id, and `((uuid))` a `#uuid` link worded with
+its first words; a ref to a block that carries no id keeps its words (or the ref) as text, one
+`outliner_ref_kept_as_text` notice each. `[[Page]]`, `#Page` and `#[[Long page]]` are wikilinks and
+tags as `fromMarkdown` reads Obsidian's. `collapsed::` is dropped; other block properties are left
+out, one `outliner_properties_dropped` notice naming their keys. The rest is `fromMarkdown`'s, its
+notices at the page's own lines. `isOutliner(markdown)` says whether a note reads as one: a
+`key:: value` line leads it, or it opens with a bullet, more than half its lines are bullets and it
+has a `key::` line, a `((ref))`, a `#` heading bullet or a `TODO`/`DONE`; `import` reads such a note
+with `fromOutliner`, and any with `--outliner`.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
