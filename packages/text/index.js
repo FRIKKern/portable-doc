@@ -242,6 +242,7 @@ export { FENCE_KEPT_AS_CODE, HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, I
 export { fromMarkdown, readMarkdown } from './heading-attrs.js';
 export { fromHtml, readHtml } from './from-html.js';
 export { PAGE_PARTS_LEFT_OUT } from './from-html-content.js';
+export { fromRst } from './rst-import.js';
 
 /**
  * The document as CommonMark with GFM tables, task lists and strikethrough: readable, one way.

@@ -277,6 +277,28 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
   title?: string;
 };
 
+/** A reStructuredText directive, role or substitution fromRst kept as its words; one per kind (`.. toctree::`, `:doc:`, `|substitution|`). */
+export interface RstKeptAsTextNotice {
+  code: 'rst_kept_as_text';
+  path: string;
+  line: number;
+  kind: string;
+  fix: string;
+}
+
+/**
+ * A reStructuredText page as a doc: section titles by their adornment (levels in the order first
+ * seen, a first lone title the doc's `title`), paragraphs, bullet and enumerated lists, literal
+ * blocks and code-block/code directives as code, simple and grid tables, admonitions as callouts,
+ * image and figure directives, `.. _label:` as a section's id and :ref:`label` a `#` link to it,
+ * named hyperlink targets, and a top field list as `meta`. Anything else keeps its words, with one
+ * `rst_kept_as_text` notice per kind. Passes validate. Never throws.
+ */
+export function fromRst(rst: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: RstKeptAsTextNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared

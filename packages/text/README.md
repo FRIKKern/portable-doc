@@ -681,6 +681,31 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+## From reStructuredText
+
+```js
+import { fromRst } from '@portable-doc/text';
+
+fromRst('Guide\n=====\n\n.. _setup:\n\nSetup\n-----\n\nSee :ref:`setup`.\n');
+// { doc: { title: 'Guide', blocks: [{ type: 'heading', level: 1, id: 'setup', ... }, ...] }, notices: [] }
+```
+
+A Sphinx or docutils page reads as its common subset. Section titles are known
+by their underline (and overline) characters, levels in the order first seen;
+a first title whose style no other title uses is the doc's `title`. Paragraphs;
+bullet and enumerated lists, nested by indent (`#.` numbered, a start kept);
+a literal block after `::` and `.. code-block:: lang` / `.. code:: lang` as
+code; simple and grid tables, a header row kept; `.. note::`, `tip`,
+`warning`, `danger`, `important`, `caution`, `attention`, `hint`, `error`
+and `.. admonition:: Title` as callouts, toned as a `> [!type]` marker is;
+`**strong**`, `*emphasis*`, ``` ``literal`` ```, `` `words <url>`_ `` and
+named hyperlink targets; `.. image::` and `.. figure::` with `:alt:`,
+`:width:` and a caption; `.. _label:` before a section as its id, and
+`:ref:` to it a `#` link with the section's title. A field list at the top
+goes to `meta`. Any other directive, role or substitution keeps its words,
+with one `rst_kept_as_text` notice per kind. `portable-doc import guide.rst`
+reads a `.rst` file this way. It never throws, and the doc passes `validate`.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
