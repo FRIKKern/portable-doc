@@ -2,7 +2,8 @@
 // `portable-doc lsp`: a Language Server Protocol server over a byte stream, framed with
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
-// Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
+// Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does; hover on a
+// link (lsp-hover-link.js) shows the heading it lands on; the contents actions live in lsp-toc.js.
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js) and document links with their dead-link
@@ -21,6 +22,8 @@ import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
 import { completion } from './lsp-complete.js';
 import { foldingRanges } from './lsp-fold.js';
+import { linkHover } from './lsp-hover-link.js';
+import { tocActions } from './lsp-toc.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
@@ -180,11 +183,13 @@ export function server(send, version) {
         return publish(p.textDocument.uri, []);
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : hover(text, p.position));
+        return reply(m.id, text === undefined ? null : (hover(text, p.position) ?? linkHover(text, p.position, fileOf(p.textDocument.uri))));
       }
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : codeActions(text, p, lintOptions(fileOf(p.textDocument.uri))));
+        if (text === undefined) return reply(m.id, []);
+        const wanted = (kind) => !p.context?.only || p.context.only.some((k) => kind === k || kind.startsWith(`${k}.`));
+        return reply(m.id, [...codeActions(text, p, lintOptions(fileOf(p.textDocument.uri))), ...tocActions(text, p.textDocument.uri, wanted)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);

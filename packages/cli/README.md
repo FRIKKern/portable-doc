@@ -2190,7 +2190,12 @@ at the line of the block it names, its code the reason code or the rule.
 `portable-doc.json` above the doc sets the lint rules as it does for `lint`.
 A `.json` file that is not a doc (no blocks, such as `package.json`) gets
 none, and closing a doc clears them. Hover on a block's `"type"` value shows
-that type's fields, as `portable-doc types <type>` prints them.
+that type's fields, as `portable-doc types <type>` prints them. Hover on a
+#link or `./other.json#anchor` shows the heading it lands on, its level and
+the first 30 words of its section, or "no such heading" with the closest name;
+another doc is read only when it is there and under 32 MiB, one per hover.
+Insert contents (a doc with headings and no `toc` block) and Refresh contents
+(a stale one) rewrite the doc as `portable-doc toc --write` does.
 
 Code actions fix what `lint --fix` fixes: a heading that jumps a level, an
 empty paragraph and a word the terms list replaces each get a quick fix that
