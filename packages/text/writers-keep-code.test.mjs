@@ -28,6 +28,7 @@ const EXCUSED = [
 const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its code is pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its code is pinned there first",
+  AsciiDoc: 'fromAsciiDoc keeps the backslash toAsciiDoc writes before a directive line (include::, ifdef::), which Asciidoctor reads away, so it cannot read every source back byte for byte: packages/text/asciidoc.test.mjs pins its code ([source,lang] over a ---- block made longer than any line of dashes in it, a backslash before a directive line)',
   Org: "fromOrg takes a block's common indent off its code, so it cannot read a source back byte for byte: packages/text/org.test.mjs pins its code (#+BEGIN_SRC with its language, a , before a line opening with * or #+)",
   wikitext: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its code (<syntaxhighlight> with a lang it knows)',
   reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its code (.. code-block:: with a lang Pygments knows, else text, the body indented)',

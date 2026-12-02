@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, the small LaTeX, roff, wikitext, rst, Org and XML readers below for those), gives each
+// Markdown, fromHtml for HTML, the small LaTeX, roff, wikitext, rst, Org, AsciiDoc and XML readers below for those), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -176,6 +176,30 @@ function orgWords(org) {
     .replace(/\u200b/g, '');
 }
 
+/**
+ * An AsciiDoc file's words: a block title's words and an image's alt; a link, cross reference,
+ * footnote or stem macro as its words; outside them, the markup toAsciiDoc writes read away
+ * (attribute, anchor, delimiter and comment lines, heading and list marks and boxes, NOTE: labels,
+ * table bars, a + line break, {empty}, a backslash before what it escapes). Markup a doc's words
+ * made would be read away too, and those words not found.
+ */
+function asciidocWords(adoc) {
+  return adoc
+    .split('\n')
+    .map((l) => {
+      if (/^(?:\[.*\]|[-=_+./]{4,}|\|===|:[\w-]+:.*|'''|\+|\/\/)$/.test(l)) return '';
+      const image = /^image::[^[]*\[(?:"((?:\\.|[^"\\])*)"|([^,\]]*))/.exec(l);
+      if (image) return (image[1] ?? image[2] ?? '').replace(/\\"/g, '"');
+      if (l.startsWith('|')) return l.split(/(?<!\\)\|/).join(' ').replace(/\\\|/g, '|');
+      return l.replace(/^\.(?=[^.\s])/, '').replace(/^(?:=+|\*+|\.+|-) (?:\[[ x]\] )?/, '').replace(/^(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION): /, '').replace(/ \+$/, '');
+    })
+    .join('\n')
+    .replace(/(?<!\\)(?:link|xref|footnote|stem):[^\s[]*\[((?:\\.|[^\]\\])*)\]/g, (_, words) => ` ${words.replace(/^"([\s\S]*)"$/, '$1').replace(/\\(["\]])/g, '$1')} `)
+    .replace(/(?<!\\)<<[\w:.-]+(?:,([^>]*))?>>/g, ' $1 ')
+    .replace(/\{empty\}/g, '')
+    .replace(/\\(?=[*_`#+^~{<[&(]|[a-z][\w-]*:)/gi, '');
+}
+
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const TEX_ARGS = { href: 1, begin: 1, end: 1, includegraphics: 1, setcounter: 2 };
@@ -233,6 +257,7 @@ const READERS = {
   wikitext: wikitextWords,
   rst: rstWords,
   org: orgWords,
+  asciidoc: asciidocWords,
   html: (output) => blocksText(fromHtml(output)),
 };
 

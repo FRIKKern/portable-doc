@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst or Org, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -394,6 +394,13 @@ $ cat notes.json | npx portable-doc render --format text
   `WARNING`, `[[file:x.png]]` images with a caption, `[fn:n]` notes and
   `\[…\]` equations. Text Org would read as markup gets a zero-width space.
   `-o` and `--section` work as for html.
+- `--format asciidoc` prints the doc as AsciiDoc for Asciidoctor and Antora:
+  `= Title` and `:lang:`, `==` to `======` headings with `[[id]]` anchors,
+  `link:url[words]` and `<<id,words>>`, `*` and `.` lists with `[x]` boxes,
+  `[source,lang]` code, `|===` tables, `NOTE:` to `CAUTION:` admonitions,
+  `image::` with a caption, `footnote:[…]` notes and `stem:[…]` equations.
+  Text AsciiDoc would read as markup gets a backslash or `{empty}`. `-o` and
+  `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

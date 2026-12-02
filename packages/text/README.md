@@ -371,6 +371,23 @@ zero-width space that breaks it, never inside a word; `#+OPTIONS: ^:{}` keeps
 a `_` or `^` from reading as a sub- or superscript. `fromOrg` reads it back.
 `portable-doc render --format org` prints it.
 
+## AsciiDoc
+
+`toAsciiDoc(doc)` writes the doc as AsciiDoc that Asciidoctor and Antora
+build: `= Title`, `:lang:`, `:author:` and `:revdate:`; `==` to `======`
+headings with `[[id]]` anchors; `*bold*`, `_italic_`, `` `code` ``,
+`[.line-through]#strike#`; `link:url[words]` and `<<id,words>>`; `*` and `.`
+lists nested by marker count, `[start=N]`, `[x]` and `[ ]` boxes;
+`[source,lang]` code in a `----` block longer than any line of dashes in it;
+`|===` tables with `options="header"` and `[cols]` aligning a number column;
+`NOTE:` to `CAUTION:` admonitions, a `====` block when titled or with a body;
+`image::src[alt,width,height]` under a `.Caption`; `footnote:[…]` at each
+marker; `stem:[…]` and `[stem]` `++++` equations; `'''` dividers. Text it would
+read as markup gets a backslash where it would be read so (a mark that could
+open a span, `{name}`, `<<`, `[[`, an inline macro, an entity) and `{empty}`
+before a line that would open a block. `fromAsciiDoc` reads it back.
+`portable-doc render --format asciidoc` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

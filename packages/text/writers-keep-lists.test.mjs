@@ -23,6 +23,7 @@ const EXCUSED = HTML.map((w) => [w, 'checked', "the React list writes a task lis
 const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
+  AsciiDoc: 'fromAsciiDoc reads no [x] box and no start on a nested list: packages/text/asciidoc.test.mjs pins its lists (* and . nested by marker count, [x] and [ ] boxes, [start=N])',
   Org: 'fromOrg reads no [@n] start: packages/text/org.test.mjs pins its lists (- and 1. nested by indent, [ ] and [X] boxes, a start as [@n])',
   wikitext: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its lists (* and # by level, ☐ and ☑ boxes; a start other than 1 is not kept)',
   reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its lists (* and #. items, each start kept, nested lists indented between blank lines)',

@@ -125,6 +125,12 @@ const flat = (s) => [...s].map((c) => UNSCRIPT[c] ?? c).join('').replace(/[\s(){
 const wikitextHolds = (output, { tex, display }) => [...output.matchAll(/<math( display="block")?>([\s\S]*?)<\/math>/g)].some(([, block, inner]) => Boolean(block) === display && inner === tex);
 /** Org: \[TeX\] displayed, \(TeX\) inline, the TeX as written. */
 const orgHolds = (output, { tex, display }) => output.includes(display ? `\\[${tex}\\]` : `\\(${tex}\\)`);
+/** AsciiDoc: a [stem] ++++ block of the TeX as written, displayed; stem:[TeX] inline, its ] escaped. */
+function asciidocHolds(output, { tex, display }) {
+  if (!display) return output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`);
+  const lines = output.split('\n');
+  return lines.some((l, i) => l === '[stem]' && /^\+{4,}$/.test(lines[i + 1] ?? '') && lines.slice(i + 2, i + 3 + tex.split('\n').length).join('\n') === `${tex}\n${lines[i + 1]}`);
+}
 
 /** reStructuredText: a .. math:: directive of the TeX, its body indented, when displayed; :math:`TeX` inline. */
 function rstHolds(output, { tex, display }) {
@@ -154,6 +160,7 @@ const HOLDS = {
   wikitext: wikitextHolds,
   rst: rstHolds,
   org: orgHolds,
+  asciidoc: asciidocHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -168,7 +175,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();
