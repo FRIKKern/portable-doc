@@ -2,10 +2,16 @@
 // The render MCP tool. tools.js lists this file as the tool render, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
+import { toMan } from '@portable-doc/text';
+import { validate } from '@portable-doc/validate';
 import { render } from '../render.js';
 import { FORMATS, MAX_WIDTH, MIN_WIDTH, MODES, pageOf, renderLocal } from '../local.js';
 import { CALLOUTS, MAX_HEADING_OFFSET, docOf, textOptions } from '../render-options.js';
 import { DOC, NETWORK, bad, checkDoc, result } from '../tool-kit.js';
+
+// man, a roff man page, is written here, as portable-doc render --format man writes it; the rest in local.js.
+const ALL = [...FORMATS, 'man'];
+const MAN_SECTION = /^[1-9][a-z]*$/;
 
 export const order = 60;
 export const help = 'render a doc as html, markdown or text';
@@ -14,12 +20,12 @@ export const readme = '| `render` | `doc`, optional `format`: `html` (default), 
 
 export const schema = {
   annotations: NETWORK,
-  description: `Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. slack and discord give { messages }, the doc as chat messages in Slack mrkdwn or Discord Markdown, each under the platform's limit (4000, 2000), split between blocks and never inside a code fence, as toChatMessages writes them. email gives { html, text, subject }, an email ready to send, always locally: html the body styled inline for mail apps, as toEmailHtml and portable-doc render --format email write it; text the plain-text part wrapped at 72 with its links as numbered notes; subject the doc's title, else its first heading's text, else PortableDoc. email takes section and none of standalone, width, links, heading_offset or omit_types. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. standalone: true, for html only, gives { html } as one whole page that opens offline, as portable-doc render --standalone writes it: the doc's title (else PortableDoc) and the stylesheet inline. width, for text only, a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}, wraps { text } at that many cells, as toPlainText does, such as 72 for an email. links, readable mode only: 'reference' for markdown gives numbered reference links with their addresses under the text, and 'notes' for text gives [1] after each link with a numbered note per address, as for an email; 'inline' (the default) keeps them in place. heading_offset, for markdown readable only, a whole number from 0 to ${MAX_HEADING_OFFSET}, moves every heading that many levels down, such as 1 to turn # into ##. section, a heading's id, its anchor (install or #install) or its JSON pointer, as the section tool takes it, renders only that heading and the blocks under it, in every format. omit_types, for markdown and text readable only, leaves blocks of those types out at any depth, such as ['code']. callouts, for markdown readable only: 'github' writes each callout as a GitHub alert, 'mkdocs' as a MkDocs Material admonition (!!! note "Title", its body four spaces in) and tabs as === "Label" content tabs, 'docusaurus' as a :::note[Title] admonition and tabs as <Tabs> MDX; 'label' (the default) writes > **Warning:** text. A local render validates first: a broken doc is a tool error with the validator's errors.`,
+  description: `Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. slack and discord give { messages }, the doc as chat messages in Slack mrkdwn or Discord Markdown, each under the platform's limit (4000, 2000), split between blocks and never inside a code fence, as toChatMessages writes them. email gives { html, text, subject }, an email ready to send, always locally: html the body styled inline for mail apps, as toEmailHtml and portable-doc render --format email write it; text the plain-text part wrapped at 72 with its links as numbered notes; subject the doc's title, else its first heading's text, else PortableDoc. email takes section and none of standalone, width, links, heading_offset or omit_types. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. standalone: true, for html only, gives { html } as one whole page that opens offline, as portable-doc render --standalone writes it: the doc's title (else PortableDoc) and the stylesheet inline. width, for text only, a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}, wraps { text } at that many cells, as toPlainText does, such as 72 for an email. links, readable mode only: 'reference' for markdown gives numbered reference links with their addresses under the text, and 'notes' for text gives [1] after each link with a numbered note per address, as for an email; 'inline' (the default) keeps them in place. heading_offset, for markdown readable only, a whole number from 0 to ${MAX_HEADING_OFFSET}, moves every heading that many levels down, such as 1 to turn # into ##. section, a heading's id, its anchor (install or #install) or its JSON pointer, as the section tool takes it, renders only that heading and the blocks under it, in every format. omit_types, for markdown and text readable only, leaves blocks of those types out at any depth, such as ['code']. callouts, for markdown readable only: 'github' writes each callout as a GitHub alert, 'mkdocs' as a MkDocs Material admonition (!!! note "Title", its body four spaces in) and tabs as === "Label" content tabs, 'docusaurus' as a :::note[Title] admonition and tabs as <Tabs> MDX; 'label' (the default) writes > **Warning:** text. man gives { man }, the doc as a roff man page, as portable-doc render --format man prints it: a .TH header with name (else the doc's title) upper-cased and man_section (1 unless given, 1 to 9, such as 1 or 3p), then NAME from the first h1 and its first paragraph; man takes section and name and man_section, which apply to man only. A local render validates first: a broken doc is a tool error with the validator's errors.`,
   inputSchema: {
     type: 'object',
     properties: {
       doc: DOC,
-      format: { type: 'string', enum: FORMATS, default: 'html', description: 'html, markdown, text, slack, discord or email' },
+      format: { type: 'string', enum: ALL, default: 'html', description: 'html, markdown, text, slack, discord, email or man' },
       mode: { type: 'string', enum: MODES, description: 'markdown only: leave it out for readable, or round-trip for Markdown that reads back' },
       standalone: { type: 'boolean', default: false, description: 'html only: true gives one whole page, title and stylesheet inline' },
       width: { type: 'integer', minimum: MIN_WIDTH, maximum: MAX_WIDTH, description: 'text only: wrap at this many cells, such as 72 for an email' },
@@ -28,6 +34,8 @@ export const schema = {
       section: { type: 'string', description: "only this heading and the blocks under it: its id, anchor (#install) or JSON pointer, as section takes it" },
       omit_types: { type: 'array', items: { type: 'string' }, description: "markdown and text readable only: block types left out at any depth, such as ['code']" },
       callouts: { type: 'string', enum: CALLOUTS, description: 'markdown readable only: label (default), github alerts, or mkdocs or docusaurus admonitions and content tabs' },
+      name: { type: 'string', description: "man only: the name in the page's .TH header, else the doc's title" },
+      man_section: { type: ['integer', 'string'], description: 'man only: the manual section, 1 (the default) to 9, such as 1 or 3p' },
     },
     required: ['doc'],
     additionalProperties: false,
@@ -37,7 +45,7 @@ export const schema = {
 export async function handler(args, size, config) {
   checkDoc(args.doc, size);
   const format = Object.hasOwn(args, 'format') ? args.format : 'html';
-  if (!FORMATS.includes(format)) throw bad(`format must be one of ${FORMATS.join(', ')}`);
+  if (!ALL.includes(format)) throw bad(`format must be one of ${ALL.join(', ')}`);
   const mode = Object.hasOwn(args, 'mode') ? args.mode : 'readable';
   if (!MODES.includes(mode)) throw bad(`mode must be one of ${MODES.join(', ')}`);
   if (Object.hasOwn(args, 'mode') && format !== 'markdown') throw bad(`mode applies only to format markdown, not ${format}`);
@@ -53,7 +61,9 @@ export async function handler(args, size, config) {
   if (width !== undefined && (!Number.isInteger(width) || width < MIN_WIDTH || width > MAX_WIDTH)) throw bad(`width must be a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}`);
   if (width !== undefined && format !== 'text') throw bad(`width applies only to format text, not ${format}`);
   const options = textOptions(args, format, mode);
+  const man = manOptions(args, format);
   const doc = docOf(args, mode);
+  if (man) return result(...manPage(doc, man));
   if (format === 'html' && config.base) {
     const rendered = await render(doc, config);
     if (!rendered.ok) return result({ error: rendered.error }, true, 'render');
@@ -62,4 +72,29 @@ export async function handler(args, size, config) {
   }
   const local = await renderLocal(doc, format, mode, standalone, width, options);
   return result(local.value, !local.ok, 'render');
+}
+
+// name and man_section, for format man only: { name, section } as toMan takes them, or null for another format.
+function manOptions(args, format) {
+  const key = ['name', 'man_section'].find((k) => Object.hasOwn(args, k));
+  if (format !== 'man') {
+    if (key) throw bad(`${key} applies only to format man, not ${format}`);
+    return null;
+  }
+  const name = Object.hasOwn(args, 'name') ? args.name : undefined;
+  if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) throw bad("name must be some text, the name in the man page's header");
+  const raw = Object.hasOwn(args, 'man_section') ? args.man_section : undefined;
+  const section = raw === undefined ? undefined : String(raw);
+  if (section !== undefined && ((typeof raw !== 'string' && !Number.isInteger(raw)) || !MAN_SECTION.test(section))) throw bad('man_section must be 1 to 9, such as 1 or 3p');
+  return { name, section };
+}
+
+// The man page of a valid doc, as portable-doc render --format man prints it: the arguments of result.
+function manPage(doc, { name, section }) {
+  const checked = validate(doc);
+  if (!checked.ok) {
+    const n = checked.errors.length + (checked.more ?? 0);
+    return [{ error: `the doc does not validate (${n} ${n === 1 ? 'error' : 'errors'}); explain turns them into words`, errors: checked.errors, ...(checked.more ? { more: checked.more } : {}) }, true, 'render'];
+  }
+  return [{ man: toMan(doc, { name, section }) }, false, 'render'];
 }
