@@ -105,3 +105,14 @@ test('a block with no LaTeX form is its plain text, escaped, with an equation in
   const out = toLatex([{ type: 'columns', columns: [[{ type: 'paragraph', text: '100% sure' }, { type: 'equation', tex: 'a^2 + b_1' }]] }], { body: true });
   assert.equal(out, '100\\% sure\n\n$a^2 + b_1$\n');
 });
+
+test('an equation whose TeX reads files or defines commands is written as escaped text, not run by pdflatex', () => {
+  const out = toLatex([{ type: 'equation', tex: '\\input{x}' }], { body: true });
+  assert.doesNotMatch(out, /\\input/);
+  assert.match(out, /^\\texttt\{\\textbackslash\{\}input\\\{x\\\}\} \(equation not written as math/);
+  for (const tex of ['\\openin1=/etc/hosts \\read1 to\\x', '\\immediate\\write18{ls}', '\\catcode`\\@=11', '\\csname input\\endcsname{x}', '\\def\\x{y}', '\\^^69nput{x}']) {
+    const held = toLatex([{ type: 'columns', columns: [[{ type: 'equation', display: true, tex }]] }], { body: true });
+    assert.doesNotMatch(held, /\\(input|include|openin|read|write|immediate|catcode|csname|def)(?![a-zA-Z])|\\\[/, tex);
+  }
+  assert.equal(toLatex([{ type: 'equation', tex: '\\left( x \\right) \\leq y' }], { body: true }), '$\\left( x \\right) \\leq y$\n');
+});

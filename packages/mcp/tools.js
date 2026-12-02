@@ -61,7 +61,7 @@ export const TOOLS = LOADED.map(({ name, schema }) => ({ name, ...schema }));
 
 /** The --help lines of the tools, one per tool, the names in a column. */
 export function helpLines(tools = LOADED) {
-  const width = Math.max(17, ...tools.map((t) => t.name.length + 2));
+  const width = tools.reduce((w, t) => Math.max(w, t.name.length + 2), 17);
   return tools.map((t) => `  ${t.name.padEnd(width)}${t.help}`);
 }
 

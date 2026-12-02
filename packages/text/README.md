@@ -229,8 +229,13 @@ equation `equation*` (display) or `$…$` with its TeX as written; links
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
 marker the note of the doc's footnote block as `\footnote`. Any other block is
 its plain text, an equation in it kept as math. Every special character (`#
-$ % & _ { } ~ ^ \`) is escaped outside math and verbatim. `portable-doc render
---format latex` prints it.
+$ % & _ { } ~ ^ \`) is escaped outside math and verbatim. An equation whose TeX
+reads or writes files or defines commands (`\input`, `\include`, `\openin`,
+`\read`, `\write`, `\immediate`, `\catcode`, `\csname`, `\def` and the like)
+is written as escaped text with a notice, not as math. pdflatex still reads an
+image's path, so build a doc you did not write with `pdflatex -no-shell-escape`
+and `openin_any=p` (no absolute or parent paths). `portable-doc render --format
+latex` prints it.
 
 ## Chat
 

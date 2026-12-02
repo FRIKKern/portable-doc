@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// A small zip writer: each entry stored or deflated (node:zlib), with its CRC32, in the order given.
-// `book` packs an EPUB with it; an EPUB needs its mimetype entry first and stored.
+// A small zip writer: each entry stored or deflated (node:zlib), with its CRC32, in the order given,
+// and its reader. `book` packs an EPUB with it; an EPUB needs its mimetype entry first and stored.
 
 import zlib from 'node:zlib';
 
@@ -72,4 +72,36 @@ export function zip(entries) {
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
+}
+
+/**
+ * The entries of zip `bytes` (a Buffer) in the order they sit in the file, found through its central
+ * directory: [{ name, method, data }], data inflated. Throws an Error saying what is wrong with a zip it cannot read.
+ */
+export function unzip(bytes) {
+  let end = bytes.length - 22;
+  while (end >= 0 && bytes.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('not a zip file');
+  const out = [];
+  let at = bytes.readUInt32LE(end + 16);
+  for (let n = bytes.readUInt16LE(end + 10); n > 0; n--) {
+    if (at + 46 > end || bytes.readUInt32LE(at) !== 0x02014b50) throw new Error('its central directory is broken');
+    const [method, crc, size, nameLength] = [bytes.readUInt16LE(at + 10), bytes.readUInt32LE(at + 16), bytes.readUInt32LE(at + 20), bytes.readUInt16LE(at + 28)];
+    const name = bytes.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+    const local = bytes.readUInt32LE(at + 42);
+    if (local + 30 > end || bytes.readUInt32LE(local) !== 0x04034b50) throw new Error(`${name}: its local header is missing`);
+    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+    if (start + size > end) throw new Error(`${name}: its data runs past the end`);
+    if (method !== 0 && method !== 8) throw new Error(`${name}: compression method ${method}; only stored and deflated are read`);
+    let data;
+    try {
+      data = method === 8 ? zlib.inflateRawSync(bytes.subarray(start, start + size)) : Buffer.from(bytes.subarray(start, start + size));
+    } catch {
+      throw new Error(`${name}: its data does not inflate`);
+    }
+    if (crc32(data) !== crc) throw new Error(`${name}: its CRC32 does not match`);
+    out.push({ name, method, data, offset: local });
+    at += 46 + nameLength + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+  }
+  return out.sort((a, b) => a.offset - b.offset).map(({ name, method, data }) => ({ name, method, data }));
 }

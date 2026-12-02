@@ -6,6 +6,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
 import { clip } from './section.js';
+import { VIEWS } from './diff-ids.js';
 
 export const DOC = { description: 'A PortableDoc: an object with a blocks array, or a blocks array', type: ['object', 'array'] };
 // Nothing is stored: every tool returns a new value. Only render reaches out, to BARKPARK_URL for html.
@@ -25,6 +26,13 @@ const held = (doc) => (!isMap(doc) ? show(doc) : Object.hasOwn(doc, 'blocks') ? 
 export function checkDoc(doc, size, name = 'doc') {
   if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) throw bad(`${name} must be an object with a blocks array, or a blocks array, got ${held(doc)}`);
   if (size.over === 'depth') throw bad(`the doc or ops nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`);
+}
+
+// The diff and apply_ops view: rows unless set; anything else is InvalidParams naming the four.
+export function viewOf(args) {
+  if (!Object.hasOwn(args, 'view')) return 'rows';
+  if (!VIEWS.includes(args.view)) throw bad(`view must be one of ${VIEWS.join(', ')}, not ${show(args.view)}`);
+  return args.view;
 }
 
 export function checkDecoded(args) {

@@ -13,7 +13,7 @@ import { shown } from './words.js';
 export class UsageError extends Error {}
 
 /** Edit distance between two strings (insert, delete or change one character, counted by code point). */
-function distance(a, b) {
+export function distance(a, b) {
   [a, b] = [Array.from(a), Array.from(b)];
   let row = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {

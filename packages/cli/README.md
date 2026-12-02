@@ -335,7 +335,11 @@ $ cat notes.json | npx portable-doc render --format text
   as `\includegraphics` with the alt as a comment, a callout framed with its
   label in bold, and each `[n]` marker as its footnote. A block with no LaTeX
   form is its plain text. Every special character is escaped outside math and
-  verbatim. `-o` and `--section` work as for html.
+  verbatim. An equation whose TeX reads or writes files or defines commands
+  (`\input`, `\openin`, `\write`, `\catcode`, `\def` and the like) is written as
+  escaped text with a notice. Build a doc you did not write with
+  `pdflatex -no-shell-escape` and `openin_any=p`, so an image path cannot reach
+  files outside its folder. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
@@ -430,6 +434,12 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   `--force` makes it anyway. It loads the built renderer, so run `npm run
   react:build` once first; without it the command exits 2 and says what to run.
+- `book --check book.epub` checks an EPUB's structure: the mimetype first,
+  stored and exact, every manifest file there, unique ids, the spine, one nav
+  whose links and fragments are found, the metadata, and each XHTML page as
+  XML. Each problem is named with its file inside the book and the exit is 1.
+  `--verify` runs the same check on the book just written. It is a structural
+  check, not epubcheck.
 
 ## Post
 
@@ -748,7 +758,17 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
 $ npx portable-doc import notes/ -o docs/
+$ npx portable-doc import https://github.com/owner/repo/blob/main/README.md -o readme.json
 ```
+
+An `http` or `https` address is fetched and imported as a `.md` file is,
+with the timeout (10 s), redirect limit (5) and user-agent of `links --check
+--external` and a 5 MB cap; a github.com `blob` page is fetched through its
+raw form. `-o` is required. Each relative link and image (`./docs/setup.md`,
+`images/logo.png`) becomes a full address under the page, and `meta.source`
+is the address. A body that is not text (`text/plain` and `text/markdown`
+are; an image or an HTML page is not) is refused, and a failed fetch exits 2
+naming the status or error.
 
 Reads GFM Markdown and writes a doc, `{ "blocks": [...] }`, as pretty JSON
 that `validate` accepts. An HTML page, `import page.html -o page.json` (`.html`
@@ -1416,6 +1436,24 @@ instead, `near` the did-you-mean address or `null`, so a script or a bot can pos
 each dead link where it is; a file that cannot be read adds `errors: [{ file,
 message }]` and exits 2.
 
+```console
+$ npx portable-doc links --check --fix docs
+docs/guide.json: fixed ./setup.json#ports -> ./set-up.json#ports at /blocks/2
+docs/guide.json: fixed #instal -> #install at /blocks/5
+docs/guide.json: missing ./img/map.png at /blocks/4
+2 fixed, 1 left missing
+```
+
+`--check --fix` rewrites each missing relative `.json` address, `#name` or
+`[[target]]` that has one clear match (one nearest file, heading anchor, block
+id or title within two edits, none tied) in place, in every place `relink`
+writes, keeping the `#name` when only the file moved, and lists the rest as
+`--check` does; it exits 0 only when nothing is left missing. A `.md` note, or a
+doc the rewrite would make invalid, is not written. `--dry-run` prints `would
+fix` lines and writes nothing. `--json` prints `{ fixed: [{ file, path, from,
+to }], left: [{ file, href, path, near }] }`. `check --fix` runs it too, after
+`lint --fix`.
+
 ## Graph
 
 ```console
@@ -1702,7 +1740,9 @@ links: 0 problems
 
 `--fix` first rewrites each doc in place the way `upgrade --write` (old
 field names to current) and `lint --fix` (heading jumps, empty paragraphs)
-do, and names each file it changed with how many fixes of each, then runs the
+do, and names each file it changed with how many fixes of each; then it mends
+each dead link with one clear match as `links --check --fix` does, a line each
+(`content/old.json: fixed #instal -> #install at /blocks/5`), then runs the
 checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With `--json` the fixed files are named on stderr;
