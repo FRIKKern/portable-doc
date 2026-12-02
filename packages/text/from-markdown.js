@@ -14,6 +14,7 @@ import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
 import { loneMath } from './math-import.js';
 import { details } from './details-import.js';
+import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { alertTitle } from './alert-title.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
@@ -476,6 +477,20 @@ function block(node, state) {
   }
 }
 
+// A raw HTML <table> as { blocks, end } (table-import.js), or null when it is none. One kept as its
+// words adds an HTML_TABLE_KEPT_AS_TEXT notice naming why; one whose spans were spread, one
+// HTML_TABLE_SPANS_SPREAD. A notice only names a block that is there.
+function htmlTableBlock(node, i, state) {
+  const read = htmlTable(node.tok.content, state.level, state.past);
+  if (!read) return null;
+  const blocks = read.why ? block(node, state) : [read.table];
+  const line = lineOf(node.tok, 0, state.base) ?? state.base;
+  const where = { path: state.at, line: line + 1, lines: (lineOf(node.tok, 1, state.base) ?? line + 1) - line };
+  if (blocks.length && read.why) state.splits.push({ code: HTML_TABLE_KEPT_AS_TEXT, ...where, why: read.why });
+  else if (read.spread) state.splits.push({ code: HTML_TABLE_SPANS_SPREAD, ...where });
+  return { blocks, end: i };
+}
+
 // A paragraph that is one emphasised run of words, right after a diagram, is its caption: its
 // text, with the address an empty link in it shows.
 function caption(node) {
@@ -508,8 +523,8 @@ function convert(nodes, state, out = [], net = undefined) {
     const at = (state.at = `${state.blocks}/${out.length}`);
     const past = (state.past = { past: false });
     const slot = state.splits.length;
-    // A <details> takes the nodes up to its </details> as its body (details-import.js).
-    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) : null;
+    // A <details> takes the nodes up to its </details> as its body (details-import.js); a <table> is a table.
+    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) : null;
     const blocks = folded ? folded.blocks : block(node, state);
     if (folded) i = folded.end;
     state.past = outer;
@@ -521,7 +536,7 @@ function convert(nodes, state, out = [], net = undefined) {
   return out;
 }
 
-export { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
+export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
 
 /**
  * GFM Markdown as { blocks, notices, work }. `blocks` pass @portable-doc/validate. `work` is the
@@ -547,7 +562,10 @@ export { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
  * path, line, lines }: the block, and its source lines. Each ```portabledoc fence kept as code or
  * text adds one { code, path, line, lines, fix } (FENCE_KEPT_AS_CODE): the code naming why, the
  * block that keeps it (the code block at block level, the list item or quote where it is inline
- * code, the block whose text holds it), the fence's source lines and the fix. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
+ * code, the block whose text holds it), the fence's source lines and the fix. A raw HTML <table> kept as its words adds one
+ * { code: HTML_TABLE_KEPT_AS_TEXT, path, line, lines, why }, and one whose colspan or rowspan cells
+ * were spread over empty cells one { code: HTML_TABLE_SPANS_SPREAD, path, line, lines }
+ * (table-import.js), in source order with the splits. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
  * notice and no other. Text that opens with front matter (`---` lines) also gives

@@ -213,7 +213,9 @@ test('an HTML block\'s <br> and block tags keep its words apart', () => {
     { type: 'paragraph', content: [t('one two')] },
     { type: 'paragraph', content: [t('a b')] },
   ]);
-  assert.deepEqual(fromMarkdown('<table><tr><td>x</td><td>y</td></tr></table>'), [{ type: 'paragraph', content: [t('x y')] }]);
+  // A table is a table block (table-import.test.mjs); one holding a list keeps its words apart.
+  assert.deepEqual(fromMarkdown('<table><tr><td>x</td><td>y</td></tr></table>'), [{ type: 'table', rows: [[[t('x')], [t('y')]]] }]);
+  assert.deepEqual(fromMarkdown('<table><tr><td><ul><li>x</li><li>y</li></ul></td></tr></table>'), [{ type: 'paragraph', content: [t('x y')] }]);
   assert.deepEqual(fromMarkdown('<details><summary>Title</summary>Body</details>'), [{ type: 'expandable', summary: 'Title', blocks: [{ type: 'paragraph', content: [t('Body')] }] }]);
   assert.deepEqual(fromMarkdown('<figure>pic<figcaption>cap</figcaption></figure>'), [{ type: 'paragraph', content: [t('pic cap')] }]);
   assert.deepEqual(fromMarkdown('<div>a<hr>b</div>'), [{ type: 'paragraph', content: [t('a b')] }]);
