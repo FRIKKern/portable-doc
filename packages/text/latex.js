@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // toLatex: a PortableDoc document as a LaTeX article, or with { body: true } its body alone.
-// Headings, paragraphs, lists, tables, code, equations, quotes, callouts, images, figures and
-// footnotes have a LaTeX form; any other block is its plain text (toPlainText), escaped, with an
-// equation inside it kept as math. Each field is read as the plain-text writer reads it, so the
+// Headings, paragraphs, lists, tables, code, equations, quotes, callouts, images, figures,
+// footnotes, steps, tabs, columns, cards, expandables, file trees, stats and charts have a LaTeX
+// form (README's table lists each); any other block is its plain text (toPlainText), escaped, with
+// an equation inside it kept as math. Each field is read as the plain-text writer reads it, so the
 // word test (writers-keep-words.test.mjs) holds this writer to the same words.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
@@ -12,6 +13,7 @@ import { fieldOf, itemOf, readField } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
 import { unsafeMath } from './latex-math.js';
+import { barChart, chart, stat, stats } from './latex-data.js';
 
 const SPECIAL = { '\\': '\\textbackslash{}', '#': '\\#', $: '\\$', '%': '\\%', '&': '\\&', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
 /** Text with every LaTeX special character escaped. */
@@ -27,6 +29,14 @@ const paras = (...parts) => parasOf(parts);
 // Text after \item or a row's \\ that opens with [ would be read as an option.
 const guard = (s) => (s.startsWith('[') ? `{}${s}` : s);
 const env = (name, inner, arg = '') => `\\begin{${name}}${arg}\n${inner}\n\\end{${name}}`;
+const bold = (s) => (s === '' ? '' : `\\textbf{${s}}`);
+// A string field as the plain-text writer reads it (its text, on one line), escaped.
+const one = (raw, c) => oneLine(words(str(raw), c));
+// A tab's label as a run-in heading.
+const runIn = (raw, c) => {
+  const t = one(raw, c);
+  return t === '' ? '' : `\\paragraph{${t}}`;
+};
 
 // The languages listings knows, as it spells them.
 const LISTINGS = {
@@ -158,7 +168,7 @@ function list(b, c, ordered = b.ordered === true) {
 function callout(b, c) {
   const tone = TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
   const label = `\\textbf{${oneLine(words(nonblank(b.title) || capitalize(tone), c))}:}`;
-  return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)));
+  return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], { ...c, boxed: true })));
 }
 
 // Only a source holding both environments' ends is kept from ending one early, by a space.
@@ -178,7 +188,7 @@ function code(b) {
 
 /** A code tab as the code block it shows. */
 const tabCode = (t) => ({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value'), lang: str(t.language) });
-const codeTabs = (b, c) => parasOf(asList(b.tabs).filter(isMap).map((t) => paras(nonblank(t.label) && `\\textbf{${oneLine(words(str(t.label), c))}}`, code(tabCode(t)))));
+const codeTabs = (b, c) => parasOf(asList(b.tabs).filter(isMap).map((t) => paras(runIn(t.label, c), code(tabCode(t)))));
 // A diff's file and language over its lines, as written.
 const diff = (b, c) => paras(lines(words([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '), c)), code({ type: 'code', value: str(b.diff) }));
 
@@ -221,6 +231,11 @@ function image(b, c) {
 
 function figure(b, c) {
   const caption = oneLine(words(str(b.caption), c));
+  // A float cannot sit in a minipage or a frame: there the figure is centred where it stands.
+  if (c.boxed) {
+    const kept = paras(isMap(b.child) ? blocks([b.child], c) : '', caption);
+    return kept === '' ? '' : env('center', kept);
+  }
   const inner = paras('\\centering', isMap(b.child) ? blocks([b.child], c) : '', caption && `\\caption{${caption}}`);
   return inner === '\\centering' ? '' : env('figure', inner, '[h]');
 }
@@ -279,6 +294,44 @@ function fallback(b, c) {
   return lines(words(text, c)).replace(HELD, (held, i) => (!found[i] ? held : math(str(found[i].tex).trim(), found[i].display, (t) => `\\[${t}\\]`)));
 }
 
+/* ── layout: each read as blocks-layout.js reads it ── */
+
+function steps(b, c) {
+  const kept = asList(b.steps).filter(isMap).map((s) => ({ title: one(s.title, c), blocks: asList(itemOf(s, 'steps.steps[]', 'blocks')) })).filter((s) => s.title !== '' || s.blocks.length);
+  if (!kept.length) return '';
+  const inner = { ...c, enums: c.enums + 1 };
+  const items = kept.map((s, i) => paras(`\\item${c.enums >= 4 ? `[${i + 1}.]` : ''} ${bold(s.title)}`.trimEnd(), blocks(s.blocks, inner)));
+  return env('enumerate', items.join('\n'));
+}
+
+const tabs = (b, c) => parasOf(asList(b.tabs).filter(isMap).map((t) => paras(runIn(t.label, c), blocks(asList(t.blocks), c))));
+
+// Two or three columns side by side, each a minipage; more, one after another under a rule.
+function columns(b, c) {
+  const cols = asList(b.columns).map((col) => asList(col));
+  const side = cols.filter((col) => col.length).length;
+  const parts = cols.map((col) => blocks(col, side >= 2 && side <= 3 ? { ...c, boxed: true } : c)).filter((p) => p !== '');
+  if (parts.length < 2 || parts.length > 3) return parts.join('\n\n\\par\\medskip\\hrule\\medskip\n\n');
+  const width = parts.length === 2 ? '0.48' : '0.32';
+  return `\\noindent\n${parts.map((p) => env('minipage', p, `[t]{${width}\\linewidth}`)).join('\\hfill\n')}`;
+}
+
+const framed = (inner) => (inner === '' ? '' : env('framed', inner));
+const cards = (b, c) => parasOf(asList(b.items).map((it) => (isMap(it) ? framed(paras(bold(one(it.title, c)), lines(words(str(it.text), c)))) : '')));
+
+const HEADINGS = ['heading', 'h1', 'h2', 'h3'];
+function card(b, c) {
+  const slot = (name) => (isMap(b.slots) ? asList(b.slots[name]) : []);
+  const boxed = { ...c, boxed: true };
+  const media = slot('media').map((el) => (isMap(el) && !('type' in el) ? { ...el, type: 'image' } : el));
+  // Its title a bold line, not a numbered section.
+  const title = slot('title').map((el) => (isMap(el) && HEADINGS.includes(str(el.type)) ? bold(oneLine(inline(body(el), c))) : blocks([el], boxed)));
+  return framed(parasOf([blocks(media, boxed), ...title, blocks([...slot('body'), ...slot('action')], boxed)]));
+}
+
+// A data block's form (latex-data.js), else, with no data, its plain text.
+const data = (form) => (b, c) => form(b, { one: (s) => one(s, c), para: (s) => lines(words(str(s), c)) }) || fallback(b, c);
+
 const HANDLERS = {
   heading: (b, c) => heading(b, c),
   h1: (b, c) => heading(b, c, 1),
@@ -295,6 +348,18 @@ const HANDLERS = {
   code,
   'code-tabs': codeTabs,
   diff,
+  steps,
+  tabs,
+  columns,
+  cards,
+  card,
+  expandable: (b, c) => paras(bold(one(b.summary, c)), blocks(asList(fieldOf(b, 'blocks')), c)),
+  filetree: (b, c) => paras(code({ type: 'code', value: str(b.text) }), lines(words(str(b.legend), c))),
+  stat: data(stat),
+  stats: data(stats),
+  'stat-grid': data(stats),
+  chart: data(chart),
+  'bar-chart': data(barChart),
   terminal: (b, c) => paras(nonblank(b.title) && `\\textbf{${oneLine(words(str(b.title), c))}}`, blocks(asList(fieldOf(b, 'children')), c), lines(words(str(b.footer), c))),
   equation,
   image,
