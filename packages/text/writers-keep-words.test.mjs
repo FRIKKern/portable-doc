@@ -34,7 +34,7 @@ const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot 
 // This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases). Each row must excuse a word in this run, so a stale row turns the test red.
 const LISTED = [
   ['xLabels', HTML, "the chart's HTML draws only the first and last label; a later change gives the chart a text alternative carrying every label"],
-  ['tone', READABLE, `a setting, written as its label; ${PLAIN_STRING}`],
+  ['tone', READABLE, `a setting, written as its label or its format's kind, which writers-keep-callouts.test.mjs checks; ${PLAIN_STRING}`],
   ['verdict', READABLE, `a setting, written as the colour of the digits; ${PLAIN_STRING}`],
   ['lang', READABLE, `a setting, written only as a fence's first word; ${PLAIN_STRING}`],
   ['kind', READABLE, `a setting, written as the chart's shape; ${PLAIN_STRING}`],

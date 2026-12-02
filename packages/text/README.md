@@ -107,7 +107,11 @@ its target instead.
   `[!NOTE]`, success `[!TIP]`, danger and loss `[!CAUTION]`), its title in bold,
   then its text and body, so GitHub draws a colored box, and `fromMarkdown`
   reads it back with its tone, title, text and body. `'label'` (the
-  default) writes `> **Warning:** text`; any other value is a TypeError, and
+  default) writes `> **Warning:** text`, and a titled callout
+  `> **Warning — Title:** text`: every text writer leads a callout with its
+  tone's label from one table (`callout-tone.js`), an alias (`warn`, `tip`,
+  `caution`, `error`, `note`, `important`) as its tone, then its title. Any
+  other value is a TypeError, and
   round-trip mode refuses all but `'label'`. `{ callouts: 'mkdocs' }` writes
   MkDocs Material admonitions, `!!! note "Title"` (`???` folded, `???+` open)
   with the text and body four spaces in, and tabs and code tabs as
@@ -269,7 +273,7 @@ they keep the same words:
 | `tabs`, `code-tabs` | each tab a `\paragraph` of its label, then its body, in order |
 | `columns` | two or three side by side, each a top-aligned `minipage`; one or more than three one after another, parted by a rule |
 | `cards`, `card` | each card `framed`, its title in bold, then its body |
-| `callout` | `framed`, led by its title or tone in bold |
+| `callout` | `framed`, led by its tone's label and its title in bold |
 | `expandable` | its summary in bold, then its body |
 | `stat`, `stats`, `stat-grid` | a small `tabular` of label and value (and body); a stat's trend and sources under it |
 | `chart`, `bar-chart` | a `tabular` of the data: a chart's caption and kind, a row per x label and a column per series; a bar per row |
