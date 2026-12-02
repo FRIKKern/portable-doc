@@ -887,6 +887,18 @@ does not decode or is over 10 MB stays as written, each with a
 `data_image_kept` notice. Without `-o`, or with `--keep-data-images`, they
 all stay in the doc, with one `data_images_inline` notice of their bytes.
 
+An EPUB book imports too, `import book.epub -o book.json`: the chapters its
+spine lists, in order, each read as an HTML page is (the nav document and a
+cover-only page left out), into one doc whose `title` is the book's
+`dc:title` and whose `meta` holds its `dc:language`, `dc:creator` and
+`dc:date` as `lang`, `author` and `date`. The book's images are written
+beside the doc as `book-images/<file>`, and a link to another chapter becomes
+its `#anchor`. `--split -o chapters/` writes one doc per chapter instead,
+`01-<slug of its title>.json` as `split` names parts, with a link to another
+chapter as `./02-tides.json#anchor`. The zip is read with the same limits as
+any other (64 MB an entry, 256 MB in all), and a DRM-protected book (one with
+`META-INF/encryption.xml`) is refused, exit 2.
+
 ## Outline
 
 ```console
