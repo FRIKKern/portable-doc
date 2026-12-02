@@ -1,6 +1,6 @@
 // The docs-site playground: a JSON editor, a live render with @portable-doc/react
 // beside its HTML, Markdown and text, live checks with @portable-doc/validate,
-// and Markdown pasted in as a new doc. Bundled into one file by build.mjs.
+// and Markdown pasted in as a new doc or edited in place (markdown-mode.js). Bundled into one file by build.mjs.
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { validate } from '@portable-doc/validate';
@@ -24,6 +24,7 @@ import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
 import { BlockForm } from './block-form.jsx';
+import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
 
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
@@ -184,12 +185,34 @@ function App({ examples, initial }) {
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
   const [fieldsPath, setFieldsPath] = useState(null);
+  // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
+  // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
+  const [markdownMode, setMarkdownMode] = useState(null);
   const tabOut = useRef(false);
   const fileInput = useRef(null);
   const editor = useRef(null);
   const download = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+
+  // Each pause in typing Markdown reads it back into the doc, so the render, checks and outline follow.
+  // `modeText` is the JSON the mode itself last put in the editor; any other change (an example, a
+  // file, a link, an Undo) is a new doc, so the mode closes and the editor shows its JSON.
+  const modeText = useRef(null);
+  const importMarkdown = (markdown) => {
+    const back = readBack(markdown);
+    if (back.error) setStatus(`${back.error}. The doc stays as it was.`);
+    else if (take('typed', back.text)) modeText.current = back.text;
+    setMarkdownMode((mode) => (mode && !mode.asking ? { ...mode, notices: back.notices } : mode));
+  };
+  useEffect(() => {
+    if (!markdownMode?.typed) return undefined;
+    const timer = setTimeout(() => importMarkdown(markdownMode.markdown), MARKDOWN_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [markdownMode?.markdown, markdownMode?.typed]);
+  useEffect(() => {
+    if (markdownMode && !markdownMode.asking && text !== modeText.current) setMarkdownMode(null);
+  }, [text]);
 
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
@@ -353,6 +376,23 @@ function App({ examples, initial }) {
     replaceRange(area, next.start, next.end, next.replacement);
     return {};
   };
+  // Edit as Markdown: the doc as round-trip Markdown; a doc with blocks Markdown cannot keep asks first.
+  const openMarkdown = (sure) => {
+    const parsed = parseJson(text);
+    if (!parsed.ok) return setStatus('Cannot edit as Markdown: the JSON does not parse.');
+    const opened = markdownModeOf(parsed.value);
+    if (opened.error) return setStatus(`Cannot edit as Markdown: ${opened.error}.`);
+    if (opened.lost.length && !sure) return setMarkdownMode({ asking: true, lost: opened.lost });
+    modeText.current = text;
+    setMarkdownMode({ markdown: opened.markdown, typed: false, notices: [] });
+    setStatus('Editing as Markdown. Each pause in typing updates the doc.');
+  };
+  // Back to the JSON, with any Markdown typed since the last pause read in first.
+  const closeMarkdown = () => {
+    if (markdownMode?.typed) importMarkdown(markdownMode.markdown);
+    setMarkdownMode(null);
+  };
+  const editingMarkdown = markdownMode !== null && !markdownMode.asking;
   const groups = [...new Set(examples.map((example) => example.group))];
   // The Add block menu: each golden block type, appended to the doc through the typed way, so the cap holds.
   const blockTypes = examples.filter((example) => example.group === 'Block types');
@@ -414,25 +454,62 @@ function App({ examples, initial }) {
                 <option value="">Add block…</option>
                 {blockTypes.map((example) => <option key={example.id} value={example.id}>{example.label}</option>)}
               </select>
-              <button type="button" onClick={useCurrentNames}>Use current names</button>
+              <button type="button" onClick={useCurrentNames} disabled={editingMarkdown}>Use current names</button>
+              <button type="button" aria-pressed={editingMarkdown} title="Edit the doc as round-trip Markdown; each pause in typing updates the doc" onClick={() => (editingMarkdown ? closeMarkdown() : openMarkdown(false))}>
+                {editingMarkdown ? 'Edit as JSON' : 'Edit as Markdown'}
+              </button>
             </h2>
-            <textarea
-              ref={editor}
-              className="pg-editor"
-              value={text}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoComplete="off"
-              aria-label="PortableDoc JSON"
-              aria-describedby="pg-keys"
-              onChange={(event) => {
-                if (take('typed', event.target.value, false)) setExampleId('');
-              }}
-              onKeyDown={onKeyDown}
-              onDragOver={dragOver}
-              onDrop={dropFile}
-            />
-            <p id="pg-keys" className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
+            {markdownMode?.asking ? (
+              <div className="pg-banner pg-bad" data-state="markdown-lost">
+                <strong>{lostWarning(markdownMode.lost)}</strong>
+                <ul className="pg-round-trip pg-lost" aria-label="Blocks Markdown cannot keep">
+                  {markdownMode.lost.map((block) => <li key={block.path}><code>{lostLine(block)}</code></li>)}
+                </ul>
+                <button type="button" onClick={() => openMarkdown(true)}>Edit as Markdown anyway</button>{' '}
+                <button type="button" onClick={() => setMarkdownMode(null)}>Cancel</button>
+              </div>
+            ) : null}
+            {editingMarkdown ? (
+              <>
+                <textarea
+                  className="pg-editor pg-markdown"
+                  value={markdownMode.markdown}
+                  spellCheck={false}
+                  autoFocus
+                  aria-label="The doc as Markdown"
+                  onChange={(event) => {
+                    const markdown = event.target.value;
+                    setMarkdownMode((mode) => ({ ...mode, markdown, typed: true }));
+                    setExampleId('');
+                  }}
+                />
+                {markdownMode.notices.length ? (
+                  <ul className="pg-round-trip pg-lost" aria-label="Import notices" data-state="markdown-notices">
+                    {markdownMode.notices.map((line, index) => <li key={index}>{line}</li>)}
+                  </ul>
+                ) : (
+                  <p className="pg-hint">Each pause in typing reads the Markdown back into the doc. Edit as JSON shows the JSON again.</p>
+                )}
+              </>
+            ) : (
+              <textarea
+                ref={editor}
+                className="pg-editor"
+                value={text}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoComplete="off"
+                aria-label="PortableDoc JSON"
+                aria-describedby="pg-keys"
+                onChange={(event) => {
+                  if (take('typed', event.target.value, false)) setExampleId('');
+                }}
+                onKeyDown={onKeyDown}
+                onDragOver={dragOver}
+                onDrop={dropFile}
+              />
+            )}
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
