@@ -3,8 +3,9 @@
 // Headings become bold lines, tables aligned text in a code fence, images their alt and address.
 // The text is split between blocks into messages under the platform's limit, never inside a fence.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
+import { calloutLabel } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { emailHref } from './email-html.js';
 import { inlineText } from './inline.js';
@@ -143,7 +144,7 @@ function block(f, b, depth = 0) {
       return text === '' && cite === '' ? '' : quoted(text + (cite ? `\n— ${f.esc(cite)}` : ''));
     }
     case 'callout': {
-      const head = f.bold(f.esc(nonblank(b.title) || capitalize(/^\w+$/.test(str(b.tone)) ? str(b.tone) : 'note')));
+      const head = f.bold(f.esc(calloutLabel(b)));
       const rest = [inline(f, body(b)).trim(), ...asList(isMap(b.slots) ? b.slots.body : []).map((c) => nestedText(block(f, c, depth + 1)))];
       return quoted([head, ...rest.filter((k) => k !== '')].join('\n'));
     }
