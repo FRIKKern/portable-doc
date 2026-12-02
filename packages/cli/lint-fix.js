@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc lint --fix`: the two lint problems fixable without guessing words. A heading
+// `portable-doc lint --fix`: the lint problems fixable without guessing words. A heading
 // that jumps a level becomes the level after the one before it, and the headings under it
-// move with it; an empty paragraph is removed from the list that holds it.
+// move with it; an empty paragraph is removed from the list that holds it; a word the team's
+// terms list replaces gets the team's word.
 
 import fs from 'node:fs';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { lossyAt } from './json.js';
 import { isEmptyParagraph } from './lint-core.js';
+import { fixTerms } from './lint-terms.js';
 import { UsageError, isRenderable, jsonText, parseDoc, read, sameFile, writeWords } from './shared.js';
 import { shown } from './words.js';
 
@@ -29,10 +31,12 @@ function at(blocks, pointer) {
 
 /**
  * Fixes `blocks` in place: { blocks, fixes }, each fix { rule, path, message } with the path
- * in the doc as given. `skip` holds rules not to fix (lint's --ignore).
+ * in the doc as given. `skip` holds rules not to fix (lint's --ignore); `terms` the team's words.
  */
-export function fixDoc(blocks, skip = new Set()) {
+export function fixDoc(blocks, skip = new Set(), terms = undefined) {
   const fixes = [];
+  // Before empty paragraphs go, so each path is the doc's as given.
+  const words = skip.has('terms') ? [] : fixTerms(blocks, terms);
   const headings = [];
   const empty = [];
   eachBlock(blocks, (b, path) => {
@@ -70,6 +74,7 @@ export function fixDoc(blocks, skip = new Set()) {
     }
     for (const fix of removed.reverse()) fixes.push(fix);
   }
+  fixes.push(...words);
   return { blocks, fixes };
 }
 
@@ -92,7 +97,7 @@ export function fixTarget(opts, files, one) {
 }
 
 /** Read, fix and write one input, naming each fix on stderr: { name, doc } or { name, failure }. */
-export async function loadFixed(file, io, target, skip) {
+export async function loadFixed(file, io, target, skip, terms) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -100,8 +105,8 @@ export async function loadFixed(file, io, target, skip) {
   // A doc whose keys or numbers JSON.parse would not keep as written is refused, as format refuses it.
   const lossy = lossyAt(raw.text);
   if (lossy) return { name: input.name, failure: { kind: 'lossy', message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
-  const { fixes } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip);
-  io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${f.message}\n`).join(''));
+  const { fixes } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms);
+  io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
   const output = target.write ? (fixes.length ? file : null) : target.output;
   if (output === null) {
     if (!target.write) io.stdout(jsonText(input.doc));

@@ -7,9 +7,10 @@ import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { wordCount } from './doc-stats.js';
 import { links } from './link-list.js';
+import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'alt-long'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -62,9 +63,10 @@ function headings(blocks) {
 /**
  * A doc's problems, in rule order, each in document order: { rule, path, message }. `show` makes
  * an address, anchor or path from the doc safe to put in a message (the CLI escapes control and
- * bidi characters). `maxWords` is the most words a paragraph may hold (long-paragraph).
+ * bidi characters). `maxWords` is the most words a paragraph may hold (long-paragraph); `terms`
+ * the team's words, { "e-mail": "email" }, each key flagged where the doc uses it (terms).
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, terms } = {}) {
   const out = [];
   let previous = null;
   for (const h of headings(blocks)) {
@@ -118,5 +120,6 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS } = {}) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
   }
+  out.push(...termProblems(blocks, terms, show));
   return out;
 }
