@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 173 changes · Importing a Notion export folder writes docs named without Notion's id hashes, with links between pages rewritten to them and &lt;aside> callouts as callouts ([#1155](https://github.com/FRIKKern/portable-doc/pull/1155))
+- **Today** · 174 changes · render --format slides writes one offline HTML deck: a slide per top-level section, keys to move, a slide per printed page ([#1161](https://github.com/FRIKKern/portable-doc/pull/1161))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
