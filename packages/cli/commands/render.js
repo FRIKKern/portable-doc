@@ -5,22 +5,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { toEmailHtml, toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
+import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf, outline } from './outline.js';
 import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
+import { fillTemplate, templateNames, unknownNames } from '../render-template.js';
 
 export const order = 3;
 export const synopsis = '[file]';
 export const summary = 'print a doc as html, markdown, text or email';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email] [--standalone] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text or email (html styled inline for mail)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
+  --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
+                        {{lang}}, {{dir}}, {{description}}, {{date}} and {{meta.key}}; values escaped
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
   --links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
@@ -33,10 +36,11 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
-html asked for before @portable-doc/react is built, a --section the doc has not, or an output that
-cannot be written, 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
+html asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
+--template or a {{name}} in it the doc has no value for, or an output that cannot be written,
+3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 const FORMATS = ['html', 'markdown', 'text', 'email'];
 
 export async function run(args, io) {
@@ -45,6 +49,8 @@ export async function run(args, io) {
   const format = opts.format ?? 'markdown';
   if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text or email, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
+  if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
+  if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
   const width = opts.width === undefined ? undefined : Number(opts.width);
@@ -55,6 +61,15 @@ export async function run(args, io) {
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
+  if (output !== undefined && opts.template !== undefined && sameFile(opts.template, output)) throw new UsageError('-o would overwrite the template');
+  let template;
+  if (opts.template !== undefined) {
+    try {
+      template = fs.readFileSync(opts.template, 'utf8');
+    } catch (error) {
+      return io.stderr(`${shown(opts.template)}: cannot read: ${readWords(error)}\n`), 2;
+    }
+  }
   const input = await load(files[0] ?? '-', io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   const result = validate(input.doc);
@@ -71,14 +86,22 @@ export async function run(args, io) {
   let out;
   let lost = null;
   if (format === 'html') {
-    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) });
+    if (template !== undefined) {
+      const unknown = unknownNames(template, doc);
+      if (unknown.length) {
+        const names = templateNames(doc);
+        const near = closest(unknown[0], names);
+        return io.stderr(`${shown(opts.template)}: no value for ${unknown.map((n) => `{{${shown(n)}}}`).join(', ')}${near === undefined ? '' : `, did you mean {{${shown(near)}}}?`}; names: ${names.map(shown).join(', ')}\n`), 2;
+      }
+    }
+    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     out = r.html;
     if (opts.standalone) {
       const css = stylesheet();
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       out = standalonePage({ title: titleOf(doc, files[0]), css, body: out, ...pageLang(doc) });
-    }
+    } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out });
   } else if (format === 'email') out = toEmailHtml(doc);
   else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
   else out = format === 'markdown' ? toMarkdown(doc, options) : toPlainText(doc, width === undefined ? options : { ...options, width });
@@ -174,6 +197,15 @@ $ cat notes.json | npx portable-doc render --format text
   opens offline in any browser:
   \`npx portable-doc render notes.json --format html --standalone -o notes.html\`.
   With any other format it is a usage error (exit 2).
+- \`--format html --template page.html\` fills your own page instead of ours:
+  \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
+  \`{{contents}}\` (a nested list linking each heading), \`{{lang}}\` and
+  \`{{dir}}\` (as \`--standalone\` reads them), \`{{description}}\` (the
+  doc's first 160 characters), \`{{date}}\` (\`meta.date\`) and
+  \`{{meta.key}}\` for each string meta value. Every value but body and
+  contents is HTML-escaped. A \`{{name}}\` the doc has no value for exits 2 and
+  lists the names there are. It works with \`--section\` and \`-o\`, not with
+  \`--standalone\`; [templates/page.html](templates/page.html) is a start.
 - \`--format html --heading-ids\` (with or without \`--standalone\`) gives each
   heading an \`id\`: its own \`id\`, else a slug of its text, made unique with
   \`-2\`, \`-3\`, so a link to \`#install\` lands on the Install heading.

@@ -325,6 +325,15 @@ $ cat notes.json | npx portable-doc render --format text
   opens offline in any browser:
   `npx portable-doc render notes.json --format html --standalone -o notes.html`.
   With any other format it is a usage error (exit 2).
+- `--format html --template page.html` fills your own page instead of ours:
+  `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
+  `{{contents}}` (a nested list linking each heading), `{{lang}}` and
+  `{{dir}}` (as `--standalone` reads them), `{{description}}` (the
+  doc's first 160 characters), `{{date}}` (`meta.date`) and
+  `{{meta.key}}` for each string meta value. Every value but body and
+  contents is HTML-escaped. A `{{name}}` the doc has no value for exits 2 and
+  lists the names there are. It works with `--section` and `-o`, not with
+  `--standalone`; [templates/page.html](templates/page.html) is a start.
 - `--format html --heading-ids` (with or without `--standalone`) gives each
   heading an `id`: its own `id`, else a slug of its text, made unique with
   `-2`, `-3`, so a link to `#install` lands on the Install heading.
