@@ -22,6 +22,9 @@
     "explain": { "tool": "explain", "flags": {
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--markdown": { "none": "format" }, "--summary": { "none": "format" }, "--quiet": { "none": "format" },
       "--max-errors": { "none": "gap" } } },
+    "feed": { "tool": "feed", "flags": {
+      "--base-url": "base_url", "--format": "format", "--title": "title", "--author": "author", "--limit": "limit", "--ext": "ext", "--content": "content",
+      "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "find": { "tool": "find", "flags": { "--type": "type", "--regex": "regex", "--json": { "none": "format" }, "--files": { "none": "file" } } },
     "get": { "tool": "get", "flags": { "--path": { "none": "format" }, "--format": { "none": "gap" } } },
     "graph": { "tool": "graph", "flags": {

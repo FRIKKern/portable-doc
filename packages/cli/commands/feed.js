@@ -57,6 +57,27 @@ function isoOf(value) {
 
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/** Why a doc is not an entry, as feed says it after the file's name (a draft is said only by the MCP feed tool). */
+export const LEFT_OUT = { draft: 'meta.draft is true, left out of the feed', undated: 'no meta.date or meta.published as an ISO date, left out of the feed' };
+
+/** What --ext may be: an extension such as .html, or / for folder-style addresses. */
+export const EXT = /^(?:(?:\.[A-Za-z0-9_-]+)+|\/)$/;
+
+/** The address the pages live under as the feed's root (no query or hash, its path ending in /), or null when it is not http or https. */
+export function feedRoot(baseUrl) {
+  let url;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return null;
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) return null;
+  url.search = '';
+  url.hash = '';
+  if (!url.pathname.endsWith('/')) url.pathname += '/';
+  return url;
+}
+
 function titleOf(doc, file) {
   if (isMap(doc) && typeof doc.title === 'string' && doc.title.trim()) return doc.title.trim();
   const blocks = Array.isArray(doc) ? doc : doc.blocks;
@@ -70,22 +91,14 @@ function options(files, opts) {
   if (files.length !== 1) throw new UsageError('give one folder of docs');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`${shown(files[0])} is not a folder; feed reads a folder of docs`);
   if (opts.baseUrl === undefined) throw new UsageError('give the address the pages live under with --base-url https://…');
-  let url;
-  try {
-    url = new URL(opts.baseUrl);
-  } catch {
-    url = null;
-  }
-  if (!url || !['http:', 'https:'].includes(url.protocol)) throw new UsageError(`--base-url must be an http or https address, not ${shown(opts.baseUrl)}`);
-  url.search = '';
-  url.hash = '';
-  if (!url.pathname.endsWith('/')) url.pathname += '/';
+  const url = feedRoot(opts.baseUrl);
+  if (!url) throw new UsageError(`--base-url must be an http or https address, not ${shown(opts.baseUrl)}`);
   const format = opts.format ?? 'atom';
   if (!['atom', 'json'].includes(format)) throw new UsageError(`--format is atom or json, not ${shown(format)}`);
   const limit = opts.limit === undefined ? Infinity : /^[0-9]+$/.test(opts.limit) && Number(opts.limit) >= 1 ? Number(opts.limit) : NaN;
   if (Number.isNaN(limit)) throw new UsageError('--limit must be a whole number, 1 or more');
   const ext = opts.ext ?? '.html';
-  if (!/^(?:(?:\.[A-Za-z0-9_-]+)+|\/)$/.test(ext)) throw new UsageError(`--ext is an extension such as .html, or /, not ${shown(ext)}`);
+  if (!EXT.test(ext)) throw new UsageError(`--ext is an extension such as .html, or /, not ${shown(ext)}`);
   return { folder: files[0], root: url, format, limit, ext };
 }
 
@@ -125,6 +138,40 @@ function jsonFeed(feed) {
   return jsonText({ version: 'https://jsonfeed.org/version/1.1', title: feed.title, home_page_url: feed.home, authors: [{ name: feed.author }], items });
 }
 
+/**
+ * The doc at `rel` (its /-separated .json path under the folder) as { entry }, or { left: 'draft' | 'undated' }
+ * when it is no entry. `root` is from feedRoot and `ext` replaces .json in its link.
+ */
+export function feedEntry(doc, rel, root, ext) {
+  const meta = isMap(doc) && isMap(doc.meta) ? doc.meta : {};
+  if (meta.draft === true) return { left: 'draft' };
+  const published = isoOf(meta.date) ?? isoOf(meta.published);
+  if (!published) return { left: 'undated' };
+  const href = rel.replace(/\.json$/i, ext === '/' ? '' : ext) + (ext === '/' ? '/' : '');
+  const url = new URL(href.split('/').map(encodeURIComponent).join('/'), root);
+  const changed = isoOf(meta.updated);
+  const entry = { rel, doc, title: titleOf(doc, rel), url: url.href, id: `tag:${url.hostname},${published.slice(0, 10)}:${url.pathname}`, published, updated: changed ?? published, changed: Boolean(changed), summary: toExcerpt(doc, { chars: 160 }) };
+  return { entry };
+}
+
+/**
+ * The feed of `entries` (from feedEntry), newest first and then by path: { out, kept } with out the Atom
+ * or JSON Feed text and kept the entries in it, or { missing } when content needs @portable-doc/react built.
+ */
+export async function feedText(entries, { root, format = 'atom', limit = Infinity, title, author, content = false }) {
+  const kept = [...entries].sort((a, b) => Date.parse(b.published) - Date.parse(a.published) || (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)).slice(0, limit);
+  if (content) {
+    for (const e of kept) {
+      const r = await renderHtml(e.doc, { headingIds: true });
+      if (r.missing) return { missing: r.missing };
+      e.html = r.html;
+    }
+  }
+  const newest = kept.reduce((a, e) => (a === undefined || Date.parse(e.updated) > Date.parse(a) ? e.updated : a), undefined) ?? '1970-01-01T00:00:00Z';
+  const feed = { title, author: author ?? title, home: root.href, updated: newest, entries: kept };
+  return { out: format === 'json' ? jsonFeed(feed) : atom(feed), kept };
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const { folder, root, format, limit, ext } = options(files, opts);
@@ -141,34 +188,15 @@ export async function run(args, io) {
       io.stderr(`${input.name}: ${why}\n`);
       continue;
     }
-    const { doc } = input;
-    const meta = isMap(doc) && isMap(doc.meta) ? doc.meta : {};
-    if (meta.draft === true) continue;
-    const published = isoOf(meta.date) ?? isoOf(meta.published);
-    if (!published) {
-      io.stderr(`${shown(file)}: no meta.date or meta.published as an ISO date, left out of the feed\n`);
-      continue;
-    }
-    const rel = path.relative(folder, file).split(path.sep).join('/');
-    const href = rel.replace(/\.json$/i, ext === '/' ? '' : ext) + (ext === '/' ? '/' : '');
-    const url = new URL(href.split('/').map(encodeURIComponent).join('/'), root);
-    const changed = isoOf(meta.updated);
-    entries.push({ file, rel, doc, title: titleOf(doc, file), url: url.href, id: `tag:${url.hostname},${published.slice(0, 10)}:${url.pathname}`, published, updated: changed ?? published, changed: Boolean(changed), summary: toExcerpt(doc, { chars: 160 }) });
+    const made = feedEntry(input.doc, path.relative(folder, file).split(path.sep).join('/'), root, ext);
+    if (made.left === 'undated') io.stderr(`${shown(file)}: ${LEFT_OUT.undated}\n`);
+    if (made.entry) entries.push(made.entry);
   }
   if (failed) return 2;
-  entries.sort((a, b) => Date.parse(b.published) - Date.parse(a.published) || (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
-  const kept = entries.slice(0, limit);
-  if (opts.content) {
-    for (const e of kept) {
-      const r = await renderHtml(e.doc, { headingIds: true });
-      if (r.missing) return io.stderr(`${r.missing}\n`), 2;
-      e.html = r.html;
-    }
-  }
   const title = opts.title ?? (path.basename(path.resolve(folder)) || 'Feed');
-  const newest = kept.reduce((a, e) => (a === undefined || Date.parse(e.updated) > Date.parse(a) ? e.updated : a), undefined) ?? '1970-01-01T00:00:00Z';
-  const feed = { title, author: opts.author ?? title, home: root.href, updated: newest, entries: kept };
-  const out = format === 'json' ? jsonFeed(feed) : atom(feed);
+  const written = await feedText(entries, { root, format, limit, title, author: opts.author, content: Boolean(opts.content) });
+  if (written.missing) return io.stderr(`${written.missing}\n`), 2;
+  const { out, kept } = written;
   if (opts.output === undefined || opts.output === '-') return io.stdout(out), 0;
   try {
     fs.writeFileSync(opts.output, out);
