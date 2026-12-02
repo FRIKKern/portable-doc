@@ -36,6 +36,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text or email |
+| [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
@@ -353,6 +354,28 @@ $ cat notes.json | npx portable-doc render --format text
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
   `--force` renders it anyway, after printing the errors.
+
+## Book
+
+```console
+$ npx portable-doc book guide.json -o guide.epub
+$ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
+```
+
+- Writes an EPUB 3 e-book that reads offline on a phone or an e-reader: one
+  chapter per doc, made with the same renderer as `render --format html
+  --heading-ids` and styled with `paper-surface.css`, and a contents list
+  from the headings, each linked to its place in its chapter.
+- A folder stands for every `.json` doc under it, in file-name order.
+- The book's title is `--title`, else the doc's `title` (for a folder, the
+  folder's name); each chapter's is its doc's `title`, else its file name. The
+  language is the first doc's `meta.lang`, else `en`.
+- Local images (`./img/map.png`) are packed into the book; web images stay
+  links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
+  named on stderr and left as it was.
+- An invalid doc writes no book: its errors go to stderr and the exit is 1;
+  `--force` makes it anyway. It loads the built renderer, so run `npm run
+  react:build` once first; without it the command exits 2 and says what to run.
 
 ## Diff
 
