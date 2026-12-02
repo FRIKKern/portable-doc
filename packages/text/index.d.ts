@@ -436,6 +436,27 @@ export function fromAsciiDoc(adoc: string): {
   notices: AsciiDocNotice[];
 };
 
+/** What fromRst kept as words: another directive (toctree::), a role (:py:func:), a substitution, a footnote, a block quote, a field list below the top, deep nesting; one per kind. */
+export interface RstNotice {
+  code: 'rst_kept_as_text';
+  kind: string;
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * A reStructuredText file (a Sphinx page) as a doc: section titles by their adornment, levels in
+ * the order first seen, a first lone title the doc's title and a field list at the top its meta;
+ * `.. _label:` ids and :ref:`label` #links, bullet and enumerated lists nested by indent, `::` and
+ * `.. code-block:: lang` code, grid and simple tables, note/tip/warning/... and `.. admonition::`
+ * callouts, `.. image::` and `.. figure::`, `**b**` `*i*` ``` ``c`` ``` marks and `` `words <url>`_ `` links. Never throws.
+ */
+export function fromRst(rst: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: RstNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
