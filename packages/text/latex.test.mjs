@@ -116,7 +116,7 @@ test('a checklist writes boxes, a callout its label in bold in a frame, an image
 });
 
 test('a block with no LaTeX form is its plain text, escaped, with an equation in it kept as math', () => {
-  const out = toLatex([{ type: 'columns', columns: [[{ type: 'paragraph', text: '100% sure' }, { type: 'equation', tex: 'a^2 + b_1' }]] }], { body: true });
+  const out = toLatex([{ type: 'section', blocks: [{ type: 'paragraph', text: '100% sure' }, { type: 'equation', tex: 'a^2 + b_1' }] }], { body: true });
   assert.equal(out, '100\\% sure\n\n$a^2 + b_1$\n');
 });
 
@@ -125,7 +125,7 @@ test('an equation whose TeX reads files or defines commands is written as escape
   assert.doesNotMatch(out, /\\input/);
   assert.match(out, /^\\texttt\{\\textbackslash\{\}input\\\{x\\\}\} \(equation not written as math/);
   for (const tex of ['\\openin1=/etc/hosts \\read1 to\\x', '\\immediate\\write18{ls}', '\\catcode`\\@=11', '\\csname input\\endcsname{x}', '\\def\\x{y}', '\\^^69nput{x}']) {
-    const held = toLatex([{ type: 'columns', columns: [[{ type: 'equation', display: true, tex }]] }], { body: true });
+    const held = toLatex([{ type: 'section', blocks: [{ type: 'equation', display: true, tex }] }], { body: true });
     assert.doesNotMatch(held, /\\(input|include|openin|read|write|immediate|catcode|csname|def)(?![a-zA-Z])|\\\[/, tex);
   }
   assert.equal(toLatex([{ type: 'equation', tex: '\\left( x \\right) \\leq y' }], { body: true }), '$\\left( x \\right) \\leq y$\n');
@@ -194,7 +194,7 @@ const ATTACKS = [
 
 test('an equation is math only when every command in it is a math command: real attack strings are text', () => {
   for (const tex of ATTACKS) {
-    for (const block of [{ type: 'equation', tex }, { type: 'equation', display: true, tex }, { type: 'columns', columns: [[{ type: 'equation', display: true, tex }]] }]) {
+    for (const block of [{ type: 'equation', tex }, { type: 'equation', display: true, tex }, { type: 'section', blocks: [{ type: 'equation', display: true, tex }] }]) {
       const out = toLatex([block], { body: true });
       assert.match(out, /^\\texttt\{.*\} \(equation not written as math: /, tex);
       // Escaped text: every backslash, dollar, percent, hash and caret of the TeX is written as a character.

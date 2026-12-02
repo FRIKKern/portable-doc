@@ -233,9 +233,29 @@ tabs and diffs too, a source holding one form's `\end` written in the other; an
 equation `equation*` (display) or `$…$` with its TeX as written; links
 `\href`; images `\includegraphics` with the alt as a comment; figure captions
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
-marker the note of the doc's footnote block as `\footnote`. Any other block is
-its plain text, an equation in it kept as math. Every special character (`#
-$ % & _ { } ~ ^ \`) is escaped outside math and verbatim. `portable-doc render
+marker the note of the doc's footnote block as `\footnote`. The composed blocks
+each have a form of their own too, and read their fields as plain text does, so
+they keep the same words:
+
+| Block | LaTeX form |
+| --- | --- |
+| `steps` | `enumerate`, each step's title in bold, then its blocks |
+| `tabs`, `code-tabs` | each tab a `\paragraph` of its label, then its body, in order |
+| `columns` | two or three side by side, each a top-aligned `minipage`; one or more than three one after another, parted by a rule |
+| `cards`, `card` | each card `framed`, its title in bold, then its body |
+| `callout` | `framed`, led by its title or tone in bold |
+| `expandable` | its summary in bold, then its body |
+| `stat`, `stats`, `stat-grid` | a small `tabular` of label and value (and body); a stat's trend and sources under it |
+| `chart`, `bar-chart` | a `tabular` of the data: a chart's caption and kind, a row per x label and a column per series; a bar per row |
+| `quote`, `pullquote` | `quote`, its attribution under it |
+| `terminal` | its title in bold, its blocks (code as verbatim), its footer |
+| `diff` | its file and language, then the diff in verbatim, each `+` and `-` kept |
+| `filetree` | the tree in verbatim, then its legend |
+
+In a minipage or a frame a figure is centred where it stands, since a float
+cannot sit there. A stat or chart with no data, and any other block, is its
+plain text, an equation in it kept as math. Every special character (`# $ %
+& _ { } ~ ^ \`) is escaped outside math and verbatim. `portable-doc render
 --format latex` prints it.
 
 pdflatex runs every command in the .tex, so an equation is written as math
