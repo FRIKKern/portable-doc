@@ -6,7 +6,8 @@
     "format": "prints what the JSON reply already gives, or prints it in another form",
     "network": "asks the network; this tool stays local",
     "tool": "another tool does it",
-    "gap": "no tool argument yet"
+    "gap": "no tool argument yet",
+    "always": "the tool always does what this flag asks for"
   },
   "commands": {
     "apply": { "tool": "apply_ops", "flags": { "--ops": "ops", "--dry-run": "diff", "--json": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
@@ -86,6 +87,7 @@
     "strings": { "tool": "strings", "flags": { "--to": "to", "--format": "format", "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "tasks": { "tool": "tasks", "flags": {
       "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" } } },
+    "terms": { "tool": "terms", "flags": { "--suggest": { "none": "always" }, "--write": { "none": "file" }, "--json": { "none": "format" } } },
     "toc": { "tool": "toc", "flags": {
       "--depth": "depth", "--numbered": "numbered", "--check": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
