@@ -17,9 +17,9 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('the lint description names all eight rules, and lint takes ignore and max_words', () => {
+test('the lint description names all eleven rules, and lint takes ignore and max_words', () => {
   const tool = TOOLS.find((t) => t.name === 'lint');
-  assert.equal(RULES.length, 8);
+  assert.equal(RULES.length, 11);
   for (const rule of RULES) assert.ok(tool.description.includes(rule), rule);
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'ignore', 'max_words']);
   assert.deepEqual(tool.inputSchema.properties.ignore.items.enum, RULES);
@@ -43,11 +43,26 @@ test('max_words sets the long-paragraph limit', async () => {
 });
 
 test('an unknown rule in ignore, or a max_words that is not a whole number from 20, is InvalidParams', async () => {
-  await assert.rejects(callTool({}, 'lint', { doc, ignore: ['long-paragraf'] }), invalid(/unknown rule "long-paragraf" in ignore; the rules: heading-jump, .*alt-filename\. Did you mean long-paragraph\?$/));
+  await assert.rejects(callTool({}, 'lint', { doc, ignore: ['long-paragraf'] }), invalid(/unknown rule "long-paragraf" in ignore; the rules: heading-jump, .*alt-long\. Did you mean long-paragraph\?$/));
   await assert.rejects(callTool({}, 'lint', { doc, ignore: ['zzzzzzzz'] }), invalid(/unknown rule "zzzzzzzz" in ignore; the rules: [a-z, -]+$/));
   await assert.rejects(callTool({}, 'lint', { doc, ignore: 'long-paragraph' }), invalid(/ignore must be an array of rule names/));
   await assert.rejects(callTool({}, 'lint', { doc, ignore: [1] }), invalid(/ignore must hold rule names/));
   for (const max_words of [5, 19, 20.5, '150', null]) {
     await assert.rejects(callTool({}, 'lint', { doc, max_words }), invalid(/max_words must be a whole number from 20$/), String(max_words));
   }
+});
+
+test('a link that says click here, a table with no head row and alt text over 150 characters give link-vague, table-head and alt-long', async () => {
+  const reader = {
+    blocks: [
+      { type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/tides', children: [{ type: 'text', value: 'Click here' }] }] },
+      { type: 'table', rows: [['Tide', 'Time'], ['High', '06:12']] },
+      { type: 'image', src: '/img/harbour.jpg', alt: 'a'.repeat(151) },
+    ],
+  };
+  const got = (await callTool({}, 'lint', { doc: reader })).structuredContent.problems;
+  assert.deepEqual(got.map((p) => [p.rule, p.path]), [['link-vague', '/blocks/0'], ['table-head', '/blocks/1'], ['alt-long', '/blocks/2']]);
+  for (const p of got) assert.match(p.message, /; (give it|keep what)/, p.rule);
+  const quiet = (await callTool({}, 'lint', { doc: reader, ignore: ['link-vague', 'table-head'] })).structuredContent.problems;
+  assert.deepEqual(quiet.map((p) => p.rule), ['alt-long']);
 });

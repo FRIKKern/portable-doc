@@ -9,7 +9,7 @@ import { wordCount } from './doc-stats.js';
 import { links } from './link-list.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'alt-long'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -26,6 +26,26 @@ export const isFileName = (alt) => {
   const a = alt.trim();
   return IMAGE_FILE.test(a) || (!/\s/.test(a) && ((a.includes('/') && !SLASHED_WORD.test(a)) || /_\d/.test(a)));
 };
+
+/** The most characters alt text may hold before alt-long flags it. */
+export const MAX_ALT = 150;
+
+// Link words that say nothing of where the link goes, English and Norwegian, matched whole.
+const VAGUE = new Set(['click here', 'here', 'read more', 'more', 'this link', 'link', 'her', 'les mer', 'trykk her']);
+
+/** Are a link's words only "click here", "read more" and the like: whole words, any case, outer punctuation aside. */
+export const isVague = (text) => VAGUE.has(text.replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '').replace(/\s+/g, ' ').toLowerCase());
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const filled = (v) => Array.isArray(v) && v.length > 0;
+
+/** Does table `b` have a head row: head, header (true or a list), columns, or a first row marked header (or all its cells). */
+export function hasHeadRow(b) {
+  if (filled(b.head) || filled(b.header) || b.header === true || filled(b.columns)) return true;
+  const first = Array.isArray(b.rows) ? b.rows[0] : undefined;
+  if (!isMap(first)) return false;
+  return !!first.header || (filled(first.cells) && first.cells.every((c) => isMap(c) && !!c.header));
+}
 
 /** Is `b` a paragraph with no words and no link: what lint calls an empty paragraph. */
 export const isEmptyParagraph = (b) => b.type === 'paragraph' && toPlainText([b]).trim() === '' && !links([b]).length;
@@ -83,6 +103,20 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS } = {}) {
   }
   for (const [path, b] of byPath) {
     if (b.type === 'image' && !blank(b.alt) && isFileName(b.alt)) out.push({ rule: 'alt-filename', path, message: `the alt text ${show(b.alt.trim())} is a file name; say what the image shows` });
+  }
+  for (const l of links(blocks)) {
+    if (!isVague(l.text)) continue;
+    // An image's or a video's own address is not a link a reader clicks.
+    const b = byPath.get(l.path);
+    if (b && (b.src === l.href || b.poster === l.href)) continue;
+    out.push({ rule: 'link-vague', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : show(l.href)} says only "${show(l.text.trim())}"; give it words that say where it goes` });
+  }
+  for (const [path, b] of byPath) {
+    if (b.type === 'table' && Array.isArray(b.rows) && b.rows.length > 1 && !hasHeadRow(b)) out.push({ rule: 'table-head', path, message: `the table has ${b.rows.length} rows and no head row, so screen readers name no columns; give it a head` });
+  }
+  for (const [path, b] of byPath) {
+    const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
+    if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
   }
   return out;
 }
