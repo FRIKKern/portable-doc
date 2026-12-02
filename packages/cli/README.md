@@ -67,6 +67,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint and links --check over docs with one exit code |
+| [`report <folder or file...>`](#report) | write one HTML page of a docs folder's problems, sizes, links and orphans |
 | [`watch [folder]`](#watch) | run check over a folder, then recheck each doc as it is saved |
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
@@ -2068,6 +2069,26 @@ check-docs:
     reports:
       codequality: gl-code-quality.json
 ```
+
+## Report
+
+```console
+$ npx portable-doc report content/ -o report.html
+$ npx portable-doc report content/ --json --fail-on problems
+```
+
+`report` writes one HTML page of a docs folder's health, to open after CI or
+keep as its artifact. It runs `check`'s validate, lint and links over the
+same docs `check` picks, counts each doc as `stats` does and links the docs
+as `graph` does. The page holds a summary line (docs, problems per check,
+orphans, dead links), a table of the docs (file, title, words, minutes,
+problems, links in and out) that sorts by a click on a column head, each row
+opening on its problems with their block paths, and the lists of dead links
+and orphans. It needs no script and no outside file and carries the
+Content-Security-Policy `render --standalone` uses, so it opens offline.
+`--json` writes the same data as `{ summary, docs, deadLinks, orphans }`.
+It exits 0 whatever the docs hold, as a report; `--fail-on problems` exits
+1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.
 
 ## Watch
 

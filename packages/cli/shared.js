@@ -218,7 +218,7 @@ dark.addEventListener('change', theme);
 
 // As preview's policy, but for a file: only the theme script runs (by its hash), inline styles apply,
 // and the page loads nothing but the doc's own media.
-const standalonePolicy = `default-src 'none'; script-src 'sha256-${crypto.createHash('sha256').update(themeScript).digest('base64')}'; style-src 'unsafe-inline'; img-src * data: blob:; media-src *; frame-src *; object-src 'none'; base-uri 'none'; form-action 'none'`;
+export const standalonePolicy = `default-src 'none'; script-src 'sha256-${crypto.createHash('sha256').update(themeScript).digest('base64')}'; style-src 'unsafe-inline'; img-src * data: blob:; media-src *; frame-src *; object-src 'none'; base-uri 'none'; form-action 'none'`;
 
 /**
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
