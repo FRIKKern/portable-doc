@@ -738,7 +738,8 @@ export function readPlan(plan, limits) {
   }
   if (!validate({ blocks }).ok) return null;
   const notices = plan.notices.map(({ rule, line, lines, runs, cut }) => {
-    const notice = { code: runs === undefined ? limits.notice : LINE_NOTICES_CAPPED, rule, path: paths[`${rule}:${line}`], line, lines };
+    // The budget's cut keeps no paragraph when every line it cut is blank: then the notice is the doc's.
+    const notice = { code: runs === undefined ? limits.notice : LINE_NOTICES_CAPPED, rule, path: paths[`${rule}:${line}`] ?? '/blocks', line, lines };
     return runs === undefined ? notice : { ...notice, runs, cut };
   });
   for (const split of state.splits) notices.push(split); // a loop: a spread of this many arguments overflows the stack
