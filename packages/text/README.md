@@ -325,6 +325,31 @@ read as markup (`''`, `[[`, `{{`, `|`, `<`, `~~~`, a line opening with `*`,
 `#`, `:`, `;`, `=` or `----`) gets `<nowiki>` around the smallest run.
 `portable-doc render --format wikitext` prints it.
 
+## reStructuredText
+
+`toRst(doc, { title, lost })` writes the doc as reStructuredText for Sphinx and
+docutils: the title over- and underlined with `=` (`title: false` leaves it
+out; a doc whose first block is a heading saying it gets none); headings
+underlined with `=`, `-`, `~`, `^`, `"` by rank, each at least as wide as its
+text, with a `.. _id:` label before a heading that has an id (a heading in a
+list or callout, where rst has no sections, is a `.. rubric::`); `**bold**`,
+`*italic*` and ``` ``code`` ```; links as anonymous `` `words <url>`__ `` so
+repeated words never clash, and `` :ref:`words <id>` `` for a heading's
+`#id`; `*` and `#.` lists (a start other than 1 numbered), nested ones
+between blank lines; `.. code-block:: lang` (a language Pygments does not
+know as `text`); `.. list-table::` with the head as its header row;
+callouts as `.. note::`, `.. tip::`, `.. warning::`, `.. danger::`,
+`.. important::` and the other admonitions, the title in bold; `.. image::`
+and `.. figure::` with `:alt:`, `:width:`, `:height:` and the caption (an
+unsafe address left out); `[#note-1]_` footnote references with the notes
+at the end; `.. math::` and `:math:`; `----` between two blocks. rst nests
+no inline marks: a mark inside a link, or bold and italic on one run, is
+written as its words, and a line for it goes in `lost` when you pass an
+array. Text rst would read as markup gets a backslash: `*`, `` ` ``, `_` and
+`|` at a word's edge, every `\`, and a line opening as a list, a field, a
+`..` comment or ending in `::`. Other blocks keep their words as plain text
+does. `portable-doc render --format rst` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

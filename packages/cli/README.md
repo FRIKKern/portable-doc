@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page or wikitext, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext or rst, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -378,6 +378,14 @@ $ cat notes.json | npx portable-doc render --format text
   `[[File:…|thumb]]`, footnotes as `<ref>`, `<math>` and `----`. Text the
   wiki would read as markup is wrapped in `<nowiki>`. `-o` and `--section`
   work as for html.
+- `--format rst` prints the doc as reStructuredText for Sphinx: the title
+  over- and underlined (none when the first heading says it), headings
+  underlined with = - ~ ^ " by level after a `.. _id:` label, bold, italic
+  and code, anonymous links, `:ref:` for a heading's anchor, `*` and `#.`
+  lists, `.. code-block::`, `.. list-table::`, `.. note::` and the other
+  admonitions for callouts, `.. image::` and `.. figure::`, auto-numbered
+  footnotes at the end, `.. math::` and `:math:`, and `----`. Text rst would
+  read as markup gets a backslash. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

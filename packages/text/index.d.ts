@@ -188,6 +188,18 @@ export function toMan(doc: Doc | unknown, options?: { name?: string; section?: s
  */
 export function toWikitext(doc: Doc | unknown, options?: { title?: boolean; pagePrefix?: string; calloutTemplate?: string }): string;
 
+/**
+ * The document as reStructuredText for Sphinx: the title over- and underlined with = (none with
+ * `title: false`, or when the first block is a heading saying it); headings underlined = - ~ ^ "
+ * by rank, a `.. _id:` label before one with an id (a heading in a list or callout is a rubric);
+ * **bold**, *italic*, ``code``; anonymous `words <url>`__ links and :ref:`words <id>` for a
+ * heading's #id; * and #. lists; .. code-block::; .. list-table::; .. note:: and the other
+ * admonitions; .. image:: and .. figure::; [#note-n]_ footnotes with their notes at the end;
+ * .. math:: and :math:; ----. Text rst reads as markup gets a backslash. `lost`, an array, gets
+ * a line for each thing rst cannot say as the doc does (a mark nested in another).
+ */
+export function toRst(doc: Doc | unknown, options?: { title?: boolean; lost?: string[] }): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

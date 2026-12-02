@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, the small LaTeX, roff, wikitext and XML readers below for those), gives each
+// Markdown, fromHtml for HTML, the small LaTeX, roff, wikitext, rst and XML readers below for those), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -122,6 +122,37 @@ function wikitextWords(wiki) {
   return decode(text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]));
 }
 
+/**
+ * reStructuredText's words: the markup toRst writes read away (section adornments, labels,
+ * directive and option names, list and table marks, ** * `` and roles around their words, a
+ * link's address, footnote references), each backslash escape as its character and `\ ` as
+ * nothing; an :alt: option as written. Markup a doc's words made would be read away too, and
+ * those words not found.
+ */
+function rstWords(rst) {
+  const kept = [];
+  const hold = (s) => `\u0000${kept.push(s) - 1}\u0000`;
+  const text = rst
+    .split('\n')
+    .map((l) => l.replace(/^\s*:alt: (.*)$/, (_, alt) => ` ${hold(alt)}`))
+    .join('\n')
+    .replace(/\\([\s\S])/g, (_, ch) => (/\s/.test(ch) ? '' : hold(ch)))
+    .split('\n')
+    .map((l) =>
+      l
+        .replace(/^\s*(?:([=\-~^"'])\1{3,}|\.\. _[^:]*:|\.\.)$/, '')
+        .replace(/^\s*\.\. (?:[\w-]+::|\[#[^\]]*\])\s?/, ' ')
+        .replace(/^\s*:[\w-]+:(?= |$)/, ' ')
+        .replace(/^\s*(?:\* - |- |\* |#\. |\d+\. |-- )/, ' '),
+    )
+    .join('\n')
+    .replace(/:(?:ref|doc):`([^`<]*?) ?<[^`]*>`|`([^`<]*?) ?<[^`]*>`__|:\w+:`([^`]*)`|``([^`]*)``|\*\*([^*]*)\*\*|\*([^*]*)\*/g, (...m) => hold(m.slice(1, 7).find((x) => x !== undefined)))
+    .replace(/\[#[^\]]*\]_/g, '');
+  let out = text;
+  while (/\u0000\d+\u0000/.test(out)) out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
+  return out;
+}
+
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const TEX_ARGS = { href: 1, begin: 1, end: 1, includegraphics: 1, setcounter: 2 };
@@ -177,6 +208,7 @@ const READERS = {
   xml: xmlWords,
   roff: roffWords,
   wikitext: wikitextWords,
+  rst: rstWords,
   html: (output) => blocksText(fromHtml(output)),
 };
 
