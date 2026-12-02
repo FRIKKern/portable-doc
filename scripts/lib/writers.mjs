@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writer registry. Every function a package exports that turns a document into Markdown, text,
 // LaTeX, Confluence storage format, roff or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
-// one over every shared case in fixtures/. scripts/writer-registry.test.mjs fails when a package
+// one over every shared case in fixtures/, as the list test (packages/text/writers-keep-lists.test.mjs)
+// does over every list in them. scripts/writer-registry.test.mjs fails when a package
 // exports a function that is neither a writer here nor named in NOT_A_WRITER, so a new writer
 // cannot go unseen by the word test. So does a method returning a string on an element a package
 // declares in its type declarations (`HTMLElementTagNameMap`), keyed `<package> <tag>.method`: a
