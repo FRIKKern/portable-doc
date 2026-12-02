@@ -176,3 +176,7 @@ test('label lines and stray * characters are read in one pass: 200 kB of either 
   assert.deepEqual(para.filter((x) => x.type !== 'text').map((x) => [x.type, x.href ?? x.value ?? x.children[0].value]), [['link', '#one'], ['em', 'ab'], ['strong', 'b'], ['code', 'c'], ['link', 'https://d.example'], ['link', 'https://ab.example']]);
   assert.deepEqual(para.find((x) => x.href === '#one').children, [t('Title')]);
 });
+
+test('a line ending in a long run of spaces or tabs is trimmed in one pass: under 1 s', () => {
+  for (const page of [`${' '.repeat(200_000)}x`, `${'\t'.repeat(25_000)}x`, `* ${'\t'.repeat(25_000)}x`]) underBudget(1000, () => fromRst(page));
+});

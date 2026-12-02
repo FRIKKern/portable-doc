@@ -532,7 +532,16 @@ export function readHtml(html, options) {
   const notices = [];
   // One meter for the import (import-work.js): the page is charged its length, the office pass its
   // styles, each node read and each anchor tried.
-  const meter = meterFor(options?.limits);
+  // The options are read once, where a throw is caught: a getter that throws counts as left out.
+  let limits;
+  let wholePage = false;
+  try {
+    limits = options?.limits;
+    wholePage = options?.wholePage === true;
+  } catch {
+    // read with the defaults
+  }
+  const meter = meterFor(limits);
   meter.spend(s.length);
   const { list: toks, title: pageTitle } = tokens(s);
   const ctx = { s, lineAt: lineCounter(s), named: [], emptied: [], at: new Map(), meter, cut: null, extra: [] };
@@ -550,7 +559,7 @@ export function readHtml(html, options) {
   }
   let nodes = root.children;
   let title = pageTitle;
-  if (options?.wholePage !== true) {
+  if (!wholePage) {
     const kept = keepContent(root);
     nodes = kept.lead ? [kept.lead, ...kept.content.children] : kept.content.children;
     const h1 = kept.lead ?? findAll(kept.content, 'h1')[0];

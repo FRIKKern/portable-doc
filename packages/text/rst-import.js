@@ -31,6 +31,13 @@ const CODE = new Set(['code-block', 'code', 'sourcecode']);
 const ROLE_CODE = new Set(['code', 'literal', 'file', 'command', 'samp']);
 
 const text = (value) => ({ type: 'text', value });
+// A line without its trailing spaces and tabs, as l.replace(/[ \t]+$/, '') but in one pass: the
+// regex tried each place in a long run of spaces and read on to the run's end from there.
+const trimTail = (l) => {
+  let end = l.length;
+  while (end > 0 && (l[end - 1] === ' ' || l[end - 1] === '\t')) end--;
+  return end === l.length ? l : l.slice(0, end);
+};
 const blank = (l) => l === undefined || /^[ \t]*$/.test(l);
 const indent = (l) => /^[ \t]*/.exec(l)[0].length;
 const norm = (label) => label.replace(/^`|`$/g, '').trim().toLowerCase().replace(/\s+/g, '-');
@@ -193,7 +200,7 @@ function indented(lines, j, first) {
  */
 export function fromRst(rst, limits) {
   const meter = meterFor(limits);
-  const all = (typeof rst === 'string' ? rst : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\t/g, '        ').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+  const all = (typeof rst === 'string' ? rst : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\t/g, '        ').split('\n').map(trimTail);
   const targets = new Map();
   const labels = new Map();
   const notices = [];
