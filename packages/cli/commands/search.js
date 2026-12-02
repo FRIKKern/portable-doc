@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc search`: the heading sections of a folder of docs that best answer a few words, ranked by BM25.
+
+import { isFolder, jsonFiles } from '../check.js';
+import { loadDoc } from '../load-doc.js';
+import { createIndex, queryWords } from '../search-index.js';
+import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { shown } from '../words.js';
+
+export const order = 7.61;
+export const synopsis = '<words> <file or folder...>';
+export const summary = 'rank the heading sections of docs by how well they answer the words, with a snippet and #anchor';
+export const usage = `Usage: portable-doc search <words> <file | folder...> [--limit N] [--json]
+
+Splits each doc into its heading sections and ranks them by BM25 over their words: a word
+in the heading counts three times, case and accents fold (cafe finds Café, ø reads as o),
+and common English and Norwegian words such as "how", "the" and "og" are left out.
+Prints the best sections first, one line each: file#anchor, score, heading and a snippet
+with the matched words as **word**. Blocks before a doc's first heading make a section of
+their own, shown as the file alone. A folder stands for every .json file under it.
+  --limit N  print at most N sections (default 10)
+  --json     print a JSON list of { file, anchor, heading, path, score, snippet, blocks }:
+             path the heading's block path, blocks the paths of the blocks that hold a word
+Exit: 0 found, 1 nothing found, 2 usage error, unreadable file, bad JSON or a file that is not a doc.`;
+
+const flags = { '--json': 'json', '--limit': 'limit=' };
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const target = (r) => (r.anchor === null ? r.file : `${r.file}#${r.anchor}`);
+const line = (r) => `${shown(target(r))}  ${r.score.toFixed(2)}  ${r.heading === null ? '(before the first heading)' : shown(r.heading)}${r.snippet === '' ? '' : `  ${shown(r.snippet)}`}\n`;
+
+export async function run(args, io) {
+  const { files: all, opts } = parseArgs(flags, args);
+  const [words, ...files] = all;
+  if (words === undefined || words.trim() === '') throw new UsageError('give the words to search for');
+  if (!queryWords(words).length) throw new UsageError(`"${shown(words)}" holds only common words such as "the" or "og"; give a word to rank by`);
+  if (!files.length) throw new UsageError('give a file or folder to search');
+  if (files.includes('-')) throw new UsageError('search reads files and folders, not stdin');
+  let limit = 10;
+  if (opts.limit !== undefined) {
+    if (!/^[1-9]\d*$/.test(opts.limit)) throw new UsageError(`--limit takes a whole number from 1, not "${shown(opts.limit)}"`);
+    limit = Number(opts.limit);
+  }
+  const index = createIndex();
+  let failed = false;
+  for (const file of files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f]))) {
+    const input = await loadDoc(file, io);
+    if (input.failure) {
+      failed = true;
+      io.stderr(`${input.name}: ${input.failure.message}\n`);
+      continue;
+    }
+    const doc = input.doc;
+    index.add(input.name, Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
+  }
+  const rows = index.search(words, { limit });
+  io.stdout(opts.json ? jsonText(rows) : rows.map(line).join(''));
+  return failed ? 2 : rows.length ? 0 : 1;
+}
+
+export const readme = `## Search
+
+\`\`\`console
+$ npx portable-doc search "install cli" docs
+docs/start.json#install  2.53  Install  Run npm **install** portable-doc to add the **CLI** to your project.
+docs/faq.json#upgrading  1.96  Upgrading  When a newer release is out, **install** it again from the **CLI**.
+\`\`\`
+
+The sections that best answer a few words, across a folder of docs: each doc is
+split at its headings, nested ones too, and each section is ranked by BM25 over
+its words. A word in the heading counts three times; case and accents fold, so
+\`cafe\` finds \`Café\` and \`ø\` reads as \`o\`; common English and Norwegian
+words such as \`how\`, \`the\` and \`og\` are left out. Each line is the
+file and the section's \`#anchor\`, as \`render --heading-ids\` writes it, the
+score, the heading and a one-line snippet with the matched words as
+\`**word**\`. Blocks before a doc's first heading make a section of their own,
+shown as the file alone. \`find\` lists every block that holds the exact words in
+file order; \`search\` puts the best sections first. \`--limit 3\` prints at most
+three (default 10). \`--json\` prints a list of \`{ file, anchor, heading, path,
+score, snippet, blocks }\`: \`path\` the heading's block path and \`blocks\` the
+paths of the section's blocks that hold a word. Exit 0 when a section holds a
+word, 1 when none does, 2 for an unreadable file, bad JSON or a file that is not
+a doc.`;

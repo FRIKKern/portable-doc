@@ -46,6 +46,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
+| [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF or PO for translation tools, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
@@ -897,6 +898,30 @@ the heading's text or `null`, or of
 `{ file, blocks }` with `--files`. Exit 0 when a
 block holds the words, 1 when none does, 2 for an unreadable file, bad JSON
 or a file that is not a doc.
+
+## Search
+
+```console
+$ npx portable-doc search "install cli" docs
+docs/start.json#install  2.53  Install  Run npm **install** portable-doc to add the **CLI** to your project.
+docs/faq.json#upgrading  1.96  Upgrading  When a newer release is out, **install** it again from the **CLI**.
+```
+
+The sections that best answer a few words, across a folder of docs: each doc is
+split at its headings, nested ones too, and each section is ranked by BM25 over
+its words. A word in the heading counts three times; case and accents fold, so
+`cafe` finds `Café` and `ø` reads as `o`; common English and Norwegian
+words such as `how`, `the` and `og` are left out. Each line is the
+file and the section's `#anchor`, as `render --heading-ids` writes it, the
+score, the heading and a one-line snippet with the matched words as
+`**word**`. Blocks before a doc's first heading make a section of their own,
+shown as the file alone. `find` lists every block that holds the exact words in
+file order; `search` puts the best sections first. `--limit 3` prints at most
+three (default 10). `--json` prints a list of `{ file, anchor, heading, path,
+score, snippet, blocks }`: `path` the heading's block path and `blocks` the
+paths of the section's blocks that hold a word. Exit 0 when a section holds a
+word, 1 when none does, 2 for an unreadable file, bad JSON or a file that is not
+a doc.
 
 ## Words
 
