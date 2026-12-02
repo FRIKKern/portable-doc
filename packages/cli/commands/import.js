@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc import`: turn a Markdown, notebook or HTML file into a doc.
+// `portable-doc import`: turn a Markdown, notebook, HTML or EPUB file into a doc.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { dataImages, writeDataImages } from '../data-images.js';
+import { isEpub, runEpub } from '../epub-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -21,6 +22,7 @@ export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--report [--strict]]
        portable-doc import <https address> -o <file> [--json] [--ids]
+       portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
@@ -36,6 +38,10 @@ sidebars, cookie banners, share buttons and hidden parts are left out, counted i
 An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.com blob page through its raw
 form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
 and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
+An EPUB book (.epub) imports too, -o required: its spine's chapters in order, each read as an HTML page is
+(the nav and a cover-only page left out), its dc:title the doc's title and dc:language, dc:creator and dc:date
+its meta lang, author and date; its images written beside the doc as <doc>-images/<file>, and a link to another
+chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is refused, exit 2.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -56,6 +62,8 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --allow-svg           write data: svg images out as files too (an svg can carry script, so they stay in the doc)
   --keep-data-images    leave data: images in the doc, with one data_images_inline notice of their bytes
   --whole-page          with an HTML page: read all of it, its navigation, header, footer and sidebars too
+  --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
+                        names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
 ![][image1] with [image1]: <data:…> at the end) is written with -o to <doc>-images/<hash>.<ext> beside
 the doc, once, and its block points there with its width and height; without -o it stays, with one
@@ -72,7 +80,7 @@ link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--split': 'split' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -186,6 +194,8 @@ export async function run(args, io) {
   if (!opts.report && (opts.strict || opts.verbose)) throw new UsageError(`${opts.strict ? '--strict' : '--verbose'} goes with --report`);
   if (opts.report && opts.check) throw new UsageError('--report and --check do not go together');
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
+  if (isEpub(files[0])) return runEpub(files[0], output, opts, io);
+  if (opts.split) throw new UsageError('--split goes with an EPUB book');
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
@@ -315,4 +325,16 @@ second import writes nothing new, and points the image block there with its
 in the doc (it can carry script) unless \`--allow-svg\` is given, and one that
 does not decode or is over 10 MB stays as written, each with a
 \`data_image_kept\` notice. Without \`-o\`, or with \`--keep-data-images\`, they
-all stay in the doc, with one \`data_images_inline\` notice of their bytes.`;
+all stay in the doc, with one \`data_images_inline\` notice of their bytes.
+
+An EPUB book imports too, \`import book.epub -o book.json\`: the chapters its
+spine lists, in order, each read as an HTML page is (the nav document and a
+cover-only page left out), into one doc whose \`title\` is the book's
+\`dc:title\` and whose \`meta\` holds its \`dc:language\`, \`dc:creator\` and
+\`dc:date\` as \`lang\`, \`author\` and \`date\`. The book's images are written
+beside the doc as \`book-images/<file>\`, and a link to another chapter becomes
+its \`#anchor\`. \`--split -o chapters/\` writes one doc per chapter instead,
+\`01-<slug of its title>.json\` as \`split\` names parts, with a link to another
+chapter as \`./02-tides.json#anchor\`. The zip is read with the same limits as
+any other (64 MB an entry, 256 MB in all), and a DRM-protected book (one with
+\`META-INF/encryption.xml\`) is refused, exit 2.`;
