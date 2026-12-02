@@ -1,5 +1,6 @@
 // links lists wikilinks, and links --check resolves each [[target]] against the docs given:
 // a title or file name, and a #heading in it, case ignored; an unmatched one is missing, with did-you-mean.
+// One file checked alone looks a [[target]] up among the docs in its folder too.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -66,5 +67,17 @@ test('links --check on the folder passes [[Guide]] and [[guide#install]], prints
     `${path.join(dir, 'notes.json')}: missing [[Gide]] at /blocks/2; did you mean [[Guide]]?\n` +
       '3 relative, #name or wikilinks checked, 1 missing; 0 other links skipped (URLs, /paths, mailto:, tel:, data:)\n',
   );
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('links --check on notes.json alone finds [[Guide]] and [[guide#install]] in its folder; [[Gide]] still missing', async () => {
+  const dir = folder(['Guide', 'guide#install']);
+  const file = path.join(dir, 'notes.json');
+  const ok = await call(['links', '--check', file]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  fs.writeFileSync(file, JSON.stringify({ title: 'Notes', blocks: [wiki('Guide'), wiki('Gide')] }));
+  const r = await call(['links', '--check', file]);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /: missing \[\[Gide\]\] at \/blocks\/1; did you mean \[\[Guide\]\]\?\n/);
   fs.rmSync(dir, { recursive: true });
 });

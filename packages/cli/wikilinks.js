@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Wikilinks, { type: 'wikilink', target, children, alias? }, as `portable-doc links` lists them, and
-// `links --check` resolving each [[target]] or [[target#heading]] against the docs it was given.
+// `links --check` resolving each [[target]] or [[target#heading]] against the docs it was given, then the docs in its folder.
 
 import path from 'node:path';
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
@@ -54,26 +54,29 @@ export function wikiPages(docs) {
     const title = isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '';
     const base = file === '-' ? '' : path.basename(file).replace(/\.json$/i, '');
     const names = [title, base].filter((n) => n !== '');
-    return { file, names, keys: new Set(names.map((n) => n.toLowerCase())), anchors: [...anchorsOf(doc)] };
+    return { file, names, base: base.toLowerCase(), keys: new Set(names.map((n) => n.toLowerCase())), anchors: [...anchorsOf(doc)] };
   });
 }
 
 /**
  * One doc's wikilinks resolved against `pages` (wikiPages), case ignored: [[Guide]] is a doc whose title or
  * file name is Guide, [[Guide#install]] a heading anchor or block id in it, [[#install]] one in this doc.
+ * When no given doc matches, `nearby()` (wikiPages of the .json docs in this doc's folder) is asked: file name, then title.
  * { missing: [{ href, path, near }], checked }, near the nearest real [[title]] or [[title#anchor]] within 2 edits.
  */
-export function missingWikilinks(file, doc, pages) {
+export function missingWikilinks(file, doc, pages, nearby = () => []) {
   const list = wikilinks(blocksOf(doc));
   const missing = [];
   for (const l of list) {
     const cut = l.target.indexOf('#');
     const page = (cut < 0 ? l.target : l.target.slice(0, cut)).trim();
     const heading = cut < 0 ? '' : l.target.slice(cut + 1).trim();
-    const hit = page === '' ? pages.find((p) => p.file === file) : pages.find((p) => p.keys.has(page.toLowerCase()));
+    const key = page.toLowerCase();
+    const local = () => nearby().find((p) => p.base === key) ?? nearby().find((p) => p.keys.has(key));
+    const hit = page === '' ? pages.find((p) => p.file === file) : (pages.find((p) => p.keys.has(key)) ?? local());
     let near;
     if (hit === undefined) {
-      const found = page === '' ? undefined : closest(page, pages.flatMap((p) => p.names));
+      const found = page === '' ? undefined : closest(page, [...pages, ...nearby()].flatMap((p) => p.names));
       near = found === undefined ? undefined : `[[${found}${cut < 0 ? '' : `#${heading}`}]]`;
     } else if (heading !== '') {
       const lower = hit.anchors.map((a) => a.toLowerCase());

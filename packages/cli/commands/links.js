@@ -31,8 +31,9 @@ A folder stands for every .json file under it; each doc's links are listed under
            that file's), and print '<file>: missing <address> at <block path>' for each that is not there,
            ending in '; did you mean <address>?' when an anchor, id or file is within 2 edits;
            URLs, /paths, mailto:, tel: and data: are skipped and counted on one summary line.
-           Each [[target]] must name a doc given (folder or files) by its title or file name without .json, and a
-           [[target#heading]] a heading anchor or block id in it, case ignored; else it is missing, with the nearest title.
+           Each [[target]] must name a doc given (folder or files), else a .json doc in its own folder, by its title
+           or file name without .json, and a [[target#heading]] a heading anchor or block id in it, case ignored;
+           else it is missing, with the nearest title.
            Relative addresses are not for stdin. With --json: { missing: [{ file, href, path, near }], checked,
            skipped }, near null when nothing is close, and errors: [{ file, message }] when a file cannot be read.
   --root <folder>  with --check, look up each /path (/guide.json#install, /img/a.png) from that folder, as a
@@ -131,10 +132,27 @@ export function missingLinks(file, doc, cache = new Map(), root = undefined) {
   return { missing, checked: own.length + near.length, skipped: all.length - own.length - near.length };
 }
 
+// The wikiPages of the .json docs (not portable-doc.json) in the folder of `file`, not below it, read once per folder; none for stdin.
+function folderPages(file, cache) {
+  if (file === '-') return [];
+  const dir = path.dirname(path.resolve(file));
+  if (!cache.has(dir)) {
+    const docs = [];
+    for (const name of isFolder(dir) ? fs.readdirSync(dir).sort() : []) {
+      const at = path.join(dir, name);
+      if (!/\.json$/i.test(name) || name === 'portable-doc.json' || !fs.statSync(at).isFile()) continue;
+      const parsed = parseDoc(at, fs.readFileSync(at, 'utf8'));
+      if (!parsed.failure) docs.push({ file: at, doc: parsed.doc });
+    }
+    cache.set(dir, wikiPages(docs));
+  }
+  return cache.get(dir);
+}
+
 /** --check: each relative address looked up from its doc's folder, each #name in its doc; exit 1 when one is missing. */
 async function check(inputs, io, json, root, external) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
-  const [cache, rows, errors, web, loaded] = [new Map(), [], [], [], []];
+  const [cache, rows, errors, web, loaded, folders] = [new Map(), [], [], [], [], new Map()];
   for (const file of inputs) loaded.push({ file, input: await load(file, io) });
   const pages = wikiPages(loaded.filter((l) => !l.input.failure).map((l) => ({ file: l.file, doc: l.input.doc })));
   let wiki = 0;
@@ -146,7 +164,7 @@ async function check(inputs, io, json, root, external) {
       continue;
     }
     const own = missingLinks(file, input.doc, cache, root);
-    const wl = missingWikilinks(file, input.doc, pages);
+    const wl = missingWikilinks(file, input.doc, pages, () => folderPages(file, folders));
     const result = { ...own, checked: own.checked + wl.checked, missing: [...own.missing, ...wl.missing] };
     wiki += wl.checked;
     checked += result.checked;
