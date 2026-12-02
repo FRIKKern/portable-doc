@@ -8,6 +8,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { CLOSE_GRACE_MS, closeGraceMs, MAX_GRACE_MS, preview, startPreview } from './preview.js';
+import { load as loadFile } from './shared.js';
 import { HANG_MS } from '../../scripts/lib/hang.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -446,4 +447,40 @@ test('preview stops its session with the grace PORTABLE_DOC_CLOSE_GRACE_MS sets'
   process.listeners('SIGTERM').find((listener) => !before.has(listener))();
   assert.equal(await done, 0);
   assert.deepEqual(closes, [{ graceMs: 1234 }]);
+});
+
+test('a folder preview gives each doc its title, link counts and an orphan badge, and each doc page its backlinks, following a save', async () => {
+  const folder = fs.mkdtempSync(path.join(tmp, 'links-'));
+  const para = (content) => ({ type: 'paragraph', content });
+  const write = (name, doc) => fs.writeFileSync(path.join(folder, name), JSON.stringify(doc));
+  const link = para([{ type: 'link', href: './guide.json', children: [{ type: 'text', value: 'the <guide>' }] }]);
+  write('home.json', { title: 'Home & <away>', blocks: [{ type: 'heading', level: 1, text: 'Start here' }, link] });
+  write('guide.json', { title: 'Guide', blocks: [para([{ type: 'wikilink', target: 'Tide tables', children: [] }])] });
+  write('tides.json', { title: 'Tide tables', blocks: [para([{ type: 'text', value: 'Low at noon.' }])] });
+  const renderHtml = async () => ({ html: '<p>Rendered.</p>' });
+  const session = await startPreview({ file: folder, port: 0, load: loadFile, renderHtml, io: { stdout() {}, stderr() {} } });
+  const page = async (at) => (await fetch(new URL(at, session.url))).text();
+  try {
+    const index = await page('/');
+    assert.match(index, /home\.json<\/a> <span>[^<]*<\/span> <span class="pd-title">Home &#38; &#60;away&#62;<\/span> <span class="pd-links">1 out, 0 in<\/span> <span class="pd-orphan">orphan<\/span><\/li>/);
+    assert.match(index, /guide\.json<\/a> <span>[^<]*<\/span> <span class="pd-title">Guide<\/span> <span class="pd-links">1 out, 1 in<\/span><\/li>/);
+    assert.match(index, /tides\.json<\/a> <span>[^<]*<\/span> <span class="pd-title">Tide tables<\/span> <span class="pd-links">0 out, 1 in<\/span><\/li>/);
+    assert.equal(index.match(/class="pd-orphan"/g).length, 1);
+
+    const guide = await page('/doc/guide.json');
+    assert.match(guide, /<h2>Linked from<\/h2>\n<ul><li><a href="\/doc\/home\.json#start-here">Home &#38; &#60;away&#62;<\/a> <span>the &#60;guide&#62;<\/span><\/li><\/ul>/);
+    assert.equal((await fetch(new URL('/doc/home.json', session.url))).status, 200, 'the backlink address serves the linking doc');
+    assert.match(await page('/doc/home.json'), /No other doc in this folder links here\./);
+
+    // A save that drops the link: guide loses its backlink and becomes the second orphan.
+    write('home.json', { title: 'Home & <away>', blocks: [{ type: 'heading', level: 1, text: 'Start here' }] });
+    const end = Date.now() + HANG_MS; // hang deadline: only stops a wait that would never end
+    while (!(await page('/')).includes('Guide</span> <span class="pd-links">1 out, 0 in</span> <span class="pd-orphan">orphan</span>')) {
+      if (Date.now() > end) throw new Error('timed out'); // hang deadline
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.match(await page('/doc/guide.json'), /No other doc in this folder links here\./);
+  } finally {
+    await session.close();
+  }
 });

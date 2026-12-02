@@ -78,6 +78,10 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   added to or deleted from the folder updates the list. Only those docs are
   served: no other file, and nothing outside the folder. Symlinks are skipped.
   A change to any doc reloads every open page.
+- In a folder, the list gives each doc's title, its links out and in among the
+  folder's docs (as \`graph\` finds them, wikilinks too) and an \`orphan\` badge
+  on a doc no other doc links to. Each doc page ends with Linked from: every
+  doc that links to it, at the heading that holds the link.
 - If the file's folder cannot be watched at start, it says \`cannot watch
   <folder> for changes\` and exits 2.
 - If the file can no longer be watched, the page says so above the last
