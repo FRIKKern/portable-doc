@@ -14,6 +14,7 @@ import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
 import { loneEmbed } from './obsidian-embed.js';
 import { loneMath } from './math-import.js';
+import { aside } from './aside-import.js';
 import { details } from './details-import.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
@@ -595,6 +596,12 @@ function shortcodeCalloutBlock(nodes, i, state) {
   return shortcodeCallout(nodes, i, state, convert, readInline, state.depth + 1 < MAX_DEPTH);
 }
 
+// Notion's <aside> callout from the HTML block at nodes[i] (aside-import.js), its lead Markdown read inline at the level it lands at.
+function asideBlock(nodes, i, state) {
+  const readInline = (source) => inline(tree(parser.parseInline(source, {})), state.level + 1, state.past);
+  return aside(nodes, i, state, convert, readInline);
+}
+
 // A paragraph that is one emphasised run of words, right after a diagram, is its caption: its
 // text, with the address an empty link in it shows.
 function caption(node) {
@@ -628,9 +635,10 @@ function convert(nodes, state, out = [], net = undefined) {
     const past = (state.past = { past: false });
     const slot = state.splits.length;
     // A <details> takes the nodes up to its </details> as its body (details-import.js); a <table> is a
-    // table; a <figure>, <video> or player <iframe> a figure, video or embed (media-import.js). A Hugo
+    // table; a <figure>, <video> or player <iframe> a figure, video or embed (media-import.js); Notion's
+    // <aside> a callout (aside-import.js). A Hugo
     // notice shortcode takes the nodes up to its closing one as a callout (shortcode-import.js).
-    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) ?? mediaBlock(node, i, state)
+    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? asideBlock(nodes, i, state) ?? htmlTableBlock(node, i, state) ?? mediaBlock(node, i, state)
       : node.type === 'paragraph' ? shortcodeCalloutBlock(nodes, i, state) : null;
     const blocks = folded ? folded.blocks : block(node, state);
     if (folded) i = folded.end;

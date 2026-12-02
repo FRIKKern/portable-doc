@@ -529,6 +529,10 @@ the `</details>` block that closes it (paired by depth), is an `expandable`:
 the summary's words its `summary`, `<details open>` gives `open: true`, and
 the Markdown between read as its `blocks`; one on one line keeps its inner
 words as one paragraph, and one never closed reads as other HTML.
+Notion's callout, `<aside>` up to the `</aside>` block that closes it, is a
+callout: its first emoji the tone (💡 info, ⚠️ warning, ❗ danger, ✅ success,
+else info) and not kept as words, the Markdown after it in the `<aside>` block
+its `content`, and the Markdown between its body.
 MkDocs and Docusaurus admonitions are callouts, their type the tone as a
 marker's word is: `!!! warning "Careful"` with a body indented four columns
 is a warning callout with title `Careful`, `??? note` adds `collapsible:
@@ -609,6 +613,7 @@ Where it differs from Barkpark, on purpose:
   HTML block) is an `image` block, not a link to it.
 - `<details><summary>…</summary> … </details>` is an `expandable` block
   holding its body as blocks.
+- Notion's `<aside>💡 …</aside>` is a `callout` block, its emoji the tone.
 - A raw `<figure>`, `<video>` or YouTube or Vimeo `<iframe>` is a `figure`,
   `video` or `embed` block, not its words.
 - Only URLs the renderer allows become links; any other link or image keeps
