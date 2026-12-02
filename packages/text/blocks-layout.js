@@ -8,6 +8,7 @@ import { body, bodyOf, linked } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
+import { diffFence, terminalFence } from './fence-kinds.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -22,6 +23,9 @@ function section(b, ctx) {
 const columns = (b, ctx) => ctx.blocks(asList(b.columns).flatMap((col) => asList(col)));
 
 function terminal(b, ctx) {
+  // Markdown: a terminal of shell commands is the ```console (or sh) fence import reads back as it.
+  const fenced = ctx.md ? terminalFence(b, asList(fieldOf(b, 'children'))) : null;
+  if (fenced) return fenced;
   const live = b.live === true || b.live === 'true' || b.live === 'live';
   const title = [ctx.text(str(b.title), { oneLine: true }), live ? '(live)' : ''].filter(Boolean).join(' ');
   return paras(title && ctx.bold(title), ctx.blocks(asList(fieldOf(b, 'children'))), ctx.text(str(b.footer)));
@@ -212,6 +216,9 @@ const diffOp = (line) => (/^(\+\+\+ |--- |diff --git |index )/.test(line) ? '' :
 function diff(b, ctx) {
   const file = str(b.file).trim();
   const lang = str(b.lang).trim();
+  // Markdown: the ```diff fence import reads back as it, when it holds the file and language.
+  const fenced = ctx.md ? diffFence(b) : null;
+  if (fenced) return fenced;
   const source = str(b.diff);
   const ops = source === '' ? [] : source.replace(/\n$/, '').split('\n').map(diffOp);
   const tally = source.trim() === '' ? '' : `+${ops.filter((o) => o === '+').length} −${ops.filter((o) => o === '-').length}`;

@@ -18,6 +18,7 @@ import { details } from './details-import.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { alertTitle } from './alert-title.js';
+import { diffBlock, isDiffLang, terminalBlock } from './fence-kinds.js';
 import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
@@ -442,6 +443,11 @@ function code(node, state) {
   if (lang === 'portabledoc') return fence(source, node, state);
   // A Hugo {{< highlight >}} read as a fence names the options it drops (shortcode-import.js).
   for (const n of highlightNotices(node.tok)) state.splits.push({ code: n.code, ...whereOf(node, state), ...n });
+  // A ```diff fence is a diff block; a shell fence led by a prompt, a terminal of its commands (fence-kinds.js).
+  if (isDiffLang(lang) && source.trim() !== '') return [diffBlock(source, title)];
+  const terminal = node.type === 'fence' ? terminalBlock(source, lang, title) : null;
+  // Its commands nest a level down: past validate's limits where it sits, it stays code.
+  if (terminal && fits([terminal], [terminal], state.depth, state.level)) return [terminal];
   return [title ? { ...codeBlock(source, lang), filename: title } : codeBlock(source, lang)];
 }
 

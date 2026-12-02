@@ -546,9 +546,22 @@ with one `{ code: 'liquid_tag_kept_as_text', path, line, lines, name }`
 (`LIQUID_TAG_KEPT_AS_TEXT`) per tag name.
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
-or indented code they stay code. Three fences do more:
+or indented code they stay code. These fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
+- ` ```diff ` and ` ```patch ` are a `diff` block of their lines: its `file`
+  from the fence's `title="…"`, else the `+++ b/` (or `--- a/`) header line,
+  and its `lang` from that file's extension (`.ex` is `elixir`, `.js`
+  `javascript`). A blank one stays code.
+- ` ```console ` and ` ```shell-session ` whose first line is a `$ ` or `> `
+  prompt, and ` ```sh `, ` ```bash `, ` ```zsh ` and ` ```shell ` whose first
+  line is a `$ ` prompt, are a `terminal` block: one `code` block in the
+  fence's language per command, each its prompt line and the output under it,
+  and the fence's `title="…"` as its `title`. A `bash` script with no prompt
+  stays code. Both Markdown modes write a `diff` back as that fence (with
+  `title="…"` when the headers name no file or another), unless its `lang` is
+  not its file's; and a `terminal` of such commands, with no footer and not
+  live, as its one fence; so they read back the same.
 - ` ```math ` is a display `equation` block of its TeX (a blank ` ```math `
   fence stays an empty code block), and a paragraph that is only a `` $`tex`$ `` span is an
   inline one; such a span among other words stays inline code.
@@ -934,7 +947,7 @@ back and compares, never by a list of types.
 The round trip is lossless only for blocks of these types, and only where import accepts the block:
 
 - in their own Markdown or a portabledoc fence: `callout`, `chart`, `code`, `diagram`, `divider`, `eyebrow`, `heading`, `heatmap`, `list`, `paragraph`, `pullquote`, `stat`, `stats`, `table`;
-- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `equation`.
+- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `diff`, `equation`.
 <!-- round-trip-types:end -->
 
 Round-trip mode reads the Markdown back once per block and once for the whole.
