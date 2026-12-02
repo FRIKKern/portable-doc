@@ -33,7 +33,7 @@ Exit: 0 written, changed or not (with --check: no file holds old names), 1 with 
 does, 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or a
 file whose repeated key or inexact number a rewrite would change (left as it is).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--write': 'write', '--check': 'check', '--names': 'names' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--write': 'write', '--check': 'check', '--names': 'names' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const at = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');

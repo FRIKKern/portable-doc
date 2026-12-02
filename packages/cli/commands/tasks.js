@@ -28,7 +28,7 @@ under it, with the same skips as check.
 Exit: 0, or with --check 1 when an item is open; 2 usage error, unreadable file, bad JSON or a
 file that is not a doc.`;
 
-const flags = { '--all': 'all', '--json': 'json', '--markdown': 'markdown', '--count': 'count', '--check': 'check' };
+export const flags = { '--all': 'all', '--json': 'json', '--markdown': 'markdown', '--count': 'count', '--check': 'check' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const collapse = (s) => s.replace(/\s+/g, ' ').trim();

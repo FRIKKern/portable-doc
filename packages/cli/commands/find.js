@@ -37,7 +37,7 @@ A note is read as import reads it, so block paths in the output are its imported
 Exit: 0 found, 1 nothing found, 2 usage error (an unknown type names the closest), unreadable file, bad JSON
 or a file that is not a doc.`;
 
-const flags = { '--json': 'json', '--type': 'type=', '--regex': 'regex=', '--files': 'files' };
+export const flags = { '--json': 'json', '--type': 'type=', '--regex': 'regex=', '--files': 'files' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const AROUND = 30; // characters of context on each side of the words

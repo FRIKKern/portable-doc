@@ -24,7 +24,7 @@ A note is read as import reads it, so block paths in the output are its imported
              path the heading's block path, blocks the paths of the blocks that hold a word
 Exit: 0 found, 1 nothing found, 2 usage error, unreadable file, bad JSON or a file that is not a doc.`;
 
-const flags = { '--json': 'json', '--limit': 'limit=' };
+export const flags = { '--json': 'json', '--limit': 'limit=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const target = (r) => (r.anchor === null ? r.file : `${r.file}#${r.anchor}`);

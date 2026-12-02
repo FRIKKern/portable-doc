@@ -38,7 +38,7 @@ blocks, a file already there (without --force or --dry-run; nothing is written),
 be written, or a doc whose repeated key or inexact number a rewrite would change (nothing is
 written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force', '--index': 'index', '--keep-links': 'keepLinks', '--dry-run': 'dryRun', '--json': 'json' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force', '--index': 'index', '--keep-links': 'keepLinks', '--dry-run': 'dryRun', '--json': 'json' };
 
 // The cut lives in section-stats.js, with no file access, so the playground bundles the same code.
 export { parts };

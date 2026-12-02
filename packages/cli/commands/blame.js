@@ -26,7 +26,7 @@ reorders keys changes no block. A commit where the file is not a doc is skipped.
   --json            print a JSON list of { path, type, words, commit, short, author, date, subject }
 Exit: 0 listed, 2 usage error, not in a git repository, no commit holds a doc there, or a --section the doc has not.`;
 
-const flags = { '--deep': 'deep', '--section': 'section=', '--json': 'json' };
+export const flags = { '--deep': 'deep', '--section': 'section=', '--json': 'json' };
 
 // A block the text writer cannot read (not a block at all) has no words.
 function textOf(block) {

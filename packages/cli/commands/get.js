@@ -22,7 +22,7 @@ block in key order: JSON as a list, --path a line each, other formats apart by a
 Exit: 0 printed, 1 a key names no block (the rest still print; names the nearest path, id or anchor),
 2 usage error, unreadable file, bad JSON, not a doc, or html asked for before @portable-doc/react is built.`;
 
-const flags = { '--format': 'format=', '--path': 'path' };
+export const flags = { '--format': 'format=', '--path': 'path' };
 const FORMATS = ['json', 'markdown', 'text', 'html', 'csv'];
 
 /** The block in `blocks` at block path `key`, else the first whose id is `key`: { block } or { near }, the closest path or id. */

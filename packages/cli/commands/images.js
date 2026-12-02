@@ -31,7 +31,7 @@ A folder stands for every .json file under it; each doc's images are listed unde
 Exit: 0 listed or nothing missing, 1 a local image file is missing, 2 usage error, unreadable file,
 bad JSON or not a doc.`;
 
-const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--root': 'root=', '--json': 'json' };
+export const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--root': 'root=', '--json': 'json' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);

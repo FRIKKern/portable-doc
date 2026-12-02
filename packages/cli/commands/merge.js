@@ -39,7 +39,7 @@ Exit: 0 written, 2 usage error (fewer than two docs, -o naming an input, --level
 unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would
 change, or a file that cannot be written (nothing is written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--nest': 'nest', '--title': 'title=', '--keep-links': 'keepLinks' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--nest': 'nest', '--title': 'title=', '--keep-links': 'keepLinks' };
 
 /** Give each block id already used by an earlier block a free -2, -3 suffix: [{ input, path, from, to }]. `used` is shared across inputs. */
 export function renameClashes(blocks, used, input, base = '/blocks') {

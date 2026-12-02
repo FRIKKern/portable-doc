@@ -31,7 +31,7 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
   --no-config            leave portable-doc.json out
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and one was found, 2 usage error or an -o file it cannot write.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;

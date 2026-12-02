@@ -23,7 +23,7 @@ it is set, else the repo's own hooks folder. Our lines sit between a begin and a
 Exit: 0 done, or status installed; 1 install met a hook not ours, or status not installed or foreign;
 2 usage error, a file that cannot be written, or a folder outside a git checkout.`;
 
-const flags = { '--append': 'append', '--check': 'check' };
+export const flags = { '--append': 'append', '--check': 'check' };
 const ACTIONS = ['install', 'uninstall', 'status'];
 
 export const BEGIN = '# >>> portable-doc validate --staged >>>';

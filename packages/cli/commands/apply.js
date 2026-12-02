@@ -33,7 +33,7 @@ result that would not validate, with its errors. Nothing is written then. Withou
 Exit: 0 applied, 1 an op refused or the result does not validate, 2 usage error, unreadable
 file, bad JSON, not a doc, ops that are not a list, or a file that cannot be written.`;
 
-const flags = { '--ops': 'ops=', '--output': 'output=', '-o': 'output=', '--write': 'write', '--dry-run': 'dryRun', '--json': 'json' };
+export const flags = { '--ops': 'ops=', '--output': 'output=', '-o': 'output=', '--write': 'write', '--dry-run': 'dryRun', '--json': 'json' };
 
 /** The ops in a parsed ops file: an array, or an object's ops array; else null. */
 const opsOf = (value) => (Array.isArray(value) ? value : Array.isArray(value?.ops) ? value.ops : null);

@@ -29,7 +29,7 @@ replaced by --ext. A doc with meta.draft true is left out; so is one with no ISO
 Exit: 0 written (undated docs only named), 2 usage error, unreadable file, bad JSON, not a doc,
 --content before @portable-doc/react is built, or an output that cannot be written.`;
 
-const flags = { '--base-url': 'baseUrl=', '--output': 'output=', '-o': 'output=', '--format': 'format=', '--title': 'title=', '--author': 'author=', '--limit': 'limit=', '--ext': 'ext=', '--content': 'content' };
+export const flags = { '--base-url': 'baseUrl=', '--output': 'output=', '-o': 'output=', '--format': 'format=', '--title': 'title=', '--author': 'author=', '--limit': 'limit=', '--ext': 'ext=', '--content': 'content' };
 
 /** Text safe in XML content and attributes: & < > " ' escaped, characters XML forbids dropped. */
 const xml = (s) =>

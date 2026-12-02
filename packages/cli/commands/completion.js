@@ -22,6 +22,8 @@ flag's usage names as a|b|c (diff --color, render --format), the block types aft
   powershell  portable-doc completion powershell | Out-String | Invoke-Expression in $PROFILE
 Exit: 0 printed, 2 usage error.`;
 
+export const flags = {};
+
 export const SHELLS = ['bash', 'zsh', 'fish', 'powershell'];
 
 /** A command's long options, read from the '  --flag' lines of its usage (an '  -o, --output' line too). */
@@ -120,7 +122,7 @@ export function completionScript(shell, commands) {
 }
 
 export async function run(args, io) {
-  const { files } = parseArgs({}, args);
+  const { files } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('give one shell: bash, zsh, fish or powershell');
   if (!SHELLS.includes(files[0])) throw new UsageError(`unknown shell ${shown(files[0])}: give bash, zsh, fish or powershell`);
   io.stdout(completionScript(files[0], await loadCommands()));

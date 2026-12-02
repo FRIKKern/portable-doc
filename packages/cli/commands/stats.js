@@ -35,7 +35,7 @@ A note is read as import reads it, so block paths in the output are its imported
                with --sections, each doc's sections as indented rows under it (not with --json or --csv)
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON.`;
 
-const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=' };
+export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {

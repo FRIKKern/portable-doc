@@ -32,7 +32,7 @@ what it wrote, or why it skipped: already there.
   --json            print { steps: [{ step, file, done, why }] }, done wrote, skipped or refused
 Exit: 0 each step wrote or skipped, 1 a step was refused, 2 usage error or a file that cannot be written.`;
 
-const flags = { '--docs': 'docs=', '--no-hook': 'noHook', '--no-editor': 'noEditor', '--yes': 'yes', '--json': 'json' };
+export const flags = { '--docs': 'docs=', '--no-hook': 'noHook', '--no-editor': 'noEditor', '--yes': 'yes', '--json': 'json' };
 
 export const DEFAULTS = { lint: {}, exclude: [], format: { canonical: false } };
 const SCHEMA_FILE = 'portable-doc.schema.json';

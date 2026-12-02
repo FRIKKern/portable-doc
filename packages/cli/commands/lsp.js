@@ -40,7 +40,7 @@ positions per request get a selection range (the rest an empty one).
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
-const flags = { '--stdio': 'stdio' };
+export const flags = { '--stdio': 'stdio' };
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 export async function run(args, io) {

@@ -54,7 +54,7 @@ Exit: 0 written (or checked sound), 1 a doc is invalid (without --force) or the 
 2 usage error, unreadable file, bad JSON, html asked for before @portable-doc/react is built,
 or an output that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--title': 'title=', '--author': 'author=', '--cover': 'cover=', '--lang': 'lang=', '--date': 'date=', '--force': 'force', '--verify': 'verify', '--check': 'check' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--title': 'title=', '--author': 'author=', '--cover': 'cover=', '--lang': 'lang=', '--date': 'date=', '--force': 'force', '--verify': 'verify', '--check': 'check' };
 const LANG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
 
 // Each --author, which may be given more than once, out of the arguments; the rest as they were. It stays in

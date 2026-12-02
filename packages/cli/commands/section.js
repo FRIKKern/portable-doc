@@ -37,7 +37,7 @@ Exit: 0 printed or replaced, 1 the new doc does not validate (nothing written), 
 unreadable file, bad JSON, not a doc, a section the doc has not (naming the closest), or a file
 that cannot be written, 3 printed with --format round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--list': 'list', '--replace': 'replace=', '--write': 'write', '--output': 'output=', '-o': 'output=' };
+export const flags = { '--format': 'format=', '--list': 'list', '--replace': 'replace=', '--write': 'write', '--output': 'output=', '-o': 'output=' };
 const FORMATS = ['markdown', 'text', 'json', 'round-trip'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
