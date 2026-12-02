@@ -12,7 +12,7 @@ import { anchors } from '../anchors.js';
 import { pageLang } from '../page-lang.js';
 import { shown } from '../words.js';
 import { zip } from '../zip.js';
-import { chapterPages, epubEntries } from '../epub.js';
+import { bookModified, chapterPages, epubEntries } from '../epub.js';
 import { checkEpub } from '../epub-check.js';
 import { images } from './images.js';
 import { isRelative, target } from './links.js';
@@ -145,7 +145,7 @@ export async function run(args, io) {
   const lang = pageLang(docs[0].doc).lang ?? 'en';
   const hash = crypto.createHash('sha256').update(title).update(pages.map((c) => c.data).join('\0')).digest('hex');
   const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-  const book = zip(epubEntries({ title, lang, uuid, modified: new Date().toISOString(), css, pages, images: [...packed.values()] }));
+  const book = zip(epubEntries({ title, lang, uuid, modified: bookModified(docs.map((d) => d.doc), process.env.SOURCE_DATE_EPOCH), css, pages, images: [...packed.values()] }));
   try {
     fs.writeFileSync(opts.output, book);
   } catch (error) {

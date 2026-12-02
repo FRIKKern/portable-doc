@@ -1,7 +1,7 @@
 // The playground's Download EPUB: the doc as a one-chapter EPUB 3, packaged as `portable-doc book`
 // packages it (packages/cli/epub.js) and zipped in the browser. Plain functions, so the tests run them in node.
 import { anchors } from '../../packages/cli/anchors.js';
-import { chapterPages, epubEntries } from '../../packages/cli/epub.js';
+import { bookModified, chapterPages, epubEntries } from '../../packages/cli/epub.js';
 import { pageLang } from '../../packages/cli/page-lang.js';
 import { headingsOf } from './outline.js';
 import { nameOf } from './outputs.js';
@@ -85,7 +85,7 @@ const randomUuid = () => globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xx
  * The EPUB's zip entries for `doc`, one chapter: `html` its render with heading ids, each id starting with
  * `prefix` as the playground renders them; `css` the book's style.css. Titled and named as nameOf names the doc.
  */
-export function epubEntriesOf(doc, html, { css = '', prefix = '', uuid = randomUuid(), modified = new Date().toISOString() } = {}) {
+export function epubEntriesOf(doc, html, { css = '', prefix = '', uuid = randomUuid(), modified = bookModified([doc]) } = {}) {
   const { title } = nameOf(doc);
   const heads = headingsOf(doc);
   const ids = anchors(heads);
