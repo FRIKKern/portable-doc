@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 165 changes · Every writer keeps footnotes, held by a test: LaTeX numbers each note as the doc does, a repeat marker is \footnotemark[n], and a marker in a heading or table cell is \footnotemark[n] with \footnotetext[n] after the block ([#1132](https://github.com/FRIKKern/portable-doc/pull/1132))
+- **Today** · 166 changes · import reads a Logseq or Roam page as its outline: bullets as headings, paragraphs and nested lists, key:: properties as meta, ((block refs)) as #links, [[page]] links kept ([#1136](https://github.com/FRIKKern/portable-doc/pull/1136))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
