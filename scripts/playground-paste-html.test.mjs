@@ -86,6 +86,25 @@ test('a text-only clipboard falls through to the plain paste, as does Shift+past
   assert.equal(plainPasteKey({ key: 'V', shiftKey: true }), false);
 });
 
+test('JSON copied from a code editor, or a paste inside a JSON string, pastes as text; a Docs copy between blocks still gives blocks', () => {
+  const copied = '{"blocks": []}';
+  const editorHtml = `<meta charset="utf-8"><div style="color:#d4d4d4;font-family:Menlo;white-space:pre;"><div><span>${copied}</span></div></div>`;
+  assert.equal(pastedHtml(editorHtml, '', 0, undefined, copied), null, 'an empty editor takes the JSON as text, not as a doc of its words');
+  assert.equal(pastedHtml(editorHtml, '', 0, undefined, `  ${copied}\n`), null);
+  assert.equal(pastedHtml(editorHtml, '', 0, undefined, '[{"type": "paragraph"}]'), null, 'a list of blocks is JSON too');
+  assert.equal(pastedHtml(editorHtml, '', 0, undefined, '{\n  "type": "paragraph",'), null, 'a piece of an object is JSON too');
+  const text = `${JSON.stringify({ blocks: [{ type: 'paragraph', id: 'p', text: 'Pack the "tent" now' }] }, null, 2)}\n`;
+  assert.equal(pastedHtml(editorHtml, text, text.indexOf('Pack'), undefined, copied), null);
+  const word = '<meta charset="utf-8"><span style="color:#222;">tent</span>';
+  assert.equal(pastedHtml(word, text, text.indexOf('Pack') + 4, undefined, 'tent'), null, 'a word from a web page goes in at the caret inside a string');
+  assert.equal(pastedHtml(word, text, text.indexOf('now'), undefined, 'tent'), null, 'after an escaped quote the caret is still inside the string');
+  assert.equal(pastedHtml(word, text, text.indexOf('"type"') + 2, undefined, 'tent'), null, 'inside a key too');
+  assert.deepEqual(pastedHtml(DOCS, '', 0, undefined, 'Trip plan\nPack the tent'), { newDoc: true }, 'a Docs copy still makes a new doc');
+  const between = pastedHtml(DOCS, text, text.indexOf('}\n  ]'), undefined, 'Trip plan\nPack the tent');
+  assert.equal(between.at, '/blocks/1', 'a Docs copy with the caret between blocks still adds its blocks');
+  assert.equal(pastedHtml(PAGE, text, text.lastIndexOf(']'), undefined, '[1] Prices').at, '/blocks/1', 'words that open with [ but are not JSON still give blocks');
+});
+
 test('in the editor the blocks go after the top block the caret is in, with ids the doc does not hold', () => {
   const doc = { blocks: [{ type: 'heading', id: 'pasted-1', level: 1, text: 'Top' }, { type: 'paragraph', id: 'p', text: 'Second' }] };
   const text = `${JSON.stringify(doc, null, 2)}\n`;
