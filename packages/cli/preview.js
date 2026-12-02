@@ -16,6 +16,7 @@ import { anchors } from './anchors.js';
 import { eachBlock } from './block-walk.js';
 import { edges } from './commands/graph.js';
 import { outline } from './commands/outline.js';
+import { HEALTH_BATCH, HEALTH_LIMIT, healthOf, healthOptions } from './preview-health.js';
 import { lintBox } from './preview-lint.js';
 import { SEARCH_SCRIPT, searchResults } from './preview-search.js';
 import { createIndex } from './search-index.js';
@@ -89,7 +90,9 @@ function headingAt(doc, at) {
   eachBlock(blocks, (_, p) => rank.set(p, rank.size));
   const heads = outline(blocks);
   const ids = anchors(heads);
-  const mine = rank.get(at) ?? -1;
+  let near = at; // a mark's or nested value's path: the block that holds it
+  while (near && !rank.has(near)) near = near.slice(0, near.lastIndexOf('/'));
+  const mine = rank.get(near) ?? -1;
   let id = '';
   heads.forEach((h, i) => {
     if ((rank.get(h.path) ?? Infinity) <= mine) id = ids[i];
@@ -137,7 +140,7 @@ function pageHtml({ title, problems, more = 0, notices = [], lint = '', watch, b
 </section>\n`
     : '';
   const reasons = problems.length
-    ? `<section class="pd-problems" role="alert">
+    ? `<section class="pd-problems" role="alert" id="pd-validate">
 <h2>${problems.length + more === 1 ? '1 problem' : `${problems.length + more} problems`}, so this version is not shown</h2>
 <ol>${problems.map((lines) => `<li>${lines.map((l) => `<p>${esc(l)}</p>`).join('')}</li>`).join('')}${
         more ? `<li><p>${more} more ${more === 1 ? 'error' : 'errors'}, not listed</p></li>` : ''
@@ -180,22 +183,42 @@ new EventSource('/events').addEventListener('reload', () => location.reload());
 </head>
 <body>
 <main>
-${views}${notice}${imported}${reasons}${lint}${body ?? ''}
+${views}${notice}${imported}${reasons}${lint ? `<div id="pd-lint">${lint}</div>` : ''}${body ?? ''}
 ${backlinks}</main>
 </body>
 </html>
 `;
 }
 
-function indexHtml({ title, docs, counts, watch, nonce }) {
+// The folder page's lists: all docs by name, only those with a problem ("Needs work"), most problems first, or both.
+const LISTS = { '/': {}, '/?only=needs-work': { only: true }, '/?sort=problems': { sort: true }, '/?only=needs-work&sort=problems': { only: true, sort: true } };
+const listUrl = ({ only, sort }) => Object.keys(LISTS).find((url) => !!LISTS[url].only === !!only && !!LISTS[url].sort === !!sort);
+
+/** A doc's health badges on the folder page, each check with problems linked to the doc at its first one. */
+function badgesHtml(name, h, pending) {
+  if (!h) return `<span class="pd-health">${pending ? 'counting' : `not counted (past ${HEALTH_LIMIT} docs)`}</span>`;
+  if (h.large || h.failed || h.unread) return `<span class="pd-health">${h.large ? 'too large to count' : h.failed ? 'could not count' : 'unreadable'}</span>`;
+  const doc = `/doc/${encodeURIComponent(name)}`;
+  const badges = Object.entries(h.checks)
+    .filter(([, c]) => c.n)
+    .map(([check, c]) => `<a class="pd-badge" href="${esc(c.anchor ? `${doc}#${encodeURIComponent(c.anchor)}` : doc)}">${check} ${c.n}</a>`);
+  const use = h.use === null ? '' : ` <span class="pd-use">budget ${h.use}% used</span>`;
+  return `<span class="pd-health" data-problems="${h.total}">${badges.join(' ') || 'clean'}${use}</span>`;
+}
+
+function indexHtml({ title, docs, counts, health, pending, list, watch, nonce }) {
   const notice = watch ? `<p class="pd-watch" role="alert">${esc(watch)}</p>\n` : '';
-  const rows = docs.map(([name, { state }]) => {
+  // A doc not counted yet is never hidden as clean; unknown counts sort last.
+  const total = (name) => health.get(name)?.total ?? -1;
+  const shownDocs = docs.filter(([name]) => !list.only || total(name) !== 0);
+  if (list.sort) shownDocs.sort(([a], [b]) => total(b) - total(a) || (a < b ? -1 : 1));
+  const rows = shownDocs.map(([name, { state }]) => {
     const count = state.problems.length + state.more;
     const status = count ? `${count} ${count === 1 ? 'error' : 'errors'}` : 'ok';
     const heading = titleOf(state.doc);
     const links = counts.get(name);
     const orphan = links.in ? '' : ' <span class="pd-orphan">orphan</span>';
-    return `<li><a href="/doc/${esc(encodeURIComponent(name))}">${esc(name)}</a> <span>${status}</span>${heading ? ` <span class="pd-title">${esc(heading)}</span>` : ''} <span class="pd-links">${links.out} out, ${links.in} in</span>${orphan}</li>`;
+    return `<li>${badgesHtml(name, health.get(name), pending(name))}<a href="/doc/${esc(encodeURIComponent(name))}">${esc(name)}</a> <span>${status}</span>${heading ? ` <span class="pd-title">${esc(heading)}</span>` : ''} <span class="pd-links">${links.out} out, ${links.in} in</span>${orphan}</li>`;
   });
   return `<!doctype html>
 <html lang="en">
@@ -211,7 +234,11 @@ li { overflow-wrap: anywhere; }
 .pd-watch { border: 1px solid #c2410c; border-radius: 6px; padding: 0.5rem 1rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
 .pd-title { font-weight: 600; }
 .pd-links { color: GrayText; }
-.pd-orphan { border: 1px solid #c2410c; border-radius: 4px; padding: 0 0.25rem; font-size: 0.85em; }
+.pd-orphan, .pd-badge { border: 1px solid #c2410c; border-radius: 4px; padding: 0 0.25rem; font-size: 0.85em; }
+.pd-health { color: GrayText; float: right; margin-left: 0.5rem; }
+.pd-use { font-size: 0.85em; }
+.pd-badge { color: CanvasText; text-decoration: none; }
+.pd-lists a { margin-right: 0.75rem; }
 #pd-search { font: inherit; width: 100%; box-sizing: border-box; padding: 0.25rem 0.5rem; margin: 0 0 1rem; }
 #pd-results p { margin: 0.25rem 0 0.75rem; }
 </style>
@@ -225,8 +252,9 @@ new EventSource('/events').addEventListener('reload', () => location.reload());
 ${notice}<h1>${esc(title)}</h1>
 <input type="search" id="pd-search" placeholder="Search the sections of these docs" aria-label="Search the sections of these docs" autocomplete="off">
 <div id="pd-results" aria-live="polite" hidden></div>
+<p class="pd-lists"><a href="${listUrl({ ...list, only: !list.only })}"${list.only ? ' aria-current="true"' : ''}>Needs work</a> <a href="${listUrl({ ...list, sort: !list.sort })}">${list.sort ? 'Sort by name' : 'Sort by problem count'}</a></p>
 <div id="pd-docs">
-${rows.length ? `<ul>${rows.join('')}</ul>` : '<p>No .json docs in this folder yet.</p>'}
+${rows.length ? `<ul>${rows.join('')}</ul>` : docs.length ? '<p>No doc here needs work.</p>' : '<p>No .json docs in this folder yet.</p>'}
 </div>
 </main>
 </body>
@@ -274,6 +302,42 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     index.remove(name);
   };
 
+  // Folder mode: each doc's counts by check's checks, queued by name and worked out HEALTH_BATCH at a time once
+  // the page listens, so it serves while they run; only the first HEALTH_LIMIT docs counted get them.
+  const health = new Map();
+  const queued = new Set();
+  let options = null; // check's options, read from portable-doc.json at the first count
+  let listening = false;
+  let draining = false;
+  const anchorAt = (name) => (check, at, checks) =>
+    check === 'validate' ? 'pd-validate' : check === 'lint' && !checks.validate.n ? 'pd-lint' : headingAt(docs.get(name).state.doc, at);
+  const drain = () => {
+    if (!listening || draining || !queued.size) return;
+    draining = true;
+    setImmediate(() => {
+      options ??= healthOptions(folder);
+      for (const name of [...queued].slice(0, HEALTH_BATCH)) {
+        queued.delete(name);
+        const d = docs.get(name);
+        if (!d) health.delete(name);
+        else if (health.has(name) || health.size < HEALTH_LIMIT) {
+          try {
+            health.set(name, healthOf(path.join(folder, name), d.state.doc, options, anchorAt(name)));
+          } catch {
+            health.set(name, { failed: true, total: 0 });
+          }
+        }
+      }
+      draining = false;
+      if (queued.size) drain();
+      else reload();
+    });
+  };
+  const count = (names) => {
+    for (const name of names) queued.add(name);
+    drain();
+  };
+
   // One doc's state, refreshed one load at a time: a change during a load runs it again.
   // `name` is a folder doc's name, whose sections the index then follows.
   const docOf = (docFile, name = null) => {
@@ -312,7 +376,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
           state.more = more;
           state.notices = input.notices ?? [];
           state.lint = lint;
-          if (index && docs.get(name)?.state === state) indexed(name, state.doc);
+          if (index && docs.get(name)?.state === state) indexed(name, state.doc), count([name]);
           reload();
         } while (again);
       })();
@@ -338,7 +402,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     }
   };
   const sync = async (name) => {
-    if (!isDoc(name)) return void (docs.delete(name) && (index.remove(name), reload()));
+    if (!isDoc(name)) return void (docs.delete(name) && (index.remove(name), health.delete(name), reload()));
     if (!docs.has(name)) docs.set(name, docOf(path.join(file, name), name));
     await docs.get(name).refresh();
   };
@@ -350,7 +414,7 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
       // The folder is gone: the watcher's error says so.
     }
     for (const name of [...docs.keys()]) {
-      if (!names.includes(name)) docs.delete(name), index.remove(name);
+      if (!names.includes(name)) docs.delete(name), index.remove(name), health.delete(name);
     }
     for (const name of names) await sync(name);
     reload();
@@ -374,7 +438,9 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
         if (!many) return void single.refresh();
         const names = changed;
         changed = new Set();
-        void (names ? Promise.all([...names].map(sync)) : rescan());
+        // A doc added or gone changes the others' dead links: count them all again.
+        const before = [...docs.keys()].join('/');
+        void (names ? Promise.all([...names].map(sync)) : rescan()).then(() => before !== [...docs.keys()].join('/') && count(docs.keys()));
       }, DEBOUNCE_MS);
     });
   } catch (error) {
@@ -404,7 +470,10 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     const hostOk = req.headers.host === `${HOST}:${own}` || req.headers.host === `localhost:${own}`;
     if (!hostOk || (req.method !== 'GET' && req.method !== 'HEAD')) return send(404, 'text/plain; charset=utf-8', 'Not found\n');
     const sorted = () => [...docs].sort(([a], [b]) => (a < b ? -1 : 1));
-    if (req.url === '/' && many) return html((nonce) => indexHtml({ title: shown(file), docs: sorted(), counts: folderLinks(folder, sorted()).counts, watch: notice, nonce }));
+    if (many && Object.hasOwn(LISTS, req.url)) {
+      const pending = (name) => !listening || queued.has(name);
+      return html((nonce) => indexHtml({ title: shown(file), docs: sorted(), counts: folderLinks(folder, sorted()).counts, health, pending, list: LISTS[req.url], watch: notice, nonce }));
+    }
     // A doc page, with no query or ?view=markdown or ?view=text; any other query is a 404.
     const { path: where, view } = viewOf(req.url);
     if (!many && where === '/' && view) return html((nonce) => pageHtml({ ...viewPage(single.state, view, where), watch: notice, nonce }));
@@ -441,6 +510,8 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
       server.listen(p, HOST, () => {
         server.removeAllListeners('error');
         server.on('error', (error) => io.stderr(`portable-doc preview: ${shown(error.message)}\n`));
+        listening = true;
+        if (many) drain();
         resolve();
       });
     };
