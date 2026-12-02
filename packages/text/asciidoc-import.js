@@ -13,8 +13,10 @@
 //   https://url[words], <<id,words>>           marks, links and cross references (#id)
 // Anything else keeps its words as a paragraph (an example, sidebar or quote block its blocks), one notice per kind.
 
+import { MAX_DEPTH } from '@portable-doc/validate';
 import { toneOf } from './admonition-import.js';
 import { importMeta } from './import-meta.js';
+import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { inlineText } from './inline.js';
 import { barePath, safeUrl } from './util.js';
 
@@ -26,12 +28,40 @@ const ATTRS = /^\[([^[\]].*)?\]$/;
 const BLOCK_TITLE = /^\.([^.\s].*)$/;
 const ADMONITION = /^(NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+(.*)$/;
 const ITEM = /^[ \t]*(\*{1,5}|-|\.{1,5}|\d+\.)[ \t]+(\S.*)$/;
-const MACRO = /^([a-z][\w-]*)::(\S*?)\[(.*)\]$/;
+const MACRO_START = /^([a-z][\w-]*)::/;
+const LINE_END = /[\n\r\u2028\u2029]/;
+
+/**
+ * A block macro line, as /^([a-z][\w-]*)::(\S*?)\[(.*)\]$/ matches it, in one pass: its target the
+ * non-space characters up to the first [, its words the rest up to the line's last character, a ].
+ * (The regex, given a line of many [ and no ] at its end, tried each [ and read on to the end.)
+ */
+function macroOf(l) {
+  const m = MACRO_START.exec(l);
+  if (!m) return null;
+  let b = m[0].length;
+  while (b < l.length && l[b] !== '[' && !/\s/.test(l[b])) b++;
+  if (l[b] !== '[' || b > l.length - 2 || l.at(-1) !== ']') return null;
+  const words = l.slice(b + 1, -1);
+  return LINE_END.test(words) ? null : [l, m[1], l.slice(m[0].length, b), words];
+}
 const DESCRIPTION = /\S(?::{2,4}|;;)(?:[ \t]|$)/;
 const STYLES = new Set(['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']);
 const BUILTIN = { empty: '', sp: ' ', nbsp: '\u00a0', amp: '&', lt: '<', gt: '>', plus: '+' };
+const REF = /\\?\{([\w-]+)\}/g;
+/** The longest an attribute's value is kept, its references replaced: past it the value is cut, with a notice. */
+export const MAX_ATTRIBUTE = 65_536;
+/** The most columns a table's [cols] may name; past it the table takes its first line's columns. */
+export const MAX_COLUMNS = 1024;
 
 const text = (value) => ({ type: 'text', value });
+// A line without its trailing spaces and tabs, as l.replace(/[ \t]+$/, '') but in one pass: the
+// regex tried each place in a long run of spaces and read on to the run's end from there.
+const trimTail = (l) => {
+  let end = l.length;
+  while (end > 0 && (l[end - 1] === ' ' || l[end - 1] === '\t')) end--;
+  return end === l.length ? l : l.slice(0, end);
+};
 const blank = (l) => /^[ \t]*$/.test(l);
 const comment = (l) => /^\/\/(?!\/\/)/.test(l);
 
@@ -39,8 +69,10 @@ const comment = (l) => /^\/\/(?!\/\/)/.test(l);
 
 const WORD = /[\p{L}\p{N}_]/u;
 const XREF = /<<([\w:.#/-]+)(?:,[ \t]*([^>]*?))?>>/y;
-const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[((?:\\.|[^\]\\])*)\]/y;
-const BARE_URL = /((?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"])(?:\[((?:\\.|[^\]\\])*)\])?/y;
+const MACRO_NAME = /(link|mailto|xref):/y;
+const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[((?:\\[\s\S]|[^\]\\])*)\]/y;
+const BARE_URL = /(?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"]/y;
+const BRACKET = /\[((?:\\[\s\S]|[^\]\\])*)\]/y;
 // A macro name or address a backslash keeps as text: \link:x[y], \https://x[y].
 const ESCAPED_MACRO = /\\((?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):)/y;
 
@@ -61,11 +93,11 @@ function address(kind, target) {
   return safeUrl(t) ?? (barePath(t) ? safeUrl(`./${t}`) : null);
 }
 
-function link(href, words, fallback) {
+function link(href, words, fallback, meter, depth) {
   // Words holding = come in double quotes, a \" inside them a quote.
   const quoted = words.includes('=') ? /^"([\s\S]*)"$/.exec(words.trim()) : null;
   const label = (quoted ? quoted[1].replace(/\\"/g, '"') : words.replace(/\^$/, '')).trim();
-  const children = label ? asciidocInline(label) : [text(fallback)];
+  const children = label ? asciidocInline(label, meter, depth + 1) : [text(fallback)];
   return href === null ? children : [{ type: 'link', href, children }];
 }
 
@@ -75,8 +107,70 @@ const literal = (inner) => {
   return pass ? pass[1].replace(/\\\]/g, ']') : inner.replace(/^(\+\+?)([\s\S]+)\1$/, '$2');
 };
 
-/** One run of AsciiDoc text, attributes already replaced, as inline nodes. */
-export function asciidocInline(s) {
+/**
+ * Where, in `s`, each construct that needs a closer can find one, each found in one pass over `s`,
+ * so an opener never walks the rest of the run looking for its closer:
+ * - closer(c, from): the first `c` at `from` or after that can close a mark (`*`, `_` or a
+ *   backtick: no space before it and no word character after it), else -1;
+ * - closes(k): whether a `]` no backslash escapes comes at `k` or after;
+ * - next(ch, from): indexOf, its answer kept while `from` only grows;
+ * - targetEnd(t): where a link macro's target from `t` ends (a space, `[` or `]`).
+ * Each answer for a `from` that only grows (the run is read left to right) costs, in all, one pass.
+ */
+function closers(s) {
+  const lists = new Map();
+  const at = new Map();
+  let lastClose = -2;
+  const found = new Map();
+  let target = -1;
+  return {
+    closer(c, from) {
+      if (!lists.has(c)) {
+        const list = [];
+        for (let j = s.indexOf(c); j !== -1; j = s.indexOf(c, j + 1)) if (j > 0 && !/\s/.test(s[j - 1]) && !WORD.test(s[j + 1] ?? '')) list.push(j);
+        lists.set(c, list);
+        at.set(c, 0);
+      }
+      const list = lists.get(c);
+      let k = at.get(c);
+      while (k < list.length && list[k] < from) k++;
+      at.set(c, k);
+      return k < list.length ? list[k] : -1;
+    },
+    closes(k) {
+      if (lastClose === -2) {
+        lastClose = -1;
+        for (let j = 0, run = 0; j < s.length; j++) {
+          if (s[j] === ']' && run % 2 === 0) lastClose = j;
+          run = s[j] === '\\' ? run + 1 : 0;
+        }
+      }
+      return lastClose >= k;
+    },
+    next(ch, from) {
+      const k = found.get(ch);
+      if (k !== undefined && (k === -1 || k >= from) && found.get(`${ch}from`) <= from) return k;
+      const j = s.indexOf(ch, from);
+      found.set(ch, j);
+      found.set(`${ch}from`, from);
+      return j;
+    },
+    targetEnd(t) {
+      if (target < t) target = t;
+      while (target < s.length && !/[\s[\]]/.test(s[target])) target++;
+      return target;
+    },
+  };
+}
+
+/**
+ * One run of AsciiDoc text, attributes already replaced, as inline nodes. `meter` is the import's
+ * (import-work.js): each run is charged its length, and past the budget a run is its text as written.
+ * Marks and link words nested past validate's MAX_DEPTH are their text.
+ */
+export function asciidocInline(s, meter = null, depth = 0) {
+  if ((meter && !meter.spend(s.length + 1)) || depth >= MAX_DEPTH) return s ? [text(s)] : [];
+  const find = closers(s);
   const out = [];
   let plain = '';
   const flush = () => {
@@ -103,20 +197,32 @@ export function asciidocInline(s) {
       i += 1 + kept.length;
       continue;
     }
-    const x = c === '<' ? at(XREF, i) : null;
+    // An xref's >> is at the first > after it (its words hold none), so with none there it is no xref.
+    const gt = c === '<' && s[i + 1] === '<' ? find.next('>', i + 2) : -1;
+    const x = gt !== -1 && s[gt + 1] === '>' ? at(XREF, i) : null;
     if (x) {
       const id = x[1].replace(/^#/, '');
       const href = /\.adoc(?:#|$)/.test(id) ? address('xref', id) : safeUrl(`#${id}`);
-      put(link(href, x[2] ?? '', id));
+      put(link(href, x[2] ?? '', id, meter, depth));
       i += x[0].length;
       continue;
     }
-    const m = WORD.test(prev) ? null : at(MACRO_LINK, i) ?? at(BARE_URL, i);
+    // A link macro's target runs to its [, and its words to a ] no backslash escapes: without both it is no macro.
+    const name = WORD.test(prev) ? null : at(MACRO_NAME, i);
+    const t = name ? i + name[0].length : -1;
+    const open = name ? find.targetEnd(t) : -1;
+    const m = open > t && s[open] === '[' && find.closes(open) ? at(MACRO_LINK, i) : null;
     if (m) {
-      const macro = m.length === 4;
-      const href = macro ? address(m[1], m[2]) : safeUrl(m[1]);
-      put(link(href, (macro ? m[3] : m[2]) ?? '', macro ? m[2] : m[1]));
+      put(link(address(m[1], m[2]), m[3], m[2], meter, depth));
       i += m[0].length;
+      continue;
+    }
+    const url = WORD.test(prev) || name ? null : at(BARE_URL, i);
+    if (url) {
+      const end = i + url[0].length;
+      const words = s[end] === '[' && find.closes(end) ? at(BRACKET, end) : null;
+      put(link(safeUrl(url[0]), words?.[1] ?? '', url[0], meter, depth));
+      i = end + (words ? words[0].length : 0);
       continue;
     }
     if (c === '*' || c === '_' || c === '`') {
@@ -125,13 +231,10 @@ export function asciidocInline(s) {
       let j = -1;
       let width = 1;
       if (pair > i + 2) [j, width] = [pair, 2];
-      else if (!WORD.test(prev) && s[i + 1] && !/\s/.test(s[i + 1])) {
-        j = s.indexOf(c, i + 1);
-        while (j !== -1 && (/\s/.test(s[j - 1]) || WORD.test(s[j + 1] ?? ''))) j = s.indexOf(c, j + 1);
-      }
+      else if (!WORD.test(prev) && s[i + 1] && !/\s/.test(s[i + 1])) j = find.closer(c, i + 1);
       if (j > i + width) {
         const inner = s.slice(i + width, j);
-        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner) }]);
+        put(type === 'code' ? [{ type: 'code', value: literal(inner) }] : [{ type, children: asciidocInline(inner, meter, depth + 1) }]);
         i = j + width;
         continue;
       }
@@ -188,9 +291,16 @@ function colsOf(spec) {
 /**
  * An AsciiDoc file's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice
  * { code: 'asciidoc_kept_as_text', kind, path, line, fix } for each kind of thing it kept as words.
+ * `limits` are readMarkdown's (merged over IMPORT_WORK): the import's work is counted on one meter
+ * (import-work.js), and from the block where it passes the budget the rest of the text is one
+ * paragraph of plain text with one { code: 'import_work_spent', rule: 'budget', path, line, lines } notice.
  */
-export function fromAsciiDoc(adoc) {
-  const lines = (typeof adoc === 'string' ? adoc : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+export function fromAsciiDoc(adoc, limits) {
+  const meter = meterFor(limits);
+  const lines = (typeof adoc === 'string' ? adoc : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n').map(trimTail);
+  // Where each line starts in the text, so a step is charged the bytes of the lines it read.
+  const offset = [0];
+  for (const l of lines) offset.push(offset.at(-1) + l.length + 1);
   const attrs = new Map();
   const meta = {};
   const notices = [];
@@ -217,8 +327,29 @@ export function fromAsciiDoc(adoc) {
     return lo < ks.length && ks[lo] < to ? ks[lo] : -1;
   };
 
-  const subs = (s) => s.replace(/\\?\{([\w-]+)\}/g, (all, name) => (all[0] === '\\' ? all.slice(1) : attrs.has(name) ? attrs.get(name) : Object.hasOwn(BUILTIN, name) ? BUILTIN[name] : all));
-  const inline = (s) => asciidocInline(subs(s));
+  // `s` with each {name} replaced. Each value pasted is charged its length on the meter, and past
+  // the budget a reference stays as written; past `cap` characters nothing more is pasted, and
+  // the text is cut at `cap` (subs.cut says so). So no run of references fills memory.
+  const subs = (s, cap = Infinity) => {
+    let size = s.length;
+    subs.cut = false;
+    const out = s.replace(REF, (all, name) => {
+      if (all[0] === '\\') return all.slice(1);
+      const value = attrs.has(name) ? attrs.get(name) : Object.hasOwn(BUILTIN, name) ? BUILTIN[name] : null;
+      if (value === null) return all;
+      if (size >= cap) {
+        subs.cut = true;
+        return '';
+      }
+      if (!meter.spend(value.length)) return all;
+      size += value.length - all.length;
+      return value;
+    });
+    if (out.length <= cap) return out;
+    subs.cut = true;
+    return out.slice(0, cap);
+  };
+  const inline = (s) => asciidocInline(subs(s), meter);
   const kept = (kind, i, fix) => {
     if (kinds.has(kind)) return;
     kinds.add(kind);
@@ -229,7 +360,7 @@ export function fromAsciiDoc(adoc) {
     ids.add(id);
     return { id };
   };
-  const entry = (l) => {
+  const entry = (l, i) => {
     const m = ATTR_ENTRY.exec(l);
     if (!m) return false;
     const unset = m[1].startsWith('!') || m[1].endsWith('!');
@@ -238,7 +369,8 @@ export function fromAsciiDoc(adoc) {
       attrs.delete(name);
       delete meta[name];
     } else {
-      const value = subs(m[2] ?? '');
+      const value = subs(m[2] ?? '', MAX_ATTRIBUTE);
+      if (subs.cut) kept('attribute value', i, 'an attribute value past 65,536 characters (MAX_ATTRIBUTE) is cut there');
       attrs.set(name, value);
       meta[name] = value;
     }
@@ -246,16 +378,16 @@ export function fromAsciiDoc(adoc) {
   };
   const isItem = (l) => ITEM.test(l) && !DELIM.test(l.trim());
   // Whether a line ends the paragraph before it.
-  const ends = (l) => blank(l) || DELIM.test(l) || ANCHOR.test(l) || ATTRS.test(l) || SECTION.test(l) || MACRO.test(l) || ATTR_ENTRY.test(l) || isItem(l) || l === "'''";
+  const ends = (l) => blank(l) || DELIM.test(l) || ANCHOR.test(l) || ATTRS.test(l) || SECTION.test(l) || macroOf(l) !== null || ATTR_ENTRY.test(l) || isItem(l) || l === "'''";
 
   // The header: a = Title, attribute entries and an author line, up to the first blank line.
   let i = 0;
-  while (i < lines.length && (blank(lines[i]) || comment(lines[i]) || entry(lines[i]))) i++;
+  while (i < lines.length && (blank(lines[i]) || comment(lines[i]) || entry(lines[i], i))) i++;
   const head = SECTION.exec(lines[i] ?? '');
   if (head && head[1] === '=') {
     title = subs(head[2]).trim();
     const implicit = [];
-    for (i++; i < lines.length && !blank(lines[i]); i++) if (!comment(lines[i]) && !entry(lines[i])) implicit.push(lines[i]);
+    for (i++; i < lines.length && !blank(lines[i]); i++) if (!comment(lines[i]) && !entry(lines[i], i)) implicit.push(lines[i]);
     if (implicit[0] && !attrs.has('author')) meta.author = subs(implicit[0]).replace(/<[^>]*>/g, '').replace(/;.*$/, '').trim();
   }
 
@@ -264,12 +396,30 @@ export function fromAsciiDoc(adoc) {
    * file of blocks nested without end keeps its inner ones as words well inside validate's MAX_DEPTH.
    */
   function read(from, to, out, d) {
-    for (let k = from; k < to;) k = step(k, to, out, d, { style: '', id: '', options: new Set(), pos: [], named: {} });
+    for (let k = from; k < to;) {
+      if (meter.over) return spent(k, to, out);
+      const before = out.length;
+      const next = step(k, to, out, d, { style: '', id: '', options: new Set(), pos: [], named: {} });
+      meter.spend(offset[next] - offset[k]);
+      // The block that passed the budget kept the rest of its words as text: the notice starts there.
+      if (meter.over && !cut && k < counted) notices.push((cut = budgetNotice(meter, d > 0 ? `/blocks/${top.length}` : out.length > before ? `/blocks/${before}` : '/blocks', k + 1, counted - k)));
+      k = next;
+    }
+  }
+
+  // Past the budget: lines [k, to) as one paragraph of plain text, and the one notice, at the first cut.
+  let cut = null;
+  // A final newline adds no line to the notice; a cut that keeps no words is the doc's.
+  const counted = lines.at(-1) === '' ? lines.length - 1 : lines.length;
+  function spent(k, to, out) {
+    const words = lines.slice(k, to).join(' ').replace(/\s+/g, ' ').trim();
+    if (!cut && k < counted) notices.push((cut = budgetNotice(meter, words ? `/blocks/${top.length}` : '/blocks', k + 1, counted - k)));
+    if (words) out.push({ type: 'paragraph', content: [text(words)] });
   }
 
   /** The block at lines[i] (after the attribute lines before it) pushed to `out`; the index after it. */
   function step(i, to, out, d, pend) {
-    if (blank(lines[i]) || comment(lines[i]) || entry(lines[i]) || lines[i] === '<<<') return i + 1;
+    if (blank(lines[i]) || comment(lines[i]) || entry(lines[i], i) || lines[i] === '<<<') return i + 1;
     // Anchor, block title and attribute lines gather onto the block after them.
     for (; i < to; i++) {
       const l = lines[i];
@@ -298,7 +448,7 @@ export function fromAsciiDoc(adoc) {
       const inner = /^\[\[([\w:.-]+)\]\][ \t]*(.*)$/.exec(words);
       const level = sec[1].length;
       if (inner && !pend.id) pend = { ...pend, id: inner[1] };
-      own({ type: 'heading', level, content: asciidocInline((inner ? inner[2] : words).trim()) });
+      own({ type: 'heading', level, content: asciidocInline((inner ? inner[2] : words).trim(), meter) });
       return i + 1;
     }
     if (line === "'''") {
@@ -319,8 +469,11 @@ export function fromAsciiDoc(adoc) {
           return end + 1;
         }
         if (c === '|') {
+          // A table its cells (padded rows too) are past the budget for is not built: its lines are plain text.
+          const t = table(i + 1, end, pend);
+          if (!t) return i;
           titled();
-          own(table(i + 1, end, pend));
+          own(t);
           return end + 1;
         }
         const up = style.toUpperCase();
@@ -344,7 +497,7 @@ export function fromAsciiDoc(adoc) {
         return end + 1;
       }
     }
-    const macro = MACRO.exec(line);
+    const macro = macroOf(line);
     if (macro && macro[1] === 'image') {
       const a = parseAttrs(macro[3]);
       const raw = subs(macro[2]);
@@ -396,7 +549,7 @@ export function fromAsciiDoc(adoc) {
     return k;
   }
 
-  /** The |=== table between lines (from, to) as a table block. */
+  /** The |=== table between lines (from, to) as a table block, or null when its cells pass the budget. */
   function table(from, to, pend) {
     const cells = [];
     const firstLine = [];
@@ -417,7 +570,10 @@ export function fromAsciiDoc(adoc) {
         seen = 1;
       }
     }
-    const n = pend.named.cols ? colsOf(pend.named.cols) : Math.max(firstLine.length, 1);
+    const named = pend.named.cols ? colsOf(pend.named.cols) : 0;
+    const n = named > 0 && named <= MAX_COLUMNS ? named : Math.max(firstLine.length, 1);
+    // Every cell the rows will hold, the padding of the last one too, is charged before they are built.
+    if (!meter.spend(Math.ceil(cells.length / n) * n * CELL_WORK)) return null;
     const asCell = (c) => inline(c.join(' ').trim());
     const rows = [];
     for (let k = 0; k < cells.length; k += n) {

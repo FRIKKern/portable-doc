@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromWikitext } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -167,4 +168,42 @@ test('anything at all reads without throwing', () => {
     const { doc } = fromWikitext(s);
     assert.ok(validate(doc).ok, String(s));
   }
+});
+
+test('nested templates, many template names and unclosed tags are each read in one pass: 200 kB of each finishes in under 1 s', () => {
+  const n = 50_000;
+  const nested = underBudget(1000, () => fromWikitext(`${'{{'.repeat(n)}a${'}}'.repeat(n)}`));
+  assert.deepEqual(nested.doc.blocks, [{ type: 'paragraph', content: [t('a')] }]);
+  assert.deepEqual(nested.notices.map((x) => [x.name, x.line]), [['a', 1]]);
+  const distinct = underBudget(1000, () => fromWikitext(Array.from({ length: 20_000 }, (_, k) => `{{t${k}}}\n`).join('')));
+  assert.equal(distinct.notices.length, 20_000);
+  assert.deepEqual(distinct.notices.at(-1), { code: 'wikitext_template_kept', name: 't19999', path: '/blocks/0', line: 20_000, fix: 'the {{t19999}} template has no doc form; its name and plain arguments are kept as text' });
+  const page = (unit) => unit.repeat(Math.ceil(200_000 / unit.length));
+  for (const unit of ['<ref>', '<ref ', '<pre>', '<source>', '<nowiki>', '<references>', '<code>', '<tt>', '[http://a ', "''''''a ", "''''a ", '{{a|']) {
+    const { doc } = underBudget(1000, () => fromWikitext(page(unit)));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+  // A template's notice comes in the order the rounds met it: the inner ones first, then by place.
+  assert.deepEqual(fromWikitext('{{outer|{{inner}}}} {{later}}').notices.map((x) => x.name), ['inner', 'later', 'outer']);
+});
+
+test('refs are read in one pass, their numbers after: many <ref> and one close, and the fn-n numbering, each in under 1 s', () => {
+  underBudget(1000, () => fromWikitext(`${'<ref>'.repeat(40_000)}a</ref>`));
+  underBudget(1000, () => fromWikitext(`${'<ref name="fn-1">'.repeat(20_000)}a</ref>`));
+  const { doc } = fromWikitext('b<ref name="fn-2">two</ref> a<ref name="fn-1">one</ref> x\n<references/>');
+  assert.deepEqual(doc.blocks.at(-1), { type: 'footnote', notes: [{ text: 'one' }, { text: 'two' }] });
+  assert.match(JSON.stringify(doc.blocks[0]), /b\[2\] a\[1\] x/);
+});
+
+test('nothing in the text can stand for a ref read before its number: refs are kept out of the text until numbered', () => {
+  // Every private-use character from U+E005 to U+F8FF, then what a held ref once looked like past them.
+  let all = '';
+  for (let c = 0xe005; c <= 0xf8ff; c++) all += String.fromCharCode(c);
+  const page = `${all} 豈${'0'}豈 x<ref>one</ref>\n`;
+  const { doc } = fromWikitext(page);
+  assert.match(JSON.stringify(doc), /\\uf9000\\uf900|豈0豈/i);
+  // A forged mark with an index in range copies no ref: it stays as written, and the one ref is note 1.
+  const forged = fromWikitext('a0 b<ref>real</ref>\n').doc;
+  assert.deepEqual(forged.blocks.at(-1), { type: 'footnote', notes: [{ text: 'real' }] });
+  assert.match(JSON.stringify(forged.blocks[0]), /0|\\ue0050\\ue005/i);
 });
