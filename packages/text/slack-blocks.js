@@ -9,6 +9,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
+import { calloutTone } from './callout-tone.js';
 import { fieldOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
@@ -138,7 +139,7 @@ function list(b, c, ordered) {
 /** A callout's head (its tone's emoji, its title in bold) and the rest: its content and body. */
 function calloutParts(b, c) {
   const title = oneLine(str(b.title));
-  const head = join([Object.hasOwn(TONES, str(b.tone)) ? TONES[str(b.tone)] : TONES.info, title && SLACK.bold(SLACK.esc(title))], ' ');
+  const head = join([TONES[calloutTone(b.tone)], title && SLACK.bold(SLACK.esc(title))], ' ');
   const inner = { depth: c.depth + 1 };
   const rest = join([inline(MRKDWN, body(b)).trim(), ...asList(isMap(b.slots) ? b.slots.body : []).map((k) => text(k, inner))], '\n\n');
   return { head, rest };

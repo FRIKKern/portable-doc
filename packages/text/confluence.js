@@ -9,6 +9,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
+import { calloutTone } from './callout-tone.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
@@ -151,7 +152,7 @@ function list(b, c, ordered = b.ordered === true) {
 // The callout's title, then its content and every block of its body, inside the panel; the panel
 // is written even when both are empty, so each part's words are in the whole once.
 function callout(b, c) {
-  const name = Object.hasOwn(TONES, str(b.tone)) ? TONES[str(b.tone)] : 'info';
+  const name = TONES[calloutTone(b.tone)];
   return macro(name, param('title', oneLine(esc(nonblank(b.title)))), richBody(para(inline(body(b))) + blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)));
 }
 

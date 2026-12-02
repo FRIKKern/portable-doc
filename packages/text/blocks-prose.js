@@ -4,12 +4,13 @@
 
 import { anchor } from './heading-anchors.js';
 import { flavorOf, flavoredCallout } from './callout-flavors.js';
+import { calloutLabel, calloutTone } from './callout-tone.js';
 import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
 import { inlineText } from './inline.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
+import { asList, fence, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -133,14 +134,14 @@ const orderedList = (b, ctx) => list({ ...b, ordered: true }, ctx);
 /** Set by round-trip mode on a callout it keeps in its own `> [!tone]` Markdown. */
 export const QUOTED = Symbol('a callout written as a > [!tone] quote');
 
-const CALLOUT_TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
 // toMarkdown's callouts: 'github': each tone's GitHub alert; info, neutral and peace are NOTE.
 const ALERTS = { success: 'TIP', warning: 'WARNING', danger: 'CAUTION', loss: 'CAUTION' };
 
 function callout(b, ctx) {
   if (ctx.md && b[QUOTED] === true) return marked(b, ctx);
-  const tone = CALLOUT_TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
-  const label = ctx.text(nonblank(b.title) || capitalize(tone), { oneLine: true });
+  // The tone (an alias read as its tone) leads, its label from the one table (callout-tone.js), then the title.
+  const tone = calloutTone(b.tone);
+  const label = ctx.text(calloutLabel(b), { oneLine: true });
   const content = ctx.inline(body(b));
   // callouts: 'mkdocs' or 'docusaurus': that site's admonition (callout-flavors.js).
   if (flavorOf(ctx)) return flavoredCallout(b, ctx, tone, content, isMap(b.slots) ? asList(b.slots.body) : []);
