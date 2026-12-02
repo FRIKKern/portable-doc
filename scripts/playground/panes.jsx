@@ -163,11 +163,12 @@ function Blocks({ view, onJump }) {
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
  * Blocks lists every block, Lint each problem lint finds and Readability each section's score; a click hands its path to `onJump`;
  * Lint's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }.
- * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
+ * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S; `onDownload` runs after each
+ * download (the Versions panel keeps a snapshot); `compareRef.current(other)` opens Changes comparing with `other`. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, headingPrefix = '' }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, compareRef, onDownload, headingPrefix = '' }) {
   const [tab, setTab] = useState('render');
   const [other, setOther] = useState(null);
   const [swapped, setSwapped] = useState(false);
@@ -211,9 +212,17 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href, view.doc);
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
+    onDownload?.();
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
   };
   if (downloadRef) downloadRef.current = download;
+  // The Versions panel's Compare: a kept version as the second doc, shown in the Changes tab.
+  if (compareRef)
+    compareRef.current = (version) => {
+      setOther(version);
+      setSwapped(false);
+      setTab('changes');
+    };
   // The book's style.css is the playground's paper-surface.css when the page can fetch it (not from disk).
   const downloadEpub = async () => {
     if (view.doc === undefined || !view.html) return say?.('Nothing to put in a book: the render is empty.');

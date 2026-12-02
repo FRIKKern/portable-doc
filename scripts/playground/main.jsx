@@ -29,6 +29,9 @@ import { lintFixOf } from './lint.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
+import { draftAge, pageStorage } from './draft.js';
+import { editSnapshotDue, keepVersion, restoreText } from './versions.js';
+import { Versions } from './versions-pane.jsx';
 
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
@@ -197,8 +200,43 @@ function App({ examples, initial }) {
   const fileInput = useRef(null);
   const editor = useRef(null);
   const download = useRef(null);
+  const compareTo = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+
+  // Versions: a snapshot on each download, each share link, and once edits have run ten minutes.
+  const [versions, setVersions] = useState({ stamp: 0, note: '' });
+  const editedFrom = useRef(null);
+  const keptText = useRef(initial.text);
+  const keepSnapshot = () => {
+    const kept = keepVersion(pageStorage(), text);
+    editedFrom.current = null;
+    keptText.current = text;
+    if (kept.note) setVersions((v) => ({ ...v, note: kept.note }));
+    else if (kept.kept) setVersions((v) => ({ ...v, stamp: v.stamp + 1 }));
+  };
+  const keepRef = useRef(keepSnapshot);
+  keepRef.current = keepSnapshot;
+  useEffect(() => {
+    if (editedFrom.current === null && text !== keptText.current) editedFrom.current = Date.now();
+  }, [text]);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (editSnapshotDue(editedFrom.current, Date.now())) keepRef.current();
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const compareVersion = (row) => {
+    compareTo.current?.({ doc: JSON.parse(row.json), name: `the version from ${draftAge(row.at, Date.now())}` });
+    setStatus('The Changes tab compares this doc with the version.');
+  };
+  // Restore: the version through the browser's own edit, so Undo takes it back as one change.
+  const restoreVersion = (row) => {
+    const area = editor.current;
+    if (!area) return setStatus('Cannot restore while editing as Markdown: Edit as JSON first.');
+    replaceRange(area, 0, area.value.length, restoreText(row.json));
+    setStatus(`Restored the version from ${draftAge(row.at, Date.now())}. Undo in the editor takes it back.`);
+  };
 
   // Each pause in typing Markdown reads it back into the doc, so the render, checks and outline follow.
   // `modeText` is the JSON the mode itself last put in the editor; any other change (an example, a
@@ -304,6 +342,7 @@ function App({ examples, initial }) {
     }
     const url = location.href;
     setLink(url);
+    keepSnapshot();
     const copied = await copyText(url);
     const long = url.length > LONG_LINK ? ' It is long; some apps cut links this long.' : '';
     const where = parsed.ok ? '' : parsed.error.line ? `line ${parsed.error.line}, column ${parsed.error.column}: ` : '';
@@ -599,8 +638,12 @@ function App({ examples, initial }) {
             <h2 id="pg-fields">Fields</h2>
             <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} onChange={changeBlock} onJump={jump} />
           </section>
+          <section className="pg-pane pg-versions-pane" aria-labelledby="pg-versions">
+            <h2 id="pg-versions">Versions</h2>
+            <Versions doc={view.doc} stamp={versions.stamp} note={versions.note} onCompare={compareVersion} onRestore={restoreVersion} />
+          </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} headingPrefix={ID_PREFIX} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} compareRef={compareTo} onDownload={keepSnapshot} headingPrefix={ID_PREFIX} />
       </div>
     </>
   );
