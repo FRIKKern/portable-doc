@@ -8,6 +8,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
+import { diffHead } from './blocks-layout.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
@@ -159,17 +160,30 @@ function callout(b, c) {
   return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)));
 }
 
-// A source that would end its environment early is kept from doing so by a space.
-const verbatim = (source, name) => source.replace(/\n+$/, '').replaceAll(`\\end{${name}}`, `\\end {${name}}`);
+const holds = (source, name) => source.includes(`\\end{${name}}`);
 
-function code(b) {
-  const source = codeSource(b);
+/**
+ * A source as written, in the one environment that can hold it: lstlisting in `language` when
+ * listings knows it, else verbatim, else (a source holding \end{verbatim}) a plain lstlisting.
+ * listings reads bytes, so a source past ASCII is verbatim. Only a source no form can hold (past
+ * ASCII or holding \end{lstlisting}, and holding \end{verbatim}) is changed: a space keeps each
+ * \end {verbatim} from ending it early.
+ */
+function verbatim(source, language) {
   if (source.trim() === '') return '';
-  const lang = LISTINGS[str(fieldOf(b, 'lang')).trim().toLowerCase()];
-  // listings reads bytes, so a source past ASCII is verbatim.
-  if (lang && /^[\x09\x0a\x0d\x20-\x7e]*$/.test(source)) return env('lstlisting', verbatim(source, 'lstlisting'), `[language=${lang}]`);
-  return env('verbatim', verbatim(source, 'verbatim'));
+  const body = source.replace(/\n+$/, '');
+  const lang = LISTINGS[str(language).trim().toLowerCase()];
+  const listing = /^[\x09\x0a\x0d\x20-\x7e]*$/.test(body) && !holds(body, 'lstlisting');
+  if (listing && (lang || holds(body, 'verbatim'))) return env('lstlisting', body, lang ? `[language=${lang}]` : '');
+  return env('verbatim', body.replaceAll('\\end{verbatim}', '\\end {verbatim}'));
 }
+
+const code = (b) => verbatim(codeSource(b), str(fieldOf(b, 'lang')));
+
+// Each tab its label in bold over its source; a diff its head over its lines.
+const codeTabs = (b, c) =>
+  parasOf(asList(b.tabs).filter(isMap).map((t) => paras(nonblank(t.label) && `\\textbf{${oneLine(words(str(t.label), c))}}`, verbatim(str(itemOf(t, 'code-tabs.tabs[]', 'value')), str(t.language)))));
+const diff = (b, c) => paras(words(diffHead(b), c), verbatim(str(b.diff), 'diff'));
 
 // pdflatex runs every command in the .tex, so an equation is written as math only when
 // latex-math.js finds nothing in it but math commands; else as escaped text with a notice.
@@ -282,6 +296,8 @@ const HANDLERS = {
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
   code,
+  'code-tabs': codeTabs,
+  diff,
   terminal: (b, c) => paras(nonblank(b.title) && `\\textbf{${oneLine(words(str(b.title), c))}}`, blocks(asList(fieldOf(b, 'children')), c), lines(words(str(b.footer), c))),
   equation,
   image,

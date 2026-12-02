@@ -209,15 +209,17 @@ const filetree = (b, ctx) => paras(verbatim(ctx, str(b.text), ''), ctx.text(str(
 // header lines ('+++ ', '--- ', 'diff --git ', 'index ') are never counted.
 const diffOp = (line) => (/^(\+\+\+ |--- |diff --git |index )/.test(line) ? '' : line[0] === '+' || line[0] === '-' ? line[0] : '');
 
-function diff(b, ctx) {
+/** A diff's head: its file (as `name` writes it), language and +N −M tally. The LaTeX, Confluence and man writers lead with it too. */
+export function diffHead(b, name = (file) => file) {
   const file = str(b.file).trim();
   const lang = str(b.lang).trim();
   const source = str(b.diff);
   const ops = source === '' ? [] : source.replace(/\n$/, '').split('\n').map(diffOp);
   const tally = source.trim() === '' ? '' : `+${ops.filter((o) => o === '+').length} −${ops.filter((o) => o === '-').length}`;
-  const head = [file && (ctx.md ? codeSpan(file) : file), lang, tally].filter(Boolean).join(' · ');
-  return paras(head, verbatim(ctx, source, 'diff'));
+  return [file && name(file), lang, tally].filter(Boolean).join(' · ');
 }
+
+const diff = (b, ctx) => paras(diffHead(b, ctx.md ? codeSpan : undefined), verbatim(ctx, str(b.diff), 'diff'));
 
 /* ── references to other documents ── */
 

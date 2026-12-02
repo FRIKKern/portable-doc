@@ -222,8 +222,10 @@ hyperref, the doc's title as `\maketitle`, then its blocks. `toLatex(doc, {
 body: true })` writes the blocks alone, to place in a document of your own.
 Headings are `\section`, `\subsection`, `\subsubsection` and `\paragraph` by
 level; lists itemize and enumerate (the start kept, a checklist with boxes);
-tables tabular with booktabs rules and each column's align; code lstlisting in
-a language listings knows, else verbatim, as terminal blocks' code is; an
+tables tabular with booktabs rules and each column's align; code, each tab of
+code tabs (its label in bold) and a diff's lines (under its head) lstlisting in
+a language listings knows, else verbatim, else (a source holding
+`\end{verbatim}`) a plain lstlisting, as terminal blocks' code is; an
 equation `equation*` (display) or `$…$` with its TeX as written; links
 `\href`; images `\includegraphics` with the alt as a comment; figure captions
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
@@ -257,7 +259,8 @@ XHTML a Confluence page body is saved as, to paste in the storage format editor
 or send as a page body. Headings are `<h1>` to `<h6>`; paragraphs keep strong,
 em, s, u, code and `<a href>`; lists `<ul>` and `<ol start>`; a checklist an
 `ac:task-list` with each task `complete` or `incomplete`; tables a `<th>` head
-row; code the `code` macro with its language as Confluence names it (`py` is
+row; code, each tab of code tabs (its label in bold) and a diff's lines (under
+its head) the `code` macro with its language as Confluence names it (`py` is
 `python`, an unknown one `none`) and the source in CDATA, each `]]>` in it split
 across two sections; an equation the `code` macro in `latex`; a callout the
 `info` (info, neutral), `tip` (success), `note` (warning, Confluence's yellow
@@ -273,8 +276,8 @@ escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
 `toMan(doc, { name, section })` writes the doc as a roff man page: `.TH` from
 `name` (else the title), `section` (default `1`), `meta.date` and
 `meta.version`; NAME from the first h1 and first paragraph; `.SH`, `.SS`, `.IP`
-lists, `.EX` code and tbl tables, every line escaped so man shows it as
-written. `portable-doc render --format man` prints it.
+lists, `.EX` code (each tab of code tabs and a diff's lines too) and tbl
+tables, every line escaped so man shows it as written. `portable-doc render --format man` prints it.
 
 ## Chat
 

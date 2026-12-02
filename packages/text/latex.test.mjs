@@ -62,13 +62,17 @@ test('the article holds a preamble, the title and the body, in one document', ()
   assert.throws(() => toLatex(DOC, { body: 'yes' }), TypeError);
 });
 
-test('every special character is escaped outside math and verbatim; an unknown language is verbatim', () => {
-  const out = toLatex([{ type: 'paragraph', text: '# $ % & _ { } ~ ^ \\' }, { type: 'code', lang: 'nolang', value: 'a & b \\end{verbatim}' }], { body: true });
+test('every special character is escaped outside math and verbatim; an unknown language is verbatim, a source holding \\end{verbatim} a listing', () => {
+  const out = toLatex([{ type: 'paragraph', text: '# $ % & _ { } ~ ^ \\' }, { type: 'code', lang: 'nolang', value: 'a & b' }, { type: 'code', lang: 'nolang', value: 'a & b \\end{verbatim}' }], { body: true });
   assert.equal(out, String.raw`\# \$ \% \& \_ \{ \} \textasciitilde{} \textasciicircum{} \textbackslash{}
 
 \begin{verbatim}
-a & b \end {verbatim}
+a & b
 \end{verbatim}
+
+\begin{lstlisting}
+a & b \end{verbatim}
+\end{lstlisting}
 `);
 });
 

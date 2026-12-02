@@ -8,7 +8,8 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
-import { fieldOf } from './read-aliases.js';
+import { diffHead } from './blocks-layout.js';
+import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
@@ -115,6 +116,9 @@ function callout(b, c) {
 // Lines as written, not filled: .nf/.fi inside .EX/.EE, which groff and mandoc set as an example.
 const lines = (s) => s.split('\n').map((l) => (/^[.']/.test(l) ? `\\&${esc(l)}` : esc(l))).join('\n');
 const example = (s) => (s.trim() === '' ? '' : `.PP\n.EX\n.nf\n${lines(s.replace(/\n+$/, ''))}\n.fi\n.EE`);
+// Each tab its label in bold over its source; a diff its head over its lines.
+const codeTabs = (b) => join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && para(font('B', oneLine(esc(str(t.label))))), example(str(itemOf(t, 'code-tabs.tabs[]', 'value')))])));
+const diff = (b) => join([para(esc(diffHead(b))), example(str(b.diff))]);
 
 function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
   const t = join([para(inline(body(b))), cite && para(`\\[em] ${esc(cite)}`)]);
@@ -163,6 +167,8 @@ const HANDLERS = {
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
   code: (b) => example(codeSource(b)),
+  'code-tabs': codeTabs,
+  diff,
   terminal: (b, c) => join([nonblank(b.title) && para(font('B', oneLine(esc(str(b.title))))), blocks(asList(fieldOf(b, 'children')), c), paras(esc(str(b.footer)))]),
   equation: (b) => example(str(b.tex).trim()),
   expandable: (b, c) => join([nonblank(b.summary) && para(font('B', oneLine(esc(str(b.summary))))), blocks(asList(fieldOf(b, 'blocks')), c)]),

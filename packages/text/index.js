@@ -111,13 +111,19 @@ function separateList(prev, cur) {
     .join('\n');
 }
 
+// Blocks that end in their source as written: plain text keeps its blank first lines and the
+// spaces ending its last line. A terminal ends in its blocks when it has no footer.
+const SOURCE_LAST = new Set(['code', 'code-tabs', 'diff']);
+const endsInSource = (b) => isMap(b) && (SOURCE_LAST.has(b.type) || (b.type === 'terminal' && str(b.footer).trim() === ''));
+
 function renderBlocks(list, ctx) {
   if (!Array.isArray(list)) return '';
   const chunks = [];
   for (const b of list) {
     // omitTypes: a block of a type the options name is skipped, at any depth.
     if (ctx.state.omit && isMap(b) && ctx.state.omit.has(b.type)) continue;
-    const out = renderBlock(b, ctx).trimEnd().replace(/^\n+/, '');
+    const raw = renderBlock(b, ctx);
+    const out = !ctx.md && endsInSource(b) ? (raw.trim() === '' ? '' : raw.replace(/\n+$/, '')) : raw.trimEnd().replace(/^\n+/, '');
     if (out === '') continue;
     chunks.push(ctx.md && chunks.length ? separateList(chunks.at(-1), out) : out);
   }

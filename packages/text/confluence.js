@@ -9,6 +9,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
+import { diffHead } from './blocks-layout.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
@@ -157,12 +158,19 @@ function callout(b, c) {
 
 const codeMacro = (language, source) => macro('code', param('language', language), `<ac:plain-text-body>${cdata(source)}</ac:plain-text-body>`);
 
-function code(b) {
-  const source = codeSource(b);
+/** A source as written in the code macro, in `language` as Confluence names it; a blank one is not written. */
+function verbatim(source, language) {
   if (source.trim() === '') return '';
-  const lang = str(fieldOf(b, 'lang')).trim().toLowerCase();
+  const lang = str(language).trim().toLowerCase();
   return codeMacro(Object.hasOwn(LANGUAGES, lang) ? LANGUAGES[lang] : 'none', source.replace(/\n+$/, ''));
 }
+
+const code = (b) => verbatim(codeSource(b), fieldOf(b, 'lang'));
+
+// Each tab its label in bold over its source; a diff its head over its lines.
+const codeTabs = (b) =>
+  join(asList(b.tabs).filter(isMap).map((t) => join([nonblank(t.label) && `<p><strong>${oneLine(esc(str(t.label)))}</strong></p>`, verbatim(str(itemOf(t, 'code-tabs.tabs[]', 'value')), t.language)])));
+const diff = (b) => join([para(esc(diffHead(b))), verbatim(str(b.diff), 'diff')]);
 
 function equation(b) {
   const tex = str(b.tex).trim();
@@ -265,6 +273,8 @@ const HANDLERS = {
   ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
   callout,
   code,
+  'code-tabs': codeTabs,
+  diff,
   terminal: (b, c) => join([nonblank(b.title) && `<p><strong>${oneLine(esc(str(b.title)))}</strong></p>`, blocks(asList(fieldOf(b, 'children')), c), lines(esc(str(b.footer)))]),
   equation,
   expandable,
