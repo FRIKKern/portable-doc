@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 171 changes · toMarkdown with flavor obsidian writes callouts, wikilinks, embeds, #tags, ^block ids, $$ maths and [^n] footnotes the way Obsidian reads them, so a vault round-trips ([#1149](https://github.com/FRIKKern/portable-doc/pull/1149))
+- **Today** · 172 changes · portable-doc book takes --cover, --author, --lang and --date, and reads them from the first doc's meta, so a reader app shows the cover, the writer and the right language ([#1154](https://github.com/FRIKKern/portable-doc/pull/1154))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
