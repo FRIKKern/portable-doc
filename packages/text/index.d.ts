@@ -654,7 +654,31 @@ export interface LiquidTagKeptAsTextNotice {
   name: string;
 }
 
-export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice | BlockIdUsedNotice | CommentsDroppedNotice | LiquidTagKeptAsTextNotice;
+/** The code of the notice that a Pandoc fenced div of a class that names no tone kept its body as blocks, without the div. */
+export const FENCED_DIV_UNWRAPPED: 'fenced_div_unwrapped';
+
+/** Fenced divs unwrapped, one notice per class `name` ('' for none), at its first div's lines. `path` is '/blocks'. */
+export interface FencedDivUnwrappedNotice {
+  code: 'fenced_div_unwrapped';
+  path: string;
+  line: number;
+  lines: number;
+  name: string;
+}
+
+/** The code of the notice that Pandoc citations ([@key], [-@key]) were kept as inline code. */
+export const CITATIONS_KEPT_AS_CODE: 'citations_kept_as_code';
+
+/** Citations kept as inline code: one notice, every key once in source order, at the first citation's `line`. `path` is '/blocks'. */
+export interface CitationsKeptAsCodeNotice {
+  code: 'citations_kept_as_code';
+  path: string;
+  line: number;
+  lines: number;
+  keys: string[];
+}
+
+export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice | BlockIdUsedNotice | CommentsDroppedNotice | LiquidTagKeptAsTextNotice | FencedDivUnwrappedNotice | CitationsKeptAsCodeNotice;
 
 /**
  * fromMarkdown, with what it noticed: { blocks, notices, work }. `work` is the import's count

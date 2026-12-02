@@ -544,6 +544,25 @@ after or before it is a callout of that tone. `{% raw %}` and `{% endraw %}`
 go and the words between stay as written; any other tag stays as written,
 with one `{ code: 'liquid_tag_kept_as_text', path, line, lines, name }`
 (`LIQUID_TAG_KEPT_AS_TEXT`) per tag name.
+Pandoc's and Quarto's Markdown extras are read next, outside fences. A fenced
+div, `::: {.note}` or `::: warning` up to a line of colons, whose class names a
+tone (`note`, `tip`, `warning`, `important`, `caution`, or Quarto's
+`callout-tip` and the like) is a callout of that tone, its `title` from
+`title="…"` or else the heading it opens with; divs nest by their pairs of
+colon lines. A div of another class keeps its body as blocks, without the div,
+with one `{ code: 'fenced_div_unwrapped', path, line, lines, name }`
+(`FENCED_DIV_UNWRAPPED`) per class name. A definition list (a term line, then
+`:   definition` or `~   definition` lines, the body indented four columns) is
+a bullet list whose items are the term in bold, a hard break and the
+definition. A simple table (a header over a dashed rule of columns, or rules
+above and below with no header) is a `table`: each column's align from where
+the header sits against its dashes. A grid table (`+---+` borders, `+===+`
+under the head) is a `table` too, its align from the colons on that line; a
+cell of several lines keeps its line breaks, as a cell holds no blocks. A line
+block (`| ` lines) is a paragraph with hard breaks. A citation, `[@key, p. 4]`
+or `[-@key]`, stays as inline code, with one
+`{ code: 'citations_kept_as_code', path, line, lines, keys }`
+(`CITATIONS_KEPT_AS_CODE`) naming every key once.
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Three fences do more:
