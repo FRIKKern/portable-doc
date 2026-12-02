@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format or a man page, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page or a Jupyter notebook, or write it as a Word file.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +15,7 @@ import { pageLang } from '../page-lang.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, socialTags } from '../social-meta.js';
 import { toDocx } from '../docx.js';
+import { toIpynb } from '../notebook-export.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { wikiPages } from '../wikilinks.js';
@@ -23,13 +24,14 @@ import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilin
 export const order = 3;
 export const synopsis = '[file]';
 export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence or a man page, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|docx] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|docx|ipynb] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
                         latex (a LaTeX article; build a doc you did not write with
                         pdflatex -no-shell-escape, openin_any=p and openout_any=p,
                         in an empty folder, never lualatex), confluence (Confluence
-                        storage format), man (a roff man page) or docx (a Word file; needs -o)
+                        storage format), man (a roff man page), docx (a Word file; needs -o)
+                        or ipynb (a Jupyter notebook)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -54,6 +56,8 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
                         an unmatched one stays as written and is listed on stderr
   --man-section <n>     with --format man: the page's section, 1 (the default) to 9, as 1 or 3p
   --name <tool>         with --format man: the name in the page's header, else the doc's title
+  --language <lang>     with --format ipynb: the notebook's language, whose code blocks are code
+                        cells; else the doc's most common code language, else python
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -61,14 +65,14 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'docx'];
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'docx', 'ipynb'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man or docx, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man, docx or ipynb, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -83,6 +87,8 @@ export async function run(args, io) {
   if (opts.wikilinks !== undefined && ((format !== 'html' && format !== 'markdown') || opts.roundTrip)) throw new UsageError('--wikilinks is for --format html or markdown, without --round-trip');
   if (opts.wikilinks !== undefined && !isFolder(opts.wikilinks)) throw new UsageError(`--wikilinks takes a folder of docs, not "${shown(opts.wikilinks)}"`);
   if ((opts.manSection !== undefined || opts.name !== undefined) && format !== 'man') throw new UsageError(`${opts.name === undefined ? '--man-section' : '--name'} is for --format man`);
+  if (opts.language !== undefined && format !== 'ipynb') throw new UsageError('--language is for --format ipynb');
+  if (opts.language !== undefined && !/^[A-Za-z][\w+#.-]*$/.test(opts.language)) throw new UsageError(`--language must be a language name, as python or r, not "${shown(opts.language)}"`);
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
@@ -157,6 +163,7 @@ export async function run(args, io) {
   else if (format === 'latex') out = toLatex(doc);
   else if (format === 'confluence') out = toConfluence(doc);
   else if (format === 'man') out = toMan(doc, { name: opts.name, section: opts.manSection });
+  else if (format === 'ipynb') out = toIpynb(doc, { language: opts.language });
   else if (format === 'docx') {
     const docx = toDocx(doc, { base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     for (const note of docx.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
@@ -290,6 +297,16 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. \`-o\` is needed (exit 2
   without it), and \`--section\` works as for html.
+- \`--format ipynb\` prints the doc as a Jupyter notebook (nbformat 4.5) that
+  opens and runs: each run of prose is a Markdown cell, a heading opening a
+  new one; each top-level code block in the notebook's language is a code cell
+  with no outputs; code in another language is a fenced Markdown cell and a
+  terminal block is fenced in the prose. The language is \`--language\`, else
+  the doc's most common code language, else python; it names the kernelspec
+  and language_info, and the doc's title is metadata.title. Cell ids come
+  from block ids, else the block's index, so a second export diffs cleanly.
+  import reads the notebook back to the same blocks. \`-o\` and \`--section\`
+  work as for html.
 - \`--format html --standalone\` writes one whole page instead: a doctype, a
   \`<title>\` from the doc's \`title\` or else its file name, and
   \`paper-surface.css\` inline, light or dark as the reader's system asks. The
