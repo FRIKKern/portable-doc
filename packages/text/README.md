@@ -219,7 +219,8 @@ email` prints it.
 `toLatex(doc)` writes the doc as a LaTeX article for `pdflatex`: the article
 class with utf8, amsmath, graphicx, booktabs, listings, framed, ulem and
 hyperref, the doc's title as `\maketitle`, then its blocks. `toLatex(doc, {
-body: true })` writes the blocks alone, to place in a document of your own.
+body: true })` writes the blocks alone, to place in a document of your own;
+`omitTypes: ['code']` leaves blocks of those types out at any depth.
 Headings are `\section`, `\subsection`, `\subsubsection` and `\paragraph` by
 level; lists itemize and enumerate (the start kept, a checklist with boxes);
 tables tabular with booktabs rules and each column's align; code lstlisting in

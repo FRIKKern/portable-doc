@@ -154,7 +154,7 @@ export function toEmailHtml(doc: Doc | unknown): string;
  * verbatim, equations their TeX as written, and each [n] marker its footnote. Every special
  * character is escaped outside math and verbatim. Throws a TypeError when `body` is not a boolean.
  */
-export function toLatex(doc: Doc | unknown, options?: { body?: boolean }): string;
+export function toLatex(doc: Doc | unknown, options?: { body?: boolean; omitTypes?: string[] }): string;
 
 /**
  * The document as Confluence storage format, the XHTML a Confluence page body is saved as:

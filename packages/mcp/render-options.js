@@ -1,4 +1,4 @@
-// render's options: links, heading_offset, omit_types and callouts, checked for the format and mode they
+// render's options: links, heading_offset, omit_types (latex too) and callouts, checked for the format and mode they
 // apply to, as toMarkdown and toPlainText take them, and section, cutting the doc before it is
 // rendered. A wrong one is InvalidParams naming it.
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
@@ -30,7 +30,7 @@ export function textOptions(args, format, mode) {
   }
   if (Object.hasOwn(args, 'omit_types')) {
     const types = args.omit_types;
-    if (!LINKS[format]) throw bad(`omit_types applies only to format markdown or text, not ${format}`);
+    if (!LINKS[format] && format !== 'latex') throw bad(`omit_types applies only to format markdown, text or latex, not ${format}`);
     if (mode === 'round-trip') throw bad('omit_types applies only to mode readable, not round-trip');
     if (!Array.isArray(types) || !types.every((t) => typeof t === 'string')) throw bad('omit_types must be an array of block types, such as ["code"]');
     const unknown = types.find((t) => !blockSchema.properties.type.enum.includes(t));
