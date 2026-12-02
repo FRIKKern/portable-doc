@@ -26,6 +26,7 @@ import { statsReply } from './stats-sections.js';
 import { MAX_ALT, imageRows } from './images.js';
 import { tocReply, tocTool } from './toc.js';
 import { relinkReply, relinkTool } from './relink.js';
+import { checkReply, checkTool } from './check.js';
 
 export const MAX_OPS = 100;
 
@@ -321,6 +322,7 @@ export const TOOLS = [
   },
   tocTool(DOC, LOCAL),
   relinkTool(DOC, LOCAL),
+  checkTool(DOC, LOCAL),
 ];
 
 const catalog = loadCatalog();
@@ -526,6 +528,7 @@ export function handlers(config) {
       return result(reply.value, !reply.ok, 'toc');
     },
     relink: (args, size) => (checkDoc(args.doc, size), result(relinkReply(args), false, 'relink')),
+    check: (args) => result(checkReply(args), false, 'check'),
   };
 }
 

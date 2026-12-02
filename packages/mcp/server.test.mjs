@@ -121,7 +121,7 @@ describe('over stdio with the SDK client', () => {
 
   test('lists twenty tools, each with an input schema', async () => {
     const { tools } = await client.listTools(undefined, REQUEST);
-    assert.deepEqual(tools.map((t) => t.name), ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink']);
+    assert.deepEqual(tools.map((t) => t.name), ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink', 'check']);
     for (const t of tools) assert.equal(t.inputSchema.type, 'object');
   });
 
@@ -541,7 +541,7 @@ describe('the bin run in a terminal', () => {
     const { status, stdout } = run('--help');
     assert.equal(status, 0);
     assert.match(stdout, /^Usage: portable-doc-mcp/m);
-    for (const word of ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
+    for (const word of ['validate', 'lint', 'explain', 'apply_ops', 'ids', 'render', 'diff', 'blocks', 'outline', 'import_markdown', 'upgrade', 'find', 'section', 'get', 'links', 'stats', 'concat', 'images', 'toc', 'relink', 'check', 'BARKPARK_URL', 'BARKPARK_TOKEN', 'BARKPARK_TIMEOUT_MS']) assert.match(stdout, new RegExp(`\\b${word}\\b`), word);
   });
 
   test('--version prints the package version and exits 0', () => {

@@ -37,8 +37,8 @@ function skipped(args) {
   return new Set(RULES.filter((r) => !only.includes(r)));
 }
 
-// The rules to leave out, the long-paragraph limit and the team's terms `args` asks for.
-function options(args) {
+/** The rules to leave out, the long-paragraph limit and the team's terms `args` asks for; a wrong one is InvalidParams. */
+export function options(args) {
   const skip = skipped(args);
   const maxWords = Object.hasOwn(args, 'max_words') ? args.max_words : MAX_WORDS;
   if (!Number.isInteger(maxWords) || maxWords < MIN_WORDS) throw bad(`max_words must be a whole number from ${MIN_WORDS}`);
