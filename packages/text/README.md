@@ -509,6 +509,21 @@ figure's `link`, highlight's line numbers and highlighted lines) go, with one
 (`SHORTCODE_OPTIONS_DROPPED`); a paragraph that is any other one shortcode
 stays as written, with one `{ code: 'shortcode_kept_as_text', path, line,
 lines, name }` (`SHORTCODE_KEPT_AS_TEXT`) naming it.
+Jekyll and GitBook Liquid tags are read before the parse, outside fences and
+inline code: `{% highlight ruby linenos %}` up to `{% endhighlight %}` is a
+`code` block (`linenos` goes); `{% hint style="warning" %}` up to
+`{% endhint %}` a callout of that tone; `{% tabs %}` with `{% tab title="npm" %}`
+up to `{% endtab %}` a `tabs` block, each tab's Markdown its blocks;
+`{% code title="a.js" %}` around a fence gives its `code` block
+`filename: 'a.js'`, as a fence's own `title="a.js"` does; `{% embed url %}` an
+`embed` for a YouTube or Vimeo address (never fetched), else a link;
+`{% include image.html src alt caption %}` (an include named image, img,
+figure or picture) an `image`, in a `figure` when captioned. A quote with
+kramdown's `{: .note }` (`.warning`, `.important`, `.highlight`) on the line
+after or before it is a callout of that tone. `{% raw %}` and `{% endraw %}`
+go and the words between stay as written; any other tag stays as written,
+with one `{ code: 'liquid_tag_kept_as_text', path, line, lines, name }`
+(`LIQUID_TAG_KEPT_AS_TEXT`) per tag name.
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Three fences do more:

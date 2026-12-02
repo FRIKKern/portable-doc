@@ -606,7 +606,19 @@ export interface CommentsDroppedNotice {
   count: number;
 }
 
-export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice | BlockIdUsedNotice | CommentsDroppedNotice;
+/** The code of the notice that a Jekyll or GitBook Liquid tag the import does not read is kept as written. */
+export const LIQUID_TAG_KEPT_AS_TEXT: 'liquid_tag_kept_as_text';
+
+/** Liquid tags kept as written, one notice per tag `name` (its end tag counts as it), at its first `line`. `path` is '/blocks'. */
+export interface LiquidTagKeptAsTextNotice {
+  code: 'liquid_tag_kept_as_text';
+  path: string;
+  line: number;
+  lines: number;
+  name: string;
+}
+
+export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice | BlockIdUsedNotice | CommentsDroppedNotice | LiquidTagKeptAsTextNotice;
 
 /**
  * fromMarkdown, with what it noticed: { blocks, notices, work }. `work` is the import's count
