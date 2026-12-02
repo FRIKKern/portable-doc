@@ -14,7 +14,7 @@
 // literal (safe_hex), and an image src goes through safeUrl. `embed` and
 // `master-ref` need resolver context and are not here.
 
-import { type Block, escapeAttr as ea, escapeHtml as eh, isMap, safeUrl } from '../inline'
+import { type Block, escapeAttr as ea, escapeHtml as eh, isMap, safeImageSrc } from '../inline'
 import { type RenderCtx, imgLoading } from './chrome'
 import { numberText, styleAttr, styleColor } from '../../../text/number-text.js'
 
@@ -110,7 +110,7 @@ export const fieldEmitters: Record<string, Emit> = {
     const src = media(b.value ?? '')
     // A refused address (javascript:, //host) would write src="#" and load the
     // page itself as the image, so it shows as no image, like an empty value.
-    const url = src ? safeUrl(src) : '#'
+    const url = src ? safeImageSrc(src) : '#'
     return row(
       b,
       src && (url !== '#' || src.trim() === '#')

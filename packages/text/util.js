@@ -47,10 +47,23 @@ export function safeUrl(href) {
   return ALLOWED_SCHEME.test(t) || IN_DOC.test(t) ? t : null;
 }
 
-/** A relative address (`./`, `../`, `/`, `?`) made full against `base`, as new URL gives it; a
- * `#` anchor stays in the doc, and a full address or no base leaves it as written. */
+/** Whether `src` is a path with no scheme ('my pic.png', 'img/a.png'), read beside the page or
+ * the file: no control character, no scheme (javascript:, data:, C:), and not opening with / \ . ? #,
+ * so never //host. The React renderer's image emitters hold the same rule (safeImageSrc). */
+export const barePath = (src) => src !== '' && !/[\x00-\x1f\x7f]/.test(src) && !/^[/\\.?#]/.test(src) && !/^[a-z][a-z0-9+.-]*:/i.test(src);
+
+/** An image's address as every text writer keeps it: a safe one (safeUrl), or a path with no
+ * scheme (barePath); null for a blank one, javascript:, data: (an svg too) and //host. */
+export function safeImageUrl(src) {
+  const t = str(src).trim();
+  return safeUrl(t) ?? (barePath(t) ? t : null);
+}
+
+/** A relative address (`./`, `../`, `/`, `?`, or a path with no scheme) made full against
+ * `base`, as new URL gives it; a `#` anchor stays in the doc, and a full address or no base
+ * leaves it as written. */
 export function fullUrl(url, base) {
-  if (!base || !/^(?:\.\.?\/|\/|\?)/.test(url)) return url;
+  if (!base || !(/^(?:\.\.?\/|\/|\?)/.test(url) || barePath(url))) return url;
   try {
     return new URL(url, base).href;
   } catch {

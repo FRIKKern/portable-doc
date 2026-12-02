@@ -10,6 +10,7 @@ import {
   escapeHtml,
   escapeAttr,
   safeUrl,
+  safeImageSrc,
   linkTarget,
   str,
   num,
@@ -813,7 +814,7 @@ const image: Emit = (b, ctx) => {
   if (rawSrc === '') return '' // asset-less image = editor scaffolding, skip on read
   // A refused address ('javascript:x', '//host') would write src="#": the browser
   // loads the page itself as the image and the lightbox hooks onto it. Skip it too.
-  const src = safeUrl(str(b.src))
+  const src = safeImageSrc(b.src)
   if (src === '#' && rawSrc !== '#') return ''
   // A width or height is read only as a string or a finite number; anything else
   // (true, {}, NaN) or blank text ('', '  ') is left out, never written as width="".

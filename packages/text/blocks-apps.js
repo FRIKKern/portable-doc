@@ -4,7 +4,7 @@
 
 import { scaleOptions } from './form-scale.js';
 import { numberText } from './number-text.js';
-import { STATUS_ROLES, asList, capitalize, fence, isMap, nonblank, paras, parasOf, roleOf, roleLabel, safeUrl, statusText, str } from './util.js';
+import { STATUS_ROLES, asList, capitalize, fence, isMap, nonblank, paras, parasOf, roleOf, roleLabel, safeImageUrl, statusText, str } from './util.js';
 import { titled } from './blocks-layout.js';
 import { diffLines } from './diff.js';
 import { itemOf } from './read-aliases.js';
@@ -139,7 +139,7 @@ function media(v) {
 }
 
 function fieldImage(b, ctx) {
-  const url = safeUrl(media(b.value ?? ''));
+  const url = safeImageUrl(media(b.value ?? ''));
   if (url === null) return row(b, ctx, 'No image');
   // images 'alt': the label alone, with no address; 'none': nothing, as for an image block.
   const images = ctx.options?.images;

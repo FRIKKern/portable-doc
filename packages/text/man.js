@@ -9,7 +9,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 const esc = (s) => str(s).replace(/[\\-]/g, (c) => (c === '\\' ? '\\[rs]' : '\\-'));
@@ -123,7 +123,7 @@ function quote(b, cite = nonblank(fieldOf(b, 'cite'))) {
 
 function image(b) {
   const src = str(b.src).trim();
-  const url = safeUrl(src) ?? (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') ? null : src);
+  const url = safeImageUrl(src);
   const alt = esc(oneLine(str(b.alt)));
   return para(url === null || url === '' ? alt : href(url, alt));
 }

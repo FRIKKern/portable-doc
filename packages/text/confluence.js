@@ -10,7 +10,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
 
 // What XML 1.0 cannot hold (control characters, a lone surrogate) is the replacement character.
@@ -182,10 +182,12 @@ function image(b) {
   const src = str(b.src).trim();
   if (src === '') return '';
   // A path with no scheme is kept as written; a scheme only as a link would allow it.
-  const url = safeUrl(src) ?? (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') ? null : src);
+  const url = safeImageUrl(src);
   const alt = oneLine(str(b.alt));
   if (url === null) return lines(esc(alt));
-  return `<ac:image${alt ? ` ac:alt="${esc(alt)}"` : ''}><ri:url ri:value="${esc(url)}" /></ac:image>`;
+  // A size in pixels the image keeps, as ac:width and ac:height.
+  const size = ['width', 'height'].map((k) => (/^\d+$/.test(str(b[k]).trim()) && Number(str(b[k])) > 0 ? ` ac:${k}="${str(b[k]).trim()}"` : '')).join('');
+  return `<ac:image${alt ? ` ac:alt="${esc(alt)}"` : ''}${size}><ri:url ri:value="${esc(url)}" /></ac:image>`;
 }
 
 function figure(b, c) {

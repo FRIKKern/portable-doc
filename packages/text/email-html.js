@@ -160,7 +160,8 @@ function code(b) {
 
 function image(b) {
   const src = emailHref(str(b.src), /^https?:/i);
-  if (src === null) return '';
+  // A mail reader loads only a web address: any other (a path, javascript:, data:, //host) is the alt alone.
+  if (src === null) return nonblank(b.alt) ? tag('p', S.p, escapeHtml(str(b.alt).trim())) : '';
   const size = ['width', 'height'].map((k) => (Number.isInteger(b[k]) && b[k] > 0 ? ` ${k}="${b[k]}"` : '')).join('');
   return `<img src="${escapeHtml(src)}" alt="${escapeHtml(str(b.alt))}" style="${S.img}"${size}>`;
 }
