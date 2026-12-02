@@ -7,9 +7,9 @@ import { createServer } from './index.js';
 import { PROMPTS, getPrompt } from './prompts.js';
 import { TOOLS } from './tools.js';
 
-const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' }, fix_doc: { doc: '{"blocks":[]}' }, review_doc: { doc: '{"blocks":[]}' }, translate_doc: { doc: '{"blocks":[]}', language: 'Norwegian' }, summarize_doc: { doc: '{"blocks":[]}' }, edit_section: { doc: '{"blocks":[]}', section: '#install', request: 'Add a step for Windows' } };
+const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' }, fix_doc: { doc: '{"blocks":[]}' }, review_doc: { doc: '{"blocks":[]}' }, translate_doc: { doc: '{"blocks":[]}', language: 'Norwegian' }, summarize_doc: { doc: '{"blocks":[]}' }, edit_section: { doc: '{"blocks":[]}', section: '#install', request: 'Add a step for Windows' }, make_accessible: { doc: '{"blocks":[]}' } };
 const SAFE_PATH = ['apply_ops', 'explain', 'import_markdown', 'render', 'validate'];
-const NAMED = { write_doc: SAFE_PATH, draft_from_markdown: SAFE_PATH, fix_doc: ['apply_ops', 'explain', 'find', 'render', 'upgrade', 'validate'], review_doc: ['apply_ops', 'links', 'lint', 'stats', 'validate'], translate_doc: ['apply_ops', 'ids', 'render', 'section', 'validate'], summarize_doc: ['outline', 'section', 'stats'], edit_section: ['apply_ops', 'render', 'section', 'validate'] };
+const NAMED = { write_doc: SAFE_PATH, draft_from_markdown: SAFE_PATH, fix_doc: ['apply_ops', 'explain', 'find', 'render', 'upgrade', 'validate'], review_doc: ['apply_ops', 'links', 'lint', 'stats', 'validate'], translate_doc: ['apply_ops', 'ids', 'render', 'section', 'validate'], summarize_doc: ['outline', 'section', 'stats'], edit_section: ['apply_ops', 'render', 'section', 'validate'], make_accessible: ['apply_ops', 'get', 'ids', 'images', 'lint', 'stats', 'validate'] };
 
 async function connect() {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -18,12 +18,12 @@ async function connect() {
   return client;
 }
 
-test('lists write_doc, draft_from_markdown, fix_doc, review_doc, translate_doc, summarize_doc and edit_section', async () => {
+test('lists write_doc, draft_from_markdown, fix_doc, review_doc, translate_doc, summarize_doc, edit_section and make_accessible', async () => {
   const client = await connect();
   try {
     assert.ok(client.getServerCapabilities().prompts);
     const { prompts } = await client.listPrompts();
-    assert.deepEqual(prompts.map((p) => p.name), ['write_doc', 'draft_from_markdown', 'fix_doc', 'review_doc', 'translate_doc', 'summarize_doc', 'edit_section']);
+    assert.deepEqual(prompts.map((p) => p.name), ['write_doc', 'draft_from_markdown', 'fix_doc', 'review_doc', 'translate_doc', 'summarize_doc', 'edit_section', 'make_accessible']);
     assert.deepEqual(prompts[0].arguments, [{ name: 'topic', description: 'What the doc is about', required: true }]);
     assert.deepEqual(prompts[1].arguments.map((a) => [a.name, a.required]), [['markdown', true]]);
     const got = await client.getPrompt({ name: 'write_doc', arguments: ARGS.write_doc });
@@ -58,6 +58,30 @@ test('a missing argument or an unknown prompt is InvalidParams naming it', async
   const client = await connect();
   try {
     await assert.rejects(client.getPrompt({ name: 'write_doc', arguments: {} }), (e) => e.code === ErrorCode.InvalidParams && /"topic"/.test(e.message));
+  } finally {
+    await client.close();
+  }
+});
+
+test('make_accessible takes doc and an optional lang, and walks lint fix, images, stats readability and apply_ops', async () => {
+  const client = await connect();
+  try {
+    const { prompts } = await client.listPrompts();
+    const access = prompts.find((p) => p.name === 'make_accessible');
+    assert.ok(access, 'make_accessible is listed');
+    assert.deepEqual(access.arguments.map(({ name, required }) => [name, required]), [['doc', true], ['lang', false]]);
+    const doc = '{"blocks":[{"id":"i","type":"image","src":"a.png"}]}';
+    const got = await client.getPrompt({ name: 'make_accessible', arguments: { doc, lang: 'Norwegian' } });
+    assert.equal(got.messages.length, 1);
+    const text = got.messages[0].content.text;
+    assert.ok(text.includes(doc), 'the message holds the doc');
+    const named = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    const order = ['lint', 'images', 'apply_ops', 'stats', 'validate'].map((name) => named.indexOf(name));
+    assert.ok(order.every((i) => i >= 0), `names each step's tool: ${named.join(', ')}`);
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), 'in order');
+    for (const words of [/fix: true/, /readability: true/, /over 35/, /"patch-block"/, /alt ""/, /"add-header"/, /needs a person/, /in Norwegian/]) assert.match(text, words);
+    assert.match(getPrompt('make_accessible', { doc }).messages[0].content.text, /meta\.lang/);
+    await assert.rejects(client.getPrompt({ name: 'make_accessible', arguments: { lang: 'Norwegian' } }), (e) => e.code === ErrorCode.InvalidParams && /"doc"/.test(e.message));
   } finally {
     await client.close();
   }
