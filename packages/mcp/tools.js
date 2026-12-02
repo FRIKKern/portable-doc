@@ -29,6 +29,8 @@ import { relinkReply, relinkTool } from './relink.js';
 import { splitReply, splitTool } from './split.js';
 import { searchReply, searchTool } from './search.js';
 import { stringsReply, stringsTool } from './strings.js';
+import { wordsReply, wordsTool } from './words.js';
+import { excerptReply, excerptTool } from './excerpt.js';
 
 export const MAX_OPS = 100;
 
@@ -332,6 +334,8 @@ export const TOOLS = [
   splitTool(DOC, LOCAL),
   searchTool(DOC, LOCAL),
   stringsTool(DOC, LOCAL),
+  wordsTool(DOC, LOCAL),
+  excerptTool(DOC, LOCAL),
 ];
 
 const catalog = loadCatalog();
@@ -551,6 +555,8 @@ export function handlers(config) {
       const reply = stringsReply(args);
       return result(reply.value, !reply.ok, 'strings');
     },
+    words: (args, size) => (checkDoc(args.doc, size), result(wordsReply(args), false, 'words')),
+    excerpt: (args, size) => (checkDoc(args.doc, size), result(excerptReply(args), false, 'excerpt')),
   };
 }
 
