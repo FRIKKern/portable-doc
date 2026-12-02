@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml, readMarkdown } from '@portable-doc/text';
+import { fromAsciiDoc, readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { checkFolder, reportCheck } from '../import-check.js';
@@ -32,6 +32,7 @@ else the first # heading.
 An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, code, dividers, images,
 figures, tables, <details> as expandables and alert boxes as callouts, with their marks and links, as fromHtml
 reads them; its <title> is the doc's title.
+An AsciiDoc file (.adoc or .asciidoc) imports too, as fromAsciiDoc reads it, with one notice per kind it keeps as text.
 An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.com blob page through its raw
 form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
 and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
@@ -91,6 +92,12 @@ export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(fil
 export function convertHtml(text, ids = false) {
   const { blocks, notices, title } = readHtml(text);
   const doc = { ...(title ? { title } : {}), blocks };
+  return ids ? withIds(doc, notices) : { doc, notices };
+}
+
+/** An AsciiDoc file (.adoc or .asciidoc) as fromAsciiDoc reads it, as { doc, notices }; with `ids`, withIds. */
+export function convertAsciiDoc(text, ids = false) {
+  const { doc, notices } = fromAsciiDoc(text);
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
@@ -197,7 +204,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml : convert)(input.text, opts.ids);
+  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml : /\.(?:adoc|asciidoc)$/i.test(files[0] ?? '') ? convertAsciiDoc : convert)(input.text, opts.ids);
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));

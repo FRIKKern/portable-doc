@@ -71,3 +71,15 @@ test('import of a folder writes a doc for each .html and .htm page beside its Ma
   assert.ok(validate(page).ok);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(docs, 'c.json'), 'utf8')).blocks, [{ type: 'heading', level: 1, content: [{ type: 'text', value: 'C' }] }]);
 });
+
+test('import guide.adoc -o writes a valid doc from the AsciiDoc, and a block it does not read is one notice on stderr', async () => {
+  const guide = put('guide.adoc', '= Guide\n:author: Ada\n\n== Setup\n\n[source,sh]\n----\nmake\n----\n\nNOTE: Run it *once*.\n\ninclude::more.adoc[]\n');
+  const out = path.join(tmp, 'guide.json');
+  const r = await call(['import', guide, '-o', out]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, `${guide}:13: asciidoc_kept_as_text at /blocks/3: include is not read as AsciiDoc; its words are kept as text\n`);
+  const doc = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.deepEqual([doc.title, doc.meta, doc.blocks.map((b) => b.type)], ['Guide', { author: 'Ada' }, ['heading', 'code', 'callout', 'paragraph']]);
+  const v = validate(doc);
+  assert.ok(v.ok, JSON.stringify(v.errors));
+});

@@ -255,6 +255,30 @@ export function readHtml(html: string): {
   title?: string;
 };
 
+/** The code of the notice that a kind of AsciiDoc fromAsciiDoc does not read kept its words. */
+export const ASCIIDOC_KEPT_AS_TEXT: 'asciidoc_kept_as_text';
+
+/** The first block of one kind of AsciiDoc the import does not read: `kind` names it (`ifdef`, `sidebar`). */
+export interface AsciiDocKeptAsTextNotice {
+  code: 'asciidoc_kept_as_text';
+  path: string;
+  line: number;
+  lines: number;
+  kind: string;
+  fix: string;
+}
+
+/**
+ * An AsciiDoc file as a doc: `= Title` its title, the header's author line and :name: entries
+ * its meta, and sections, lists, [source] and literal blocks, |=== tables, admonitions, image::,
+ * marks, links and cross references as blocks; anything else keeps its words, with one notice per
+ * kind. The doc passes validate. Never throws.
+ */
+export function fromAsciiDoc(source: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: AsciiDocKeptAsTextNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared

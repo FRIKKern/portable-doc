@@ -666,6 +666,34 @@ paragraphs. `readHtml` gives `{ blocks, notices, title }`, `title` the page's
 their words only, with one `nesting_kept_as_text` notice. Neither throws, and
 the blocks pass `validate`.
 
+## From AsciiDoc
+
+```js
+import { fromAsciiDoc } from '@portable-doc/text';
+
+fromAsciiDoc('= Guide\n:author: Ada\n\n== Setup\n\nNOTE: Run it *once*.\n');
+// { doc: { title: 'Guide', meta: { author: 'Ada' }, blocks: [heading, callout] }, notices: [] }
+```
+
+An AsciiDoc file (an Antora page, a book chapter) reads with no AsciiDoc
+processor, its common subset line by line. `= Title` is the doc's `title`; the
+header's author line and every `:name: value` entry go under `meta`, and
+`{name}` is replaced by its value. `==` to `======` are headings of level 2 to
+6; `[[id]]` or `[#id]` before a block is its `id`. `*` and `.` lists nest by
+marker (`**`, `..`), `[start=N]` kept, and a `+` line joins the next block to
+the item. `[source,lang]` with `----` is code in that language; `....` and an
+indented paragraph are code. `|===` is a table: its width from `[cols]` (else
+the first line), its head row with `options="header"` (or `%header`), or when
+its first line is a whole row followed by a blank line. `NOTE:`, `TIP:`,
+`IMPORTANT:`, `WARNING:`, `CAUTION:` and `[NOTE]` over a `====` block are
+callouts, toned as a `> [!type]` marker is. `image::src[alt,width,height]` is
+an image. Inline, `*bold*`, `_italic_`, `` `code` ``, `link:url[words]`,
+`https://url[words]` and `<<id,words>>` are marks and links. Anything else
+keeps its words: a sidebar, example or quote block as its blocks, a
+`ifdef::`, `include::` or other block macro as a paragraph of its line, each
+kind with one `asciidoc_kept_as_text` notice `{ code, path, line, lines,
+kind, fix }`. It never throws, and the doc passes `validate`.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
