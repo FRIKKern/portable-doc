@@ -25,7 +25,8 @@ const longAlt = 'Six fishing boats moored side by side in the harbour at dawn, t
 
 /**
  * Each rule's example: `fails` and `fixed` are blocks; `options` are lint's (maxWords as --max-words,
- * maxSentenceWords as --max-sentence-words, terms as portable-doc.json lint.terms); `flags` and
+ * maxSentenceWords as --max-sentence-words, terms and headingCase as portable-doc.json lint.terms and
+ * lint.headingCase); `flags` and
  * `config` say how to give those options on the command line.
  */
 export const EXAMPLES = {
@@ -59,6 +60,13 @@ export const EXAMPLES = {
     fixed: [para('Read ', link('guide.json', 'the harbour guide'), ' first.'), para('Then ', link('tides.json', 'the tide guide'), '.')],
   },
   'heading-empty': { fails: [heading(2, 'Tides'), { type: 'heading', level: 2, content: [] }], fixed: [heading(2, 'Tides'), heading(2, 'Spring tides')] },
+  'heading-case': {
+    options: { headingCase: 'sentence' },
+    config: { lint: { headingCase: 'sentence' } },
+    fails: [heading(2, 'Check The Tide Tables')],
+    fixed: [heading(2, 'Check the tide tables')],
+  },
+  'insecure-link': { fails: [para('See the ', link('http://example.com/tides', 'tide tables'), '.')], fixed: [para('See the ', link(tides, 'tide tables'), '.')] },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
@@ -88,7 +96,7 @@ export function workedExample(rule, example = EXAMPLES[rule]) {
   const left = lint(clone(example.fixed), shown, options);
   if (left.length) throw new Error(`lint rule ${rule}: its fixed example still gives ${left.map((p) => p.rule).join(', ')}`);
   const fixing = clone(example.fails);
-  const { fixes } = fixDoc(fixing, new Set(), options.terms);
+  const { fixes } = fixDoc(fixing, new Set(), options.terms, options.headingCase);
   const repairs = !lint(fixing, shown, options).some((p) => p.rule === rule);
   return {
     rule,

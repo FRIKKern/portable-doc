@@ -29,7 +29,7 @@ export function fixTarget(opts, files, one) {
 }
 
 /** Read, fix and write one input, naming each fix on stderr: { name, doc } or { name, failure }. */
-export async function loadFixed(file, io, target, skip, terms) {
+export async function loadFixed(file, io, target, skip, terms, headingCase) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -37,7 +37,7 @@ export async function loadFixed(file, io, target, skip, terms) {
   // A doc whose keys or numbers JSON.parse would not keep as written is refused, as format refuses it.
   const lossy = lossyAt(raw.text);
   if (lossy) return { name: input.name, failure: { kind: 'lossy', message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
-  const { fixes } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms);
+  const { fixes } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase);
   io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
   const output = target.write ? (fixes.length ? file : null) : target.output;
   if (output === null) {
