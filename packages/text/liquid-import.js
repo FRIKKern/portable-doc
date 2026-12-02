@@ -104,9 +104,11 @@ function player(url) {
  * Markdown with Liquid tags and kramdown callout attributes as { markdown, from, notices }: the
  * Markdown the import reads, `from[k]` the source line (1-based) of its line k + 1, and one
  * { code: LIQUID_TAG_KEPT_AS_TEXT, path, line, lines, name } per tag name kept as written. Null
- * when the text holds neither `{%` nor `{:`, so nothing changes.
+ * when the text holds neither `{%` nor `{:`, so nothing changes. `meter` is the import's
+ * (import-work.js): the indent a body adds is charged on it, and where it runs out (or at
+ * `meter.stop`, a source line) the rest stays as written and `meter.stop` is its first line here.
  */
-export function liquidToMarkdown(md) {
+export function liquidToMarkdown(md, meter = null) {
   if (!md.includes('{%') && !md.includes('{:')) return null;
   const lines = md.split(/\r\n?|\n/);
   const out = [];
@@ -122,9 +124,13 @@ export function liquidToMarkdown(md) {
   let quote = -1; // the out index of the open quote's first line
   let ial = null; // a {: .type } line waiting for a quote under it
 
+  // A body's indent is charged on the import's meter: up to MAX_OPEN × 4 columns a line, the bytes
+  // this pass adds. Where the meter runs out, or at the line a pass before it stopped, the pass stops.
   const emit = (s, at) => {
-    out.push(s.trim() === '' && depth ? '' : '    '.repeat(depth) + s);
+    const pad = s.trim() === '' ? 0 : 4 * depth;
+    out.push(pad ? '    '.repeat(depth) + s : depth ? '' : s);
     from.push(at + 1);
+    if (pad) meter?.spend(pad);
   };
   const blank = (at) => {
     if (out.length && out.at(-1).trim() !== '') emit('', at);
@@ -258,7 +264,8 @@ export function liquidToMarkdown(md) {
     return false;
   };
 
-  for (let at = 0; at < lines.length; at++) {
+  let at = 0;
+  for (; at < lines.length && !(meter && (at >= meter.stop || meter.over)); at++) {
     const line = lines[at];
     if (fence) {
       emit(line, at);
@@ -297,5 +304,13 @@ export function liquidToMarkdown(md) {
   }
   if (ial) emit(ial.text, ial.at);
   if (code) highlight();
+  if (at < lines.length) {
+    // Stopped: the rest as written, each line its own, and the parse keeps it as plain text from here.
+    meter.stop = out.length;
+    for (; at < lines.length; at++) {
+      out.push(lines[at]);
+      from.push(at + 1);
+    }
+  }
   return { markdown: out.join('\n'), from, notices };
 }
