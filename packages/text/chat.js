@@ -34,6 +34,9 @@ const FLAVORS = {
   },
 };
 
+/** Slack's mrkdwn forms (escaping, links, marks), which toSlackBlocks writes its text in too. */
+export const SLACK = FLAVORS.slack;
+
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
 const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
 const MARKS = { bold: 'bold', strong: 'bold', italic: 'italic', em: 'italic', strike: 'strike', s: 'strike', strikethrough: 'strike', code: 'code' };

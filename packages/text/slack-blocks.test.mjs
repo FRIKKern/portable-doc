@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SLACK_BLOCK_LIMITS, toSlackBlocks } from './index.js';
+
+const t = (value, marks) => ({ type: 'text', value, ...(marks ? { marks } : {}) });
+const p = (...content) => ({ type: 'paragraph', content });
+const blocksOf = (doc) => toSlackBlocks(doc).messages.flatMap((m) => m.blocks);
+const section = (text) => ({ type: 'section', text: { type: 'mrkdwn', text } });
+
+test('a heading, a linked paragraph, a divider, an image, code and a warning callout write their Block Kit blocks', () => {
+  const doc = [
+    { type: 'heading', level: 1, content: [t('Release notes')] },
+    p(t('Read '), t('the guide', [{ type: 'link', attrs: { href: 'https://example.com/guide' } }]), t(' & ship '), t('soon', [{ type: 'bold' }]), t('.')),
+    { type: 'divider' },
+    { type: 'image', src: 'https://example.com/a.png', alt: 'A chart' },
+    { type: 'code', lang: 'js', value: 'if (a < b) run();\n' },
+    { type: 'callout', tone: 'warning', title: 'Careful', content: [t('Back up first.')] },
+  ];
+  assert.deepEqual(toSlackBlocks(doc), {
+    messages: [
+      {
+        blocks: [
+          { type: 'header', text: { type: 'plain_text', text: 'Release notes', emoji: true } },
+          section('Read <https://example.com/guide|the guide> &amp; ship *soon*.'),
+          { type: 'divider' },
+          { type: 'image', image_url: 'https://example.com/a.png', alt_text: 'A chart' },
+          section('```\nif (a &lt; b) run();\n```'),
+          { type: 'context', elements: [{ type: 'mrkdwn', text: '⚠️ *Careful*' }] },
+          section('Back up first.'),
+        ],
+      },
+    ],
+  });
+});
+
+test('an h3 is bold text, lists keep their marks, a table is aligned text in a fence, footnotes come last', () => {
+  const doc = [
+    { type: 'footnote', notes: [{ text: 'A note.' }] },
+    { type: 'heading', level: 3, content: [t('Details')] },
+    { type: 'list', ordered: true, start: 3, items: ['Three', 'Four'] },
+    { type: 'table', head: ['Name', 'Role'], rows: [['Ada', 'Engineer']] },
+  ];
+  assert.deepEqual(blocksOf(doc), [
+    section('*Details*'),
+    section('3. Three\n4. Four'),
+    section('```\nName  Role\n----  --------\nAda   Engineer\n```'),
+    { type: 'context', elements: [{ type: 'mrkdwn', text: '[1] A note.' }] },
+  ]);
+});
+
+test('a block with no Block Kit form keeps its words, and an image with no web address is text', () => {
+  assert.deepEqual(blocksOf([{ type: 'made-up', text: 'Kept words & more' }, { type: 'image', src: 'diagram.png', alt: 'The flow' }]), [
+    section('Kept words &amp; more'),
+    section('The flow (diagram.png)'),
+  ]);
+});
+
+test('80 paragraphs split into two messages of at most 50 blocks', () => {
+  const { messages } = toSlackBlocks(Array.from({ length: 80 }, (_, i) => p(t(`Paragraph ${i + 1}.`))));
+  assert.deepEqual(messages.map((m) => m.blocks.length), [50, 30]);
+  assert.equal(SLACK_BLOCK_LIMITS.blocks, 50);
+  assert.equal(messages[1].blocks[29].text.text, 'Paragraph 80.');
+});
+
+test('a 5000-character paragraph splits into sections under 3000, every word kept', () => {
+  const long = Array.from({ length: 1000 }, (_, i) => `w${String(i).padStart(3, '0')}`).join(' ');
+  assert.equal(long.length, 4999);
+  const blocks = blocksOf([p(t(long))]);
+  assert.ok(blocks.length >= 2, `${blocks.length} sections`);
+  assert.ok(blocks.every((b) => b.type === 'section' && b.text.text.length <= SLACK_BLOCK_LIMITS.section));
+  assert.equal(blocks.map((b) => b.text.text).join(' '), long);
+});
+
+test('a long code block is split between lines, each section a whole fence', () => {
+  const lines = Array.from({ length: 600 }, (_, i) => `line ${i}`);
+  const blocks = blocksOf([{ type: 'code', value: lines.join('\n') }]);
+  assert.ok(blocks.length >= 2, `${blocks.length} sections`);
+  for (const b of blocks) {
+    assert.ok(b.text.text.length <= SLACK_BLOCK_LIMITS.section);
+    assert.match(b.text.text, /^```\n[\s\S]*\n```$/);
+  }
+  assert.deepEqual(blocks.flatMap((b) => b.text.text.split('\n').slice(1, -1)), lines);
+});
+
+test('a long heading is a bold section, not a header over 150 characters; an empty doc has no messages', () => {
+  const title = 'x'.repeat(200);
+  assert.deepEqual(blocksOf([{ type: 'heading', level: 2, content: [t(title)] }]), [section(`*${title}*`)]);
+  assert.deepEqual(toSlackBlocks([]), { messages: [] });
+  assert.deepEqual(toSlackBlocks({ blocks: [p(t('  '))] }), { messages: [] });
+});
