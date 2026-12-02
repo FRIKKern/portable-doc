@@ -4,10 +4,11 @@
 
 import { stringOf } from './number-text.js';
 import { asList, codeSpan, fence, isMap, listIndent, maxOf, nonblank, paras, parasOf, str, tableOut } from './util.js';
-import { body, bodyOf, linked } from './blocks-prose.js';
+import { body, bodyOf, codeSource, linked } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
+import { fileOfDiff, langOfFile, SESSION_LANGS, SHELL_LANGS, titledFence } from './fence-types-import.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -21,7 +22,20 @@ function section(b, ctx) {
 
 const columns = (b, ctx) => ctx.blocks(asList(b.columns).flatMap((col) => asList(col)));
 
+// A terminal of only code blocks of one shell session language, no footer and not live, as the
+// one fence import reads back into it (fence-types-import.js): its code joined, its title kept.
+function sessionFence(b) {
+  const kids = asList(fieldOf(b, 'children'));
+  const lang = isMap(kids[0]) ? str(fieldOf(kids[0], 'lang')) : '';
+  if (!SESSION_LANGS.has(lang) && !SHELL_LANGS.has(lang)) return null;
+  if (!kids.every((k) => isMap(k) && k.type === 'code' && str(fieldOf(k, 'lang')) === lang)) return null;
+  if (str(b.footer) !== '' || (b.live !== undefined && b.live !== false)) return null;
+  return titledFence(kids.map(codeSource).join('\n'), lang, str(b.title));
+}
+
 function terminal(b, ctx) {
+  const session = ctx.md ? sessionFence(b) : null;
+  if (session) return session;
   const live = b.live === true || b.live === 'true' || b.live === 'live';
   const title = [ctx.text(str(b.title), { oneLine: true }), live ? '(live)' : ''].filter(Boolean).join(' ');
   return paras(title && ctx.bold(title), ctx.blocks(asList(fieldOf(b, 'children'))), ctx.text(str(b.footer)));
@@ -215,6 +229,11 @@ function diff(b, ctx) {
   const source = str(b.diff);
   const ops = source === '' ? [] : source.replace(/\n$/, '').split('\n').map(diffOp);
   const tally = source.trim() === '' ? '' : `+${ops.filter((o) => o === '+').length} −${ops.filter((o) => o === '-').length}`;
+  // In Markdown, a diff whose language is its file's is the one ```diff fence import reads back into it.
+  if (ctx.md && source.trim() !== '' && (lang === '' || lang === langOfFile(file))) {
+    const one = titledFence(source, 'diff', file === fileOfDiff(source) ? '' : file);
+    if (one) return one;
+  }
   const head = [file && (ctx.md ? codeSpan(file) : file), lang, tally].filter(Boolean).join(' · ');
   return paras(head, verbatim(ctx, source, 'diff'));
 }

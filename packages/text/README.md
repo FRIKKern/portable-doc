@@ -594,9 +594,20 @@ with one `{ code: 'liquid_tag_kept_as_text', path, line, lines, name }`
 (`LIQUID_TAG_KEPT_AS_TEXT`) per tag name.
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
-or indented code they stay code. Three fences do more:
+or indented code they stay code. These fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
+- ` ```diff ` and ` ```patch ` are a `diff` block of the fence's source, its
+  `file` the fence's `title="…"`, else the path a `+++ b/` (or `--- a/`) line
+  names, and its `lang` that file's language by its extension (`.ex` is
+  `elixir`, `.js` `javascript`). A blank one stays code.
+- ` ```console ` and ` ```shell-session `, and a ` ```sh `, ` ```bash ` or
+  ` ```zsh ` fence whose first line is a `$ ` prompt, are a `terminal` block,
+  its `title` the fence's `title="…"`: each command (a line led by the first
+  line's prompt, `$ ` or `> `) with its output is one `code` block of the
+  fence's language. A plain script stays code. Both Markdown modes write a
+  `diff` whose `lang` is its file's or none, and a `terminal` of only such `code`
+  blocks (no `footer`, not `live`), back as that one fence.
 - ` ```math ` is a display `equation` block of its TeX (a blank ` ```math `
   fence stays an empty code block), and a paragraph that is only a `` $`tex`$ `` span is an
   inline one; such a span among other words stays inline code.
@@ -998,7 +1009,8 @@ Confluence storage format and CSV hold no title or metadata of their own.
 
 In readable mode, heading, paragraph, list, code, table,
 blockquote, divider, diagram, equation (its `tex` and `display: true`, or no
-`display`) and an image of `src` and `alt` come back from `fromMarkdown(toMarkdown(doc))`
+`display`), a diff whose `lang` is its file's or none, a terminal of
+shell session code blocks (From Markdown) and an image of `src` and `alt` come back from `fromMarkdown(toMarkdown(doc))`
 as an equivalent doc: the same blocks once ids are dropped, and inline content
 compared as text runs with their marks. Every other type comes back as whatever
 its Markdown reads as, such as a callout or pullquote as a quote.
@@ -1037,7 +1049,7 @@ back and compares, never by a list of types.
 The round trip is lossless only for blocks of these types, and only where import accepts the block:
 
 - in their own Markdown or a portabledoc fence: `callout`, `chart`, `code`, `diagram`, `divider`, `eyebrow`, `heading`, `heatmap`, `list`, `paragraph`, `pullquote`, `stat`, `stats`, `table`;
-- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `equation`.
+- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `diff`, `equation`.
 <!-- round-trip-types:end -->
 
 Round-trip mode reads the Markdown back once per block and once for the whole.

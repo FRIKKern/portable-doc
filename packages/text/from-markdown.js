@@ -22,6 +22,7 @@ import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
+import { DIFF_LANGS, diffBlock, terminalBlock } from './fence-types-import.js';
 
 const MAX_FENCE_BLOCKS = 50;
 // Display blocks a ```portabledoc fence may hold, at the top and nested anywhere the
@@ -440,6 +441,10 @@ function code(node, state) {
   // The display equation toMarkdown writes; a blank one stays an empty code block.
   if (lang === 'math' && source.trim() !== '') return [{ type: 'equation', tex: source, display: true }];
   if (lang === 'portabledoc') return fence(source, node, state);
+  // A ```diff fence is a diff block; a shell session fence a terminal block, where one fits.
+  if (DIFF_LANGS.has(lang) && source.trim() !== '') return [diffBlock(source, title)];
+  const term = terminalBlock(source, lang, title);
+  if (term && fits([term], [term], state.depth, state.level)) return [term];
   // A Hugo {{< highlight >}} read as a fence names the options it drops (shortcode-import.js).
   for (const n of highlightNotices(node.tok)) state.splits.push({ code: n.code, ...whereOf(node, state), ...n });
   return [title ? { ...codeBlock(source, lang), filename: title } : codeBlock(source, lang)];
