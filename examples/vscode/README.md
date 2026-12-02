@@ -40,5 +40,11 @@ name = "json"
 language-servers = ["vscode-json-language-server", "portable-doc"]
 ```
 
+The server also fixes and writes: a lint problem `lint --fix` can repair (a heading jump, an
+empty paragraph, a word the terms list replaces) gets a quick fix on its block, and a fix-all
+action fixes the whole doc; completion offers every block type and alias inside a `"type"`
+value and, at a block's key, the fields its type has and the block lacks; and the document
+outline lists the headings, nested by level.
+
 VS Code needs a generic LSP client extension; give it the same command, `npx portable-doc lsp --stdio`,
 for JSON files. See [`lsp`](../../packages/cli/README.md#lsp).

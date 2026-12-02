@@ -3,6 +3,8 @@
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
+// Code actions (lsp-actions.js), completion (lsp-complete.js) and the outline (lsp-symbols.js)
+// each live in their own module; the server only routes to them.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +15,10 @@ import { errorOffset } from './json.js';
 import { ignored, lint, maxWords, only } from './commands/lint.js';
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
+import { codeActions } from './lsp-actions.js';
+import { completion } from './lsp-complete.js';
+import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
+import { documentSymbols } from './lsp-symbols.js';
 
 const ERROR = 1;
 const WARNING = 2;
@@ -50,29 +56,8 @@ export const frame = (message) => {
   return `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`;
 };
 
-const lineStarts = (text) => {
-  const starts = [0];
-  for (const m of text.matchAll(/\r\n|\r|\n/g)) starts.push(m.index + m[0].length);
-  return starts;
-};
-
-/** An offset as an LSP position: 0-based line, and character in UTF-16 units, as LSP counts by default. */
-function positionAt(starts, offset) {
-  let line = starts.length - 1;
-  while (line > 0 && starts[line] > offset) line--;
-  return { line, character: offset - starts[line] };
-}
-
-/** The range from `offset` to the end of its line. */
-function rangeAt(text, starts, offset) {
-  const start = positionAt(starts, offset);
-  const next = starts[start.line + 1] ?? text.length + 1;
-  const end = /\r\n$/.test(text.slice(0, next)) ? next - 2 : next - 1;
-  return { start, end: positionAt(starts, Math.max(offset, Math.min(end, text.length))) };
-}
-
 /** The lint choices of the portable-doc.json above `file` (none for a bad one), as lint reads them. */
-function lintOptions(file) {
+export function lintOptions(file) {
   try {
     const o = withLint({}, file ? readConfig(path.dirname(file)) : null);
     return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), terms: o.terms };
@@ -160,7 +145,10 @@ export function server(send, version) {
     const p = m.params ?? {};
     switch (m.method) {
       case 'initialize':
-        return reply(m.id, { capabilities: { textDocumentSync: 1, hoverProvider: true }, serverInfo: { name: 'portable-doc', version } });
+        return reply(m.id, {
+          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true },
+          serverInfo: { name: 'portable-doc', version },
+        });
       case 'shutdown':
         shutdown = true;
         return reply(m.id, null);
@@ -181,6 +169,18 @@ export function server(send, version) {
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : hover(text, p.position));
+      }
+      case 'textDocument/codeAction': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? [] : codeActions(text, p, lintOptions(fileOf(p.textDocument.uri))));
+      }
+      case 'textDocument/completion': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? null : completion(text, p.position));
+      }
+      case 'textDocument/documentSymbol': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? [] : documentSymbols(text));
       }
       default:
         if (m.id !== undefined && m.method !== undefined) send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `${m.method} is not handled` } }));

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc lsp`: a language server over stdio, so any editor with an LSP client shows
-// validate errors and lint warnings at their blocks as a doc is typed (see ../lsp-core.js).
+// validate errors and lint warnings at their blocks as a doc is typed, fixes them, completes
+// block types and fields and outlines the headings (see ../lsp-core.js).
 
 import fs from 'node:fs';
 import { server } from '../lsp-core.js';
@@ -8,7 +9,7 @@ import { UsageError, parseArgs } from '../shared.js';
 
 export const order = 8.9;
 export const synopsis = '[--stdio]';
-export const summary = 'a language server: validate and lint problems in any editor as a doc is typed';
+export const summary = 'a language server: validate and lint problems, quick fixes, completion and an outline in any editor';
 export const usage = `Usage: portable-doc lsp [--stdio]
 
 A Language Server Protocol server on stdin and stdout, for an editor's LSP client.
@@ -17,6 +18,11 @@ every validate error as an Error and every lint problem as a Warning (with porta
 lint choices, found from the doc's folder), each at the block it names, its code the reason
 code or rule. A file that is not a doc gets none; closing a doc clears them. Hover on a
 block's "type" value shows that type's fields, as portable-doc types <type> prints them.
+Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
+time, laid out as format writes it, give a block with no type the type its fields suggest, and
+fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
+"type" value, and at a block's key the fields its type has and it lacks, required ones first.
+The outline lists the headings, each under the heading above it, as portable-doc outline does.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
@@ -54,6 +60,16 @@ at the line of the block it names, its code the reason code or the rule.
 \`portable-doc.json\` above the doc sets the lint rules as it does for \`lint\`.
 A \`.json\` file that is not a doc (no blocks, such as \`package.json\`) gets
 none, and closing a doc clears them. Hover on a block's \`"type"\` value shows
-that type's fields, as \`portable-doc types <type>\` prints them. \`--stdio\` is
-accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+that type's fields, as \`portable-doc types <type>\` prints them.
+
+Code actions fix what \`lint --fix\` fixes: a heading that jumps a level, an
+empty paragraph and a word the terms list replaces each get a quick fix that
+rewrites that block as \`format\` lays it out (or removes the paragraph), and
+one fix-all action fixes the whole doc. A block with no \`"type"\` gets the type
+its fields suggest, as \`validate\`'s explanation guesses it. Completion offers
+every block type and alias with its tier inside a \`"type"\` value, and at a
+block's key the fields its type has and the block lacks, required ones first,
+as \`portable-doc types <type>\` lists them. The document outline is the doc's
+headings, each nested under the heading above it, as \`portable-doc outline\`
+lists them, each with its block's range. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;
