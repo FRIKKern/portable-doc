@@ -1,0 +1,467 @@
+// SPDX-License-Identifier: Apache-2.0
+// fromAsciiDoc: an AsciiDoc file (Antora pages, .adoc) as a doc. Read line by line, the common subset:
+//   = Title, :name: value                      the doc's title; each attribute entry under meta, {name} replaced
+//   == to ======                               headings (levels 2 to 6, as Asciidoctor's h2 to h6)
+//   [[id]], [#id]                              the next block's id
+//   * ** . .. - 1.  [start=N]                  lists, nested by marker
+//   [source,lang] ----, ....                   code (lang kept); an indented paragraph is code too
+//   |=== with [cols] and a head row            a table (options="header", %header, or a first line then a blank)
+//   NOTE: TIP: IMPORTANT: WARNING: CAUTION:    callouts, as [NOTE] ==== blocks, in the tones > [!type] uses
+//   '''                                        a divider
+//   image::src[alt,width,height]               an image
+//   *b* **b** _i_ `c`, link:url[words],
+//   https://url[words], <<id,words>>           marks, links and cross references (#id)
+// Anything else keeps its words as a paragraph (an example, sidebar or quote block its blocks), one notice per kind.
+
+import { toneOf } from './admonition-import.js';
+import { barePath, safeUrl } from './util.js';
+
+const DELIM = /^(-{4,}|\.{4,}|={4,}|\*{4,}|_{4,}|\+{4,}|\/{4,}|--|\|={3,})$/;
+const SECTION = /^(={1,6})[ \t]+(\S.*)$/;
+const ATTR_ENTRY = /^:(!?[\w][\w-]*!?):(?:[ \t]+(.*))?$/;
+const ANCHOR = /^\[\[([\w:.-]+)(?:,[^\]]*)?\]\]$/;
+const ATTRS = /^\[([^[\]].*)?\]$/;
+const BLOCK_TITLE = /^\.([^.\s].*)$/;
+const ADMONITION = /^(NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]+(.*)$/;
+const ITEM = /^[ \t]*(\*{1,5}|-|\.{1,5}|\d+\.)[ \t]+(\S.*)$/;
+const MACRO = /^([a-z][\w-]*)::(\S*?)\[(.*)\]$/;
+const DESCRIPTION = /\S(?::{2,4}|;;)(?:[ \t]|$)/;
+const STYLES = new Set(['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']);
+const BUILTIN = { empty: '', sp: ' ', nbsp: '\u00a0', amp: '&', lt: '<', gt: '>' };
+
+const text = (value) => ({ type: 'text', value });
+const blank = (l) => /^[ \t]*$/.test(l);
+const comment = (l) => /^\/\/(?!\/\/)/.test(l);
+
+/* ── inline ── */
+
+const WORD = /[\p{L}\p{N}_]/u;
+const XREF = /<<([\w:.#/-]+)(?:,[ \t]*([^>]*?))?>>/y;
+const MACRO_LINK = /(link|mailto|xref):([^\s[\]]+)\[([^\]]*)\]/y;
+const BARE_URL = /((?:https?|ftp|irc):\/\/[^\s[\]<>]*[^\s[\]<>.,;:!?)'"])(?:\[([^\]]*)\])?/y;
+
+function merge(nodes) {
+  const out = [];
+  for (const n of nodes) {
+    const last = out.at(-1);
+    if (n.type === 'text' && last?.type === 'text') last.value += n.value;
+    else if (n.type !== 'text' || n.value !== '') out.push(n);
+  }
+  return out;
+}
+
+// A link's target as an address: xref:other.adoc and other bare paths as ./other.adoc, else as written.
+function address(kind, target) {
+  const t = kind === 'mailto' ? `mailto:${target}` : target;
+  if (kind === 'xref' && !/^(?:#|\.{1,2}\/|\/)/.test(t)) return safeUrl(`./${t}`);
+  return safeUrl(t) ?? (barePath(t) ? safeUrl(`./${t}`) : null);
+}
+
+function link(href, words, fallback) {
+  const label = words.replace(/\^$/, '').trim();
+  const children = label ? asciidocInline(label) : [text(fallback)];
+  return href === null ? children : [{ type: 'link', href, children }];
+}
+
+/** One run of AsciiDoc text, attributes already replaced, as inline nodes. */
+export function asciidocInline(s) {
+  const out = [];
+  let plain = '';
+  const flush = () => {
+    if (plain) out.push(text(plain));
+    plain = '';
+  };
+  const put = (nodes) => {
+    flush();
+    for (const n of nodes) out.push(n);
+  };
+  const at = (re, i) => ((re.lastIndex = i), re.exec(s));
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    const prev = i > 0 ? s[i - 1] : ' ';
+    if (c === '\\' && /[*_`<#+\\[]/.test(s[i + 1] ?? '')) {
+      plain += s[i + 1];
+      i += 2;
+      continue;
+    }
+    const x = c === '<' ? at(XREF, i) : null;
+    if (x) {
+      const id = x[1].replace(/^#/, '');
+      const href = /\.adoc(?:#|$)/.test(id) ? address('xref', id) : safeUrl(`#${id}`);
+      put(link(href, x[2] ?? '', id));
+      i += x[0].length;
+      continue;
+    }
+    const m = WORD.test(prev) ? null : at(MACRO_LINK, i) ?? at(BARE_URL, i);
+    if (m) {
+      const macro = m.length === 4;
+      const href = macro ? address(m[1], m[2]) : safeUrl(m[1]);
+      put(link(href, (macro ? m[3] : m[2]) ?? '', macro ? m[2] : m[1]));
+      i += m[0].length;
+      continue;
+    }
+    if (c === '*' || c === '_' || c === '`') {
+      const type = c === '*' ? 'strong' : c === '_' ? 'em' : 'code';
+      const pair = s[i + 1] === c ? s.indexOf(c + c, i + 2) : -1;
+      let j = -1;
+      let width = 1;
+      if (pair > i + 2) [j, width] = [pair, 2];
+      else if (!WORD.test(prev) && s[i + 1] && !/\s/.test(s[i + 1])) {
+        j = s.indexOf(c, i + 1);
+        while (j !== -1 && (/\s/.test(s[j - 1]) || WORD.test(s[j + 1] ?? ''))) j = s.indexOf(c, j + 1);
+      }
+      if (j > i + width) {
+        const inner = s.slice(i + width, j);
+        put(type === 'code' ? [{ type: 'code', value: inner }] : [{ type, children: asciidocInline(inner) }]);
+        i = j + width;
+        continue;
+      }
+    }
+    plain += c;
+    i += 1;
+  }
+  flush();
+  return merge(out);
+}
+
+/* ── blocks ── */
+
+/** `[source,java]`, `[#id.role]`, `[cols="1,2",options="header"]` as { style, id, options, pos, named }. */
+function parseAttrs(body) {
+  const parts = [];
+  const re = /\s*(?:([\w-]+)=)?(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([^,]*))\s*(?:,|$)/y;
+  for (let k = 0; k < body.length;) {
+    re.lastIndex = k;
+    const m = re.exec(body);
+    if (!m || m[0] === '') break;
+    parts.push({ key: m[1], value: m[2] ?? m[3] ?? (m[4] ?? '').trim() });
+    k = re.lastIndex;
+  }
+  const out = { style: '', id: '', options: new Set(), pos: [], named: {} };
+  parts.forEach((p, k) => {
+    if (p.key) out.named[p.key] = p.value;
+    else out.pos.push(p.value);
+    if (k === 0 && !p.key) {
+      const short = /^([\w-]*)((?:[#.%][\w:-]+)*)$/.exec(p.value);
+      if (!short) return;
+      out.style = short[1];
+      for (const [, mark, name] of short[2].matchAll(/([#.%])([\w:-]+)/g)) {
+        if (mark === '#') out.id = name;
+        if (mark === '%') out.options.add(name);
+      }
+    }
+  });
+  for (const o of (out.named.options ?? out.named.opts ?? '').split(',')) if (o.trim()) out.options.add(o.trim());
+  if (out.named.id) out.id = out.named.id;
+  return out;
+}
+
+/** The number of columns a [cols] value names: "1,2,3" is 3, "3*" is 3, "2*,1" is 3. */
+function colsOf(spec) {
+  let n = 0;
+  for (const part of spec.split(/[,;]/)) {
+    const times = /^\s*(\d+)\*/.exec(part);
+    n += times ? Number(times[1]) : 1;
+  }
+  return n;
+}
+
+/**
+ * An AsciiDoc file's text as { doc, notices }: the doc { title?, meta?, blocks } and one notice
+ * { code: 'asciidoc_kept_as_text', kind, path, line, fix } for each kind of thing it kept as words.
+ */
+export function fromAsciiDoc(adoc) {
+  const lines = (typeof adoc === 'string' ? adoc : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+  const attrs = new Map();
+  const meta = {};
+  const notices = [];
+  const kinds = new Set();
+  const ids = new Set();
+  const top = [];
+  let title;
+
+  // Every delimiter line's index, by its text, so finding a block's closer costs a binary search.
+  const delims = new Map();
+  lines.forEach((l, k) => {
+    if (!DELIM.test(l)) return;
+    if (!delims.has(l)) delims.set(l, []);
+    delims.get(l).push(k);
+  });
+  const closer = (l, i, to) => {
+    const ks = delims.get(l) ?? [];
+    let [lo, hi] = [0, ks.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ks[mid] > i) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo < ks.length && ks[lo] < to ? ks[lo] : -1;
+  };
+
+  const subs = (s) => s.replace(/\\?\{([\w-]+)\}/g, (all, name) => (all[0] === '\\' ? all.slice(1) : attrs.has(name) ? attrs.get(name) : Object.hasOwn(BUILTIN, name) ? BUILTIN[name] : all));
+  const inline = (s) => asciidocInline(subs(s));
+  const kept = (kind, i, fix) => {
+    if (kinds.has(kind)) return;
+    kinds.add(kind);
+    notices.push({ code: 'asciidoc_kept_as_text', kind, path: `/blocks/${top.length}`, line: i + 1, fix });
+  };
+  const useId = (id) => {
+    if (!id || ids.has(id)) return {};
+    ids.add(id);
+    return { id };
+  };
+  const entry = (l) => {
+    const m = ATTR_ENTRY.exec(l);
+    if (!m) return false;
+    const unset = m[1].startsWith('!') || m[1].endsWith('!');
+    const name = m[1].replace(/!/g, '');
+    if (unset) {
+      attrs.delete(name);
+      delete meta[name];
+    } else {
+      const value = subs(m[2] ?? '');
+      attrs.set(name, value);
+      meta[name] = value;
+    }
+    return true;
+  };
+  const isItem = (l) => ITEM.test(l) && !DELIM.test(l.trim());
+  // Whether a line ends the paragraph before it.
+  const ends = (l) => blank(l) || DELIM.test(l) || ANCHOR.test(l) || ATTRS.test(l) || SECTION.test(l) || MACRO.test(l) || ATTR_ENTRY.test(l) || isItem(l) || l === "'''";
+
+  // The header: a = Title, attribute entries and an author line, up to the first blank line.
+  let i = 0;
+  while (i < lines.length && (blank(lines[i]) || comment(lines[i]) || entry(lines[i]))) i++;
+  const head = SECTION.exec(lines[i] ?? '');
+  if (head && head[1] === '=') {
+    title = subs(head[2]).trim();
+    const implicit = [];
+    for (i++; i < lines.length && !blank(lines[i]); i++) if (!comment(lines[i]) && !entry(lines[i])) implicit.push(lines[i]);
+    if (implicit[0] && !attrs.has('author')) meta.author = subs(implicit[0]).replace(/<[^>]*>/g, '').replace(/;.*$/, '').trim();
+  }
+
+  /**
+   * Lines [from, to) as blocks pushed to `out`; `d` how far inside other blocks they are, so a
+   * file of blocks nested without end keeps its inner ones as words well inside validate's MAX_DEPTH.
+   */
+  function read(from, to, out, d) {
+    for (let k = from; k < to;) k = step(k, to, out, d, { style: '', id: '', options: new Set(), pos: [], named: {} });
+  }
+
+  /** The block at lines[i] (after the attribute lines before it) pushed to `out`; the index after it. */
+  function step(i, to, out, d, pend) {
+    if (blank(lines[i]) || comment(lines[i]) || entry(lines[i]) || lines[i] === '<<<') return i + 1;
+    // Anchor, block title and attribute lines gather onto the block after them.
+    for (; i < to; i++) {
+      const l = lines[i];
+      const anchor = ANCHOR.exec(l);
+      const bt = BLOCK_TITLE.exec(l);
+      const al = ATTRS.exec(l);
+      if (anchor) pend = { ...pend, id: anchor[1] };
+      else if (bt) pend = { ...pend, title: bt[1] };
+      else if (al) {
+        const a = parseAttrs(al[1] ?? '');
+        const options = new Set(pend.options);
+        for (const o of a.options) options.add(o);
+        pend = { ...pend, ...a, id: a.id || pend.id, title: pend.title, options, named: { ...pend.named, ...a.named } };
+      } else break;
+    }
+    // Attribute lines with no block after them (end of the text, or a blank line) are dropped.
+    if (i >= to || blank(lines[i])) return i;
+    const line = lines[i];
+    const own = (b) => out.push({ ...b, ...useId(pend.id) });
+    const titled = () => {
+      if (pend.title) out.push({ type: 'paragraph', content: [{ type: 'strong', children: inline(pend.title) }] });
+    };
+    const sec = SECTION.exec(line);
+    if (sec) {
+      const words = subs(sec[2]);
+      const inner = /^\[\[([\w:.-]+)\]\][ \t]*(.*)$/.exec(words);
+      const level = sec[1].length;
+      if (inner && !pend.id) pend = { ...pend, id: inner[1] };
+      own({ type: 'heading', level, content: asciidocInline((inner ? inner[2] : words).trim()) });
+      return i + 1;
+    }
+    if (line === "'''") {
+      own({ type: 'divider' });
+      return i + 1;
+    }
+    const style = pend.style;
+    const lang = style === 'source' || (pend.pos[0] === '' && pend.pos.length > 1) ? (pend.pos[1] ?? '').trim() : '';
+    if (DELIM.test(line)) {
+      const end = closer(line, i, to);
+      if (end !== -1) {
+        const body = lines.slice(i + 1, end);
+        const c = line[0];
+        if (c === '/') return end + 1;
+        if ((c === '-' && line !== '--') || c === '.') {
+          titled();
+          own({ type: 'code', value: body.join('\n'), ...(lang && c === '-' ? { lang } : {}) });
+          return end + 1;
+        }
+        if (c === '|') {
+          titled();
+          own(table(i + 1, end, pend));
+          return end + 1;
+        }
+        const up = style.toUpperCase();
+        if (d > 40) {
+          kept('nesting', i, 'blocks nested this deep keep their words');
+          own({ type: 'paragraph', content: [text(body.join(' ').trim() || line)] });
+          return end + 1;
+        }
+        if (STYLES.has(up) && (c === '=' || line === '--')) {
+          const inner = [];
+          read(i + 1, end, inner, d + 1);
+          const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
+          own({ type: 'callout', tone: toneOf(up), ...(pend.title ? { title: subs(pend.title) } : {}), content: lead, ...(inner.length ? { slots: { body: inner } } : {}) });
+          return end + 1;
+        }
+        // An example, sidebar, quote, passthrough or open block: its blocks in its place.
+        const kind = { '=': 'example block', '*': 'sidebar block', _: 'quote block', '+': 'passthrough block' }[c];
+        if (kind) kept(kind, i, 'the block around these lines has no doc form; they are kept in its place');
+        titled();
+        read(i + 1, end, out, d + 1);
+        return end + 1;
+      }
+    }
+    const macro = MACRO.exec(line);
+    if (macro && macro[1] === 'image') {
+      const a = parseAttrs(macro[3]);
+      const raw = subs(macro[2]);
+      const src = safeUrl(raw) ?? (barePath(raw) ? raw : null);
+      const alt = a.named.alt ?? a.pos[0] ?? pend.title ?? '';
+      const size = {};
+      for (const [key, k] of [['width', 1], ['height', 2]]) {
+        const v = (a.named[key] ?? a.pos[k] ?? '').trim();
+        if (/^\d{1,6}$/.test(v)) size[key] = Number(v);
+        else if (v) size[key] = v;
+      }
+      if (src !== null) {
+        own({ type: 'image', src, ...(alt ? { alt: subs(alt) } : {}), ...size });
+        return i + 1;
+      }
+    }
+    if (macro || (DESCRIPTION.test(line) && !isItem(line) && !ADMONITION.test(line))) {
+      const kind = macro ? `${macro[1]}::` : 'description list';
+      kept(kind, i, macro ? `${kind} has no doc form; its line is kept as words` : 'term:: lines have no doc form; they are kept as words');
+      own({ type: 'paragraph', content: [text(subs(line.trim()))] });
+      return i + 1;
+    }
+    if (isItem(line)) {
+      titled();
+      return list(i, to, out, pend);
+    }
+    if (/^[ \t]/.test(line) || style === 'literal' || style === 'source' || lang) {
+      let k = i;
+      while (k < to && !blank(lines[k])) k++;
+      const body = lines.slice(i, k);
+      const cut = body.reduce((n, l) => Math.min(n, /^[ \t]*/.exec(l)[0].length), Infinity);
+      titled();
+      own({ type: 'code', value: body.map((l) => l.slice(cut)).join('\n'), ...(lang ? { lang } : {}) });
+      return k;
+    }
+    // A paragraph: an admonition one is a callout.
+    const words = [line];
+    let k = i + 1;
+    for (; k < to && !ends(lines[k]); k++) if (!comment(lines[k])) words.push(lines[k]);
+    const joined = words.map((w) => w.replace(/[ \t]\+$/, '').trim()).join(' ');
+    const adm = ADMONITION.exec(joined);
+    const tone = adm ? adm[1] : STYLES.has(style.toUpperCase()) ? style.toUpperCase() : '';
+    if (tone) {
+      own({ type: 'callout', tone: toneOf(tone), ...(pend.title ? { title: subs(pend.title) } : {}), content: inline(adm ? adm[2] : joined) });
+      return k;
+    }
+    titled();
+    own({ type: 'paragraph', content: inline(joined) });
+    return k;
+  }
+
+  /** The |=== table between lines (from, to) as a table block. */
+  function table(from, to, pend) {
+    const cells = [];
+    const firstLine = [];
+    // seen: 0 before the first line of cells, 1 right after it, 2 after the line after it.
+    let seen = 0;
+    let headBlank = false;
+    for (let k = from; k < to; k++) {
+      const l = lines[k];
+      if (seen === 1) [seen, headBlank] = [2, blank(l)];
+      if (blank(l)) continue;
+      const parts = l.split(/(?<!\\)\|/).map((p) => p.replace(/\\\|/g, '|'));
+      // Text before a line's first | goes on the cell before, unless it is a cell's style (a|, 2+|).
+      const lead = parts.shift().trim();
+      if (lead && !/^[\d.+*<^>]*[adehlmsv]?$/.test(lead) && cells.length) cells.at(-1).push(lead);
+      for (const p of parts) cells.push([p.trim()]);
+      if (seen === 0 && parts.length) {
+        for (const p of parts) firstLine.push(p);
+        seen = 1;
+      }
+    }
+    const n = pend.named.cols ? colsOf(pend.named.cols) : Math.max(firstLine.length, 1);
+    const asCell = (c) => inline(c.join(' ').trim());
+    const rows = [];
+    for (let k = 0; k < cells.length; k += n) {
+      const row = cells.slice(k, k + n).map(asCell);
+      while (row.length < n) row.push([]);
+      rows.push(row);
+    }
+    const hasHead = !pend.options.has('noheader') && (pend.options.has('header') || (headBlank && firstLine.length === n)) && rows.length > 0;
+    return { type: 'table', ...(hasHead ? { head: rows.shift() } : {}), rows };
+  }
+
+  /** The list that starts at lines[i] pushed to `out`; the index after it. */
+  function list(i, to, out, pend) {
+    const items = [];
+    const markers = [];
+    let k = i;
+    while (k < to) {
+      const l = lines[k];
+      const m = isItem(l) ? ITEM.exec(l) : null;
+      if (m) {
+        const marker = /^\d/.test(m[1]) ? '.' : m[1];
+        let lvl = markers.indexOf(marker);
+        if (lvl === -1) {
+          markers.push(marker);
+          lvl = markers.length - 1;
+        } else markers.length = lvl + 1;
+        items.push({ lvl, ordered: marker[0] === '.', words: [m[2]], number: /^\d/.test(m[1]) ? Number(m[1].slice(0, -1)) : undefined, children: [] });
+        k++;
+        continue;
+      }
+      if (blank(l) || comment(l)) {
+        let j = k;
+        while (j < to && (blank(lines[j]) || comment(lines[j]))) j++;
+        if (j < to && isItem(lines[j])) {
+          k = j;
+          continue;
+        }
+        break;
+      }
+      if (ends(l)) break;
+      items.at(-1).words.push(l.trim());
+      k++;
+    }
+    let at = 0;
+    const build = (lvl) => {
+      const first = items[at];
+      const group = [];
+      while (at < items.length && items[at].lvl >= lvl) {
+        if (items[at].lvl > lvl && group.length) {
+          group.at(-1).children.push(build(items[at].lvl));
+          continue;
+        }
+        group.push(items[at++]);
+      }
+      const shaped = group.map((it) => (it.children.length ? { content: inline(it.words.join(' ')), children: it.children } : inline(it.words.join(' '))));
+      const start = lvl === 0 ? Number(pend.named.start ?? first.number ?? 1) : first.number ?? 1;
+      return { type: 'list', ordered: first.ordered, ...(first.ordered && Number.isSafeInteger(start) && start !== 1 ? { start } : {}), items: shaped };
+    };
+    out.push({ ...build(0), ...useId(pend.id) });
+    return k;
+  }
+
+  read(i, lines.length, top, 0);
+  const doc = { ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks: top };
+  return { doc, notices };
+}

@@ -366,6 +366,28 @@ export function fromConfluence(xml: string): {
   notices: ConfluenceNotice[];
 };
 
+/** What fromAsciiDoc kept as words: a block macro or directive (ifdef::, include::), a description list, an example, sidebar, quote or passthrough block, deep nesting; one per kind. */
+export interface AsciiDocNotice {
+  code: 'asciidoc_kept_as_text';
+  kind: string;
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * An AsciiDoc file (an Antora page) as a doc: `= Title` the title and each `:name: value` entry
+ * under meta ({name} replaced in the text); `==` to `======` headings, `[[id]]` and `[#id]` block
+ * ids, `*` `.` `-` lists nested by marker ([start=N]), `[source,lang]` `----` and `....` code,
+ * `|===` tables (a head row by options="header" or a first line then a blank), NOTE: TIP:
+ * IMPORTANT: WARNING: CAUTION: and `[NOTE]` `====` callouts, image:: images,
+ * `*b*` `_i_` `` `c` `` marks, link:url[words], https://url[words] and `<<id,words>>` links. Never throws.
+ */
+export function fromAsciiDoc(adoc: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: AsciiDocNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared

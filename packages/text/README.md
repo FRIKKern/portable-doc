@@ -831,6 +831,23 @@ argument words, any other environment its blocks, one notice per name; `\input` 
 `\include` are not followed, a notice each. What `toLatex` writes reads back to the same
 block types.
 
+## From AsciiDoc
+
+`fromAsciiDoc(adoc)` reads an AsciiDoc file, such as an Antora page, into `{ doc, notices }`.
+`= Title` is the doc's `title`; each `:name: value` entry goes under `meta` (an author line
+under the title as `author`), and `{name}` is replaced in the text. `==` to `======` are
+headings 2 to 6, and `[[id]]` or `[#id]` before a block (or `[[id]]` opening a heading) its
+`id`. `*`, `.` and `-` lists nest by marker, and `[start=N]` or `1.` sets an ordered list's
+start. `[source,lang]` with `----` is code in that language, `....`
+and an indented paragraph code too. `|===` is a table, `[cols]` its column count, its first row
+the head with `options="header"` (or `%header`) or when a blank line follows it. `NOTE:`,
+`TIP:`, `IMPORTANT:`, `WARNING:` and `CAUTION:` paragraphs and `[NOTE]` `====` blocks are
+callouts in the tones `> [!type]` uses, a `.Title` their title, and `'''` is a divider. `*bold*`, `_italic_` and `` `code` `` are marks; `link:url[words]`,
+`https://url[words]` and `<<id,words>>` links (`xref:other.adoc[]` as `./other.adoc`), and
+`image::src[alt,width,height]` an image. Anything else keeps its words: a block macro or
+directive (`ifdef::`, `include::`) and a description list as a paragraph, an example, sidebar,
+quote or passthrough block its blocks, one `asciidoc_kept_as_text` notice per kind.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
