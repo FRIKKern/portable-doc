@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
+import { importDocx } from '../docx-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { relinkDoc } from '../import-links.js';
@@ -37,8 +38,11 @@ not be inside the input. One line per file, file -> doc, on stdout; --json print
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
 link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs,
-2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
+2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.
+A .docx (alone or under a folder) imports as Word: headings, lists, tables, links and marks; its pictures go
+in <doc>-images/ beside the -o file (left out without -o). Each thing left out is a docx_dropped notice.`;
 
+const DOCX = /\.docx$/i;
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks' };
 
 /** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
@@ -68,12 +72,14 @@ async function runFolder(folder, outFolder, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
-  const notes = filesUnder(folder, ['.md', '.markdown'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown)$/, '.json'));
+  const notes = filesUnder(folder, ['.md', '.markdown', '.docx'], 'Markdown (.md or .markdown)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|docx)$/, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
-  const relinked = (text, ids, note) => {
+  // A .docx reads its own bytes: its pictures go beside its doc, written only on a real import.
+  const relinked = (text, ids, note, write = false) => {
+    if (DOCX.test(note)) return importDocx(note, { out: target(note), ids, write });
     const out = convert(text, ids);
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return out;
@@ -81,12 +87,12 @@ async function runFolder(folder, outFolder, opts, io) {
   if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
   const files = [];
   for (const note of notes) {
-    const input = await read(note, io);
+    const input = DOCX.test(note) ? { name: shown(note), ...relinked('', opts.ids, note, true) } : await read(note, io);
     const output = shown(target(note));
     let entry;
     if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
     else {
-      const { doc, notices } = relinked(input.text, opts.ids, note);
+      const { doc, notices } = input.doc ? input : relinked(input.text, opts.ids, note);
       const error = write(target(note), doc, true);
       entry = error ? { ok: false, file: input.name, output, error } : { ok: true, file: input.name, output, notices };
     }
@@ -111,14 +117,15 @@ export async function run(args, io) {
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (output !== undefined && sameFile(files[0] ?? '-', output)) throw new UsageError('-o would overwrite the input file');
-  const input = await read(files[0] ?? '-', io);
+  const docx = DOCX.test(files[0] ?? '');
+  const input = docx ? { name: shown(files[0]), ...importDocx(files[0], { out: output, ids: opts.ids, write: true }) } : await read(files[0] ?? '-', io);
   const fail = (said, error, extra = {}) => {
     if (opts.json) io.stdout(jsonText({ ok: false, file: input.name, ...extra, error }));
     else io.stderr(`${said}: ${error.message}\n`);
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const { doc, notices } = convert(input.text, opts.ids);
+  const { doc, notices } = docx ? input : convert(input.text, opts.ids);
   if (output !== undefined) {
     const error = write(output, doc, false);
     if (error) return fail(shown(output), error, { output: shown(output) });
@@ -189,4 +196,14 @@ missing or is not what import would write now, \`notes/a.md: docs/a.json differs
 and the first differing line, and exits 1 when any does, 0 when all match, so
 CI can keep Markdown notes the source of the docs beside them. \`--json\` prints
 \`{ ok, files: [{ file, output, state }] }\`, \`state\` \`"same"\`, \`"missing"\` or
-\`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.`;
+\`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.
+
+A Word file, \`import guide.docx -o guide.json\` (or each \`.docx\` under a folder),
+imports too: Title and Heading 1 to 6 styles (or outline levels) become the
+doc's \`title\` and headings, numbered and bulleted paragraphs nested lists (their
+start kept), tables tables (a header row their \`head\`), links links, and bold,
+italic, strike and monospace runs marks. Pictures are written to \`guide-images/\`
+beside the doc as image blocks, alt text from their description; without \`-o\`
+they are left out. Other content keeps its text; each thing left out (a
+footnote, a comment, a chart, a picture) is one \`docx_dropped\` notice, its line
+the paragraph's number in the body.`;

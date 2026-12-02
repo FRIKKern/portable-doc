@@ -763,6 +763,16 @@ CI can keep Markdown notes the source of the docs beside them. `--json` prints
 `{ ok, files: [{ file, output, state }] }`, `state` `"same"`, `"missing"` or
 `"differs"`; with `--ids` (or `--keep-links`) it compares the docs that import would write.
 
+A Word file, `import guide.docx -o guide.json` (or each `.docx` under a folder),
+imports too: Title and Heading 1 to 6 styles (or outline levels) become the
+doc's `title` and headings, numbered and bulleted paragraphs nested lists (their
+start kept), tables tables (a header row their `head`), links links, and bold,
+italic, strike and monospace runs marks. Pictures are written to `guide-images/`
+beside the doc as image blocks, alt text from their description; without `-o`
+they are left out. Other content keeps its text; each thing left out (a
+footnote, a comment, a chart, a picture) is one `docx_dropped` notice, its line
+the paragraph's number in the body.
+
 ## Outline
 
 ```console
