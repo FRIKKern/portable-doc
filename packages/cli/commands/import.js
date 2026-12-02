@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromConfluence, fromLatex, fromOrg, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromConfluence, fromLatex, fromOrg, fromRst, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -244,7 +244,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)), allCells: opts.allCells }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : isTex(files[0]) ? convertOrg(input.text, opts.ids, fromLatex) : isConfluence(files[0], input.text) ? convertOrg(input.text, opts.ids, fromConfluence) : convert(input.text, opts.ids, isMdx(files[0])));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : isTex(files[0]) ? convertOrg(input.text, opts.ids, fromLatex) : /\.rst$/i.test(files[0] ?? '') ? convertOrg(input.text, opts.ids, fromRst) : isConfluence(files[0], input.text) ? convertOrg(input.text, opts.ids, fromConfluence) : convert(input.text, opts.ids, isMdx(files[0])));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));

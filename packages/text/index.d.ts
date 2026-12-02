@@ -368,6 +368,26 @@ export function fromOrg(org: string): {
   notices: OrgNotice[];
 };
 
+/** What fromRst kept as words: a directive or role with no doc form, a substitution, a field list, an unsafe image, deep nesting (one per kind). */
+export interface RstNotice {
+  code: 'rst_directive_kept_as_text' | 'rst_role_kept_as_text' | 'rst_substitution_kept_as_text' | 'rst_field_list_kept_as_text' | 'rst_image_address_refused' | 'rst_nesting_kept_as_text';
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * A reStructuredText file as a doc: section titles by their adornment (levels in the order first
+ * seen; a first title whose style is used once the doc's title), a field list at the top its meta,
+ * paragraphs, bullet and enumerated lists, :: literal blocks and code-block/code directives, grid
+ * and simple tables, note/tip/warning/… and admonition callouts, image and figure, marks, links and
+ * named targets, and .. _label: as the next block's id with :ref:`label` a #label link. Never throws.
+ */
+export function fromRst(rst: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: RstNotice[];
+};
+
 /** What fromLatex kept as words or did not follow: a command or environment with no doc form (one per name), \input, deep nesting. */
 export interface LatexNotice {
   code: 'latex_command_kept_as_text' | 'latex_environment_unwrapped' | 'latex_input_not_followed' | 'latex_nesting_kept_as_text';

@@ -860,6 +860,20 @@ argument words, any other environment its blocks, one notice per name; `\input` 
 `\include` are not followed, a notice each. What `toLatex` writes reads back to the same
 block types.
 
+## From reStructuredText
+
+`fromRst(rst)` reads a reStructuredText file, as Sphinx keeps its docs, into `{ doc, notices }`.
+Section titles are headings, levels in the order their adornments are first seen; a first title
+whose adornment no other title uses is the doc's `title`, and a field list before the first block
+its `meta`. Bullet and enumerated lists nest by indent (`#.` numbers itself, a first number is
+kept as `start`). A paragraph ending `::` and `.. code-block:: lang` are code, grid and simple
+tables tables, `.. note::`, `tip`, `warning`, `danger`, `important`, `caution`, `attention`,
+`hint`, `error` and `.. admonition:: Title` callouts, `.. image::` and `.. figure::` an image
+(`:alt:`, `:width:`) or a figure with its caption. `**strong**`, `*emphasis*`, ``` ``literal`` ```
+and `` `words <url>`_ `` are marks and links, `name_` a link to its `.. _name: url` target;
+`.. _label:` gives the next block its `id` and `` :ref:`label` `` is a `#label` link to it. Any
+other directive, role or substitution keeps its words, one notice per kind.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
