@@ -210,6 +210,18 @@ export function toRst(doc: Doc | unknown, options?: { title?: boolean; lost?: st
  */
 export function toOrg(doc: Doc | unknown): string;
 
+/**
+ * The document as AsciiDoc for Asciidoctor and Antora: = title, :lang:, :author: and :revdate: from
+ * the doc (:stem: latexmath when it holds an equation); == to ====== headings after an [[id]];
+ * *bold* _italic_ `+code+` [.line-through]#strike# (doubled inside a word); link:url[words],
+ * <<id,words>> and xref:; * and . lists nested by marker count, [start=N], * [x] boxes; [source,lang]
+ * ---- code with a longer delimiter when the source holds one; |=== tables with [cols] align and
+ * options="header"; NOTE: or a [WARNING] ==== block with a .Title; image::src[alt,width,height]
+ * with a .Caption; footnote:[text] at its marker; stem:[tex] and [stem] ++++; '''. Text AsciiDoc
+ * would read as markup gets a backslash, or {empty} at a line start. fromAsciiDoc reads it back.
+ */
+export function toAsciiDoc(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

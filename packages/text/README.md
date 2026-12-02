@@ -371,6 +371,26 @@ zero-width space that breaks it, never inside a word; `#+OPTIONS: ^:{}` keeps
 a `_` or `^` from reading as a sub- or superscript. `fromOrg` reads it back.
 `portable-doc render --format org` prints it.
 
+## AsciiDoc
+
+`toAsciiDoc(doc)` writes the doc as AsciiDoc that Asciidoctor and Antora build:
+`= Title`, then `:lang:`, `:author:` and `:revdate:` from the doc (and
+`:stem: latexmath` when it holds an equation); `==` to `======` headings after an
+`[[id]]` line; `*bold*`, `_italic_`, `` `+code+` `` and `[.line-through]#strike#`,
+each doubled where a word touches it; `link:url[words]`, `<<id,words>>` for an
+anchor in the doc and `xref:` for an `.adoc` page; `*` and `.` lists nested by
+marker count (five at most), `[start=N]` and `* [x]` boxes; `[source,lang]` over
+`----`, the delimiter longer when the source holds a line of dashes; `|===`
+tables with `[cols]` carrying each column's align and `options="header"`;
+callouts as `NOTE:`, `TIP:`, `WARNING:`, `CAUTION:` or `IMPORTANT:`, or as a
+delimited `====` block when they have a title (`.Title`) or a body;
+`image::src[alt,width,height]` with a `.Caption`; a `[n]` footnote marker as
+`footnote:[text]`; `stem:[tex]` and `[stem]` `++++` blocks; `'''` dividers.
+Text AsciiDoc would read as markup gets a backslash where it could open a mark,
+a macro or a reference, and a line that would open a block starts with
+`{empty}`. `fromAsciiDoc` reads it back. `portable-doc render --format asciidoc`
+prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

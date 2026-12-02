@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: Apache-2.0
+// toAsciiDoc: a PortableDoc document as AsciiDoc, for Asciidoctor and Antora. Each field is read as
+// the plain-text writer reads it, as toOrg does, so the word test (writers-keep-words.test.mjs)
+// holds this writer to the same words. Inline marks are written as placeholders first; one pass
+// over each run of text then picks *b* or **b** (the second inside a word) and puts a backslash
+// before the doc's own * _ ` # ^ ~ + only where it could open a mark that closes later. A line
+// AsciiDoc would read as a block (a list item, a heading, a title, an attribute line) opens with
+// {empty}; macros, attribute references, cross references and anchors in the words get a backslash.
+
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { codeValue, inlineText, leafValue, objectText } from './inline.js';
+import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
+import { fieldOf, itemOf } from './read-aliases.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
+import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
+
+// Placeholders: OPEN or CLOSE and a mark's key; LIT…END our own syntax, written as is.
+const OPEN = '\u0001';
+const CLOSE = '\u0002';
+const LIT = '\u0003';
+const END = '\u0004';
+const lit = (s) => `${LIT}${s}${END}`;
+// Each mark's key: its character and the role it is written with.
+const MARK = { '*': ['*', ''], _: ['_', ''], C: ['`', ''], S: ['#', 'line-through'], U: ['#', 'underline'] };
+// A mark written single (constrained) cannot open after these, nor close before a word character.
+const BEFORE = /[\p{L}\p{N}_;:}]/u;
+const AFTER = /[\p{L}\p{N}_]/u;
+const USER = '*_`#^~+';
+
+const oneLine = (s) => str(s).replace(/\s+/g, ' ').trim();
+const join = (parts, sep = '\n\n') => parts.filter((p) => p !== '').join(sep);
+const visible = (raw) => raw.replace(/[\u0001\u0002][\s\S]/g, '').replace(/[\u0003\u0004]/g, '');
+/** `raw` with `f` applied to the doc's own words in it, not to marks or our own syntax. */
+const userMap = (raw, f) => raw.split(/([\u0001\u0002][\s\S]|\u0003[^\u0004]*\u0004)/).map((p, i) => (i % 2 ? p : f(p))).join('');
+
+// Inline macros and addresses with words, which a backslash before them keeps as text.
+const MACROS = /(^|[^\p{L}\p{N}_\\])(?=(?:link|mailto|xref|image|icon|footnote|footnoteref|kbd|btn|menu|pass|stem|latexmath|asciimath|anchor|indexterm2?|https?|ftp|irc|file):\S*?\[)/gu;
+/** The doc's words as AsciiDoc text: our placeholders out, and each macro, {name}, &entity;, <<, [[ and (( kept as written. */
+function esc(s) {
+  return str(s)
+    .replace(/[\u0001-\u0004]/g, '')
+    .replace(MACROS, '$1\\')
+    .replace(/\{(?=[\w-]+\})/g, '\\{')
+    .replace(/&(?=(?:[a-zA-Z][a-zA-Z]+\d{0,2}|#\d{2,5}|#x[\da-fA-F]{2,4});)/g, '\\&')
+    .replace(/<<(?=[^\n]*>>)/g, '\\<<')
+    .replace(/\[\[(?=[^\n]*\]\])/g, '\\[[')
+    .replace(/\(\((?=[^\n]*\)\))/g, '\\((')
+    .replace(/(\S)(:{2,4}|;;)(?=[ \t]|$)/gm, (m, a, b) => `${a}${b[0]}{empty}${b.slice(1)}`);
+}
+
+/**
+ * A run of text with its placeholders written: each mark single, or double where a word touches it,
+ * and a backslash before each of the doc's own mark characters that could open a mark.
+ */
+function finish(raw) {
+  const toks = [];
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === OPEN || ch === CLOSE) toks.push({ k: ch, key: raw[++i] });
+    else if (ch === LIT) {
+      const end = raw.indexOf(END, i) === -1 ? raw.length : raw.indexOf(END, i);
+      toks.push({ k: LIT, s: raw.slice(i + 1, end) });
+      i = end;
+    } else toks.push({ k: '', ch });
+  }
+  const first = (t) => (!t ? '' : t.k === LIT ? (t.s[0] ?? '') : t.k === OPEN ? (MARK[t.key][1] ? '[' : MARK[t.key][0]) : t.k === CLOSE ? MARK[t.key][0] : t.ch);
+  const last = (t) => (!t ? '' : t.k === LIT ? (t.s.at(-1) ?? '') : t.k === '' ? t.ch : MARK[t.key][0]);
+  const has = (t, ch) => (t.k === LIT ? t.s.includes(ch) : first(t) === ch || last(t) === ch);
+  // The last place each character could close a single mark, and the last place it stands twice.
+  const closeAt = {};
+  const pairAt = {};
+  toks.forEach((t, i) => {
+    for (const ch of USER) {
+      if (!has(t, ch)) continue;
+      if (i > 0 && !/\s/.test(last(toks[i - 1])) && !AFTER.test(first(toks[i + 1]))) closeAt[ch] = i;
+      if (t.k === LIT || first(toks[i + 1]) === ch) pairAt[ch] = i;
+    }
+  });
+  const stack = [];
+  toks.forEach((t, i) => {
+    if (t.k === OPEN) stack.push(i);
+    else if (t.k === CLOSE && stack.length) {
+      const o = stack.pop();
+      const n = BEFORE.test(last(toks[o - 1])) || AFTER.test(first(toks[i + 1])) ? 2 : 1;
+      toks[o].n = n;
+      t.n = n;
+    }
+  });
+  let out = '';
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (t.k === LIT) out += t.s;
+    else if (t.k === OPEN) out += `${MARK[t.key][1] ? `[.${MARK[t.key][1]}]` : ''}${MARK[t.key][0].repeat(t.n ?? 1)}`;
+    else if (t.k === CLOSE) out += MARK[t.key][0].repeat(t.n ?? 1);
+    else if (!USER.includes(t.ch)) out += t.ch;
+    else {
+      const ch = t.ch;
+      const next = first(toks[i + 1]);
+      if (next === '' || /\s/.test(next)) out += ch;
+      else if (toks[i + 1].k === '' && next === ch) {
+        // A pair of the doc's own: escaped when another pair follows, both written here.
+        out += (pairAt[ch] ?? -1) > i + 1 ? `\\${ch}${ch}` : `${ch}${ch}`;
+        i++;
+      } else if (ch === '^' || ch === '~') {
+        // ^x^ and ~x~ need no word edge, only no space between.
+        let j = i + 1;
+        while (j < toks.length && !/\s/.test(first(toks[j])) && !has(toks[j], ch)) j++;
+        out += j < toks.length && has(toks[j], ch) ? `\\${ch}` : ch;
+      } else out += !BEFORE.test(last(toks[i - 1])) && (closeAt[ch] ?? -1) > i + 1 ? `\\${ch}` : ch;
+    }
+  }
+  return out;
+}
+
+/** Words between a mark pair, unless the mark is on already: the run's own edge spaces go outside it. */
+function wrap(key, s, on = '') {
+  if (on.includes(key)) return s;
+  const [lead] = /^\s*/.exec(s);
+  const core = s.slice(lead.length).trimEnd();
+  return core === '' ? s : `${lead}${OPEN}${key}${core}${CLOSE}${key}${s.slice(lead.length + core.length)}`;
+}
+
+// Inline code as `+code+`'s literal form: ++code++, or pass:c[code] when it holds a +.
+function codeSpan(t) {
+  const v = str(t).replace(/[\u0001-\u0004]/g, '').replace(/\s+/g, ' ');
+  if (v.trim() === '') return esc(v);
+  return `${OPEN}C${lit(v.includes('+') ? `pass:c[${v.replace(/\]/g, '\\]')}]` : `++${v}++`)}${CLOSE}C`;
+}
+
+// A line AsciiDoc would read as a block opens with {empty}; one ending in " +" (a line break) ends in &#43;.
+const START =
+  /^(?:=+(?:[ \t]|$)|#{1,6}[ \t]|[*-]+(?:[ \t]|$)|\.+(?:[ \t]|$)|\.[^.\s]|\d+[.)](?:[ \t]|$)|[a-zA-Z][.)][ \t]|[ivxlcdmIVXLCDM]+\)[ \t]|<(?:\d+|\.)>[ \t]|>(?:[ \t]|$)|\[.*\]$|'{3,}$|<{3}$|\/\/|:!?\w[\w-]*!?:|(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION):[ \t]|_{4,}$|\+{4,}$|\+$|[|,:!]={3,}|`{3}|[\w-]+::\S*\[)/;
+const guard = (l) => (START.test(l) ? `{empty}${l}` : l).replace(/ \+$/, ' &#43;');
+// A paragraph's lines, each guarded at its start, parted by AsciiDoc's " +" line break.
+const para = (raw) => finish(raw).split('\n').map((l) => guard(l.trim())).filter((l) => l !== '').join(' +\n');
+const flat = (raw) => raw.replace(/\s+/g, ' ').trim();
+// A block title line: .Words, {empty} first when they open with a dot.
+const blockTitle = (s) => {
+  const t = finish(esc(oneLine(s)));
+  return t === '' ? '' : `.${/^\./.test(t) ? '{empty}' : ''}${t}`;
+};
+/** A value in an attribute list, in double quotes when a comma, quote or = would split it. */
+function attrValue(s) {
+  const v = str(s).replace(/\{(?=[\w-]+\})/g, '\\{').replace(/\]/g, '\\]');
+  return /^['"\s]|[,="]|\s$/.test(s) ? `"${v.replace(/"/g, '\\"')}"` : v;
+}
+// An address as a macro target: a space, bracket or brace in it encoded, as encodeURI does.
+const target = (url) => url.replace(/[\u0001-\u0004]/g, '').replace(/[\s[\]{}]/g, (ch) => encodeURIComponent(ch));
+
+/* ── links ── */
+
+const ID = /^[A-Za-z_:][\w:.-]*$/;
+function link(href, words, linked) {
+  const url = safeUrl(href);
+  if (url === null || linked) return words;
+  const id = url.startsWith('#') ? url.slice(1) : '';
+  // In the doc: <<id,words>>, or xref:#id[words] when the id or the words would break it.
+  if (ID.test(id) && !words.includes('>')) return words.trim() === '' ? lit(`<<${id}>>`) : `${lit(`<<${id},`)}${words}${lit('>>')}`;
+  const name = url.startsWith('#') || /^[^:?#]*\.adoc(?:#|$)/.test(url) ? 'xref' : 'link';
+  if (words.trim() === '') return lit(`${name}:${target(url)}[]`);
+  let w = userMap(words, (s) => s.replace(/\]/g, '\\]'));
+  // Words holding = are read as attributes unless quoted.
+  if (visible(words).includes('=')) w = `${lit('"')}${userMap(w, (s) => s.replace(/"/g, '\\"'))}${lit('"')}`;
+  return `${lit(`${name}:${target(url)}[`)}${w}${lit(']')}`;
+}
+
+/* ── inline ── */
+
+const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
+const markAttr = (m, k) => str((isMap(m) && isMap(m.attrs) ? m.attrs[k] : undefined) ?? (isMap(m) ? m[k] : ''));
+const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
+
+/** Prose: a footnote marker [n] the doc's notes hold is a footnote:[text] macro in its place. */
+const prose = (t, c) =>
+  t
+    .split(/(\[\d+\])/)
+    .map((part, i) => {
+      const n = i % 2 ? Number(part.slice(1, -1)) : 0;
+      if (!(n >= 1 && c.notes[n - 1])) return esc(part);
+      c.placed.add(n);
+      return `${lit('footnote:[')}${esc(c.notes[n - 1]).replace(/\]/g, '\\]')}${lit(']')}`;
+    })
+    .join('');
+
+function leaf(n, c, linked, on) {
+  let t = leafValue(n);
+  const f = new Set();
+  let url;
+  const raw = asList(n.marks);
+  const firstLink = raw.findIndex((m) => markName(m) === 'link');
+  // Last to first, as the plain-text writer reads them: the first mark that replaces the text wins.
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const m = raw[i];
+    switch (markName(m)) {
+      case 'bold': case 'strong': f.add('*'); break;
+      case 'italic': case 'em': f.add('_'); break;
+      case 'underline': f.add('U'); break;
+      case 'strike': case 's': case 'strikethrough': f.add('S'); break;
+      case 'code': f.add('code'); break;
+      case 'link': if (i === firstLink && !linked) url = markAttr(m, 'href'); break;
+      case 'wikilink': t = markAttr(m, 'alias') || t; break;
+      case 'blockref': t = `^${markAttr(m, 'anchor')}`; break;
+      case 'tag': t = `#${markAttr(m, 'name')}`; break;
+      case 'valueref': t = markAttr(m, 'fallback'); break;
+      default: break;
+    }
+  }
+  let out = f.has('code') ? codeSpan(t) : prose(t, c);
+  for (const key of ['S', 'U', '_', '*']) if (f.has(key)) out = wrap(key, out, on);
+  return url === undefined ? out : link(url, out, linked);
+}
+
+/** Inline content with placeholders, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. `on`: the marks around it. */
+function inline(nodes, c, depth = 0, linked = false, on = '') {
+  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return prose(str(nodes), c);
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, c, depth + 1, linked, on)).join('');
+  if (!isMap(nodes)) return '';
+  const n = nodes;
+  const kids = (inLink = linked, key = '') => inline(asList(n.children), c, depth + 1, inLink, on + key);
+  const marked = (key) => wrap(key, kids(linked, key), on);
+  switch (str(n.type)) {
+    case 'text': return leaf(n, c, linked, on);
+    case 'strong': case 'bold': return marked('*');
+    case 'em': case 'italic': return marked('_');
+    case 'underline': return marked('U');
+    case 'strike': case 's': case 'strikethrough': return marked('S');
+    case 'code': return codeSpan(codeValue(n));
+    case 'link': return link(str(n.href), kids(true), linked);
+    case 'wikilink': return esc((str(n.alias) || inlineText(n.children) || str(n.target)).trim());
+    case 'blockref': return esc(`^${str(n.anchor)}`);
+    case 'tag': return esc(`#${str(n.name)}`);
+    case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
+    case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
+    default: return asList(n.children).length || 'content' in n ? kids() : esc(objectText(n));
+  }
+}
+
+/* ── blocks ── */
+
+/** `inner` between delimiter lines of `ch`, four long or longer than any line of its own. */
+function delimited(ch, inner, head = []) {
+  const lines = new Set(inner.split('\n').map((l) => l.trimEnd()));
+  let n = 4;
+  while (lines.has(ch.repeat(n))) n++;
+  return join([...head, ch.repeat(n), inner, ch.repeat(n)], '\n');
+}
+
+const levelOf = (b, fixed) => {
+  const n = fixed ?? (typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level);
+  return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
+};
+
+// == to ======, the level under the doc's = title, an id as [[id]] on the line before. Inside a
+// list or a block AsciiDoc has no section: the words in bold.
+function heading(b, c, fixed) {
+  const raw = flat(inline(body(b), c));
+  if (raw === '') return '';
+  if (c.nested) return para(wrap('*', raw));
+  let t = finish(raw);
+  // Closing = signs would be read as the title's own.
+  if (/\s=+$/.test(t)) t += '{empty}';
+  const id = oneLine(nonblank(b.id));
+  return `${ID.test(id) ? `[[${id}]]\n` : ''}${'='.repeat(Math.min(levelOf(b, fixed) + 1, 6))} ${t}`;
+}
+
+// * or . by level (five at most, as AsciiDoc has), [x] and [ ] boxes, a start other than 1 as [start=N]
+// on the outer list; a nested list under its item, another block joined to it with a + line.
+function list(b, c, ordered = b.ordered === true) {
+  const items = asList(b.items);
+  if (!items.length) return '';
+  const task = b.task === true;
+  const ord = ordered && !task;
+  const mark = (ord ? '.' : '*').repeat(Math.min(c.level + 1, 5));
+  const start = ord && c.level === 0 && Number.isSafeInteger(b.start) && b.start >= 0 && b.start !== 1 ? `[start=${b.start}]\n` : '';
+  const inner = { ...c, depth: c.depth + 1, nested: true, level: c.level + 1 };
+  const lines = items.map((it) => {
+    const box = task ? (isMap(it) && it.checked === true ? '[x] ' : '[ ] ') : '';
+    const words = finish(flat(inline(itemContent(it), c)));
+    const lead = `${mark} ${box}${!task && /^\[[ xX*]\]/.test(words) ? '{empty}' : ''}${words || (box ? '' : '{empty}')}`.trimEnd();
+    const kids = listChildren(it).map((k) => {
+      const out = block(k, inner);
+      if (out === '' || LIST_LINE.test(out)) return out;
+      return `+\n${out.includes('\n\n') && !/^--$/m.test(out) ? `--\n${out}\n--` : out}`;
+    });
+    return join([lead, ...kids], '\n');
+  });
+  return `${start}${lines.join('\n')}`;
+}
+
+// AsciiDoc's admonitions; another tone takes the nearest.
+const KINDS = { note: 'NOTE', info: 'NOTE', tip: 'TIP', success: 'TIP', hint: 'TIP', warning: 'WARNING', warn: 'WARNING', important: 'IMPORTANT', caution: 'CAUTION', danger: 'CAUTION', error: 'CAUTION' };
+// NOTE: words; a [NOTE] ==== block when the callout has a title or a body (or nothing at all).
+function callout(b, c) {
+  const tone = str(b.tone).trim().toLowerCase();
+  const kind = Object.hasOwn(KINDS, tone) ? KINDS[tone] : 'NOTE';
+  const title = blockTitle(nonblank(b.title));
+  const content = para(inline(body(b), c));
+  const inner = blocks(isMap(b.slots) ? asList(b.slots.body) : [], c);
+  if (!title && !inner && content !== '') return `${kind}: ${content}`;
+  return delimited('=', join([content, inner]), [title, `[${kind}]`]);
+}
+
+// [source,lang] over ----, the delimiter longer than any line of dashes the source holds.
+function code(source, lang) {
+  const src = str(source).replace(/\n+$/, '');
+  if (src.trim() === '') return '';
+  const l = str(lang).trim().split(/\s+/)[0].replace(/[^\w+#.-]/g, '');
+  return delimited('-', src, [l && `[source,${l}]`]);
+}
+
+// [stem] ++++ displayed, stem:[…] inline; :stem: latexmath in the header says the TeX is LaTeX.
+function math(tex, display, c) {
+  const t = str(tex).trim();
+  if (t === '') return '';
+  c.flags.stem = true;
+  return display ? delimited('+', t, ['[stem]']) : `stem:[${t.replace(/\]/g, '\\]')}]`;
+}
+
+// image::src[alt,width,height] with .Caption; an unsafe address is its words only.
+function image(b, caption = '') {
+  const url = safeImageUrl(b.src);
+  const alt = oneLine(str(b.alt));
+  const cap = oneLine(str(caption));
+  if (url === null) return para(esc(join([alt, cap], '\n')));
+  const attrs = [alt && attrValue(alt), ...['width', 'height'].map((k) => (/^\d+$/.test(str(b[k]).trim()) && Number(str(b[k])) > 0 ? str(b[k]).trim() : ''))];
+  while (attrs.length && attrs.at(-1) === '') attrs.pop();
+  return join([blockTitle(cap), `image::${target(url)}[${attrs.join(',')}]`], '\n');
+}
+
+// |=== with [cols] carrying each column's align and options="header" for a head row; a | in a cell is \|.
+const ALIGN = { left: '<', center: '^', right: '>' };
+// What Asciidoctor would read as the next cell's spec at a cell's end (" a", " 2+", " ^"): {empty} after it.
+const SPEC = /\s((?:\d+(?:\.\d*)?[*+])?(?:[<^>](?:\.[<^>]?)?|(?:[<^>]?\.)?[<^>])?[a-z]?)$/;
+function table(b, c) {
+  const parts = tableParts(b);
+  if (parts === null) return fallback(b, c);
+  const { head, cells, n } = parts;
+  if (n === 0) return '';
+  const cols = Array.from({ length: n }, (_, j) => {
+    const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) && Object.hasOwn(ALIGN, str(x.align)) ? ALIGN[str(x.align)] : '')).find(Boolean);
+    return `${own ?? ''}1`;
+  });
+  const cell = (x) => {
+    const t = finish(flat(inline(cellContent(x ?? ''), c))).replace(/\|/g, '\\|');
+    return `|${t}${SPEC.exec(t)?.[1] ? '{empty}' : ''}`;
+  };
+  const row = (r) => Array.from({ length: n }, (_, j) => cell(r[j])).join(' ');
+  return join([`[cols="${cols.join(',')}"${head.length ? ',options="header"' : ''}]`, '|===', head.length ? row(head) : '', ...cells.map(row), '|==='], '\n');
+}
+
+// The doc's notes are footnote:[…] macros at their markers; a note no marker placed, and another
+// footnote block's notes, are shown in place as [n] words.
+function footnote(b, c) {
+  const own = asList(b.notes).map((note) => (isMap(note) ? oneLine(str(note.text)) : ''));
+  return join(own.map((t, i) => (t === '' || (b === c.notesBlock && c.placed.has(i + 1)) ? '' : para(esc(`[${i + 1}] ${t}`)))));
+}
+
+function quote(b, c, cite = nonblank(fieldOf(b, 'cite'))) {
+  const t = para(inline(body(b), c));
+  return t === '' && !cite ? '' : delimited('_', t, [cite ? `[quote,${attrValue(oneLine(cite))}]` : '']);
+}
+
+// Another block: its plain text as paragraphs, each equation in it kept as stem:[…].
+const fallback = (b, c) => heldText(b, (t) => join(t.split(/\n[ \t]*\n\s*/).map((p) => para(esc(p.trim())))), (tex) => math(tex, false, c));
+const bold = (s) => (nonblank(s) ? para(wrap('*', esc(oneLine(str(s))))) : '');
+
+const HANDLERS = {
+  heading: (b, c) => heading(b, c),
+  h1: (b, c) => heading(b, c, 1),
+  h2: (b, c) => heading(b, c, 2),
+  h3: (b, c) => heading(b, c, 3),
+  paragraph: (b, c) => para(inline(body(b), c)),
+  ingress: (b, c) => para(inline(body(b), c)),
+  eyebrow: (b, c) => para(inline(body(b), c)),
+  blockquote: (b, c) => quote(b, c),
+  quote: (b, c) => quote(b, c),
+  pullquote: (b, c) => quote(b, c, ''),
+  ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
+  callout,
+  code: (b) => code(codeSource(b), fieldOf(b, 'lang')),
+  'code-tabs': (b) => join(asList(b.tabs).filter(isMap).map((t) => join([bold(t.label), code(codeSource({ type: 'code', value: itemOf(t, 'code-tabs.tabs[]', 'value') }), t.language || t.lang)]))),
+  diff: (b) => join([para(esc([str(b.file).trim(), str(b.lang).trim()].filter(Boolean).join(' · '))), code(str(b.diff), 'diff')]),
+  terminal: (b, c) => join([bold(b.title), blocks(asList(fieldOf(b, 'children')), c), para(esc(str(b.footer)))]),
+  equation: (b, c) => math(b.tex, b.display === true, c),
+  // A collapsible block, its summary the title.
+  expandable: (b, c) => delimited('=', blocks(asList(fieldOf(b, 'blocks')), c), [blockTitle(nonblank(b.summary)), '[%collapsible]']),
+  image: (b) => image(b),
+  figure: (b, c) => (isMap(b.child) && b.child.type === 'image' ? image(b.child, str(b.caption)) : join([isMap(b.child) ? blocks([b.child], c) : '', para(wrap('_', esc(oneLine(str(b.caption)))))])),
+  table,
+  footnote,
+  divider: () => "'''",
+};
+
+function block(b, c) {
+  if (!isMap(b)) return '';
+  if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
+  const type = str(b.type);
+  try {
+    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).trim();
+  } catch {
+    return '';
+  }
+}
+
+const LIST_LINE = /^(?:\[start=\d+\]\n)?[*.]+ /;
+/** Blocks parted by blank lines; a //- line between two lists, which AsciiDoc would read as one. */
+function joined(list, c) {
+  const out = [];
+  let after = false;
+  for (const b of asList(list)) {
+    const s = block(b, c);
+    if (s === '') continue;
+    const isList = isMap(b) && LIST_TYPES.includes(str(b.type)) && LIST_LINE.test(s);
+    if (isList && after) out.push('//-');
+    out.push(s);
+    after = isList;
+  }
+  return out.join('\n\n');
+}
+
+/** Blocks one level below the context's, inside a block: a list there starts again at one marker. */
+const blocks = (list, c) => joined(list, { ...c, depth: c.depth + 1, nested: true, level: 0 });
+
+// A meta value as one line: a string, or a list of strings or of { name }.
+const metaText = (v) => oneLine(Array.isArray(v) ? v.map((x) => (isMap(x) ? str(x.name) : str(x))).filter(Boolean).join(', ') : isMap(v) ? str(v.name) : str(v));
+
+/**
+ * The document as AsciiDoc: the = title, then :lang:, :author: and :revdate: from the doc's meta
+ * (and :stem: latexmath when it holds an equation), then the blocks.
+ */
+export function toAsciiDoc(doc) {
+  const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
+  const meta = isMap(doc) && isMap(doc.meta) ? doc.meta : {};
+  const notesBlock = all.find((b) => isMap(b) && b.type === 'footnote');
+  const notes = notesBlock ? asList(notesBlock.notes).map((note) => (isMap(note) ? oneLine(str(note.text)) : '')) : [];
+  const c = { depth: 0, nested: false, level: 0, notes, notesBlock, placed: new Set(), flags: { stem: false } };
+  const text = joined(all, c);
+  const title = isMap(doc) ? oneLine(nonblank(doc.title)) : '';
+  const entry = (k, v) => (v === '' ? '' : `:${k}: ${v.replace(/\{(?=[\w-]+\})/g, '\\{')}`);
+  const head = join([
+    title && `= ${finish(esc(title))}`,
+    entry('lang', metaText(meta.lang).replace(/[^\w-]/g, '')),
+    entry('author', metaText(meta.author)),
+    entry('revdate', metaText(meta.date)),
+    c.flags.stem ? ':stem: latexmath' : '',
+  ], '\n');
+  const out = join([head, text]);
+  return out === '' ? '' : `${out}\n`;
+}
