@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { MAX_ATTRIBUTE } from './asciidoc-import.js';
 import { fromAsciiDoc } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -144,4 +146,44 @@ test('an author line, [start=N], a titled [TIP] block, a quote kept as its words
   );
   const r = validate(doc);
   assert.ok(r.ok, JSON.stringify(r.errors));
+});
+
+test('an attribute that doubles itself 22 times is cut at MAX_ATTRIBUTE, with a notice, and a reference is charged on the meter: 400 bytes return within 1 s', () => {
+  let adoc = ':a0: xxxxxxxxxxxxxxxx\n';
+  for (let k = 1; k <= 22; k++) adoc += `:a${k}: {a${k - 1}}{a${k - 1}}\n`;
+  const { doc, notices } = underBudget(1000, () => fromAsciiDoc(`${adoc}\n{a22}`));
+  assert.equal(doc.meta.a12.length, MAX_ATTRIBUTE);
+  assert.equal(doc.meta.a22.length, 65_536);
+  assert.equal(doc.blocks[0].content[0].value.length, 65_536);
+  assert.deepEqual(notices, [{ code: 'asciidoc_kept_as_text', kind: 'attribute value', path: '/blocks/0', line: 14, fix: 'an attribute value past 65,536 characters (MAX_ATTRIBUTE) is cut there' }]);
+  // A short one is whole; references past the budget stay as written, and the import stops with its notice.
+  assert.equal(fromAsciiDoc(':a: b\n\n{a}{a}').doc.blocks[0].content[0].value, 'bb');
+  const many = underBudget(1000, () => fromAsciiDoc(`:a: ${'x'.repeat(60_000)}\n\n${'{a}'.repeat(2000)}`));
+  assert.deepEqual(many.notices.map((n) => n.code), ['import_work_spent']);
+});
+
+test('emphasis, code and link openers find their closers without walking the rest of the page: 200 kB of each finishes in under 1 s', () => {
+  const n = 200_000;
+  for (const unit of ['*a ', '_a ', '`a ', 'link:x[ ', 'http://x[', '<<a, ', '`pass:[ ']) {
+    const page = unit.repeat(Math.ceil(n / unit.length));
+    const { doc } = underBudget(1000, () => fromAsciiDoc(page));
+    assert.equal(validate(doc).ok, true, unit);
+    assert.equal(doc.blocks.length, 1, unit);
+  }
+  // A run of link: with no space, and closers that only come at the end, are each read once.
+  underBudget(1000, () => fromAsciiDoc(`${'link:'.repeat(40_000)} [x]`));
+  assert.deepEqual(fromAsciiDoc(`${'<<a, '.repeat(3)}>>`).doc.blocks[0].content.at(-1).type, 'link');
+  // Marks still pair as before.
+  assert.deepEqual(fromAsciiDoc('a *b* _c_ `d` *e f*').doc.blocks[0].content, [
+    { type: 'text', value: 'a ' }, { type: 'strong', children: [{ type: 'text', value: 'b' }] }, { type: 'text', value: ' ' },
+    { type: 'em', children: [{ type: 'text', value: 'c' }] }, { type: 'text', value: ' ' }, { type: 'code', value: 'd' }, { type: 'text', value: ' ' },
+    { type: 'strong', children: [{ type: 'text', value: 'e f' }] },
+  ]);
+});
+
+test('a [cols] that names more columns than MAX_COLUMNS is read as its first line\'s columns, and marks nested past MAX_DEPTH are their text', () => {
+  const { doc } = underBudget(1000, () => fromAsciiDoc('[cols="999999999*"]\n|===\n|a |b\n|c |d\n|==='));
+  assert.deepEqual(doc.blocks[0].rows.map((r) => r.length), [2, 2]);
+  const deep = underBudget(1000, () => fromAsciiDoc(`${'*_'.repeat(3000)}a${'_*'.repeat(3000)}`)).doc;
+  assert.equal(validate(deep).ok, true);
 });

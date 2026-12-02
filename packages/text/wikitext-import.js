@@ -201,15 +201,23 @@ export function fromWikitext(wikitext, limits) {
   let notesAt = null;
   let cut = null;
   const counted = all.at(-1) === '' ? all.length - 1 : all.length;
-  for (let k = 0, charged = 0; k < all.length;) {
-    // Each block is charged the bytes of its lines; past the budget the rest is one paragraph of plain text.
+  // Each block is charged the bytes of its lines; past the budget the rest is one paragraph of plain
+  // text. The block that passed it kept the rest of its words as text, so the notice starts there.
+  let last = null;
+  const passed = (k, at) => {
+    if (!cut && k < counted) cut = { ...budgetNotice(meter, '/blocks', k + 1, counted - k), at };
+  };
+  let k = 0;
+  for (let charged = 0; k < all.length;) {
     for (; charged < k; charged++) meter.spend(all[charged].length + 1);
     if (meter.over) {
       const words = decode(plainText(all.slice(k).join(' '))).replace(/\s+/g, ' ').trim();
-      if (k < counted) cut = { ...budgetNotice(meter, '/blocks', k + 1, counted - k), at: words ? k + 1 : null };
+      if (last !== null) passed(last, last + 1);
       if (words) own({ type: 'paragraph', content: [text(words)] }, k + 1);
+      passed(k, words ? k + 1 : null);
       break;
     }
+    last = k;
     const l = all[k];
     const line = k + 1;
     let m;
@@ -326,6 +334,8 @@ export function fromWikitext(wikitext, limits) {
       items: l.items.map((it) => (it.children.length ? { content: it.content, children: it.children } : it.content)),
     }));
   }
+
+  if (meter.over && last !== null) passed(last, last + 1);
 
   if (notes.length) {
     if (!notesAt) own((notesAt = { type: 'footnote', notes: [] }), all.length);

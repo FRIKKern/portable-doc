@@ -153,11 +153,21 @@ export function fromRst(rst, limits) {
       if (words.length) para(words, 0);
       return;
     }
-    // Each line read is charged its bytes; past the budget the rest is plain text.
+    // Each line read is charged its bytes; past the budget the rest is plain text. The block that
+    // passed it kept the rest of its words as text, so the notice starts there.
     let charged = 0;
+    let last = null;
+    const passed = () => {
+      for (; charged < lines.length; charged++) meter.spend(lines[charged].length + 1);
+      if (meter.over && last) noticeAt(base + last.k, d > 0 ? top.length : last.before < out.length ? last.before : null);
+    };
     for (let k = 0; k < lines.length;) {
       for (; charged < k; charged++) meter.spend(lines[charged].length + 1);
-      if (meter.over) return spent(lines.slice(k), base + k, out);
+      if (meter.over) {
+        if (last) noticeAt(base + last.k, d > 0 ? top.length : last.before);
+        return spent(lines.slice(k), base + k, out);
+      }
+      last = { k, before: out.length };
       const l = lines[k];
       const line = base + k + 1;
       if (blank(l)) {
@@ -247,15 +257,19 @@ export function fromRst(rst, limits) {
       }
       k = j;
     }
+    passed();
   }
 
   // Past the budget: `lines` (the first is file line base + 1) as one paragraph of plain text, and
   // the one notice, at the first cut. A final newline adds no line to it; a cut that keeps no words is the doc's.
   let cut = null;
   const counted = all.at(-1) === '' ? all.length - 1 : all.length;
+  function noticeAt(line, at) {
+    if (!cut && line < counted) notices.push((cut = { ...budgetNotice(meter, '/blocks', line + 1, counted - line), ...(at === null ? {} : { at }) }));
+  }
   function spent(lines, base, out) {
     const words = lines.join(' ').replace(/\s+/g, ' ').trim();
-    if (!cut && base < counted) notices.push((cut = { ...budgetNotice(meter, '/blocks', base + 1, counted - base), ...(words ? { at: top.length } : {}) }));
+    noticeAt(base, words ? top.length : null);
     if (words) out.push({ type: 'paragraph', content: [text(words)] });
   }
 

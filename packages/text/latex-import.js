@@ -287,13 +287,17 @@ function notice(c, code, pos, once, fix) {
  * Past the budget: `rest` (at `pos` in the file) as one paragraph of its plain text, and the one
  * notice, at the first cut, through the file's last line. A cut that keeps no words is the doc's.
  */
-function spent(c, rest, pos, blocks) {
+function spent(c, rest, pos, blocks, depth) {
   const words = clean(rest).replace(/\s+/g, ' ').trim();
-  if (!c.cut && pos < c.end) {
-    const line = lineOf(c, pos);
-    c.notices.push((c.cut = budgetNotice(c.meter, words ? `/blocks/${c.top}` : '/blocks', line, lineOf(c, c.end - 1) - line + 1)));
-  }
+  passedAt(c, pos, words ? (depth > 0 ? c.top : blocks.length) : null);
   if (words) blocks.push({ type: 'paragraph', content: [text(words)] });
+}
+
+/** The one budget notice, at place `pos`, its path the top-level block `at` (null: the doc's), through the file's last line. */
+function passedAt(c, pos, at) {
+  if (c.cut || pos >= c.end) return;
+  const line = lineOf(c, pos);
+  c.notices.push((c.cut = budgetNotice(c.meter, at === null ? '/blocks' : `/blocks/${at}`, line, lineOf(c, c.end - 1) - line + 1)));
 }
 
 /** A label as an id no other block has, or undefined. */
@@ -349,17 +353,25 @@ function paragraph(raw, base, c, depth) {
 function readBlocks(s, base, c, depth) {
   const blocks = [];
   const add = (b) => b && blocks.push(b);
+  // Each block is charged the bytes it read; past the budget the rest is plain text. The block that
+  // passed it kept the rest of its words as text, so the notice starts there.
+  let last = null;
+  const passed = () => last && passedAt(c, base + last.i, depth > 0 ? c.top : last.before < blocks.length ? last.before : null);
   for (let i = 0, charged = 0; ;) {
     i = sticky(SPACE, s, i) ? SPACE.lastIndex : i;
-    if (i >= s.length) break;
-    if (depth === 0) c.top = blocks.length;
-    // Each block is charged the bytes it read; past the budget the rest is plain text.
     c.meter.spend(i - charged);
     charged = i;
-    if (c.meter.over) {
-      spent(c, s.slice(i), base + i, blocks);
+    if (i >= s.length) {
+      if (c.meter.over) passed();
       break;
     }
+    if (depth === 0) c.top = blocks.length;
+    if (c.meter.over) {
+      passed();
+      spent(c, s.slice(i), base + i, blocks, depth);
+      break;
+    }
+    last = { i, before: blocks.length };
     if (s.startsWith('\\[', i) || s.startsWith('$$', i)) {
       const end = s.indexOf(s[i] === '$' ? '$$' : '\\]', i + 2);
       if (end !== -1) {

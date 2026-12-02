@@ -246,20 +246,20 @@ test('one meter per import: the Liquid, Pandoc and MDX passes are charged what t
   assert.deepEqual(mdx.blocks, [p('=== "a" x y end')]);
 });
 
-test('one meter per import: every text importer takes the same limits and keeps the rest as plain text with the budget notice, never throwing', () => {
+test('one meter per import: every text importer takes the same limits and keeps the rest as plain text with the budget notice from the block that passed it, never throwing', () => {
   const notice = (path, line, lines) => [{ code: 'import_work_spent', rule: 'budget', path, line, lines }];
   const adoc = fromAsciiDoc('= T\n\npara one\n\n== Sec\n\npara *two*\n\nthree', { budget: 20 });
   assert.deepEqual(adoc.doc.blocks.at(-1), p('para *two* three'));
-  assert.deepEqual(adoc.notices, notice('/blocks/2', 6, 4));
+  assert.deepEqual(adoc.notices, notice('/blocks/1', 5, 5), 'from the block that passed the budget');
   const rst = fromRst('Title\n=====\n\npara one\n\npara *two*\n\nthree', { budget: 20 });
   assert.deepEqual(rst.doc.blocks.at(-1), p('para *two* three'));
-  assert.deepEqual(rst.notices, notice('/blocks/1', 5, 4));
+  assert.deepEqual(rst.notices, notice('/blocks/0', 4, 5));
   const tex = fromLatex('\\section{A}\npara one\n\npara two\n\nthree', { budget: 20 });
   assert.deepEqual(tex.doc.blocks.at(-1), p('para two three'));
-  assert.deepEqual(tex.notices, notice('/blocks/2', 4, 3));
+  assert.deepEqual(tex.notices, notice('/blocks/1', 2, 5));
   const wiki = fromWikitext('== A ==\npara one\n\npara two\n\nthree', { budget: 20 });
   assert.deepEqual(wiki.doc.blocks.at(-1), p('para two three'));
-  assert.deepEqual(wiki.notices, notice('/blocks/2', 3, 4));
+  assert.deepEqual(wiki.notices, notice('/blocks/1', 2, 5));
   const page = '<h2>A</h2>\n<p>one</p>\n<p>two</p>';
   assert.deepEqual(readHtml(page, { limits: { budget: 20 } }), { blocks: [p('A one two')], notices: notice('/blocks/0', 1, 3) });
   const html = readHtml(page, { limits: { budget: 34 } });

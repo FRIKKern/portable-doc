@@ -852,12 +852,14 @@ Where it differs from Barkpark, on purpose:
   `limits` as a second argument, `readHtml` as `options.limits` and
   `fromOutliner` and `readMdx` hand theirs to `readMarkdown`; each charges
   the bytes it reads and each run of inline text it parses (an attribute's
-  expansion, a page's styles and each anchor tried too), and from the block
-  where the work passes the budget the rest of the text is one paragraph of
-  plain text, every word, with one
+  expansion, a page's styles and each anchor tried too). Where the work
+  passes the budget, the inline text still to read in that block is kept
+  as written, and every block after it is one paragraph of plain text,
+  every word, with one
   `{ code: 'import_work_spent', rule: 'budget', path, line, lines }` notice:
-  that paragraph, its first line and how many lines to the end. None of
-  them throws past it.
+  the block where it passed (the doc's own path when nothing is kept), its
+  first line and how many lines from there to the end. `readHtml` puts the
+  notice at the first element kept as words. None of them throws past it.
 - Behind the text's count, markdown-it's own count runs as a net. It counts
   each container as markdown-it enters it; should that pass the budget where
   the text's count said it would not, that container and the rest, at any
@@ -1030,6 +1032,12 @@ callouts in the tones `> [!type]` uses, a `.Title` their title, and `'''` is a d
 `image::src[alt,width,height]` an image. Anything else keeps its words: a block macro or
 directive (`ifdef::`, `include::`) and a description list as a paragraph, an example, sidebar,
 quote or passthrough block its blocks, one `asciidoc_kept_as_text` notice per kind.
+An attribute's value, its references replaced, is cut at `MAX_ATTRIBUTE` (65,536)
+characters, with one such notice of kind `attribute value`; each value pasted is
+charged on the import's meter, so references past the budget stay as written.
+A `[cols]` naming more than `MAX_COLUMNS` (1,024) columns, or none, is not read:
+the table takes its first line's columns. Marks and link words nested past
+validate's `MAX_DEPTH` are their text.
 
 ## From reStructuredText
 
