@@ -66,22 +66,24 @@ export function chapterPages(chapters) {
 /**
  * The book's zip entries, in order, [{ name, data, store }]: the mimetype first and stored, as EPUB needs,
  * then container, package.opf, nav, style.css, the chapterPages `pages` and the `images` [{ name, data, media }].
- * `uuid` names the book; `modified` is its time as an ISO string.
+ * `uuid` names the book; `modified` is its time as an ISO string. An `author` is its dc:creator, and a
+ * `cover` { name, data, media } goes in as the manifest's cover-image, after the images.
  */
-export function epubEntries({ title, lang = 'en', uuid, modified, css = '', pages, images = [] }) {
+export function epubEntries({ title, lang = 'en', uuid, modified, css = '', pages, images = [], author, cover }) {
   const nav = page({ title, lang, body: `<nav epub:type="toc" id="toc">\n<h1>${esc(title)}</h1>\n<ol>${pages.map((c) => `<li>${c.toc}</li>`).join('')}</ol>\n</nav>\n` });
   const items = [
     '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
     '<item id="style" href="style.css" media-type="text/css"/>',
     ...pages.map((c, i) => `<item id="chapter-${i + 1}" href="${c.name}" media-type="application/xhtml+xml"${c.svg ? ' properties="svg"' : ''}/>`),
     ...images.map((p, i) => `<item id="image-${i + 1}" href="${p.name}" media-type="${p.media}"/>`),
+    ...(cover ? [`<item id="cover" href="${cover.name}" media-type="${cover.media}" properties="cover-image"/>`] : []),
   ];
   const opf = `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" xml:lang="${esc(lang)}">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 <dc:identifier id="book-id">urn:uuid:${uuid}</dc:identifier>
 <dc:title>${esc(title)}</dc:title>
-<dc:language>${esc(lang)}</dc:language>
+${author ? `<dc:creator>${esc(author)}</dc:creator>\n` : ''}<dc:language>${esc(lang)}</dc:language>
 <meta property="dcterms:modified">${modified.replace(/\.\d+Z$/, 'Z')}</meta>
 </metadata>
 <manifest>
@@ -100,5 +102,6 @@ ${pages.map((_, i) => `<itemref idref="chapter-${i + 1}"/>`).join('\n')}
     { name: 'EPUB/style.css', data: css },
     ...pages.map((c) => ({ name: `EPUB/${c.name}`, data: c.data })),
     ...images.map((p) => ({ name: `EPUB/${p.name}`, data: p.data })),
+    ...(cover ? [{ name: `EPUB/${cover.name}`, data: cover.data }] : []),
   ];
 }
