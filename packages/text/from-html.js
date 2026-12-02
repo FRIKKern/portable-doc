@@ -5,9 +5,11 @@
 // Script, style, template and title text and comments are left out; any tag not read here keeps
 // its words. Linear in the page; nesting past LIMIT elements keeps its words, with one notice.
 // A <table> is read by the Markdown import's own reader (table-import.js), a <details> as its
-// expandable and a rendered alert box (GitHub, Docusaurus, MkDocs) as its callout.
+// expandable and a rendered alert box (GitHub, Docusaurus, MkDocs) as its callout. Only the
+// page's article is read unless `wholePage` (from-html-content.js).
 
 import { toneOf } from './admonition-import.js';
+import { keepContent, leftOutNotice } from './from-html-content.js';
 import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
@@ -454,19 +456,34 @@ function withPaths(blocks, named) {
 /**
  * An HTML page as { blocks, notices, title? }: headings, paragraphs, lists (a leading checkbox makes
  * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
- * boxes as callouts, with bold, italic, strikethrough, code and links inline. `title` is the page's
- * <title>. A NESTING_KEPT_AS_TEXT notice says nesting past the limit kept its words only; a table
- * kept as its words or with its spans spread adds the Markdown import's notice. Never throws.
+ * boxes as callouts, with bold, italic, strikethrough, code and links inline. Only the page's
+ * article is read (from-html-content.js), what it left out counted in one PAGE_PARTS_LEFT_OUT
+ * notice; `{ wholePage: true }` reads all of it. `title` is the page's <title>, or the article's
+ * first h1 when the <title> holds it and more ("Post | Site"). A NESTING_KEPT_AS_TEXT notice says
+ * nesting past the limit kept its words only; a table kept as its words or with its spans spread
+ * adds the Markdown import's notice. Never throws.
  */
-export function readHtml(html) {
+export function readHtml(html, options) {
   const s = str(html);
   const notices = [];
-  const { list: toks, title } = tokens(s);
+  const { list: toks, title: pageTitle } = tokens(s);
   const ctx = { s, lineAt: lineCounter(s), named: [] };
-  const blocks = flow(tree(toks, notices, s).children, ctx);
-  if (ctx.named.length) add(notices, withPaths(blocks, ctx.named)).sort((a, b) => a.line - b.line);
+  const root = tree(toks, notices, s);
+  let nodes = root.children;
+  let title = pageTitle;
+  if (options?.wholePage !== true) {
+    const kept = keepContent(root);
+    nodes = kept.lead ? [kept.lead, ...kept.content.children] : kept.content.children;
+    const h1 = kept.lead ?? findAll(kept.content, 'h1')[0];
+    const said = h1 ? words(h1) : '';
+    if (title && said && title !== said && title.includes(said)) title = said;
+    add(notices, leftOutNotice(kept, ctx.lineAt));
+  }
+  const blocks = flow(nodes, ctx);
+  if (ctx.named.length) add(notices, withPaths(blocks, ctx.named));
+  notices.sort((a, b) => a.line - b.line);
   return { blocks, notices, ...(title ? { title } : {}) };
 }
 
 /** An HTML page as PortableDoc blocks that pass validate (readHtml's blocks). Never throws. */
-export const fromHtml = (html) => readHtml(html).blocks;
+export const fromHtml = (html, options) => readHtml(html, options).blocks;

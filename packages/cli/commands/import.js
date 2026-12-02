@@ -19,7 +19,7 @@ import { shown } from '../words.js';
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--report [--strict]]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--report [--strict]]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
 
@@ -31,7 +31,8 @@ on stdout, one notice); HTML outputs are left out with a notice. Its title is th
 else the first # heading.
 An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, code, dividers, images,
 figures, tables, <details> as expandables and alert boxes as callouts, with their marks and links, as fromHtml
-reads them; its <title> is the doc's title.
+reads them; its <title> is the doc's title. Only the page's article is read: navigation, header, footer,
+sidebars, cookie banners, share buttons and hidden parts are left out, counted in one page_parts_left_out notice.
 An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.com blob page through its raw
 form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
 and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
@@ -54,6 +55,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --verbose             with --report and a folder: each note's changes under its row
   --allow-svg           write data: svg images out as files too (an svg can carry script, so they stay in the doc)
   --keep-data-images    leave data: images in the doc, with one data_images_inline notice of their bytes
+  --whole-page          with an HTML page: read all of it, its navigation, header, footer and sidebars too
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
 ![][image1] with [image1]: <data:…> at the end) is written with -o to <doc>-images/<hash>.<ext> beside
 the doc, once, and its block points there with its width and height; without -o it stays, with one
@@ -70,7 +72,7 @@ link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -87,9 +89,9 @@ export function convert(text, ids = false) {
 
 export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(file);
 
-/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title; with `ids`, withIds. */
-export function convertHtml(text, ids = false) {
-  const { blocks, notices, title } = readHtml(text);
+/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title; with `ids`, withIds; with `wholePage`, all of the page. */
+export function convertHtml(text, ids = false, wholePage = false) {
+  const { blocks, notices, title } = readHtml(text, { wholePage });
   const doc = { ...(title ? { title } : {}), blocks };
   return ids ? withIds(doc, notices) : { doc, notices };
 }
@@ -142,7 +144,7 @@ async function runFolder(folder, outFolder, opts, io) {
   // convert, then each link to another note renamed to its doc (unless --keep-links).
   // A notebook's images are named for it (a.ipynb's as a-cell-3.png), so two notebooks in one folder do not share one.
   const relinked = (text, ids, note) => {
-    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : (isHtml(note) ? convertHtml : convert)(text, ids);
+    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : convert(text, ids);
     if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
@@ -197,7 +199,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml : convert)(input.text, opts.ids);
+  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
@@ -236,7 +238,10 @@ or \`.htm\`), reads as [\`fromHtml\`](../text/README.md#from-html) reads it:
 headings, paragraphs, lists and checklists, quotes, code, dividers, images,
 figures, tables, \`<details>\` as expandables and GitHub, Docusaurus and MkDocs
 alert boxes as callouts, with bold, italic, strikethrough, code and links; its
-\`<title>\` is the doc's \`title\`. A note's front matter (\`---\` lines at the top) is
+\`<title>\` is the doc's \`title\`. Only the page's article is read: its
+navigation, header, footer, sidebars, cookie banners, share buttons and hidden
+parts are left out, counted by kind in one \`page_parts_left_out\` notice, and
+\`--whole-page\` reads all of it. A note's front matter (\`---\` lines at the top) is
 left out of the blocks: its \`title:\` becomes the doc's \`title\`, \`{ "title":
 "...", "blocks": [...] }\`, and its other keys go under \`meta\`, when each is
 \`key: plain text\` (or a list of it, \`true\`, \`false\` or a plain number such

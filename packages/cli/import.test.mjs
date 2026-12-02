@@ -71,3 +71,27 @@ test('import of a folder writes a doc for each .html and .htm page beside its Ma
   assert.ok(validate(page).ok);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(docs, 'c.json'), 'utf8')).blocks, [{ type: 'heading', level: 1, content: [{ type: 'text', value: 'C' }] }]);
 });
+
+const BLOG = `<!doctype html><html><head><title>Rye | Crumb</title></head><body>
+<nav><a href="/">Home</a> <a href="/posts">Posts</a></nav>
+<div id="cookie-consent"><p>We use cookies.</p></div>
+<main><h1>Rye</h1><p>Rye wants a wet dough and a long, slow rise.</p></main>
+<footer><p>Copyright Crumb</p></footer>
+</body></html>`;
+
+test('import page.html reads only the page article with one page_parts_left_out notice, and --whole-page keeps all', async () => {
+  const page = put('blog.html', BLOG);
+  const r = await call(['import', page, '--json']);
+  assert.equal(r.status, 0, r.stderr);
+  const { doc, notices } = JSON.parse(r.stdout);
+  assert.equal(doc.title, 'Rye');
+  assert.deepEqual(doc.blocks.map((b) => b.type), ['heading', 'paragraph']);
+  assert.deepEqual(notices.map((n) => [n.code, n.line, n.left]), [['page_parts_left_out', 2, { cookie: 1, footer: 1, navigation: 1 }]]);
+  const whole = await call(['import', page, '--whole-page', '--json']);
+  assert.equal(whole.status, 0, whole.stderr);
+  const all = JSON.parse(whole.stdout);
+  assert.equal(all.doc.title, 'Rye | Crumb');
+  assert.deepEqual(all.doc.blocks.map((b) => b.type), ['paragraph', 'paragraph', 'heading', 'paragraph', 'paragraph']);
+  assert.deepEqual(all.notices, []);
+  assert.ok(validate(all.doc).ok);
+});

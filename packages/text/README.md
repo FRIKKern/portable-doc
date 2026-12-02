@@ -667,6 +667,20 @@ paragraphs. `readHtml` gives `{ blocks, notices, title }`, `title` the page's
 their words only, with one `nesting_kept_as_text` notice. Neither throws, and
 the blocks pass `validate`.
 
+A saved web page reads as its article only: the one `<main>`, else the one
+`<article>`, else the one `role="main"`, else the container whose paragraphs
+score best by length and commas, less its share of link words, when the words
+outside it are a tenth of its own at most. Left out, inside it too: `<nav>`,
+`<header>` and `<footer>` outside a `<main>` or `<article>`, an `<aside>`
+mostly of links, `role` navigation, banner, contentinfo and complementary, an
+id or class naming a cookie, consent, share, social, newsletter, breadcrumb,
+sidebar or toc part, and hidden elements (`hidden`, `aria-hidden="true"`,
+`display: none`). One `page_parts_left_out` notice counts what was left out
+by kind, `{ code, path, line, left: { navigation: 1, cookie: 1, ... }, fix }`.
+The title is the article's first h1 when the `<title>` holds it and more
+(`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
+`fromHtml`'s) reads the whole page, as before.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
