@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
+import { dataImages, writeDataImages } from '../data-images.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -18,7 +19,7 @@ import { shown } from '../words.js';
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--report [--strict]]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--report [--strict]]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
 
@@ -50,6 +51,12 @@ and its other keys go under meta, when each is key: plain text; else it imports 
                         [{ line, before, after, notice }] } (a folder's as { ok, files: [...] })
   --strict              with --report: exit 1 when any note is not the same
   --verbose             with --report and a folder: each note's changes under its row
+  --allow-svg           write data: svg images out as files too (an svg can carry script, so they stay in the doc)
+  --keep-data-images    leave data: images in the doc, with one data_images_inline notice of their bytes
+A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
+![][image1] with [image1]: <data:…> at the end) is written with -o to <doc>-images/<hash>.<ext> beside
+the doc, once, and its block points there with its width and height; without -o it stays, with one
+data_images_inline notice. One that does not decode, or over 10 MB, stays with a data_image_kept notice.
 Each notice (text cut by the work budget or a line limit, the cut runs past the cap counted as one,
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
@@ -62,8 +69,11 @@ link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
+// The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
+const outImages = (doc, notices, output, opts) =>
+  dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
 
 /** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
 export function convert(text, ids = false) {
@@ -108,9 +118,10 @@ async function runUrl(href, output, opts, io) {
   if (got.error) return fail(href, { kind: 'read', message: got.error });
   const { doc, notices } = convert(dotRelative(got.text), opts.ids);
   fullAddresses(doc, href);
+  const pictures = outImages(doc, notices, output, opts);
   const { title, meta, ...rest } = doc;
   const out = { ...(title === undefined ? {} : { title }), meta: { ...meta, source: href }, ...rest };
-  const error = write(output, out, false);
+  const error = write(output, out, false) ?? writeDataImages(pictures, path.dirname(output));
   if (error) return fail(shown(output), error, { output: shown(output) });
   if (opts.json) io.stdout(jsonText({ ok: true, file: href, output: shown(output), notices }));
   else if (notices.length) io.stderr(notices.map((n) => noticeLine(href, n)).join(''));
@@ -133,7 +144,7 @@ async function runFolder(folder, outFolder, opts, io) {
     const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : (isHtml(note) ? convertHtml : convert)(text, ids);
     if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
-    return out;
+    return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
   };
   if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
   const files = [];
@@ -144,8 +155,8 @@ async function runFolder(folder, outFolder, opts, io) {
     let entry;
     if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
     else {
-      const { doc, notices, images, failure } = relinked(input.text, opts.ids, note);
-      const error = failure ?? write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note)));
+      const { doc, notices, images, pictures, failure } = relinked(input.text, opts.ids, note);
+      const error = failure ?? write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note))) ?? writeDataImages(pictures, path.dirname(target(note)));
       entry = error ? { ok: false, file: input.name, ...(failure ? {} : { output }), error } : { ok: true, file: input.name, output, notices };
       if (!error && opts.report && isMarkdown(note)) reports.push({ file: input.name, ...noteReport(input.text, doc, notices) });
     }
@@ -186,8 +197,9 @@ export async function run(args, io) {
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
   const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml : convert)(input.text, opts.ids);
+  const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
-    const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output));
+    const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
     if (error) return fail(shown(output), error, { output: shown(output) });
   }
   if (opts.report) return printReport([{ file: input.name, ...noteReport(input.text, doc, notices) }], { ...opts, verbose: true }, io, true);
@@ -284,4 +296,16 @@ or under \`other\`. A folder (\`import notes/ -o docs/ --report\`) prints one
 row per Markdown note, \`notes/a.md: same\` or \`notes/b.md: 3 changes\`, and
 the changes too with \`--verbose\`. \`--json\` prints \`{ file, same, hunks:
 [{ line, before, after, notice }] }\` (\`notice\` null for other), a folder's as
-\`{ ok, files: [...] }\`. The exit is 0, or 1 with \`--strict\` when a note is not the same.`;
+\`{ ok, files: [...] }\`. The exit is 0, or 1 with \`--strict\` when a note is not the same.
+
+A picture pasted into a note, or Google Docs' *Download as Markdown*, which
+writes each image as \`![][image1]\` with \`[image1]: <data:image/png;base64,…>\`
+at the end, puts the image's bytes in its address. With \`-o\`, import writes
+each lone base64 \`data:\` png, jpeg, gif or webp to a file beside the doc,
+\`notes.json\` giving \`notes-images/<hash>.png\`, named by its bytes so a
+second import writes nothing new, and points the image block there with its
+\`width\` and \`height\`; a folder import does the same per note. An svg stays
+in the doc (it can carry script) unless \`--allow-svg\` is given, and one that
+does not decode or is over 10 MB stays as written, each with a
+\`data_image_kept\` notice. Without \`-o\`, or with \`--keep-data-images\`, they
+all stay in the doc, with one \`data_images_inline\` notice of their bytes.`;

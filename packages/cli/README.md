@@ -839,6 +839,18 @@ the changes too with `--verbose`. `--json` prints `{ file, same, hunks:
 [{ line, before, after, notice }] }` (`notice` null for other), a folder's as
 `{ ok, files: [...] }`. The exit is 0, or 1 with `--strict` when a note is not the same.
 
+A picture pasted into a note, or Google Docs' *Download as Markdown*, which
+writes each image as `![][image1]` with `[image1]: <data:image/png;base64,…>`
+at the end, puts the image's bytes in its address. With `-o`, import writes
+each lone base64 `data:` png, jpeg, gif or webp to a file beside the doc,
+`notes.json` giving `notes-images/<hash>.png`, named by its bytes so a
+second import writes nothing new, and points the image block there with its
+`width` and `height`; a folder import does the same per note. An svg stays
+in the doc (it can carry script) unless `--allow-svg` is given, and one that
+does not decode or is over 10 MB stays as written, each with a
+`data_image_kept` notice. Without `-o`, or with `--keep-data-images`, they
+all stay in the doc, with one `data_images_inline` notice of their bytes.
+
 ## Outline
 
 ```console
