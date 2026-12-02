@@ -10,13 +10,36 @@ export const isNotebook = (file) => typeof file === 'string' && file.toLowerCase
 // ANSI escapes: CSI (colours, cursor moves), OSC (titles, links) and any other lone ESC pair.
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_]/g;
 const plainText = (s) => s.replace(ANSI, '');
-const source = (s) => (Array.isArray(s) ? s.join('') : typeof s === 'string' ? s : '');
+// A JSON value as text: a string as is, a number or boolean written out, else nothing. Never String() or
+// join() on what the file holds: {"toString": 1} makes either throw.
+const textOf = (v) => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? `${v}` : '');
+const source = (s) => (Array.isArray(s) ? s.map(textOf).join('') : typeof s === 'string' ? s : '');
 const trimEnd = (s) => s.replace(/\n+$/, '');
 const inlineText = (nodes) => (Array.isArray(nodes) ? nodes.map((n) => (typeof n?.value === 'string' ? n.value : typeof n?.text === 'string' ? n.text : inlineText(n?.content ?? n?.children))).join('') : '');
 const shell = (title, text) => ({ type: 'terminal', ...(title ? { title } : {}), children: [{ type: 'code', lang: 'text', value: text }] });
 
 const IMAGES = [['image/png', 'png'], ['image/jpeg', 'jpg']];
 const fail = (message) => ({ failure: { kind: 'read', message } });
+
+/** Take off each block id in `blocks`, at any depth, that `used` holds (an earlier cell's), and add the rest to `used`; the ids taken off. */
+function dropUsedIds(blocks, used) {
+  const dropped = [];
+  const fresh = [];
+  const stack = [blocks];
+  while (stack.length) {
+    const v = stack.pop();
+    if (Array.isArray(v)) for (const c of v) stack.push(c);
+    else if (v && typeof v === 'object') {
+      if (typeof v.type === 'string' && typeof v.id === 'string' && v.id !== '') {
+        if (!used.has(v.id)) fresh.push(v.id);
+        else if (Reflect.deleteProperty(v, 'id')) dropped.push(v.id);
+      }
+      for (const c of Object.values(v)) stack.push(c);
+    }
+  }
+  for (const id of fresh) used.add(id);
+  return dropped;
+}
 
 /** How many bytes a base64 text decodes to. */
 const decodedBytes = (b64) => Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
@@ -36,12 +59,13 @@ export function readNotebook(text, { images: stem, inline } = {}) {
     return fail('not a Jupyter notebook: the file is not JSON');
   }
   if (!nb || typeof nb !== 'object' || Array.isArray(nb)) return fail('not a Jupyter notebook: the JSON is not an object');
-  if (!(Number(nb.nbformat) >= 4)) return fail(`not a Jupyter notebook import reads: nbformat ${nb.nbformat === undefined ? 'missing' : JSON.stringify(nb.nbformat)}, needs 4 or later (nbconvert --to notebook upgrades it)`);
+  if (!(Number(textOf(nb.nbformat)) >= 4)) return fail(`not a Jupyter notebook import reads: nbformat ${nb.nbformat === undefined ? 'missing' : JSON.stringify(nb.nbformat)}, needs 4 or later (nbconvert --to notebook upgrades it)`);
   if (!Array.isArray(nb.cells)) return fail('not a Jupyter notebook: it has no cells list');
   const lang = [nb.metadata?.kernelspec?.language, nb.metadata?.language_info?.name].find((l) => typeof l === 'string' && l);
   const blocks = [];
   const notices = [];
   const files = [];
+  const ids = new Set();
   let imagesLeftOut = 0;
   nb.cells.forEach((c, i) => {
     const cell = i + 1;
@@ -53,6 +77,8 @@ export function readNotebook(text, { images: stem, inline } = {}) {
       const shift = read.front?.keys ? 1 : 0;
       if (shift) read = readMarkdown(`\n${md}`);
       for (const n of read.notices) notices.push({ ...n, cell, ...(typeof n.line === 'number' ? { line: n.line - shift } : {}), path: String(n.path ?? '/blocks').replace(/^\/blocks\/(\d+)/, (_, k) => `/blocks/${blocks.length + Number(k)}`) });
+      // Each cell keeps its ids unique (readMarkdown); one an earlier cell has is taken off, so the doc's stay unique too.
+      for (const id of dropUsedIds(read.blocks, ids)) notices.push({ code: 'block_id_used', cell, path: `/blocks/${blocks.length}`, id, fix: 'give the block an id no other cell uses' });
       for (const b of read.blocks) blocks.push(b);
       return;
     }
@@ -70,9 +96,9 @@ export function readNotebook(text, { images: stem, inline } = {}) {
         const said = trimEnd(plainText(source(out.text)));
         if (said) blocks.push(shell(out.name === 'stderr' ? 'stderr' : '', said));
       } else if (out?.output_type === 'error') {
-        const head = `${plainText(String(out.ename ?? 'Error'))}: ${plainText(String(out.evalue ?? ''))}`;
-        const trace = trimEnd(plainText((Array.isArray(out.traceback) ? out.traceback : []).join('\n')));
-        blocks.push(shell(plainText(String(out.ename ?? 'Error')), trace.includes(head) ? trace : trace ? `${trace}\n${head}` : head));
+        const head = `${plainText(textOf(out.ename ?? 'Error'))}: ${plainText(textOf(out.evalue))}`;
+        const trace = trimEnd(plainText((Array.isArray(out.traceback) ? out.traceback : []).map(textOf).join('\n')));
+        blocks.push(shell(plainText(textOf(out.ename ?? 'Error')), trace.includes(head) ? trace : trace ? `${trace}\n${head}` : head));
       } else if (out?.output_type === 'execute_result' || out?.output_type === 'display_data') {
         const data = out.data ?? {};
         const image = IMAGES.find(([type]) => data[type]);
