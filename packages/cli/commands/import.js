@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml, readMarkdown } from '@portable-doc/text';
+import { readHtml, readLatex, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -46,6 +46,8 @@ chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is r
 A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
 a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
+A LaTeX article (.tex) imports as fromLatex reads it: sections, lists, equations, tables, code, links, figures and
+footnotes; \\title, \\author and \\date the doc's title and meta; \\input is not followed and an unknown command keeps its words.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -85,7 +87,13 @@ Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is 
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--split': 'split' };
-const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file);
+const isLatex = (file) => typeof file === 'string' && /\.tex$/i.test(file);
+const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isLatex(file);
+// A LaTeX article's text as { doc, notices } (readLatex); with `ids`, withIds.
+function convertLatex(text, ids) {
+  const { doc, notices } = readLatex(text);
+  return ids ? withIds(doc, notices) : { doc, notices };
+}
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
@@ -213,7 +221,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isLatex(files[0]) ? convertLatex(input.text, opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
@@ -351,4 +359,11 @@ typed \`num\` in \`cols\`, so it right-aligns, and its cells keep their text as
 written. Rows shorter than the widest are padded with empty cells, with one
 \`csv_rows_padded\` notice; past 10000 rows or 100000 cells the import stops there,
 keeping what it read, with one \`csv_rows_left_out\` notice. \`get <doc> <table>
---format csv\` writes the table back out.`;
+--format csv\` writes the table back out.
+
+A LaTeX article imports too, \`import paper.tex -o paper.json\`, as
+[\`fromLatex\`](../text/README.md#latex) reads it: its sections, lists, equations
+(their TeX kept), tables, code, links, figures and footnotes, with \`\\title\`,
+\`\\author\` and \`\\date\` as the doc's \`title\` and \`meta\`. \`\\input\` and \`\\include\`
+are not followed (a \`latex_input_not_followed\` notice each), and a command it
+does not know keeps its words, with one \`latex_command_kept_as_text\` notice.`;

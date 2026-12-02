@@ -255,6 +255,26 @@ set in the environment: TeX Live's default is `openin_any=a`, any file, and
 folder holding only the .tex and its images, as a user who can read nothing
 else. A web image is written as a link, since pdflatex cannot fetch it.
 
+`fromLatex(tex)` reads a LaTeX article back into a doc, and `readLatex(tex)`
+gives `{ doc, notices }`. The body (between `\begin{document}` and
+`\end{document}`, else the whole text) is read; `\title` is the doc's `title`
+and `\author` and `\date` go under `meta`. `\section` to `\subparagraph`
+(starred too) are headings, a `\label` after one its id, and `\ref{label}` a
+`#label` link with the heading's words; `\textbf`, `\emph`, `\textit`,
+`\texttt`, `\sout` and `\underline` are marks, `\href` and `\url` links;
+itemize, enumerate and description are lists (a description's term in bold);
+`equation`, `align` and `\[ \]` are display equations keeping their TeX
+(`align`'s rows inside `aligned`), and `$…$` or `\( \)` alone in a paragraph
+an inline equation, among words inline code; `tabular` is a table, its first
+row the head when `\hline` or `\midrule` follows it; `verbatim` and
+`lstlisting` are code (its `language` kept); `\includegraphics` is an image
+and a float with a `\caption` a figure; each `\footnote` is an `[n]` marker
+and a note of one footnote block at the end. `%` comments are dropped. Nothing
+is run: `\input` and `\include` are not followed (a `latex_input_not_followed`
+notice each), and any other command keeps its argument's words with one
+`latex_command_kept_as_text` notice per command. What `toLatex` writes reads
+back as the same block types. `portable-doc import paper.tex` uses it.
+
 ## Confluence
 
 `toConfluence(doc)` writes the doc's blocks as Confluence storage format, the

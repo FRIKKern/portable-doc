@@ -919,6 +919,13 @@ written. Rows shorter than the widest are padded with empty cells, with one
 keeping what it read, with one `csv_rows_left_out` notice. `get <doc> <table>
 --format csv` writes the table back out.
 
+A LaTeX article imports too, `import paper.tex -o paper.json`, as
+[`fromLatex`](../text/README.md#latex) reads it: its sections, lists, equations
+(their TeX kept), tables, code, links, figures and footnotes, with `\title`,
+`\author` and `\date` as the doc's `title` and `meta`. `\input` and `\include`
+are not followed (a `latex_input_not_followed` notice each), and a command it
+does not know keeps its words, with one `latex_command_kept_as_text` notice.
+
 ## Outline
 
 ```console

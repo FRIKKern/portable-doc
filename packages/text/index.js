@@ -239,6 +239,7 @@ function render(doc, md, options, width = 0, references = false) {
 export { currentNames } from './current-names.js';
 export { toEmailHtml } from './email-html.js';
 export { toLatex } from './latex.js';
+export { LATEX_COMMAND_KEPT_AS_TEXT, LATEX_INPUT_NOT_FOLLOWED, fromLatex, readLatex } from './latex-import.js';
 export { toConfluence } from './confluence.js';
 export { toMan } from './man.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';

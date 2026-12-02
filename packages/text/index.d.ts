@@ -161,6 +161,32 @@ export function toEmailHtml(doc: Doc | unknown): string;
  */
 export function toLatex(doc: Doc | unknown, options?: { body?: boolean }): string;
 
+/** A notice of readLatex: a command it does not know (once a command), or an \input or \include it did not follow. */
+export interface LatexNotice {
+  code: 'latex_command_kept_as_text' | 'latex_input_not_followed';
+  path: '/blocks';
+  line: number;
+  command?: string;
+  file?: string;
+  fix: string;
+}
+export const LATEX_COMMAND_KEPT_AS_TEXT: 'latex_command_kept_as_text';
+export const LATEX_INPUT_NOT_FOLLOWED: 'latex_input_not_followed';
+
+/**
+ * A LaTeX article as a doc that passes validate, and what it noticed: the body (between
+ * \begin{document} and \end{document}, else the whole text) as blocks, \title as `title` and
+ * \author and \date under `meta`. Sections to subparagraphs are headings, a \label the id of the
+ * block before it; itemize, enumerate and description are lists; equation, align and \[ \] are
+ * display equations keeping their TeX, $…$ alone in a paragraph an inline one (among words, code);
+ * tabular is a table, verbatim and lstlisting code, \includegraphics an image, a captioned float a
+ * figure, \footnote an [n] marker and a note of one footnote block. Never throws.
+ */
+export function readLatex(tex: string): { doc: { title?: string; meta?: Record<string, string>; blocks: Block[] }; notices: LatexNotice[] };
+
+/** readLatex's doc. */
+export function fromLatex(tex: string): { title?: string; meta?: Record<string, string>; blocks: Block[] };
+
 /**
  * The document as Confluence storage format, the XHTML a Confluence page body is saved as:
  * headings h1 to h6, lists (a start kept) and task lists, tables with a th head row, code and
