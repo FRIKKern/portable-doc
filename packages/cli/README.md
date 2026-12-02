@@ -38,6 +38,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`render [file]`](#render) | print a doc as html, markdown, text or email |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
+| [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown file into a doc |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
@@ -565,6 +566,27 @@ or stdin (exit 2). git runs without a shell. A file that commit does not hold
 counts as an empty doc, so every block shows as added. A ref that is not a
 commit, or a file outside a git repository, exits 2, with `--json` as an
 `errors` entry on stdout.
+
+## History
+
+```console
+$ npx portable-doc history guide.json --limit 3
+4f2a9c1  2026-11-30  Cut the old install notes  words +12 -140  blocks +1 -4 >0 ~2
+b81e077  2026-11-21  Rename to guide.json  words +0 -0  blocks +0 -0 >0 ~0
+09d3e5a  2026-11-20  First draft  words +310 -0  blocks +9 -0 >0 ~0
+```
+
+`history` tells a doc's story from git: each commit that changed the file,
+newest first, following renames (`git log --follow`), with its short hash,
+date, subject, the words added and removed, and the top-level blocks added
+(`+`), removed (`-`), moved (`>`) and changed (`~`) against the commit
+before. Blocks are matched as `diff` matches them, by id, else by content,
+and words are counted on the plain text, a matched block by a word diff. A
+commit where the file is not valid JSON or not a doc is listed with a note
+instead of counts. `--limit 10` keeps the ten newest, `--since 2026-11-01`
+takes any date `git log --since` takes, `--json` prints the rows and
+`--markdown` a table for a pull request. git runs without a shell. Exit 2
+outside a git repository or when no commit holds the file.
 
 ## Preview
 
