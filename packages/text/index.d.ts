@@ -332,6 +332,29 @@ export function fromOrg(org: string): {
   notices: OrgNotice[];
 };
 
+/** What fromOutliner noticed: a page whose outline nests past the limit, read as Markdown instead. */
+export interface OutlinerNotice {
+  code: 'outliner_read_as_markdown';
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * A Logseq or Roam Markdown page as a doc: leading key:: value lines its title (title::) and meta
+ * (tags:: and alias:: as meta.tags and meta.aliases); top-level bullets as paragraphs, # or
+ * heading:: bullets as headings with the bullets under them as blocks, bullets under a paragraph a
+ * nested list, code fences code, TODO and DONE checklist items, id:: the block's id and ((id)) a
+ * #link to it with its first words, [[Page]] and #[[Page]] wikilinks and #Page tags. Never throws.
+ */
+export function fromOutliner(text: string): {
+  doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
+  notices: OutlinerNotice[];
+};
+
+/** Whether Markdown reads as an outliner page: key:: lines lead it, or most lines are "- " bullets and one holds a key:: line or a ((ref)). */
+export function looksLikeOutliner(text: string): boolean;
+
 /** What fromLatex kept as words or did not follow: a command or environment with no doc form (one per name), \input, deep nesting. */
 export interface LatexNotice {
   code: 'latex_command_kept_as_text' | 'latex_environment_unwrapped' | 'latex_input_not_followed' | 'latex_nesting_kept_as_text';

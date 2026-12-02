@@ -248,6 +248,7 @@ export { BLOCK_ID_USED, COMMENTS_DROPPED, FENCE_KEPT_AS_CODE, HTML_TABLE_KEPT_AS
 export { fromMarkdown, readMarkdown } from './heading-attrs.js';
 export { fromHtml, readHtml } from './from-html.js';
 export { fromOrg } from './org-import.js';
+export { fromOutliner, looksLikeOutliner } from './outliner-import.js';
 export { fromLatex } from './latex-import.js';
 export { fromConfluence } from './confluence-import.js';
 export { MDX_COMPONENT_KEPT_AS_TEXT, MDX_ESM_DROPPED, MDX_EXPRESSION_KEPT_AS_CODE, readMdx } from './mdx-import.js';

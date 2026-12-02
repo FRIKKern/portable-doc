@@ -799,6 +799,20 @@ as `[1]`, their definitions one footnote block at the end. A drawer
 (`:PROPERTIES:` … `:END:`) and any other `#+KEYWORD` line are dropped, and
 `#+INCLUDE` kept as text, each with a notice.
 
+## From Logseq and Roam
+
+`fromOutliner(text)` reads a Logseq or Roam Markdown page into `{ doc, notices }`,
+so the page is not one deep list. `key:: value` lines leading the page are its
+`title` (`title::`) and `meta` (`tags::` and `alias::` as `meta.tags` and
+`meta.aliases`). A top-level bullet reads as Markdown: a paragraph, a `#` heading,
+code. A bullet with `heading:: true` (or `1` to `6`) is a heading too, and the
+bullets under a heading follow it as blocks; bullets under a paragraph stay a
+nested list. `TODO` and `DONE` bullets are checklist items. `id:: uuid` is the
+block's `id`, and `((uuid))` a `#uuid` link with the block's first words.
+`[[Page]]` and `#[[Long page]]` are wikilinks, `#Page` a tag. `collapsed::` lines
+are dropped. `looksLikeOutliner(text)` says whether a Markdown note reads so: key::
+lines lead it, or most lines are bullets and one holds a key:: line or a `((ref))`.
+
 ## From LaTeX
 
 `fromLatex(latex)` reads a LaTeX article into `{ doc, notices }`: the body between
