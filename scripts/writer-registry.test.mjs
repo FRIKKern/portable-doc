@@ -136,12 +136,13 @@ test("source mode's checks in the editor answer a place or nothing, never a docu
   assert.deepEqual(sourceLoss(nestedList), { index: 0, type: 'list', path: 'items[0]', part: 'items' });
 });
 
-test('the registry holds these ten writers, each writing a string of its kind', () => {
+test('the registry holds these eleven writers, each writing a string of its kind', () => {
   assert.deepEqual(WRITERS.map((w) => w.name), [
     'readable Markdown',
     'plain text',
     'LaTeX',
     'Confluence',
+    'man page',
     'round-trip Markdown',
     'HTML',
     'HTML page',
@@ -151,7 +152,7 @@ test('the registry holds these ten writers, each writing a string of its kind', 
   ]);
   const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: 'one word' }] }];
   for (const w of WRITERS) {
-    assert.ok(['markdown', 'text', 'latex', 'xml', 'html'].includes(w.writes), w.name);
+    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'html'].includes(w.writes), w.name);
     const { output } = w.write(blocks);
     assert.equal(typeof output, 'string', w.name);
     assert.match(output, /one word/, w.name);

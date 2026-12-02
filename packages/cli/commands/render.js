@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX or Confluence storage format, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format or a man page, or write it as a Word file.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { toConfluence, toEmailHtml, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
+import { toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -18,14 +18,14 @@ import { toDocx } from '../docx.js';
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text, email, LaTeX or Confluence, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|docx] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence or a man page, or write a Word file';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|docx] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--man-section n] [--name tool] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
                         latex (a LaTeX article; build a doc you did not write with
                         pdflatex -no-shell-escape, openin_any=p and openout_any=p,
                         in an empty folder, never lualatex), confluence (Confluence
-                        storage format) or docx (a Word file; needs -o)
+                        storage format), man (a roff man page) or docx (a Word file; needs -o)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -45,6 +45,8 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
                         and says how many it kept
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
                         --heading-ids writes it), and the blocks after it up to the next as high
+  --man-section <n>     with --format man: the page's section, 1 (the default) to 9, as 1 or 3p
+  --name <tool>         with --format man: the name in the page's header, else the doc's title
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -52,14 +54,14 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'docx'];
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--man-section': 'manSection=', '--name': 'name=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'docx'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence or docx, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man or docx, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -71,6 +73,8 @@ export async function run(args, io) {
   const width = opts.width === undefined ? undefined : Number(opts.width);
   if (width !== undefined && (!/^\d+$/.test(opts.width) || width < 20 || width > 1000)) throw new UsageError(`--width must be a whole number from 20 to 1000, not "${shown(opts.width)}"`);
   if (opts.roundTrip && format !== 'markdown') throw new UsageError('--round-trip is for --format markdown');
+  if ((opts.manSection !== undefined || opts.name !== undefined) && format !== 'man') throw new UsageError(`${opts.name === undefined ? '--man-section' : '--name'} is for --format man`);
+  if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -126,6 +130,7 @@ export async function run(args, io) {
   } else if (format === 'email') out = toEmailHtml(doc);
   else if (format === 'latex') out = toLatex(doc);
   else if (format === 'confluence') out = toConfluence(doc);
+  else if (format === 'man') out = toMan(doc, { name: opts.name, section: opts.manSection });
   else if (format === 'docx') {
     const docx = toDocx(doc, { base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     for (const note of docx.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
@@ -243,6 +248,13 @@ $ cat notes.json | npx portable-doc render --format text
   with their title, expandables as the expand macro, and images by address. A
   block with no storage form is its plain text. Paste it in the storage format
   editor or send it as a page body. \`-o\` and \`--section\` work as for html.
+- \`--format man\` prints the doc as a roff man page for \`man\`: a \`.TH\` header
+  with \`--name\` (else the title) upper-cased, \`--man-section\` (1 unless
+  given), meta.date and meta.version; NAME from the first h1 (else the title)
+  with the first paragraph as its description; h1 and h2 as sections, h3 down
+  as subsections; lists, nested; code as examples; tables through tbl. Text is
+  escaped, a line opening with . or ' too. Install it as \`tool.1\` in a
+  \`man1\` folder. \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

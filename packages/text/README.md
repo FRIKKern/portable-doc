@@ -268,6 +268,14 @@ its plain text, an equation in it kept as its TeX in a code span. Text is
 escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
 --format confluence` prints it.
 
+## Man page
+
+`toMan(doc, { name, section })` writes the doc as a roff man page: `.TH` from
+`name` (else the title), `section` (default `1`), `meta.date` and
+`meta.version`; NAME from the first h1 and first paragraph; `.SH`, `.SS`, `.IP`
+lists, `.EX` code and tbl tables, every line escaped so man shows it as
+written. `portable-doc render --format man` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
