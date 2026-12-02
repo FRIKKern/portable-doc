@@ -30,7 +30,7 @@ unreadable file, bad JSON or not a doc.`;
 const flags = { '--to': 'to=', '--format': 'format=', '-o': 'out=', '--output': 'out=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const LANG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
+export const LANG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
 /** Keys whose string a reader sees, wherever they sit: an image's alt, a figure's caption. */
 const TEXT_KEYS = new Set(['alt', 'caption', 'title', 'text']);
 /** Blocks whose strings are code or maths, not words to translate. */
@@ -228,6 +228,16 @@ export function applyStrings(doc, file, lang) {
   return { doc: out, untranslated, stale, bad };
 }
 
+/** What `strings export` writes for `doc`: { text, units }, `original` the file name XLIFF names. */
+export function exportStrings(doc, to, format, original) {
+  const from = isMap(doc) && isMap(doc.meta) && typeof doc.meta.lang === 'string' && LANG.test(doc.meta.lang) ? doc.meta.lang : 'en';
+  const units = extract(doc);
+  return { text: format === 'po' ? toPo(units, from, to) : toXliff(units, from, to, original), units: units.length };
+}
+
+/** A translation file's text read by its content: XLIFF when it starts as XML, else PO. */
+export const readStrings = (text) => (/^\s*(<\?xml|<xliff)/.test(text) ? readXliff(text) : readPo(text));
+
 function write(text, out, io, input) {
   if (out === undefined || out === '-') return void io.stdout(text);
   if (sameFile(input, out)) throw new UsageError(`-o ${shown(out)} is the input doc; give another file`);
@@ -253,10 +263,9 @@ export async function run(args, io) {
   if (way === 'export') {
     const format = opts.format ?? 'xliff';
     if (format !== 'xliff' && format !== 'po') throw new UsageError(`--format takes xliff or po, not "${shown(format)}"`);
-    const from = isMap(doc) && isMap(doc.meta) && typeof doc.meta.lang === 'string' && LANG.test(doc.meta.lang) ? doc.meta.lang : 'en';
-    const units = extract(doc);
-    write(format === 'po' ? toPo(units, from, opts.to) : toXliff(units, from, opts.to, path.basename(docFile)), opts.out, io, docFile);
-    if (opts.out !== undefined && opts.out !== '-') io.stderr(`wrote ${shown(opts.out)}: ${units.length} ${units.length === 1 ? 'unit' : 'units'}\n`);
+    const { text, units } = exportStrings(doc, opts.to, format, path.basename(docFile));
+    write(text, opts.out, io, docFile);
+    if (opts.out !== undefined && opts.out !== '-') io.stderr(`wrote ${shown(opts.out)}: ${units} ${units === 1 ? 'unit' : 'units'}\n`);
     return 0;
   }
   if (opts.format !== undefined) throw new UsageError('import reads the format from the file; --format is for export');
@@ -266,7 +275,7 @@ export async function run(args, io) {
   } catch (error) {
     return io.stderr(`${shown(other)}: ${readWords(error)}\n`), 2;
   }
-  const file = /^\s*(<\?xml|<xliff)/.test(text) ? readXliff(text) : readPo(text);
+  const file = readStrings(text);
   const lang = opts.to ?? file.lang;
   if (lang === undefined || !LANG.test(lang)) throw new UsageError(`${shown(other)} names no target language; give --to <lang>`);
   const result = applyStrings(doc, file, lang);
