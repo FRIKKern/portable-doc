@@ -59,16 +59,29 @@ function href(url, label) {
   return `\\href{${addr(url)}}{${label.trim() === '' ? esc(url) : label}}`;
 }
 
-// Plain words, each [n] that names a note of the doc's footnote block written as that footnote.
+// Plain words, each [n] that names a note of the doc's footnote block written as that note,
+// numbered n as the doc numbers it: \footnote[n] at its first marker, \footnotemark[n] at a later
+// one. In a heading (a moving argument) or a table cell (where \footnote is lost) the first is a
+// \footnotemark[n] too, its note a \footnotetext[n] the block writes after itself (c.after).
 function words(s, c) {
   if (!c.notes) return esc(s);
   return s.split(/(\[\d+\])/).map((part, i) => {
-    const text = i % 2 ? c.notes[Number(part.slice(1, -1)) - 1] : undefined;
+    const n = Number(part.slice(1, -1));
+    const text = i % 2 ? c.notes[n - 1] : undefined;
     if (!text) return esc(part);
-    c.placed.add(Number(part.slice(1, -1)));
-    return `\\protect\\footnote{${oneLine(esc(text))}}`;
+    if (c.placed.has(n)) return `\\protect\\footnotemark[${n}]`;
+    c.placed.add(n);
+    if (!c.after) return `\\protect\\footnote[${n}]{${oneLine(esc(text))}}`;
+    c.after.push(`\\footnotetext[${n}]{${oneLine(esc(text))}}`);
+    return `\\protect\\footnotemark[${n}]`;
   }).join('');
 }
+// A block whose notes cannot sit at their markers, with each as a \footnotetext after it.
+const notesAfter = (form) => (b, c) => {
+  const after = [];
+  const out = form(b, { ...c, after });
+  return out === '' || !after.length ? out : `${out}\n${after.join('\n')}`;
+};
 
 function leaf(n, c, linked) {
   let text = leafValue(n);
@@ -335,10 +348,10 @@ function card(b, c) {
 const data = (form) => (b, c) => form(b, { one: (s) => one(s, c), para: (s) => lines(words(str(s), c)) }) || fallback(b, c);
 
 const HANDLERS = {
-  heading: (b, c) => heading(b, c),
-  h1: (b, c) => heading(b, c, 1),
-  h2: (b, c) => heading(b, c, 2),
-  h3: (b, c) => heading(b, c, 3),
+  heading: notesAfter((b, c) => heading(b, c)),
+  h1: notesAfter((b, c) => heading(b, c, 1)),
+  h2: notesAfter((b, c) => heading(b, c, 2)),
+  h3: notesAfter((b, c) => heading(b, c, 3)),
   paragraph: (b, c) => lines(inline(body(b), c)),
   ingress: (b, c) => lines(inline(body(b), c)),
   eyebrow: (b, c) => lines(inline(body(b), c)),
@@ -366,7 +379,7 @@ const HANDLERS = {
   equation,
   image,
   figure,
-  table,
+  table: notesAfter(table),
   footnote,
   divider: () => '\\par\\medskip\\hrule\\medskip',
 };
