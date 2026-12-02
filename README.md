@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 130 changes · lsp formatting indents as the editor asks: tabSize spaces, or a tab when insertSpaces is false ([#1036](https://github.com/FRIKKern/portable-doc/pull/1036))
+- **Today** · 133 changes · Every writer keeps equations: TeX, symbols or MathML as its format allows, held by a test ([#1042](https://github.com/FRIKKern/portable-doc/pull/1042))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
