@@ -46,6 +46,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
+| [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF or PO for translation tools, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
@@ -864,6 +865,33 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
+
+## Strings
+
+```console
+$ npx portable-doc strings export guide.json --to nb -o guide.nb.xlf
+wrote guide.nb.xlf: 6 units
+$ npx portable-doc strings import guide.json guide.nb.xlf -o guide.nb.json
+untranslated: /blocks/3/caption, source words kept
+```
+
+Translation tools such as Weblate, Crowdin, Poedit and Lokalise read XLIFF 2.0
+and gettext PO, not PortableDoc JSON. `strings export` writes one unit per
+text a reader sees (the title, headings, paragraphs, list items, table cells,
+alt and caption), keyed by its JSON pointer, with the block type as a note;
+code, terminal, diff and equation blocks are left out. `--format po` writes PO,
+the pointer as each entry's `msgctxt`. Marks, links and other inline nodes are
+placeholders, `<pc id="1">…</pc>` and `<ph id="2"/>` in XLIFF and
+`<1>…</1>` and `<2/>` in PO; a translator keeps them around the right words
+and they come back as they were. `strings import` reads the file (XLIFF or PO,
+by its content), puts each translation at its pointer, sets `meta.lang` to the
+file's target language (or `--to`) and keeps ids and structure. A unit with no
+translation (or a fuzzy PO entry), or whose placeholders do not match the
+source, keeps its source words; one whose source changed since the export is
+left alone; each is listed on stderr. Exit 0 when written, 1 when the
+translated doc does not validate (its errors are listed and nothing is
+written), 2 for a usage error, an unreadable file, bad JSON or a file that is
+not a doc.
 
 ## Excerpt
 
