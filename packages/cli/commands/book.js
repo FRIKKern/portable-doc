@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
-import { UsageError, errorLine, moreLine, parseArgs, renderHtml, sameFile, stylesheet, writeWords } from '../shared.js';
+import { UsageError, errorLine, moreLine, parseArgs, readWords, renderHtml, sameFile, stylesheet, writeWords } from '../shared.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { anchors } from '../anchors.js';
@@ -13,6 +13,7 @@ import { pageLang } from '../page-lang.js';
 import { shown } from '../words.js';
 import { zip } from '../zip.js';
 import { chapterPages, epubEntries } from '../epub.js';
+import { checkEpub } from '../epub-check.js';
 import { images } from './images.js';
 import { isRelative, target } from './links.js';
 import { outline } from './outline.js';
@@ -20,17 +21,46 @@ import { outline } from './outline.js';
 export const order = 3.2;
 export const synopsis = '<file or folder> -o <out.epub>';
 export const summary = 'make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings';
-export const usage = `Usage: portable-doc book <file | folder> -o <out.epub> [--title <text>] [--force]
+export const usage = `Usage: portable-doc book <file | folder> -o <out.epub> [--title <text>] [--force] [--verify]
+       portable-doc book --check <book.epub>
 
 A folder stands for every .json doc under it, in file-name order, one chapter each.
   -o, --output <file>   the EPUB to write; never the input file
   --title <text>        the book's title; else the doc's title, or for a folder its name
   --force               make the book even when a doc fails validation
+  --verify              check the book just written, as --check does
+  --check               check an EPUB instead of writing one: mimetype first, stored and exact; the
+                        container's package; each manifest file there and each XHTML page listed;
+                        unique ids; the spine; one nav, its links and fragments found; the metadata;
+                        each XHTML page well-formed XML. A structural check, not epubcheck.
+Each problem is named on stderr with the file inside the book.
 Local images are packed in; web images stay links.
-Exit: 0 written, 1 a doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
-html asked for before @portable-doc/react is built, or an output that cannot be written.`;
+Exit: 0 written (or checked sound), 1 a doc is invalid (without --force) or the check found a problem,
+2 usage error, unreadable file, bad JSON, html asked for before @portable-doc/react is built,
+or an output that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--title': 'title=', '--force': 'force' };
+const flags = { '--output': 'output=', '-o': 'output=', '--title': 'title=', '--force': 'force', '--verify': 'verify', '--check': 'check' };
+
+// The check's problems on stderr, each as "book.epub: file-in-book: what"; 1 when there is one, else 0.
+function report(name, bytes, io) {
+  const problems = checkEpub(bytes);
+  for (const p of problems) io.stderr(`${shown(name)}: ${p.file ? `${shown(p.file)}: ` : ''}${shown(p.message)}\n`);
+  io.stderr(problems.length ? `${shown(name)}: ${problems.length} problem${problems.length === 1 ? '' : 's'} found\n` : `${shown(name)}: sound (a structural check, not epubcheck)\n`);
+  return problems.length ? 1 : 0;
+}
+
+function check(files, opts, io) {
+  if (opts.output !== undefined || opts.title !== undefined || opts.force || opts.verify) throw new UsageError('--check reads a book; it takes no -o, --title, --force or --verify');
+  if (files.length !== 1) throw new UsageError('book --check takes one EPUB file');
+  if (files[0] === '-') throw new UsageError('book --check reads a file, not stdin');
+  let bytes;
+  try {
+    bytes = fs.readFileSync(files[0]);
+  } catch (error) {
+    return io.stderr(`${shown(files[0])}: cannot read: ${readWords(error)}\n`), 2;
+  }
+  return report(files[0], bytes, io);
+}
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
@@ -69,6 +99,7 @@ function packImages(doc, file, packed, io) {
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.check) return check(files, opts, io);
   if (files.length !== 1) throw new UsageError('book takes one file or folder');
   if (files[0] === '-') throw new UsageError('book reads a file or folder, not stdin');
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the EPUB to write with -o <out.epub>');
@@ -113,7 +144,7 @@ export async function run(args, io) {
     return io.stderr(`${shown(opts.output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
   io.stderr(`${shown(opts.output)}: ${pages.length} chapter${pages.length === 1 ? '' : 's'}, ${packed.size} image${packed.size === 1 ? '' : 's'} packed\n`);
-  return 0;
+  return opts.verify ? report(opts.output, book, io) : 0;
 }
 
 export const readme = `## Book
@@ -136,4 +167,10 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
   named on stderr and left as it was.
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   \`--force\` makes it anyway. It loads the built renderer, so run \`npm run
-  react:build\` once first; without it the command exits 2 and says what to run.`;
+  react:build\` once first; without it the command exits 2 and says what to run.
+- \`book --check book.epub\` checks an EPUB's structure: the mimetype first,
+  stored and exact, every manifest file there, unique ids, the spine, one nav
+  whose links and fragments are found, the metadata, and each XHTML page as
+  XML. Each problem is named with its file inside the book and the exit is 1.
+  \`--verify\` runs the same check on the book just written. It is a structural
+  check, not epubcheck.`;
