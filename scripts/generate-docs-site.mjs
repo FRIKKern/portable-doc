@@ -16,6 +16,7 @@ import { oldNamesFor, writeOldNames } from './lib/docs-old-names.mjs';
 import { writeStarters } from './lib/docs-starters.mjs';
 import { writeExamples } from './lib/docs-examples.mjs';
 import { writeLintRules } from './lib/docs-lint-rules.mjs';
+import { writeFormats } from './lib/docs-formats.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
 import { searchBox, searchCss, writeSearchIndex } from './docs-search.mjs';
 
@@ -151,7 +152,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 </style>
 </head>
 <body>
-  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}lint-rules.html">Lint rules</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
+  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}lint-rules.html">Lint rules</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}formats.html">Formats</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
   <main>${body}</main>
 </body>
 </html>\n`;
@@ -475,7 +476,7 @@ export function generateDocsSite(output = defaultOutput) {
     const readmes = [['cli', 'Command line', 'packages/cli'], ['mcp', 'MCP server', 'packages/mcp']].map(([name, title, folder]) => {
       const file = `${folder}/README.md`;
       const html = renderSpec(fs.readFileSync(path.join(root, file), 'utf8'), folder);
-      fs.writeFileSync(path.join(staging, `${name}.html`), page(title, stamp, `<h1>${escapeHtml(title)}</h1><article class="spec">${html}</article>${name === 'mcp' ? mcpExamples() : ''}`));
+      fs.writeFileSync(path.join(staging, `${name}.html`), page(title, stamp, `<h1>${escapeHtml(title)}</h1>${name === 'cli' ? '<p class="lede"><a href="formats.html">Formats</a>: every format render writes and import reads, with a sample of each.</p>' : ''}<article class="spec">${html}</article>${name === 'mcp' ? mcpExamples() : ''}`));
       return { page: `${name}.html`, file, sha256: sha256(path.join(root, file)) };
     });
     const codesFile = path.join(root, 'packages', 'validate', 'CODES.md');
@@ -498,6 +499,7 @@ export function generateDocsSite(output = defaultOutput) {
       starters: writeStarters(staging, page, stamp),
       examples: writeExamples(staging, page, stamp),
       lintRules: writeLintRules(staging, page, stamp),
+      formats: writeFormats(staging, page, stamp),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
     // Last, so the index holds every page above.

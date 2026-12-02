@@ -176,8 +176,28 @@ export function convertHtml(text, ids = false, wholePage = false) {
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
+/**
+ * The formats import reads from a file, one row each: `name`, its file `ends` (no dot) and `text` when
+ * importText tells it by the name alone (TEXT_ENDINGS). The docs site's Formats page lists every row.
+ */
+export const IMPORT_FORMATS = [
+  { name: 'Markdown (GFM)', ends: ['md', 'markdown'], text: true },
+  { name: 'MDX', ends: ['mdx'], text: true },
+  { name: 'Jupyter notebook', ends: ['ipynb'], text: true },
+  { name: 'HTML page', ends: ['html', 'htm'], text: true },
+  { name: 'Emacs Org', ends: ['org'], text: true },
+  { name: 'LaTeX article', ends: ['tex'], text: true },
+  { name: 'CSV or TSV table', ends: ['csv', 'tsv'], text: true },
+  { name: 'AsciiDoc', ends: ['adoc', 'asciidoc'], text: true },
+  { name: 'reStructuredText', ends: ['rst'], text: true },
+  { name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true },
+  { name: 'Confluence storage format', ends: ['xml', 'confluence'] },
+  { name: 'EPUB book', ends: ['epub'] },
+  { name: 'Word file', ends: ['docx'] },
+  { name: 'Evernote export', ends: ['enex'] },
+];
 /** The endings of the text formats importText tells by a file's name (any other file imports as Markdown). */
-export const TEXT_ENDINGS = ['.md', '.markdown', '.mdx', '.ipynb', '.html', '.htm', '.org', '.tex', '.csv', '.tsv', '.adoc', '.asciidoc', '.rst', '.wiki', '.mediawiki'];
+export const TEXT_ENDINGS = IMPORT_FORMATS.filter((row) => row.text).flatMap((row) => row.ends.map((end) => `.${end}`));
 /** True for a file of one of those formats. */
 export const importsText = (file) => typeof file === 'string' && TEXT_ENDINGS.some((end) => file.toLowerCase().endsWith(end));
 
