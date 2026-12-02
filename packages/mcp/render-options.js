@@ -54,6 +54,22 @@ export function textOptions(args, format, mode) {
   return options;
 }
 
+/** format man's options, as portable-doc render --name and --man-section take them: { name?, manSection? }. */
+export function manOptions(args, format) {
+  const options = {};
+  for (const key of ['name', 'man_section']) if (Object.hasOwn(args, key) && format !== 'man') throw bad(`${key} applies only to format man, not ${format}`);
+  if (Object.hasOwn(args, 'name')) {
+    if (typeof args.name !== 'string' || args.name.trim() === '' || /[\r\n]/.test(args.name)) throw bad('name must be one line of text, the name in the man page\'s header, such as portable-doc');
+    options.name = args.name;
+  }
+  if (Object.hasOwn(args, 'man_section')) {
+    const s = args.man_section;
+    if (!(Number.isInteger(s) && s >= 1 && s <= 9) && !(typeof s === 'string' && /^[1-9][a-z]*$/.test(s))) throw bad(`man_section must be 1 to 9, as 1 or "3p", not ${JSON.stringify(clip(String(s)))}`);
+    options.manSection = String(s);
+  }
+  return options;
+}
+
 /** The doc render writes: args.doc, or with section only that heading and the blocks under it, cut as the section tool cuts it. */
 export function docOf(args, mode) {
   if (!Object.hasOwn(args, 'section')) return args.doc;

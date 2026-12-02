@@ -54,7 +54,7 @@ Exit: 0 written (or checked sound), 1 a doc is invalid (without --force) or the 
 or an output that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--title': 'title=', '--author': 'author=', '--cover': 'cover=', '--lang': 'lang=', '--date': 'date=', '--force': 'force', '--verify': 'verify', '--check': 'check' };
-const LANG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
+export const LANG = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
 
 // Each --author, which may be given more than once, out of the arguments; the rest as they were. It stays in
 // flags only so a near miss such as --autor is named.
@@ -83,8 +83,15 @@ function readCover(at, said) {
   } catch (error) {
     throw new UsageError(`${said} ${shown(at)}: cannot read: ${readWords(error)}`);
   }
+  const cover = coverEntry(data);
+  if (!cover) throw new UsageError(`${said} ${shown(at)} is not a png or jpeg image`);
+  return cover;
+}
+
+/** The cover `data` (a Buffer) as the book packs it, { name, data, media, width, height }; null when it is not a png or jpeg. */
+export function coverEntry(data) {
   const size = imageSize(data);
-  if (!size || (size.type !== 'png' && size.type !== 'jpeg')) throw new UsageError(`${said} ${shown(at)} is not a png or jpeg image`);
+  if (!size || (size.type !== 'png' && size.type !== 'jpeg')) return null;
   const ext = size.type === 'png' ? 'png' : 'jpg';
   return { name: `images/cover.${ext}`, data, media: `image/${size.type}`, width: size.width, height: size.height };
 }
@@ -122,7 +129,7 @@ function notesOf(doc) {
   const notes = blocksOf(doc).find((b) => isMap(b) && b.type === 'footnote')?.notes;
   return Array.isArray(notes) ? notes.map((n) => (isMap(n) && typeof n.text === 'string' ? n.text : '')) : [];
 }
-const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.json$/i, '');
+export const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.json$/i, '');
 
 const MEDIA = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 
@@ -182,12 +189,8 @@ export async function run(args, io) {
     docs.push({ file, doc: input.doc });
   }
   if (invalid && !opts.force) return io.stderr(`portable-doc book: no book written, a doc is invalid (--force makes it anyway)\n`), 1;
-  const css = stylesheet();
-  if (css === null) return io.stderr('portable-doc book: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
   // The book's metadata: each flag, else the first doc's meta, so a folder of docs with front matter needs no flags.
   const first = metaOf(docs[0].doc);
-  const authors = opts.authors.length ? opts.authors : names(first.authors).length ? names(first.authors) : names(first.author);
-  const metaDate = typeof first.date === 'string' && ISO.test(first.date.trim()) ? first.date.trim() : undefined;
   const metaCover = typeof first.cover === 'string' && first.cover.trim() ? first.cover.trim() : undefined;
   if (opts.cover === undefined && metaCover && !isRelative(metaCover)) io.stderr(`${shown(docs[0].file)}: meta.cover ${shown(metaCover)} is not a local file; no cover\n`);
   const cover =
@@ -196,35 +199,55 @@ export async function run(args, io) {
       : metaCover && isRelative(metaCover)
         ? readCover(path.resolve(path.dirname(docs[0].file), target(metaCover)), `${shown(docs[0].file)}: meta.cover`)
         : undefined;
-  const { lang: metaLang, dir } = pageLang(docs[0].doc);
-  const lang = opts.lang ?? metaLang ?? 'en';
-  const packed = new Map();
-  const chapters = [];
-  // Each chapter's wikilinks, matched among the book's docs as links --check matches them, link to their chapter.
-  const named = wikiPages(docs);
-  const hrefOf = (p) => `chapter-${named.indexOf(p) + 1}.xhtml`;
-  for (const [i, { file, doc }] of docs.entries()) {
-    for (const line of unmatchedLines(shown(file), file, doc, named)) io.stderr(line);
-    const wikilink = htmlWikilink(wikiResolver(named, named[i], hrefOf));
-    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true, wikilink });
-    if (r.missing) return io.stderr(`portable-doc book: ${r.missing}\n`), 2;
-    const heads = outline(blocksOf(doc));
-    const ids = anchors(heads);
-    const page = pageLang(doc);
-    chapters.push({ title: titleOf(doc, file), html: r.html, heads: heads.map((h, j) => ({ level: h.level, text: h.text, id: ids[j] })), lang: page.lang ?? lang, dir: page.dir, notes: notesOf(doc) });
-  }
-  const pages = chapterPages(chapters);
   const title = opts.title?.trim() || (folder ? path.basename(path.resolve(files[0])) : titleOf(docs[0].doc, files[0]));
-  const hash = crypto.createHash('sha256').update(title).update(pages.map((c) => c.data).join('\0')).digest('hex');
-  const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-  const book = zip(epubEntries({ title, lang, dir, uuid, authors, date: opts.date ?? metaDate, cover, modified: bookModified(docs.map((d) => d.doc), process.env.SOURCE_DATE_EPOCH), css, pages, images: [...packed.values()] }));
+  const packed = new Map();
+  const made = await bookBytes({ docs, title, lang: opts.lang, authors: opts.authors, date: opts.date, cover, pack: (doc, file) => packImages(doc, file, packed, io), images: () => [...packed.values()], warn: (line) => io.stderr(line) });
+  if (made.missing) return io.stderr(`portable-doc book: ${made.missing}\n`), 2;
+  const { book } = made;
   try {
     fs.writeFileSync(opts.output, book);
   } catch (error) {
     return io.stderr(`${shown(opts.output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
-  io.stderr(`${shown(opts.output)}: ${pages.length} chapter${pages.length === 1 ? '' : 's'}, ${packed.size} image${packed.size === 1 ? '' : 's'} packed\n`);
+  io.stderr(`${shown(opts.output)}: ${made.chapters} chapter${made.chapters === 1 ? '' : 's'}, ${packed.size} image${packed.size === 1 ? '' : 's'} packed\n`);
   return opts.verify ? report(opts.output, book, io) : 0;
+}
+
+/**
+ * The EPUB `portable-doc book` writes for `docs` [{ file, doc }], one chapter each in that order, as { book, chapters }
+ * (book a Buffer, chapters its count), or { missing } when the renderer is not built. `title` is the book's; `lang`,
+ * `authors` and `date`, when not given, come from the first doc's meta; `cover` is a coverEntry. `pack(doc, file)`
+ * gives the doc with its local images packed, and `images()` those packed files (the CLI reads them; left out, the doc
+ * as it is and none);
+ * `warn` takes each line about an unmatched wikilink.
+ */
+export async function bookBytes({ docs, title, lang, authors = [], date, cover, pack = (doc) => doc, images = () => [], warn = () => {} }) {
+  const css = stylesheet();
+  if (css === null) return { missing: 'html needs @portable-doc/react built; run "npm run react:build" in the repo' };
+  const first = metaOf(docs[0].doc);
+  const writers = authors.length ? authors : names(first.authors).length ? names(first.authors) : names(first.author);
+  const metaDate = typeof first.date === 'string' && ISO.test(first.date.trim()) ? first.date.trim() : undefined;
+  const { lang: metaLang, dir } = pageLang(docs[0].doc);
+  const bookLang = lang ?? metaLang ?? 'en';
+  const chapters = [];
+  // Each chapter's wikilinks, matched among the book's docs as links --check matches them, link to their chapter.
+  const named = wikiPages(docs);
+  const hrefOf = (p) => `chapter-${named.indexOf(p) + 1}.xhtml`;
+  for (const [i, { file, doc }] of docs.entries()) {
+    for (const line of unmatchedLines(shown(file), file, doc, named)) warn(line);
+    const wikilink = htmlWikilink(wikiResolver(named, named[i], hrefOf));
+    const r = await renderHtml(blocksOf(pack(doc, file)), { headingIds: true, wikilink });
+    if (r.missing) return { missing: r.missing };
+    const heads = outline(blocksOf(doc));
+    const ids = anchors(heads);
+    const page = pageLang(doc);
+    chapters.push({ title: titleOf(doc, file), html: r.html, heads: heads.map((h, j) => ({ level: h.level, text: h.text, id: ids[j] })), lang: page.lang ?? bookLang, dir: page.dir, notes: notesOf(doc) });
+  }
+  const pages = chapterPages(chapters);
+  const hash = crypto.createHash('sha256').update(title).update(pages.map((c) => c.data).join('\0')).digest('hex');
+  const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+  const entries = epubEntries({ title, lang: bookLang, dir, uuid, authors: writers, date: date ?? metaDate, cover, modified: bookModified(docs.map((d) => d.doc), process.env.SOURCE_DATE_EPOCH), css, pages, images: images() });
+  return { book: zip(entries), chapters: pages.length };
 }
 
 export const readme = `## Book
