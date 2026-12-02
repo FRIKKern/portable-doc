@@ -1,8 +1,11 @@
 // The playground's Fields pane: the fields of the block last selected (in the Blocks tab, the
 // Outline, Find or a check), one input each, so a person changes a block without its JSON. A change
 // goes to `onSet(path, key, value)`, which writes the block back and returns { error } when refused.
+// A table's head and rows are edited in a grid (table-grid.jsx) through `onEdit(path, edit, what)`.
 import { useState } from 'react';
 import { blockAt, fieldsOf, shownOf, valueOf } from './block-form.js';
+import { gridOf } from './table-grid.js';
+import { TableGrid } from './table-grid.jsx';
 
 function Input({ field, id, onValue }) {
   const { kind, value } = field;
@@ -35,11 +38,13 @@ function Input({ field, id, onValue }) {
   );
 }
 
-export function BlockForm({ doc, path, onSet }) {
+export function BlockForm({ doc, path, onSet, onEdit, onJump }) {
   const [refused, setRefused] = useState(null);
   const block = blockAt(doc, path);
   if (!block) return <p className="pg-hint" data-state="no-block">Pick a block in the Blocks tab, the Outline or Find to edit its fields here.</p>;
-  const fields = fieldsOf(block);
+  const gridded = block.type === 'table' && onEdit !== undefined;
+  const inGrid = gridded && !gridOf(block).why ? new Set(['head', 'rows']) : new Set();
+  const fields = fieldsOf(block).filter((field) => !inGrid.has(field.key));
   const set = (field, input) => {
     const done = onSet(path, field.key, valueOf(field, input));
     setRefused(done?.error ? { path, key: field.key, text: done.error } : null);
@@ -50,7 +55,8 @@ export function BlockForm({ doc, path, onSet }) {
         <strong>{block.type}</strong> <code className="pg-error-path">{path}</code>
         {typeof block.id === 'string' && block.id !== '' ? <> id <code>{block.id}</code></> : null}
       </p>
-      {fields.length === 0 ? <p className="pg-hint" data-state="no-fields">This block type has no fields to edit here.</p> : null}
+      {gridded ? <TableGrid key={path} block={block} path={path} onEdit={onEdit} onJump={onJump} /> : null}
+      {fields.length === 0 && !gridded ? <p className="pg-hint" data-state="no-fields">This block type has no fields to edit here.</p> : null}
       <ul className="pg-outline pg-fields" aria-label="Block fields">
         {fields.map((field) => {
           const id = `pg-field-${field.key}`;

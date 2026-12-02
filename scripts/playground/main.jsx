@@ -13,7 +13,7 @@ import { blocksOf, lineColumn, offsetOf, parseJson, rangeOfPointer } from './par
 import { isExampleHash, shareHashOf } from './share.js';
 import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortcutOf } from './editing.js';
-import { blockPathOf, setField } from './block-form.js';
+import { blockPathOf, setBlock, setField } from './block-form.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
 import { contentsOf } from './contents.js';
@@ -377,6 +377,15 @@ function App({ examples, initial }) {
     replaceRange(area, next.start, next.end, next.replacement);
     return {};
   };
+  // The table grid's change: `edit(block)` gives the block's new value, written back the same way.
+  const editBlock = (path, edit, what) => {
+    const area = editor.current;
+    if (!area) return { error: 'the editor is not ready' };
+    const next = setBlock(area.value, path, edit, checkOf, what);
+    if (next.error) return next;
+    replaceRange(area, next.start, next.end, next.replacement);
+    return {};
+  };
   // The Lint tab's Fix: lint --fix's repairs on the editor's doc, put in through the browser's own
   // edit so Undo takes them back as one change. { text, fixes } with the text it left, or { text, error }.
   const fixLint = () => {
@@ -545,7 +554,7 @@ function App({ examples, initial }) {
           </section>
           <section className="pg-pane pg-fields-pane" aria-labelledby="pg-fields">
             <h2 id="pg-fields">Fields</h2>
-            <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} />
+            <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} onEdit={editBlock} onJump={jump} />
           </section>
         </div>
         <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} headingPrefix={ID_PREFIX} />

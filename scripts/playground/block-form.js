@@ -122,6 +122,17 @@ const under = (errors, path) => errors.filter((e) => e.path === path || String(e
  * { text, start, end, replacement } (start..end the old block's place) or { error }.
  */
 export function setField(text, path, key, value, check = () => []) {
+  const put = (block) => {
+    const next = { ...block };
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    return next;
+  };
+  return setBlock(text, path, put, check, key);
+}
+
+/** As setField, for a change to more than one field: `edit(block)` gives the block's new value, read from `text` as it is now; `what` names it when refused. */
+export function setBlock(text, path, edit, check = () => [], what = 'the change') {
   const parsed = parseJson(text);
   if (!parsed.ok) return { error: 'the JSON does not parse; fix it first' };
   const block = blockAt(parsed.value, path);
@@ -133,9 +144,8 @@ export function setField(text, path, key, value, check = () => []) {
     there = undefined;
   }
   if (!block || JSON.stringify(there) !== JSON.stringify(block)) return { error: 'the block is no longer in the JSON' };
-  const next = { ...block };
-  if (value === undefined) delete next[key];
-  else next[key] = value;
+  const next = edit(block);
+  if (!isBlock(next)) return { error: `${what} refused: it leaves no block` };
   const lineStart = text.lastIndexOf('\n', range.start - 1) + 1;
   const pad = /^[ \t]*/.exec(text.slice(lineStart, range.start))[0];
   const indent = indentOf(text);
@@ -148,6 +158,6 @@ export function setField(text, path, key, value, check = () => []) {
     seen.splice(i, 1);
     return false;
   });
-  if (fresh.length) return { error: `${key} refused: ${fresh[0].text}` };
+  if (fresh.length) return { error: `${what} refused: ${fresh[0].text}` };
   return { text: out, start: range.start, end: range.end, replacement };
 }
