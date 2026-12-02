@@ -282,6 +282,7 @@ export { fromAsciiDoc } from './asciidoc-import.js';
 export { fromRst } from './rst-import.js';
 export { fromWikitext } from './wikitext-import.js';
 export { OUTLINER_PROPERTIES_DROPPED, OUTLINER_REF_KEPT_AS_TEXT, fromOutliner, isOutliner } from './outliner-import.js';
+export { fromPlainText } from './text-import.js';
 export { htmlMeta, importMeta } from './import-meta.js';
 export { LIQUID_TAG_KEPT_AS_TEXT } from './liquid-import.js';
 export { PANDOC_CITATIONS_KEPT, PANDOC_DIV_UNWRAPPED } from './pandoc-import.js';
