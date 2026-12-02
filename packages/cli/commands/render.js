@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email or LaTeX, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX or a slide deck, or write it as a Word file.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { toEmailHtml, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
+import { UsageError, closest, errorLine, htmlMissing, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf, outline } from './outline.js';
@@ -18,12 +18,13 @@ import { toDocx } from '../docx.js';
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text, email or LaTeX, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text, email, LaTeX or slides, or write a Word file';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx|slides] [--standalone | --template page.html [--social]] [--heading-level n] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
                         latex (a LaTeX article; build a doc you did not write with
-                        pdflatex -no-shell-escape and openin_any=p) or docx (a Word file; needs -o)
+                        pdflatex -no-shell-escape and openin_any=p), docx (a Word file; needs -o)
+                        or slides (one offline HTML deck, a slide per top-level heading)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -32,6 +33,7 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
                         template has no {{social}}
   --base-url <url>      with --standalone or --template: the http(s) address the page is published
                         under, for og:url and to make a relative first image a whole address
+  --heading-level <n>   with --format slides: each heading of level n (1 to 6) or higher starts a slide
   --heading-ids         with --format html: each heading gets an id anchor, so #install links work
   --width <n>           with --format text: wrap lines at n cells, 20 to 1000
   --links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
@@ -46,18 +48,18 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
-html asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
+html or slides asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'docx'];
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--heading-level': 'headingLevel=', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'docx', 'slides'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex or docx, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, docx or slides, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -65,6 +67,8 @@ export async function run(args, io) {
   if (opts.baseUrl !== undefined && !opts.standalone && opts.template === undefined) throw new UsageError('--base-url is for --standalone or --template');
   if (opts.baseUrl !== undefined && !baseUrl(opts.baseUrl)) throw new UsageError(`--base-url must be a whole http or https address, not "${shown(opts.baseUrl)}"`);
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
+  if (opts.headingLevel !== undefined && format !== 'slides') throw new UsageError('--heading-level is for --format slides');
+  if (opts.headingLevel !== undefined && !/^[1-6]$/.test(opts.headingLevel)) throw new UsageError(`--heading-level must be a whole number from 1 to 6, not "${shown(opts.headingLevel)}"`);
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
   const width = opts.width === undefined ? undefined : Number(opts.width);
   if (width !== undefined && (!/^\d+$/.test(opts.width) || width < 20 || width > 1000)) throw new UsageError(`--width must be a whole number from 20 to 1000, not "${shown(opts.width)}"`);
@@ -121,6 +125,17 @@ export async function run(args, io) {
       const title = titleOf(doc, files[0]);
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: socialTags(doc, { title, base: opts.baseUrl, output }) });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output });
+  } else if (format === 'slides') {
+    const css = stylesheet();
+    const missing = htmlMissing() ?? (css === null ? 'slides need @portable-doc/react built; run "npm run react:build" in the repo' : null);
+    if (missing) return io.stderr(`portable-doc render: ${missing.replace(/^html needs/, 'slides need')}\n`), 2;
+    const [{ deck, MAX_WORDS }, fields, embeds] = await Promise.all([import('../slides.js'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
+    const made = deck(isRenderable(doc) ? doc : [], { css, headingLevel: opts.headingLevel === undefined ? undefined : Number(opts.headingLevel), blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() } });
+    // A slide is never cut: one with more words than a screen shows is named, so its author can split it.
+    made.slides.forEach((s, i) => {
+      if (s.words > MAX_WORDS) io.stderr(`${input.name}: slide ${i + 1}${s.text ? ` "${shown(s.text)}"` : ''} has ${s.words} words, more than about ${MAX_WORDS} fit one screen; it runs past the screen, not cut\n`);
+    });
+    out = made.html;
   } else if (format === 'email') out = toEmailHtml(doc);
   else if (format === 'latex') out = toLatex(doc);
   else if (format === 'docx') {
@@ -236,6 +251,18 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. \`-o\` is needed (exit 2
   without it), and \`--section\` works as for html.
+- \`--format slides -o talk.html\` writes the doc as one offline HTML deck to
+  present: each top-level heading starts a slide holding it and the blocks
+  under it, and blocks before the first heading make a title slide under the
+  doc's \`title\`. \`--heading-level 3\` starts a slide at each heading of
+  level 3 or higher instead. The page holds \`paper-surface.css\` and a small
+  script inline, and a Content-Security-Policy that runs only that script (by
+  its hash). Arrow keys, space and Page Up/Down move, Home and End jump to the
+  first and last slide, and the slide number is the URL hash
+  (\`talk.html#3\`), so a link opens that slide. Printing gives one slide per
+  page. A slide is never cut: one over about 150 words is named on stderr
+  with its word count, so it can be split. \`lang\` and \`dir\` come from
+  \`meta\` as for \`--standalone\`. \`--section\` works as for html.
 - \`--format html --standalone\` writes one whole page instead: a doctype, a
   \`<title>\` from the doc's \`title\` or else its file name, and
   \`paper-surface.css\` inline, light or dark as the reader's system asks. The
