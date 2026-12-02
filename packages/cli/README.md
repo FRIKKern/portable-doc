@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text or email |
+| [`render [file]`](#render) | print a doc as html, markdown, text or email, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -322,6 +322,15 @@ $ cat notes.json | npx portable-doc render --format text
   the style strings of `goldens/email.html`. A link keeps only an http, https
   or mailto address, an image only http or https. `-o` and `--section` work
   as for html.
+- `--format docx -o notes.docx` writes a Word file: the doc's title in the
+  Title style and headings in Heading 1 to 6, so Word's navigation pane and
+  contents work; bullet and numbered lists (nested, each keeping its start);
+  tables with the header row repeated on each page; links (http, https and
+  mailto only); bold, italic, struck and code text; code blocks in a
+  monospace style; and local png, jpeg and gif images packed in at their width
+  and height. A web image is its alt text linked to it. A block with no Word
+  form of its own is written as its plain text. `-o` is needed (exit 2
+  without it), and `--section` works as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
