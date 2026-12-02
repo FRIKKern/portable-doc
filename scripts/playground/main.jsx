@@ -418,12 +418,12 @@ function App({ examples, initial }) {
   };
   // The Lint tab's Fix: lint --fix's repairs on the editor's doc, put in through the browser's own
   // edit so Undo takes them back as one change. { text, fixes } with the text it left, or { text, error }.
-  const fixLint = () => {
+  const fixLint = (options) => {
     const area = editor.current;
     if (!area) return null;
     const parsed = parseJson(area.value);
     if (!parsed.ok) return { text: area.value, error: 'the JSON in the editor does not parse' };
-    const fixed = lintFixOf(parsed.value);
+    const fixed = lintFixOf(parsed.value, options);
     if (fixed.error || !fixed.fixes.length) return { text: area.value, error: fixed.error ?? 'lint --fix finds nothing to repair in it' };
     const next = pretty(fixed.doc);
     replaceRange(area, 0, area.value.length, next);

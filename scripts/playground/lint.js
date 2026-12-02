@@ -12,10 +12,10 @@ export const MAX_PROBLEMS = 1000;
 /**
  * The problems in `doc` (a blocks array or { blocks }): { list: [{ rule, path, message }], more },
  * list capped at `cap`, more the count past it. Paths point into the doc as written: /blocks/0,
- * or /0 for a bare array.
+ * or /0 for a bare array. `headingCase` ('sentence' or 'title') holds headings to it, as lint.headingCase.
  */
-export function lintOf(doc, cap = MAX_PROBLEMS) {
-  const all = lint(blocksOf(doc));
+export function lintOf(doc, cap = MAX_PROBLEMS, { headingCase } = {}) {
+  const all = lint(blocksOf(doc), String, { headingCase });
   const root = Array.isArray(doc) ? '' : '/blocks';
   const list = all.slice(0, cap).map((p) => ({ ...p, path: root + p.path.slice('/blocks'.length) }));
   return { list, more: all.length - list.length };
@@ -32,14 +32,14 @@ function sides(message) {
 
 /**
  * The Fix button's repair: `portable-doc lint --fix` (fixDoc) on a copy of `doc`, leaving out the
- * rules in `skip`, with the team's `terms` when given. { doc, fixes: [{ rule, path, before, after }] },
+ * rules in `skip`, with the team's `terms` and `headingCase` when given. { doc, fixes: [{ rule, path, before, after }] },
  * paths as lintOf gives them; doc is the fixed copy, or `doc` itself when nothing is fixed. A fixed doc
  * that would not validate is not given: { doc, fixes: [], error } says why.
  */
-export function lintFixOf(doc, { skip = new Set(), terms } = {}) {
+export function lintFixOf(doc, { skip = new Set(), terms, headingCase } = {}) {
   if (!isDoc(doc)) return { doc, fixes: [] };
   const copy = structuredClone(doc);
-  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms);
+  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase);
   if (!fixes.length) return { doc, fixes: [] };
   const checked = validate(copy);
   if (!checked.ok) {

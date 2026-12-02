@@ -1,14 +1,15 @@
-// lint's options: ignore, only, max_words, max_sentence_words, terms and fix, as portable-doc lint --ignore,
-// --only, --max-words, --max-sentence-words, portable-doc.json's lint.terms and --fix take them. A wrong one is InvalidParams naming it.
+// lint's options: ignore, only, max_words, max_sentence_words, terms, heading_case and fix, as portable-doc lint --ignore,
+// --only, --max-words, --max-sentence-words, portable-doc.json's lint.terms and lint.headingCase and --fix take them. A wrong one is InvalidParams naming it.
 import { validate } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES } from '../cli/lint-core.js';
 import { fixDoc } from '../cli/lint-fix.js';
 import { termsWrong } from '../cli/lint-terms.js';
+import { HEADING_CASES } from '../cli/lint-case-http.js';
 import { lint } from '../cli/commands/lint.js';
 import { closest } from '../cli/shared.js';
 
-export { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES };
+export { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES };
 export const MIN_WORDS = 20;
 
 const bad = (message) => new McpError(ErrorCode.InvalidParams, message);
@@ -37,7 +38,7 @@ function skipped(args) {
   return new Set(RULES.filter((r) => !only.includes(r)));
 }
 
-// The rules to leave out, the long-paragraph and long-sentence limits and the team's terms `args` asks for.
+// The rules to leave out, the long-paragraph and long-sentence limits, the team's terms and the heading case `args` asks for.
 function options(args) {
   const skip = skipped(args);
   const maxWords = Object.hasOwn(args, 'max_words') ? args.max_words : MAX_WORDS;
@@ -47,13 +48,15 @@ function options(args) {
   const terms = Object.hasOwn(args, 'terms') ? args.terms : undefined;
   const wrong = terms === undefined ? null : termsWrong(terms);
   if (wrong) throw bad(`terms ${[...wrong].slice(0, 200).join('')}`);
-  return { skip, maxWords, maxSentenceWords, terms };
+  const headingCase = Object.hasOwn(args, 'heading_case') ? args.heading_case : undefined;
+  if (headingCase !== undefined && !HEADING_CASES.includes(headingCase)) throw bad(`heading_case must be ${HEADING_CASES.join(' or ')}`);
+  return { skip, maxWords, maxSentenceWords, terms, headingCase };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
 export const lintOptions = options;
 
-const problems = (doc, { skip, maxWords, maxSentenceWords, terms }) => lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords, maxSentenceWords, terms }).filter((p) => !skip.has(p.rule));
+const problems = (doc, { skip, maxWords, maxSentenceWords, terms, headingCase }) => lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords, maxSentenceWords, terms, headingCase }).filter((p) => !skip.has(p.rule));
 
 /** The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at `max_sentence_words`. */
 export function lintProblems(args) {
@@ -81,7 +84,7 @@ function row({ rule, path, message }) {
 export function lintFix(args) {
   const opts = options(args);
   const copy = structuredClone(args.doc);
-  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms);
+  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok

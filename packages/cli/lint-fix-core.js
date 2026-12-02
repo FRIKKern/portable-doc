@@ -3,13 +3,15 @@
 // bundle runs the same fix as `portable-doc lint --fix` and MCP lint fix: true. A heading
 // that jumps a level becomes the level after the one before it, and the headings under it
 // move with it; an empty paragraph is removed from the list that holds it; a word the team's
-// terms list replaces gets the team's word; a word twice in a row loses one.
+// terms list replaces gets the team's word; a word twice in a row loses one; a heading out of
+// lint.headingCase's case gets its words recased.
 
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
 import { fixRepeats } from './lint-repeat.js';
 import { fixTerms } from './lint-terms.js';
+import { fixHeadingCase } from './lint-case-http.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -44,14 +46,19 @@ function keepAnchors(blocks, before) {
 
 /**
  * Fixes `blocks` in place: { blocks, fixes }, each fix { rule, path, message } with the path
- * in the doc as given. `skip` holds rules not to fix (lint's --ignore); `terms` the team's words.
+ * in the doc as given. `skip` holds rules not to fix (lint's --ignore); `terms` the team's words;
+ * `headingCase` 'sentence' or 'title' the case headings are put in.
  */
-export function fixDoc(blocks, skip = new Set(), terms = undefined) {
+export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined) {
   const fixes = [];
   // Before empty paragraphs go, so each path is the doc's as given.
-  const wording = !skip.has('terms') || !skip.has('repeated-word');
+  const wording = !skip.has('terms') || !skip.has('repeated-word') || !skip.has('heading-case');
   const before = wording ? anchors(outline(blocks)) : [];
-  const words = [...(skip.has('terms') ? [] : fixTerms(blocks, terms)), ...(skip.has('repeated-word') ? [] : fixRepeats(blocks))];
+  const words = [
+    ...(skip.has('terms') ? [] : fixTerms(blocks, terms)),
+    ...(skip.has('repeated-word') ? [] : fixRepeats(blocks)),
+    ...(skip.has('heading-case') ? [] : fixHeadingCase(blocks, headingCase, terms)),
+  ];
   if (words.length) keepAnchors(blocks, before);
   const headings = [];
   const empty = [];

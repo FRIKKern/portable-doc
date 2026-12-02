@@ -64,20 +64,20 @@ export const CHECKS = ['validate', 'lint', 'links'];
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
-/** Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms }. */
+/** Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase }. */
 export const RUN = {
   validate: (file, doc) => {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase }).filter((p) => !o.ignore.has(p.rule)),
   links: (file, doc) => missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
 };
 
 /** lint's options for RUN, from the flags in `opts` and portable-doc.json's lint choices (`config`, null for none). */
 export function lintOptionsOf(opts, config) {
   const o = withLint(opts, config);
-  return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms };
+  return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
 }
 
 /** The check names in --skip's value; an unknown one is a usage error that lists the checks. */
@@ -141,7 +141,7 @@ export async function run(args, io) {
   const sources = new Map(); // under --sarif, --junit or --gitlab, each shown name's file
   const unread = []; // under --json, --sarif, --junit or --gitlab, a file it cannot read or parse, as a row
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
-  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links')) : false;
+  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
   for (const [i, file] of inputs.entries()) {
     const input = preloaded ? preloaded[i] : await load(file, io);
     sources.set(input.name, file);

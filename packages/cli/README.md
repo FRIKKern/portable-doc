@@ -1952,6 +1952,8 @@ notes.json: long-sentence at /blocks/17: the sentence "The boats leave the harbo
 notes.json: repeated-word at /blocks/18: "the the" has the word twice in a row; remove one
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
+notes.json: heading-case at /blocks/19: the heading "Install The Tool" is not in sentence case; write "Install the tool"
+notes.json: insecure-link at /blocks/20: http://example.com/fuel is sent unencrypted; use https://example.com/fuel if the site serves it
 ```
 
 What a doc can do that the schema accepts but readers suffer from, nested
@@ -1977,7 +1979,16 @@ terms list replaces. The list is `lint.terms` in `portable-doc.json`, such as
 `{ "e-mail": "email", "Github": "GitHub" }`, or the path of a JSON file
 holding it; each key is matched as a whole word, case and all, in a block's
 words and alt text, never in code, terminal, diff and equation blocks, inline
-code or maths, or a link's address. One line
+code or maths, or a link's address. `lint.headingCase` set to `sentence`
+holds each heading to sentence case: a word after the first that starts with
+a capital is flagged, unless it is in capitals (`API`), has a capital past
+its first letter (`iOS`), is a word of the terms list's values
+(`GitHub`) or follows a colon; `title` flags a short word (`a`, `the`,
+`and`, `of`, `to` and the like) left capitalised inside the heading and any
+other word left lower; unset, headings are not checked. An `http://`
+address in a link, an image's `src` or a card's action is flagged as
+`insecure-link` with its `https://` form (`localhost` and `127.0.0.1`
+aside); nothing is fetched. One line
 each: `file: rule at /path: fix`. A doc's first heading may be any level.
 `--ignore bare-url,duplicate-anchor` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. `--only image-alt,alt-filename`
@@ -1996,7 +2007,8 @@ the headings under it move up as much, until one at or above its old level;
 an empty paragraph is removed, nested ones too; a word the terms list
 replaces gets the team's word, and the marks on it (bold, a link) stay; of a
 word twice in a row one is taken out, and the one with more marks (a bold
-`the`) stays. Each fix is named on stderr,
+`the`) stays; a heading out of `lint.headingCase`'s case has its words
+recased, its marks kept. Each fix is named on stderr,
 `notes.json: fixed heading-jump at /blocks/3: h4 -> h3`. The fixed doc is
 printed (the problems left then go to stderr), written with `-o file`, or
 with `--write` each file that had a fix is rewritten. Then the fixed doc is
@@ -2472,7 +2484,9 @@ one or the other; `lint.maxWords` is `--max-words` and `lint.maxSentenceWords`
 `--max-sentence-words`. `lint.terms` is the team's
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
-the team's word in. `exclude` takes globs, from
+the team's word in. `lint.headingCase`, `"sentence"` or `"title"`, holds each
+heading to that case (the `heading-case` rule; off when unset), and `lint --fix`
+recases it. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. A flag wins over the file: `--ignore`

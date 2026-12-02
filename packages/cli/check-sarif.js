@@ -31,6 +31,8 @@ const LINT = {
   'repeated-word': ['A word is twice in a row, as "the the"', 'Take one out; lint --fix does.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
+  'heading-case': ['A heading is not in the case portable-doc.json lint.headingCase sets (sentence or title)', 'Recase the heading\'s words; lint --fix does.'],
+  'insecure-link': ['An address uses http://, so readers reach it unencrypted', 'Use the https:// address if the site serves it.'],
 };
 
 /** Every rule of `checks` (and of a file check cannot read), as { id, check, rule, short, help }. */

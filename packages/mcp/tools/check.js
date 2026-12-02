@@ -12,18 +12,18 @@ import { closest } from '../../cli/shared.js';
 import { shown } from '../../cli/words.js';
 import { missingWikilinks, wikiPages } from '../../cli/wikilinks.js';
 import { links } from '../../cli/link-list.js';
-import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
+import { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 280;
 export const help = 'run validate, lint and the doc\'s own #anchor and [[wikilink]] check with one ok';
 export const flow = 'packages/cli/commands/check.js validate + lint-options.js lint + the doc\'s own #anchors and [[wikilinks]] ─► { ok, counts, problems }';
 export const readme =
-  '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` and `fix`, as `lint` takes them | ' +
+  '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms`, `heading_case` and `fix`, as `lint` takes them | ' +
   '`{ ok, counts: { validate, lint, links }, problems: [{ check, rule, path, message }], links: "this doc only" }`, the rows `portable-doc check --json` prints for one file without its `file` key: validate errors (rule the code), lint problems, and as `links` `missing` each `#anchor` link and each `[[target]]` that names no heading anchor or block id of the doc itself (addresses to other files and the web are not judged); ' +
-  'a doc that does not validate skips lint and links, named in `skipped` with why; `skip` leaves checks out, and `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` or `fix` with `skip` `lint` is `InvalidParams`; `fix: true` gives the fixed `doc` and its `fixed` rows first, as `lint` `fix` does, then the checks of the fixed doc; a `doc` that is not a doc is `InvalidParams` |';
+  'a doc that does not validate skips lint and links, named in `skipped` with why; `skip` leaves checks out, and `ignore`, `only`, `max_words`, `max_sentence_words`, `terms`, `heading_case` or `fix` with `skip` `lint` is `InvalidParams`; `fix: true` gives the fixed `doc` and its `fixed` rows first, as `lint` `fix` does, then the checks of the fixed doc; a `doc` that is not a doc is `InvalidParams` |';
 
-const LINT_KEYS = ['ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'fix'];
+const LINT_KEYS = ['ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'heading_case', 'fix'];
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 
 export const schema = {
@@ -33,7 +33,7 @@ export const schema = {
     'Gives { ok, counts: { validate, lint, links }, problems: [{ check, rule, path, message }], links: "this doc only" }: validate errors (rule the code), lint problems (rule the lint rule), ' +
     'and as links rule missing each #anchor link and each [[target]] wikilink that names no heading anchor or block id of this doc (addresses to other files and the web are not judged). ' +
     'ok is true when no check found a problem. A doc that does not validate skips lint and links, and skipped names each with why; fix the validate rows first. ' +
-    `skip leaves checks out (${CHECKS.join(', ')}). ignore, only, max_words (default ${MAX_WORDS}), max_sentence_words (default ${MAX_SENTENCE_WORDS}) and terms set lint as the lint tool takes them. ` +
+    `skip leaves checks out (${CHECKS.join(', ')}). ignore, only, max_words (default ${MAX_WORDS}), max_sentence_words (default ${MAX_SENTENCE_WORDS}), terms and heading_case set lint as the lint tool takes them. ` +
     'fix: true fixes what lint fix fixes on a copy and gives { doc, fixed } first, then the checks of the fixed doc. Fix each problem with one apply_ops edit to the block at its path.',
   inputSchema: {
     type: 'object',
@@ -45,6 +45,7 @@ export const schema = {
       max_words: { type: 'integer', minimum: MIN_WORDS, default: MAX_WORDS, description: 'the long-paragraph limit, as the lint tool' },
       max_sentence_words: { type: 'integer', minimum: MIN_SENTENCE_WORDS, default: MAX_SENTENCE_WORDS, description: 'the long-sentence limit, as the lint tool' },
       terms: { type: 'object', additionalProperties: { type: 'string', minLength: 1 }, description: 'the team\'s words, as the lint tool' },
+      heading_case: { type: 'string', enum: HEADING_CASES, description: 'the case each heading is held to, sentence or title, as the lint tool' },
       fix: { type: 'boolean', default: false, description: 'true fixes what lint fix fixes first and gives the fixed doc and its fixed rows' },
     },
     required: ['doc'],

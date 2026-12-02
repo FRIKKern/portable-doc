@@ -17,11 +17,11 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('the lint description names all fourteen rules, and lint takes ignore, only, max_words, max_sentence_words, terms and fix', () => {
+test('the lint description names all sixteen rules, and lint takes ignore, only, max_words, max_sentence_words, terms, heading_case and fix', () => {
   const tool = TOOLS.find((t) => t.name === 'lint');
-  assert.equal(RULES.length, 14);
+  assert.equal(RULES.length, 16);
   for (const rule of RULES) assert.ok(tool.description.includes(rule), rule);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'fix']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'heading_case', 'fix']);
   assert.deepEqual(tool.inputSchema.properties.ignore.items.enum, RULES);
   assert.equal(tool.inputSchema.properties.max_words.minimum, 20);
 });
@@ -43,7 +43,7 @@ test('max_words sets the long-paragraph limit', async () => {
 });
 
 test('an unknown rule in ignore, or a max_words that is not a whole number from 20, is InvalidParams', async () => {
-  await assert.rejects(callTool({}, 'lint', { doc, ignore: ['long-paragraf'] }), invalid(/unknown rule "long-paragraf" in ignore; the rules: heading-jump, .*alt-long, terms\. Did you mean long-paragraph\?$/));
+  await assert.rejects(callTool({}, 'lint', { doc, ignore: ['long-paragraf'] }), invalid(/unknown rule "long-paragraf" in ignore; the rules: heading-jump, .*alt-long, terms, heading-case, insecure-link\. Did you mean long-paragraph\?$/));
   await assert.rejects(callTool({}, 'lint', { doc, ignore: ['zzzzzzzz'] }), invalid(/unknown rule "zzzzzzzz" in ignore; the rules: [a-z, -]+$/));
   await assert.rejects(callTool({}, 'lint', { doc, ignore: 'long-paragraph' }), invalid(/ignore must be an array of rule names/));
   await assert.rejects(callTool({}, 'lint', { doc, ignore: [1] }), invalid(/ignore must hold rule names/));
