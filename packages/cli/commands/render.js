@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, a Jupyter notebook or Slack Block Kit JSON, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format, a man page, a Jupyter notebook, Slack Block Kit JSON or an HTML slide deck, or write it as a Word file.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toPlainText, toSlackBlocks } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
+import { UsageError, closest, errorLine, htmlRenderer, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
+import { deck } from '../slides.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf, outline } from './outline.js';
@@ -23,16 +24,17 @@ import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilin
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence or a man page, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|docx|ipynb|slack-blocks] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence, a man page or slides, or write a Word file';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|docx|ipynb|slack-blocks|slides] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--language lang] [--heading-level n] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
                         latex (a LaTeX article; build a doc you did not write with
                         pdflatex -no-shell-escape, openin_any=p and openout_any=p,
                         in an empty folder, never lualatex), confluence (Confluence
                         storage format), man (a roff man page), docx (a Word file; needs -o),
-                        ipynb (a Jupyter notebook) or slack-blocks (Slack Block Kit messages
-                        as JSON, for a bot to send; nothing is sent)
+                        ipynb (a Jupyter notebook), slack-blocks (Slack Block Kit messages
+                        as JSON, for a bot to send; nothing is sent) or slides (one offline
+                        HTML deck, a slide per top-level heading and a page per slide in print)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -59,21 +61,23 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
   --name <tool>         with --format man: the name in the page's header, else the doc's title
   --language <lang>     with --format ipynb: the notebook's language, whose code blocks are code
                         cells; else the doc's most common code language, else python
+  --heading-level <n>   with --format slides: a heading of level n, or higher, starts a slide, 1 to 6;
+                        else the doc's top heading level
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
-html asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
+html or slides asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'docx', 'ipynb', 'slack-blocks'];
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--language': 'language=', '--heading-level': 'headingLevel=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'docx', 'ipynb', 'slack-blocks', 'slides'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man, docx, ipynb or slack-blocks, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man, docx, ipynb, slack-blocks or slides, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -90,6 +94,8 @@ export async function run(args, io) {
   if ((opts.manSection !== undefined || opts.name !== undefined) && format !== 'man') throw new UsageError(`${opts.name === undefined ? '--man-section' : '--name'} is for --format man`);
   if (opts.language !== undefined && format !== 'ipynb') throw new UsageError('--language is for --format ipynb');
   if (opts.language !== undefined && !/^[A-Za-z][\w+#.-]*$/.test(opts.language)) throw new UsageError(`--language must be a language name, as python or r, not "${shown(opts.language)}"`);
+  if (opts.headingLevel !== undefined && format !== 'slides') throw new UsageError('--heading-level is for --format slides');
+  if (opts.headingLevel !== undefined && !/^[1-6]$/.test(opts.headingLevel)) throw new UsageError(`--heading-level must be 1 to 6, not "${shown(opts.headingLevel)}"`);
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
@@ -160,6 +166,13 @@ export async function run(args, io) {
       const title = titleOf(doc, files[0]);
       out = standalonePage({ title, css, body: out, ...pageLang(doc), head: socialTags(doc, { title, base: opts.baseUrl, output }) });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output });
+  } else if (format === 'slides') {
+    const r = await htmlRenderer();
+    const css = r.missing ? null : stylesheet();
+    if (r.missing || css === null) return io.stderr(`portable-doc render: ${r.missing ?? 'slides need @portable-doc/react built; run "npm run react:build" in the repo'}\n`), 2;
+    const d = deck(isRenderable(doc) ? doc : [], { render: r.render, css, level: opts.headingLevel === undefined ? undefined : Number(opts.headingLevel) });
+    for (const notice of d.notices) io.stderr(`${input.name}: ${notice}\n`);
+    out = d.html;
   } else if (format === 'email') out = toEmailHtml(doc);
   else if (format === 'latex') out = toLatex(doc);
   else if (format === 'confluence') out = toConfluence(doc);
@@ -317,6 +330,17 @@ $ cat notes.json | npx portable-doc render --format text
   from block ids, else the block's index, so a second export diffs cleanly.
   import reads the notebook back to the same blocks. \`-o\` and \`--section\`
   work as for html.
+- \`--format slides -o talk.html\` writes one offline HTML deck to present the
+  doc: each top-level heading starts a slide holding it and the blocks under
+  it, and blocks before the first heading make a title slide under the doc's
+  title. \`--heading-level 3\` starts a slide at each heading of level 3 or
+  higher instead. \`paper-surface.css\` and a small script are inline, and a
+  Content-Security-Policy runs only that script, by its hash. Arrow keys,
+  space and Page Up and Down move, Home and End jump, and the slide number is
+  the URL hash, so \`talk.html#3\` opens the third slide. Printing gives one
+  slide per page. A slide over 120 words is not cut: stderr names it with
+  its word count. \`lang\` and \`dir\` come from meta as for
+  \`--standalone\`. \`--section\` works as for html.
 - \`--format html --standalone\` writes one whole page instead: a doctype, a
   \`<title>\` from the doc's \`title\` or else its file name, and
   \`paper-surface.css\` inline, light or dark as the reader's system asks. The

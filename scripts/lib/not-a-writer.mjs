@@ -8,6 +8,7 @@
  */
 export const NOT_A_WRITER = {
   '@portable-doc/cli closestCommand': 'names the command closest to a mistyped one',
+  '@portable-doc/cli deck': "writes a slide deck page around each slide's markup from the render function it is given, renderPortableDocument's, whose writer tests run",
   '@portable-doc/cli main': 'runs the CLI; its render and preview call the writers above',
   '@portable-doc/cli mainUsage': "writes the CLI's usage text",
   '@portable-doc/code escapeHtml': 'escapes a string for HTML, not a document',
