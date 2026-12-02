@@ -10,7 +10,8 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
+import { toneRow } from './callout-tone.js';
+import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { barChart, chart, stat, stats } from './latex-data.js';
@@ -126,7 +127,6 @@ function inline(nodes, c, depth = 0, linked = false) {
 /* ── blocks ── */
 
 const SECTION = ['section', 'subsection', 'subsubsection', 'paragraph', 'paragraph', 'paragraph'];
-const TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
 const COUNTERS = ['enumi', 'enumii', 'enumiii', 'enumiv'];
 
 function heading(b, c, fixed) {
@@ -166,8 +166,8 @@ function list(b, c, ordered = b.ordered === true) {
 }
 
 function callout(b, c) {
-  const tone = TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
-  const label = `\\textbf{${oneLine(words(nonblank(b.title) || capitalize(tone), c))}:}`;
+  // The tone's label (callout-tone.js), then the title: \textbf{Warning — Back up first:}.
+  const label = `\\textbf{${oneLine(words([toneRow(b.tone).label, nonblank(b.title)].filter(Boolean).join(' — '), c))}:}`;
   return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], { ...c, boxed: true })));
 }
 

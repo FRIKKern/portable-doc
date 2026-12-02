@@ -10,6 +10,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
+import { toneRow } from './callout-tone.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
 
@@ -43,8 +44,6 @@ const LANGUAGES = {
   py: 'python', python: 'python', rb: 'ruby', ruby: 'ruby', sass: 'sass', scss: 'sass', scala: 'scala', sql: 'sql', text: 'text', txt: 'text',
   vb: 'vb', yaml: 'yaml', yml: 'yaml',
 };
-// A callout's tone as a panel macro: Confluence's note is its yellow caution, its warning the red one.
-const TONES = { info: 'info', neutral: 'info', peace: 'info', success: 'tip', warning: 'note', danger: 'warning', loss: 'warning' };
 
 /* ── inline: the plain-text writer's leaves (inline.js flatten), each in its storage form ── */
 
@@ -151,7 +150,8 @@ function list(b, c, ordered = b.ordered === true) {
 // The callout's title, then its content and every block of its body, inside the panel; the panel
 // is written even when both are empty, so each part's words are in the whole once.
 function callout(b, c) {
-  const name = Object.hasOwn(TONES, str(b.tone)) ? TONES[str(b.tone)] : 'info';
+  // The tone's panel macro (callout-tone.js): Confluence's note is its yellow caution, its warning the red one.
+  const name = toneRow(b.tone).confluence;
   return macro(name, param('title', oneLine(esc(nonblank(b.title)))), richBody(para(inline(body(b))) + blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)));
 }
 
