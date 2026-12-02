@@ -288,11 +288,12 @@ export function fromRst(rst) {
   }
 
   /** A list-table's rows, a list of lists of cells, as a table, :header-rows: 1 or more its first row the head; null when it holds anything else. */
+  // A cell of more than one paragraph (a second paragraph, code, a list) has no table form: null, so the directive keeps its words.
   function listTable(content, at, d, opts) {
     const inner = [];
     read(content, at, inner, d + 1);
     if (inner.length !== 1 || inner[0].type !== 'list' || inner[0].ordered) return null;
-    const row = (it) => (Array.isArray(it) || it.content.length || it.children.length !== 1 || it.children[0].type !== 'list' ? null : it.children[0].items.map((cell) => (Array.isArray(cell) ? cell : cell.content)));
+    const row = (it) => (Array.isArray(it) || it.content.length || it.children.length !== 1 || it.children[0].type !== 'list' || !it.children[0].items.every(Array.isArray) ? null : it.children[0].items);
     const rows = inner[0].items.map(row);
     if (rows.includes(null)) return null;
     const head = Number(opts['header-rows']) >= 1 && rows.length > 0;
