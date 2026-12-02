@@ -67,7 +67,7 @@ function check(files, opts, io) {
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
-const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.json$/i, '');
+export const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.json$/i, '');
 
 const MEDIA = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 
@@ -100,6 +100,37 @@ function packImages(doc, file, packed, io) {
   return copy;
 }
 
+/**
+ * The EPUB of `docs` [{ file, doc }], one chapter each in that order, as `portable-doc book` writes it: { book, chapters, images }
+ * (the zip's bytes, the chapter and packed image counts), or { missing } when the renderer is not built. `pack(doc, file, packed)`
+ * gives the doc with its images packed into the Map `packed`; `warn(line)` takes each unmatched wikilink's line. `lang` is else
+ * the first doc's meta.lang, else en; an `author` and a `cover` { name, data, media } go into the package as epubEntries writes them.
+ */
+export async function bookArchive(docs, { title, lang, author, cover, pack = (doc) => doc, warn = () => {}, modified = new Date().toISOString() }) {
+  const css = stylesheet();
+  if (css === null) return { missing: 'html needs @portable-doc/react built; run "npm run react:build" in the repo' };
+  const packed = new Map();
+  const chapters = [];
+  // Each chapter's wikilinks, matched among the book's docs as links --check matches them, link to their chapter.
+  const named = wikiPages(docs);
+  const hrefOf = (p) => `chapter-${named.indexOf(p) + 1}.xhtml`;
+  for (const [i, { file, doc }] of docs.entries()) {
+    for (const line of unmatchedLines(shown(file), file, doc, named)) warn(line);
+    const wikilink = htmlWikilink(wikiResolver(named, named[i], hrefOf));
+    const r = await renderHtml(blocksOf(pack(doc, file, packed)), { headingIds: true, wikilink });
+    if (r.missing) return { missing: r.missing };
+    const heads = outline(blocksOf(doc));
+    const ids = anchors(heads);
+    const { lang = 'en', dir } = pageLang(doc);
+    chapters.push({ title: titleOf(doc, file), html: r.html, heads: heads.map((h, j) => ({ level: h.level, text: h.text, id: ids[j] })), lang, dir });
+  }
+  const pages = chapterPages(chapters);
+  const hash = crypto.createHash('sha256').update(title).update(pages.map((c) => c.data).join('\0')).digest('hex');
+  const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+  const book = zip(epubEntries({ title, lang: lang ?? pageLang(docs[0].doc).lang ?? 'en', author, uuid, modified, css, pages, images: [...packed.values()], cover }));
+  return { book, chapters: pages.length, images: packed.size };
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.check) return check(files, opts, io);
@@ -123,35 +154,16 @@ export async function run(args, io) {
     docs.push({ file, doc: input.doc });
   }
   if (invalid && !opts.force) return io.stderr(`portable-doc book: no book written, a doc is invalid (--force makes it anyway)\n`), 1;
-  const css = stylesheet();
-  if (css === null) return io.stderr('portable-doc book: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
-  const packed = new Map();
-  const chapters = [];
-  // Each chapter's wikilinks, matched among the book's docs as links --check matches them, link to their chapter.
-  const named = wikiPages(docs);
-  const hrefOf = (p) => `chapter-${named.indexOf(p) + 1}.xhtml`;
-  for (const [i, { file, doc }] of docs.entries()) {
-    for (const line of unmatchedLines(shown(file), file, doc, named)) io.stderr(line);
-    const wikilink = htmlWikilink(wikiResolver(named, named[i], hrefOf));
-    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true, wikilink });
-    if (r.missing) return io.stderr(`portable-doc book: ${r.missing}\n`), 2;
-    const heads = outline(blocksOf(doc));
-    const ids = anchors(heads);
-    const { lang = 'en', dir } = pageLang(doc);
-    chapters.push({ title: titleOf(doc, file), html: r.html, heads: heads.map((h, j) => ({ level: h.level, text: h.text, id: ids[j] })), lang, dir });
-  }
-  const pages = chapterPages(chapters);
   const title = opts.title?.trim() || (folder ? path.basename(path.resolve(files[0])) : titleOf(docs[0].doc, files[0]));
-  const lang = pageLang(docs[0].doc).lang ?? 'en';
-  const hash = crypto.createHash('sha256').update(title).update(pages.map((c) => c.data).join('\0')).digest('hex');
-  const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-  const book = zip(epubEntries({ title, lang, uuid, modified: new Date().toISOString(), css, pages, images: [...packed.values()] }));
+  const made = await bookArchive(docs, { title, pack: (doc, file, packed) => packImages(doc, file, packed, io), warn: (line) => io.stderr(line) });
+  if (made.missing) return io.stderr(`portable-doc book: ${made.missing}\n`), 2;
+  const { book, chapters, images: packedCount } = made;
   try {
     fs.writeFileSync(opts.output, book);
   } catch (error) {
     return io.stderr(`${shown(opts.output)}: cannot write: ${writeWords(error)}\n`), 2;
   }
-  io.stderr(`${shown(opts.output)}: ${pages.length} chapter${pages.length === 1 ? '' : 's'}, ${packed.size} image${packed.size === 1 ? '' : 's'} packed\n`);
+  io.stderr(`${shown(opts.output)}: ${chapters} chapter${chapters === 1 ? '' : 's'}, ${packedCount} image${packedCount === 1 ? '' : 's'} packed\n`);
   return opts.verify ? report(opts.output, book, io) : 0;
 }
 
