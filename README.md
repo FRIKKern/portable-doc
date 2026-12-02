@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 96 changes · The playground edits a table block as a grid: type in cells, add and remove rows and columns, set the head row and column align ([#931](https://github.com/FRIKKern/portable-doc/pull/931))
+- **Today** · 97 changes · render --wikilinks and book turn [[Target]] wikilinks into links to the matching doc ([#942](https://github.com/FRIKKern/portable-doc/pull/942))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
