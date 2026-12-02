@@ -25,6 +25,13 @@ export const readme =
   'with `budget`, a `budget` row per limit the doc or a top-level section goes over (rule `doc-words`, `doc-minutes`, `section-words` or `section-minutes`, the message naming the count and the limit) and a `budget` count; ' +
   'a doc that does not validate skips lint, links and budget, named in `skipped` with why; `skip` leaves checks out, and `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` or `fix` with `skip` `lint` is `InvalidParams`; `fix: true` gives the fixed `doc` and its `fixed` rows first, as `lint` `fix` does, then the checks of the fixed doc; a `doc` that is not a doc is `InvalidParams` |';
 
+// What each budget key limits, as portable-doc.json's budget reads it.
+const BUDGET_ABOUT = {
+  docWords: 'the most words in the whole doc',
+  docMinutes: 'the most reading minutes for the whole doc',
+  sectionWords: 'the most words in each top-level section',
+  sectionMinutes: 'the most reading minutes for each top-level section',
+};
 const LINT_KEYS = ['ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'fix'];
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 
@@ -36,7 +43,7 @@ export const schema = {
     'and as links rule missing each #anchor link and each [[target]] wikilink that names no heading anchor or block id of this doc (addresses to other files and the web are not judged). ' +
     'budget, the limits portable-doc.json\'s budget sets ({ docWords, docMinutes, sectionWords, sectionMinutes }, each optional), adds a budget check: a row per limit the doc or a top-level section goes over, counted as the stats tool counts words and minutes, its message naming the count and the limit. ' +
     'ok is true when no check found a problem. A doc that does not validate skips lint, links and budget, and skipped names each with why; fix the validate rows first. ' +
-    `skip leaves checks out (${CHECKS.join(', ')}). ignore, only, max_words (default ${MAX_WORDS}), max_sentence_words (default ${MAX_SENTENCE_WORDS}) and terms set lint as the lint tool takes them. ` +
+    `skip leaves checks out (${CHECKS.join(', ')}). ignore and only take lint rule names (${RULES.join(', ')}). ignore, only, max_words (default ${MAX_WORDS}), max_sentence_words (default ${MAX_SENTENCE_WORDS}) and terms set lint as the lint tool takes them. ` +
     'fix: true fixes what lint fix fixes on a copy and gives { doc, fixed } first, then the checks of the fixed doc. Fix each problem with one apply_ops edit to the block at its path.',
   inputSchema: {
     type: 'object',
@@ -51,7 +58,7 @@ export const schema = {
       fix: { type: 'boolean', default: false, description: 'true fixes what lint fix fixes first and gives the fixed doc and its fixed rows' },
       budget: {
         type: 'object',
-        properties: Object.fromEntries(BUDGET_KEYS.map((k) => [k, { type: 'integer', minimum: 1 }])),
+        properties: Object.fromEntries(BUDGET_KEYS.map((k) => [k, { type: 'integer', minimum: 1, description: BUDGET_ABOUT[k] }])),
         additionalProperties: false,
         description: 'size limits, as portable-doc.json budget: the most words and reading minutes for the doc and for each top-level section',
       },

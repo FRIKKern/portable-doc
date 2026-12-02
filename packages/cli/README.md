@@ -1395,6 +1395,21 @@ longestWords, longestPath, measure, score }`, `measure` `Flesch` or
 `LIX`, `longestPath` and `score` null with no sentence; `--csv` adds
 the columns `sentences,average_words,longest_words,longest_path,measure,score`
 and `--markdown` the columns Sentences, Words a sentence, Longest and Score.
+With a `budget` in `portable-doc.json`, the one `check` reads (its
+`paths` folders included), each doc's line ends with the share of its
+limits it uses, `budget words 95%, minutes 41%` (rounded down; only the
+limits set), and with `--sections` each section's line with its share of
+`sectionWords` and `sectionMinutes`. In JSON a doc gains
+`budget: { words, minutes }`, null where a limit is unset, with
+`sections: [{ heading, path, words, minutes }]` under `--sections`;
+`--csv` adds `budget_words,budget_minutes`. With no budget nothing is
+added; `--no-config` leaves the file out. `--near 90` (90 when no number
+follows) prints only the docs at or over that percent of any limit, the doc's
+or a section's, highest first: one line each with its highest percent, then
+each section at or over it, or `no doc is at or over 90% of its budget`; in
+JSON `{ near, docs: [{ file, percent, budget }] }`. A CI step can warn with
+it before `check` fails. It needs a budget and cannot go with `--csv`,
+`--markdown` or `--top`.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
@@ -2360,7 +2375,10 @@ as `graph` does. The page holds a summary line (docs, problems per check,
 orphans, dead links), a table of the docs (file, title, words, minutes,
 problems, links in and out) that sorts by a click on a column head, each row
 opening on its problems with their block paths, and the lists of dead links
-and orphans. It needs no script and no outside file and carries the
+and orphans. With a `budget` in `portable-doc.json`, each row opens on
+the percent of its size budget the doc uses, as `stats` shows it, and in
+JSON each doc gains `budget: { words, minutes, sections }`. It needs no
+script and no outside file and carries the
 Content-Security-Policy `render --standalone` uses, so it opens offline.
 `--json` writes the same data as `{ summary, docs, deadLinks, orphans }`.
 It exits 0 whatever the docs hold, as a report; `--fail-on problems` exits

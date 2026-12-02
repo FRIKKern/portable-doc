@@ -6,13 +6,14 @@
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
-// warnings (lsp-links.js) and link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
-// each live in their own module;
+// warnings (lsp-links.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
+// diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
+import { limitsFor, overBudget } from './budget.js';
 import { pointerOffsets } from './check-sarif.js';
 import { readConfig, withLint } from './config.js';
 import { errorOffset } from './json.js';
@@ -28,6 +29,7 @@ import { definition, prepareRename, references, rename } from './lsp-navigate.js
 import { fileOperations, willRenameFiles, workspaceRoots } from './lsp-rename-file.js';
 import { selectionRanges } from './lsp-select.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
+import { workspaceDiagnostics } from './lsp-workspace.js';
 import { documentSymbols } from './lsp-symbols.js';
 
 const ERROR = 1;
@@ -76,6 +78,16 @@ export function lintOptions(file) {
   }
 }
 
+// The portable-doc.json above `file` when it sets a budget, else null.
+const budgetConfig = (file) => {
+  try {
+    const config = file ? readConfig(path.dirname(file)) : null;
+    return config?.budget ? config : null;
+  } catch {
+    return null;
+  }
+};
+
 const fileOf = (uri) => {
   try {
     return uri.startsWith('file:') ? fileURLToPath(uri) : null;
@@ -84,7 +96,7 @@ const fileOf = (uri) => {
   }
 };
 
-/** The diagnostics of a doc's text: bad JSON, validate errors and lint warnings. A file that is not a doc gets none. */
+/** The diagnostics of a doc's text: bad JSON, validate errors, lint warnings and, with portable-doc.json's budget, budget warnings. A file that is not a doc gets none. */
 export function diagnostics(text, file) {
   const starts = lineStarts(text);
   const body = text.replace(/^﻿/, '');
@@ -112,8 +124,15 @@ export function diagnostics(text, file) {
   const warnings = lint(Array.isArray(doc) ? doc : doc.blocks, o)
     .filter((p) => !o.ignore.has(p.rule))
     .map((p) => ({ range: place(p.path), severity: WARNING, source: 'portable-doc', code: p.rule, message: p.message }));
-  return [...errors, ...warnings];
+  const budget = budgetConfig(file);
+  const over = budget
+    ? overBudget(doc, limitsFor(budget.budget, budget.dir, file)).map((p) => ({ range: place(p.path), severity: WARNING, source: 'portable-doc', code: p.rule, message: p.message }))
+    : [];
+  return [...errors, ...warnings, ...over];
 }
+
+/** Every check a doc gets, open or on disk: diagnostics, then its dead links. */
+export const docDiagnostics = (text, file) => [...diagnostics(text, file), ...linkDiagnostics(text, file)];
 
 /** The hover for `position` in `text`: a type's fields when it is on the value of a "type" key, else null. */
 export function hover(text, position) {
@@ -153,18 +172,33 @@ export function server(send, version) {
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
-    const text = docs.get(uri);
-    publish(uri, [...diagnostics(text, fileOf(uri)), ...linkDiagnostics(text, fileOf(uri))]);
+    publish(uri, docDiagnostics(docs.get(uri), fileOf(uri)));
   };
+  const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
+  const workspace = workspaceDiagnostics({ check: docDiagnostics, isOpen: (uri) => docs.has(uri), publish, message });
+  let watch = false;
+  // An async answer: its result, or its failure as an internal error.
+  const later = (id, work) => work.then((result) => id !== undefined && reply(id, result), (error) => id !== undefined && send(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: String(error?.message ?? error) } })));
   const handle = (m) => {
     const p = m.params ?? {};
     switch (m.method) {
       case 'initialize':
         roots = workspaceRoots(p);
+        workspace.start(roots, p.capabilities);
+        watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         return reply(m.id, {
-          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
+      case 'initialized':
+        if (watch) send(frame({ jsonrpc: '2.0', id: 'portable-doc-watch', method: 'client/registerCapability', params: { registrations: [{ id: 'portable-doc-watch', method: 'workspace/didChangeWatchedFiles', registerOptions: { watchers: [{ globPattern: '**/*.json' }] } }] } }));
+        return later(undefined, workspace.initialized());
+      case 'workspace/diagnostic':
+        return later(m.id, workspace.pull(p));
+      case 'textDocument/diagnostic':
+        return reply(m.id, workspace.document(p.textDocument?.uri));
+      case 'workspace/didChangeWatchedFiles':
+        return later(undefined, workspace.changed(p));
       case 'shutdown':
         shutdown = true;
         return reply(m.id, null);
@@ -181,7 +215,8 @@ export function server(send, version) {
       }
       case 'textDocument/didClose':
         docs.delete(p.textDocument.uri);
-        return publish(p.textDocument.uri, []);
+        publish(p.textDocument.uri, []);
+        return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : hover(text, p.position));
@@ -235,8 +270,8 @@ export function server(send, version) {
         return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
       }
       case 'workspace/willRenameFiles': {
-        const { edit, message } = willRenameFiles(p, roots, (uri) => docs.get(uri));
-        if (message) send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${message}` } }));
+        const { edit, message: text } = willRenameFiles(p, roots, (uri) => docs.get(uri));
+        if (text) message(text);
         return reply(m.id, edit);
       }
       default:

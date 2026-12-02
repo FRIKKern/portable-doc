@@ -88,8 +88,11 @@ export function headings(blocks) {
  */
 export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase } = {}) {
   const out = [];
+  // Walked once each: several rules read them, and each walk costs as much as the doc is long.
+  const heads = headings(blocks);
+  const linked = links(blocks);
   let previous = null;
-  for (const h of headings(blocks)) {
+  for (const h of heads) {
     if (previous !== null && h.level > previous + 1) out.push({ rule: 'heading-jump', path: h.path, message: `h${previous} is followed by h${h.level}; make it h${previous + 1}` });
     previous = h.level;
   }
@@ -98,7 +101,7 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     byPath.set(path, b);
     if (b.type === 'image' && blank(b.alt)) out.push({ rule: 'image-alt', path, message: 'the image has no alt text; say what it shows in alt' });
   });
-  for (const l of links(blocks)) {
+  for (const l of linked) {
     if (l.text !== '') continue;
     // A block's own address (an image's src, a video's poster) is not a link a reader clicks.
     const b = byPath.get(l.path);
@@ -110,12 +113,12 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   }
   // Each heading's anchor before anchors() adds -2, -3: a repeat means #anchor reaches the first only.
   const first = new Map();
-  for (const h of headings(blocks)) {
+  for (const h of heads) {
     const id = anchors([h])[0];
     if (!first.has(id)) first.set(id, h.path);
     else out.push({ rule: 'duplicate-anchor', path: h.path, message: `the anchor #${show(id)} is also the heading's at ${show(first.get(id))}, so links reach that one only; give one other words or its own id` });
   }
-  for (const l of links(blocks)) {
+  for (const l of linked) {
     if (l.href !== '' && l.text === l.href) out.push({ rule: 'bare-url', path: l.path, message: `the link to ${show(l.href)} shows the address as its words; give it words that say where it goes` });
   }
   for (const [path, b] of byPath) {
@@ -126,7 +129,7 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   for (const [path, b] of byPath) {
     if (b.type === 'image' && !blank(b.alt) && isFileName(b.alt)) out.push({ rule: 'alt-filename', path, message: `the alt text ${show(b.alt.trim())} is a file name; say what the image shows` });
   }
-  for (const l of links(blocks)) {
+  for (const l of linked) {
     if (!isVague(l.text)) continue;
     // An image's or a video's own address is not a link a reader clicks.
     const b = byPath.get(l.path);
@@ -145,7 +148,7 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   // Links read alike but going to different places: a screen reader says the words, not the address.
   // Links with no words or vague words are link-words' and link-vague's; a block's own address is no link.
   const seen = new Map();
-  for (const l of links(blocks)) {
+  for (const l of linked) {
     const b = byPath.get(l.path);
     if (l.text === '' || l.href === '' || isVague(l.text) || (b && ADDRESS.some((k) => b[k] === l.href))) continue;
     const words = foldWords(l.text);
@@ -156,7 +159,7 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
       out.push({ rule: 'link-ambiguous', path: l.path, message: `the link to ${show(l.href)} reads "${show(l.text)}", as does the link to ${show(first.href)} at ${show(first.path)}; give each words that say where it goes` });
     }
   }
-  for (const h of headings(blocks)) {
+  for (const h of heads) {
     if (h.text === '') out.push({ rule: 'heading-empty', path: h.path, message: `the h${h.level} heading has no words; write some or remove it` });
   }
   for (const p of caseProblems(blocks, headingCase, terms, show)) out.push(p);

@@ -41,10 +41,13 @@ export const isEnglish = (lang) => typeof lang !== 'string' || /^en(?:-|$)/i.tes
 export function proseSentences(blocks) {
   const visited = [];
   eachBlock(blocks, (b, path) => visited.push({ b, path }));
-  const left = [];
+  let left = null;
   const list = [];
   visited.forEach(({ b, path }, i) => {
-    if (NOT_PROSE.includes(b.type) || left.some((p) => path.startsWith(`${p}/`))) return void left.push(path);
+    // eachBlock visits a block's nested blocks right after it, so only the last block left out can hold this one.
+    if (left !== null && path.startsWith(`${left}/`)) return;
+    left = NOT_PROSE.includes(b.type) ? path : null;
+    if (left !== null) return;
     // A block holding blocks is read through them, so no sentence counts twice.
     if (visited[i + 1]?.path.startsWith(`${path}/`) || isHeading(b)) return;
     for (const s of sentencesOf(toPlainText([b]))) list.push({ text: s, words: wordsOf(s), path });
