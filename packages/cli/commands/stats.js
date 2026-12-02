@@ -9,6 +9,7 @@ import { byName, minutes, stats } from '../doc-stats.js';
 import { readability } from '../readability.js';
 import { sectionStats } from '../section-stats.js';
 import { statsTable } from '../stats-markdown.js';
+import { sinceJson, sinceTable, sinceText, statsSince } from '../stats-since.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -19,6 +20,7 @@ export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
 export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--no-config] [--json | --csv | --markdown]
+       portable-doc stats <file-or-folder>... --since <ref> [--all] [--json | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -39,12 +41,18 @@ A note is read as import reads it, so block paths in the output are its imported
                links, images; a total row when more than one doc (not with --json or --sections)
   --markdown   print the same counts as a Markdown table, a bold Total row for more than one doc;
                with --sections, each doc's sections as indented rows under it (not with --json or --csv)
+  --since <ref>  each doc's words, headings, links and images at that git commit and now, with the
+               difference: docs added and removed (a doc renamed since, as git detects it, under its
+               new name), then a total line of every doc on either side; --json { docs: [{ file,
+               then, now, delta }], total }, --markdown a table for release notes. Only --json,
+               --markdown and --all go with it; at most 10,000 docs a side, each at most 32 MiB
+  --all        with --since, list the docs unchanged since the ref too
 With a budget in portable-doc.json (as check reads it, paths folders included), each doc and section
 shows the percent of its limits it uses (budget words 95%, minutes 41%), --json as budget: { words,
 minutes, sections }, --csv as budget_words and budget_minutes; with no budget, nothing is added.
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON.`;
 
-export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig' };
+export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -103,11 +111,27 @@ const readableCells = (r) => (r ? [r.sentences, r.averageWords, r.longestWords, 
 const csvLine = (file, s, withReadability, withBudget) =>
   csvRow([file, ...COLUMNS.map((k) => s[k]), ...(withReadability ? readableCells(s.readability) : []), ...(withBudget ? [s.budget?.words ?? '', s.budget?.minutes ?? ''] : [])]);
 
+// --since <ref>: each doc then and now, as text, JSON or a Markdown table.
+async function runSince(files, opts, io) {
+  const other = ['csv', 'sections', 'readability', 'top', 'near', 'noConfig'].find((k) => opts[k] !== undefined);
+  if (other) throw new UsageError(`--since cannot be used with --${other === 'noConfig' ? 'no-config' : other}`);
+  if (opts.json && opts.markdown) throw new UsageError('--markdown cannot be used with --json');
+  const got = await statsSince(files, opts.since, Boolean(opts.all), io);
+  if (got.error) {
+    io.stderr(`${got.error}\n`);
+    return 2;
+  }
+  io.stdout(opts.json ? sinceJson(got) : opts.markdown ? sinceTable(got) : sinceText(got));
+  return got.failed ? 2 : 0;
+}
+
 export async function run(args, io) {
   // A bare --near (no number after it) is --near 90; after -- it is a file name.
   const end = args.includes('--') ? args.indexOf('--') : args.length;
   const given = args.map((a, i) => (i < end && a === '--near' && !/^[0-9]/.test(args[i + 1] ?? '') ? '--near=90' : a));
   const { files, opts } = parseArgs(flags, given);
+  if (opts.since !== undefined) return runSince(files, opts, io);
+  if (opts.all) throw new UsageError('--all goes with --since <ref>');
   if (opts.markdown && (opts.json || opts.csv)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--csv'}`);
   if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
   if (opts.top !== undefined && !/^[1-9][0-9]*$/.test(opts.top)) throw new UsageError(`--top takes a whole number from 1, not ${shown(opts.top)}`);
@@ -238,4 +262,16 @@ each section at or over it, or \`no doc is at or over 90% of its budget\`; in
 JSON \`{ near, docs: [{ file, percent, budget }] }\`. A CI step can warn with
 it before \`check\` fails. It needs a budget and cannot go with \`--csv\`,
 \`--markdown\` or \`--top\`.
+\`--since <ref>\` answers how much the docs changed since a release: for
+each doc in the files and folders given, now and at that git commit (read as
+\`anchors --since\` reads it, a doc renamed since under its new name), its
+words, headings, links and images then and now with the difference,
+\`guide.json: words 120 → 160 (+40), headings 3 → 3 (0), …\`, a doc added
+or removed since marked so, then a \`total\` line of every doc on either side
+with the docs added and removed. Docs unchanged since the ref are left out
+unless \`--all\`. \`--json\` prints \`{ docs: [{ file, then, now, delta }],
+total }\`, \`then\` null for an added doc and \`now\` for a removed one, and
+\`--markdown\` a table to paste into release notes. It reads at most 10,000
+docs a side, each at most 32 MiB, and goes only with \`--json\`,
+\`--markdown\` and \`--all\`; a ref that is not a commit exits 2.
 An unreadable file or bad JSON exits 2 and gets no row.`;
