@@ -7,6 +7,7 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
+import { dollarInline } from './math-import.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
@@ -40,7 +41,7 @@ export function inlineText(nodes, depth = 0) {
 
 /** An inline object's display text: the first non-empty text, title, label, name, value. */
 export function objectText(n) {
-  for (const k of ['text', 'title', 'label', 'name', 'value']) if (typeof n[k] === 'string' && n[k] !== '') return n[k];
+  for (const k of ['text', 'title', 'label', 'name', 'value', 'tex']) if (typeof n[k] === 'string' && n[k] !== '') return n[k];
   return '';
 }
 
@@ -117,6 +118,8 @@ function flatten(nodes, marks, out, depth) {
     case 'blockref': return leaf(`^${str(n.anchor)}`);
     case 'tag': return leaf(`#${str(n.name)}`);
     case 'chip': return leaf([str(n.text), str(n.note)].filter(Boolean).join(' — '));
+    // An inline equation: its TeX, which Markdown writes as maths (emit).
+    case 'equation': return void out.push({ text: str(n.tex), marks, code: false, math: true });
     case 'valueref': return leaf(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
     default:
       if (asList(n.children).length || 'content' in n) return kids(null);
@@ -148,7 +151,7 @@ function escapeBang(out) {
 /** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL;
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds) {
+function emit(leaves, md, ref, bare, base, embeds, dollar) {
   let out = '';
   let pending = '';
   const stack = [];
@@ -161,7 +164,7 @@ function emit(leaves, md, ref, bare, base, embeds) {
     const label = out.slice(m.start).trim();
     if (!url.startsWith('#') && label !== url && label !== url.replace(/^(mailto|tel):/i, '')) out += ref ? ` [${ref(url)}]` : ` (${url})`;
   };
-  for (const leaf of leaves) {
+  for (const [k, leaf] of leaves.entries()) {
     const marks = md ? leaf.marks : leaf.marks.filter((m) => m.url !== undefined);
     const core = leaf.text.trim();
     const lead = leaf.text.slice(0, leaf.text.length - leaf.text.trimStart().length);
@@ -187,6 +190,8 @@ function emit(leaves, md, ref, bare, base, embeds) {
     }
     // A note embed is ![[target]] in round-trip Markdown (`embeds`), and its link elsewhere.
     if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
+    // $tex$ when asked for and it reads back, never with a digit right after it (that $ would not close).
+    else if (md && leaf.math) out += dollar && dollarInline(core) && !(trail === '' && /^\d/.test(leaves[k + 1]?.text ?? '')) ? `$${core}$` : `$${codeSpan(core)}$`;
     else out += !md ? core : leaf.code ? codeSpan(core) : escInline(core);
     pending = trail;
   }
@@ -203,11 +208,12 @@ function emit(leaves, md, ref, bare, base, embeds) {
  * for a table cell to write as <br>. `ref` gives a URL its number: a reference link in Markdown, a note in plain text.
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
  * With `embeds` (round-trip mode), Markdown writes a note embed as ![[target]], else as [[target]].
+ * With `dollar` (toMarkdown's math: 'dollar'), an inline equation is $tex$ where that reads back, else $`tex`$.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, dollar = false } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, dollar).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;

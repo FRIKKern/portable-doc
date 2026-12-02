@@ -112,10 +112,14 @@ export function maxOf(list, floor = -Infinity) {
 /** Escape the characters that start inline markup anywhere in a line. An
  * underscore inside a word cannot start emphasis, so it stays bare. A `//`
  * before a letter or digit, and not after one (nor after `_`, `:` or `/`), is
- * written `/\/`: a reader that links bare URLs would link it as an address. */
+ * written `/\/`: a reader that links bare URLs would link it as an address. A `$` that could open
+ * or close dollar maths (math-import.js) is `\$`; one before a digit, or with a space on each side,
+ * cannot, so "it costs $5 and $10" stays as written. The ends of `s` count as non-space. */
 export function escInline(s) {
   const word = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
-  return s.replace(/[\\`*[\]~_<&]|\/(?=\/)/g, (c, i) => {
+  const space = (c) => c !== undefined && /\s/.test(c);
+  return s.replace(/[\\`*[\]~_<&$]|\/(?=\/)/g, (c, i) => {
+    if (c === '$') return /[0-9]/.test(s[i + 1] ?? '') || (space(s[i - 1]) && space(s[i + 1])) ? c : '\\$';
     if (c === '/') return word(s[i + 2]) && !word(s[i - 1]) && !/[_:/]/.test(s[i - 1] ?? '') ? '/\\' : c;
     if (c === '_') return word(s[i - 1]) && word(s[i + 1]) ? c : '\\_';
     if (c === '<') return /[A-Za-z/!?]/.test(s[i + 1] ?? '') ? '\\<' : c;

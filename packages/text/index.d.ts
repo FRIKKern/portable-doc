@@ -42,6 +42,14 @@ export interface TextOptions {
    */
   callouts?: 'label' | 'github' | 'mkdocs' | 'docusaurus';
   /**
+   * toMarkdown only: 'dollar' writes equations as Obsidian, Jupyter and Pandoc do, a display one
+   * as `$$` and its TeX on lines of their own, an inline one as `$tex$`; one that would not read
+   * back so keeps its ```` ```math ```` or `` $`tex`$ `` form. 'fence' writes those always. Absent,
+   * a doc whose meta.math is 'dollar' asks for 'dollar', else 'fence'. Any other value is a
+   * TypeError; round-trip mode takes both.
+   */
+  math?: 'fence' | 'dollar';
+  /**
    * toMarkdown only: open readable Markdown with the doc's title and string meta as front
    * matter, the same --- block round-trip mode writes; a value it cannot write is left out.
    * A boolean (else a TypeError); default false. Round-trip mode always writes it.

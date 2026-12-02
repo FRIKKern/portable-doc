@@ -7,6 +7,7 @@
 import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
+import { dollarMath } from './math-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
@@ -49,6 +50,27 @@ parser.inline.ruler.before('link', 'wikilink', (state, silent) => {
     tok.content = (m[2] ?? m[1]).trim();
   }
   state.pos += m[0].length;
+  return true;
+});
+
+// Dollar maths, $tex$ and $$tex$$, as GitHub, Obsidian, Jupyter and Pandoc write it (math-import.js
+// dollarMath): a math_inline token of its TeX. Read after escapes, so \$ stays a dollar, and code
+// spans that open first keep theirs. A $$ that never closes is two dollars, so its second does not open.
+parser.inline.ruler.after('escape', 'math_inline', (state, silent) => {
+  if (state.src.charCodeAt(state.pos) !== 0x24) return false;
+  const m = dollarMath(state.src, state.pos, state.posMax);
+  if (!m) {
+    if (state.src.charCodeAt(state.pos + 1) !== 0x24) return false;
+    if (!silent) state.pending += '$$';
+    state.pos += 2;
+    return true;
+  }
+  if (!silent) {
+    const tok = state.push('math_inline', 'math', 0);
+    tok.content = m.tex;
+    tok.meta = { display: m.display };
+  }
+  state.pos = m.end;
   return true;
 });
 
@@ -304,6 +326,7 @@ function leafText(node) {
     // Its line wraps are soft: a "\n" in text would be a hard break.
     case 'html_block': return visibleText(node.tok.content).replace(/\s+/g, ' ').trim();
     case 'html_inline': case 'hr': return '';
+    case 'math_inline': return `$${str(node.tok.content)}$`;
     default: return str(node.tok.content);
   }
 }
@@ -457,6 +480,8 @@ function inlineNode(node, level, past) {
     case 'em': return wrap('em');
     case 's': return wrap('strikethrough');
     case 'code_inline': return [{ type: 'code', value: str(node.tok.content) }];
+    // $tex$ among words: an inline equation node (a paragraph of only one is a block, math-import.js).
+    case 'math_inline': return [{ type: 'equation', tex: str(node.tok.content) }];
     // <code> in inline HTML (inline-html.js): its words as code, as `code` gives them.
     case 'code_html': {
       const value = flattenText(node.children, undefined, WORDS_ONLY);

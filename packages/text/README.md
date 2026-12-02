@@ -53,7 +53,8 @@ its target instead.
   level (1 to 6), code is fenced with the first word of its language (an
   empty code block is an empty fence), quotes and callouts are `>` blocks,
   math is its TeX in a ` ```math ` fence or a `` $`…`$ `` span (import reads
-  both back as equations), images are
+  both back as equations; `{ math: 'dollar' }` writes `$$` lines and `$tex$`,
+  see [From Markdown](#from-markdown)), images are
   Markdown images with their alt text, dividers `---`.
 - **Number columns.** A table column of type `num` or `delta` (from `cols`
   or `columns`) is right-aligned, as the renderer shows it: `---:` under its
@@ -425,6 +426,20 @@ or indented code they stay code. Three fences do more:
 - ` ```math ` is a display `equation` block of its TeX (a blank ` ```math `
   fence stays an empty code block), and a paragraph that is only a `` $`tex`$ `` span is an
   inline one; such a span among other words stays inline code.
+
+Dollar maths, as GitHub, Obsidian, Jupyter and Pandoc notes write it, is read
+too. A paragraph that is only `$$ … $$`, on one line or across lines, is a
+display `equation` block of the TeX between, trimmed; one that is only
+`$tex$` is an inline `equation` block. Among other words, `$tex$` is an inline
+`{ type: 'equation', tex }` node by Pandoc's rule: the opening `$` is followed
+by a non-space, the closing `$` is preceded by a non-space and not followed by
+a digit, and any other `$` or a backtick on the way means no maths. So "it
+costs $5 and $10" stays text, `\$` stays a dollar, and a `$` in inline code or
+a fence stays code. toMarkdown escapes each `$` in text that could open or
+close maths (`\$`), so text reads back as text;
+`toMarkdown(doc, { math: 'dollar' })`, or a doc whose `meta.math` is
+`dollar`, writes equations back as `$$` lines and `$tex$`, so an Obsidian
+vault round-trips (the default, `'fence'`, writes ` ```math ` and `` $`tex`$ ``).
 - ` ```portabledoc ` holds a JSON array of up to 50 blocks, spliced in when
   every block in it is of a fence type (`FENCE_TYPES`, listed under
   [Round trip](#round-trip)) and its blocks fit where they would sit (under

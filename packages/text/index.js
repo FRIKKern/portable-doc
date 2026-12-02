@@ -32,6 +32,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const base = state.base ?? null;
   // Round-trip Markdown writes a note embed as ![[target]] (inline.js).
   const embeds = md && isMap(options) && options.mode === 'round-trip';
+  // math: 'dollar' writes equations as $tex$ and $$ blocks (inline.js, blocks-apps.js).
+  const dollar = md && isMap(options) && options.math === 'dollar';
   const ctx = {
     md,
     options,
@@ -40,10 +42,10 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, dollar }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, dollar }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, dollar }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -206,6 +208,14 @@ function calloutsOf(options) {
   return v ?? 'label';
 }
 
+const MATHS = ['fence', 'dollar'];
+/** Markdown's `math` option: 'fence' or 'dollar', else the doc's meta.math when that is 'dollar', else 'fence'; another value is a TypeError. */
+function mathOf(options, doc) {
+  const v = isMap(options) ? options.math : undefined;
+  if (v !== undefined && !MATHS.includes(v)) throw new TypeError("toMarkdown: math must be 'fence' or 'dollar'");
+  return v ?? (isMap(doc) && isMap(doc.meta) && doc.meta.math === 'dollar' ? 'dollar' : 'fence');
+}
+
 function render(doc, md, options, width = 0, references = false) {
   const key = isMap(options) ? options.section : undefined;
   if (key !== undefined && typeof key !== 'string') throw new TypeError(`${md ? 'toMarkdown' : 'toPlainText'}: section must be a string`);
@@ -276,8 +286,13 @@ export { fromHtml, readHtml } from './from-html.js';
  * /img/c.png, ?tab=2) in links, images, actions, cards, video and reference links is written as
  * the full address new URL gives; #anchors and full addresses stay. toPlainText takes it too. Not an
  * absolute http or https address is a TypeError; round-trip mode refuses it.
+ * With `{ math: 'dollar' }`, or a doc whose meta.math is 'dollar', equations are written as
+ * Obsidian, Jupyter and Pandoc write them: a display one as $$ and its TeX on lines of their own,
+ * an inline one as $tex$; one that would not read back so keeps its ```math or $`tex`$ form.
+ * 'fence' (the default) writes those; any other value is a TypeError. Round-trip mode takes both.
  */
-export const toMarkdown = (doc, options) => {
+export const toMarkdown = (doc, given) => {
+  const options = { ...(isMap(given) ? given : {}), math: mathOf(given, doc) };
   const offset = headingOffsetOf(options);
   const references = referenceLinksOf(options);
   const width = widthOf(options, 'toMarkdown');
