@@ -352,6 +352,20 @@ export function fromLatex(latex: string): {
   notices: LatexNotice[];
 };
 
+/** What fromConfluence kept as words or as a relative path: a macro with no doc form (one per name), an attachment image, deep nesting. */
+export interface ConfluenceNotice {
+  code: 'confluence_macro_kept_as_text' | 'confluence_attachment_relative' | 'confluence_nesting_kept_as_text';
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/** Confluence storage format, the XHTML a page is saved as, as a doc (README, "From Confluence"). Never throws. */
+export function fromConfluence(xml: string): {
+  doc: { blocks: Block[] };
+  notices: ConfluenceNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared

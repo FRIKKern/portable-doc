@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromLatex, fromOrg, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromConfluence, fromLatex, fromOrg, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -57,6 +57,8 @@ An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, he
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
 A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
 figures and footnotes; other commands keep their words and \\input is not followed, each noticed.
+A Confluence page in storage format (.xml or .confluence holding ac: or ri: elements) imports too: panels as
+callouts, code, expand, toc, task lists, tables, images and page links; other macros keep their words, noticed.
 A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
 a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
@@ -120,6 +122,8 @@ export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(fil
 export const isOrg = (file) => typeof file === 'string' && /\.org$/i.test(file);
 export const isTex = (file) => typeof file === 'string' && /\.tex$/i.test(file);
 export const isMdx = (file) => typeof file === 'string' && /\.mdx$/i.test(file);
+/** A .xml or .confluence file whose text holds ac: or ri: elements: Confluence storage format. */
+export const isConfluence = (file, text) => typeof file === 'string' && /\.(?:xml|confluence)$/i.test(file) && /<(?:ac|ri):[a-z]/i.test(text);
 
 /** An Org file's text as { doc, notices }: fromOrg (or `read`, such as fromLatex); with `ids`, withIds. */
 export function convertOrg(text, ids = false, read = fromOrg) {
@@ -240,7 +244,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)), allCells: opts.allCells }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : isTex(files[0]) ? convertOrg(input.text, opts.ids, fromLatex) : convert(input.text, opts.ids, isMdx(files[0])));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : isTex(files[0]) ? convertOrg(input.text, opts.ids, fromLatex) : isConfluence(files[0], input.text) ? convertOrg(input.text, opts.ids, fromConfluence) : convert(input.text, opts.ids, isMdx(files[0])));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
