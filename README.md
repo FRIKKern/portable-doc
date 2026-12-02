@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 101 changes · MCP new starts a doc from a starter and set_doc sets a doc's title and meta keys ([#952](https://github.com/FRIKKern/portable-doc/pull/952))
+- **Today** · 102 changes · MCP render writes LaTeX and Confluence storage format, and the playground gets LaTeX and Confluence tabs with .tex and .xml downloads ([#961](https://github.com/FRIKKern/portable-doc/pull/961))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
