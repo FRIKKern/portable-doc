@@ -1,0 +1,164 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "portable-doc.json",
+  "description": "A team's PortableDoc choices: lint rules and terms, folders to skip, format and size budgets.",
+  "type": "object",
+  "properties": {
+    "lint": {
+      "description": "Lint's choices, used where no flag gives one.",
+      "type": "object",
+      "properties": {
+        "ignore": {
+          "description": "The lint rules left out.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/rule"
+          }
+        },
+        "only": {
+          "description": "The only lint rules run.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/rule"
+          }
+        },
+        "maxWords": {
+          "description": "The words a paragraph may hold before long-paragraph flags it.",
+          "type": "integer",
+          "minimum": 20
+        },
+        "maxSentenceWords": {
+          "description": "The words a sentence may hold before long-sentence flags it.",
+          "type": "integer",
+          "minimum": 10
+        },
+        "terms": {
+          "description": "The team's words, such as { \"e-mail\": \"email\" }, or the path, from this file's folder, of a JSON file holding them.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "headingCase": {
+          "description": "The case heading-case holds headings to.",
+          "enum": [
+            "sentence",
+            "title"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "ignore",
+          "only"
+        ]
+      }
+    },
+    "exclude": {
+      "description": "Globs, from this file's folder, of the files and folders the commands skip.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "format": {
+      "description": "Format's choices.",
+      "type": "object",
+      "properties": {
+        "canonical": {
+          "description": "Lay docs out with canonical key order.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "budget": {
+      "description": "Size limits, as check reads them.",
+      "type": "object",
+      "properties": {
+        "docWords": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "docMinutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sectionWords": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sectionMinutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "paths": {
+          "description": "Folders, from this file's folder, each with its own limits.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/limits"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "rule": {
+      "enum": [
+        "heading-jump",
+        "image-alt",
+        "link-words",
+        "empty-paragraph",
+        "duplicate-anchor",
+        "bare-url",
+        "long-paragraph",
+        "alt-filename",
+        "link-vague",
+        "table-head",
+        "long-sentence",
+        "repeated-word",
+        "link-ambiguous",
+        "heading-empty",
+        "heading-case",
+        "insecure-link",
+        "alt-long",
+        "terms"
+      ]
+    },
+    "limits": {
+      "description": "Size limits, as check reads them.",
+      "type": "object",
+      "properties": {
+        "docWords": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "docMinutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sectionWords": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sectionMinutes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

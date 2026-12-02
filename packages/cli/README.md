@@ -187,6 +187,7 @@ $ npx portable-doc init
 config: wrote portable-doc.json
 hook: wrote .git/hooks/pre-commit
 schema: wrote portable-doc.schema.json
+config-schema: wrote portable-doc.config.schema.json
 editor: wrote .vscode/settings.json
 doc: wrote docs/index.json
 ```
@@ -194,16 +195,18 @@ doc: wrote docs/index.json
 Sets a repo up in one step: a `portable-doc.json` with the default lint,
 exclude and format choices (see [A config file](#a-config-file)); the
 pre-commit hook `hook install --check` writes (see [Hook](#hook)); the
-schema `portable-doc schema` prints, as `portable-doc.schema.json`, and a
-`json.schemas` entry in `.vscode/settings.json` mapping every `.json` file
-under the docs folder to it; and a starter doc, `index.json`, as `new`
-writes, when the docs folder is missing or empty. `--docs <folder>` names the
+schema `portable-doc schema` prints, as `portable-doc.schema.json`, and the
+one `schema --config` prints, as `portable-doc.config.schema.json`, with
+`json.schemas` entries in `.vscode/settings.json` mapping every `.json` file
+under the docs folder to the first and `portable-doc.json` to the second;
+and a starter doc, `index.json`, as `new` writes, when the docs folder is
+missing or empty. `--docs <folder>` names the
 docs folder (default `docs`); a folder argument sets up that folder instead of
 the working one.
 
 Each step prints what it wrote, or why it skipped: a second run skips every
 one. Nothing is overwritten without `--yes`, which rewrites
-`portable-doc.json` and the schema file and adds our lines to the end of a
+`portable-doc.json` and the schema files and adds our lines to the end of a
 pre-commit hook that is not ours. An existing `.vscode/settings.json` keeps
 its other keys; one that is not plain JSON (VS Code also reads comments) is
 refused, saying so on stderr, and `init` exits 1. Outside git the hook step
@@ -1794,6 +1797,18 @@ Or name it in one doc with a `"$schema": "./portable-doc.schema.json"` key.
 CMS field or a form builder that edits just that block; an alias such as `h2`
 gives the type it stands for, and an unknown type exits 2 naming the closest.
 
+`--config` prints the schema for `portable-doc.json` instead, built from the
+keys the config reader takes, so it cannot name a key the reader refuses. Map
+the file to it beside your docs' entry:
+
+```console
+$ npx portable-doc schema --config -o portable-doc.config.schema.json
+```
+
+```json
+{ "fileMatch": ["portable-doc.json"], "url": "./portable-doc.config.schema.json" }
+```
+
 `--ts -o portable-doc.d.ts` writes TypeScript instead: `PortableDoc`, `Inline`
 and `Block`, one interface per block type keyed by type, so a misspelt field or
 an unknown type is a type error; with `--type` it prints that interface alone.
@@ -2385,7 +2400,10 @@ every `validate` error as an Error and every `lint` problem as a Warning, each
 at the line of the block it names, its code the reason code or the rule.
 `portable-doc.json` above the doc sets the lint rules as it does for `lint`.
 A `.json` file that is not a doc (no blocks, such as `package.json`) gets
-none, and closing a doc clears them. Hover on a block's `"type"` value shows
+none, and closing a doc clears them. An open `portable-doc.json` gets the
+error the config reader finds in its text as it is typed, at the key it names: an
+unknown key (with the closest one), a value of the wrong type or a bad rule name;
+one over 1 MiB gets none. Hover on a block's `"type"` value shows
 that type's fields, as `portable-doc types <type>` prints them.
 
 Code actions fix what `lint --fix` fixes: a heading that jumps a level, an

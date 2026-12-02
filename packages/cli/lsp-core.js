@@ -7,7 +7,8 @@
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
-// diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) each live in their own module;
+// diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) and an open portable-doc.json's
+// config errors (lsp-config.js) each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -21,6 +22,7 @@ import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
+import { configDiagnostics, isConfig } from './lsp-config.js';
 import { completion } from './lsp-complete.js';
 import { foldingRanges } from './lsp-fold.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -172,7 +174,8 @@ export function server(send, version) {
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
-    publish(uri, docDiagnostics(docs.get(uri), fileOf(uri)));
+    const file = fileOf(uri);
+    publish(uri, isConfig(file) ? configDiagnostics(docs.get(uri), file, (text) => diagnostics(text, file)) : docDiagnostics(docs.get(uri), file));
   };
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
   const workspace = workspaceDiagnostics({ check: docDiagnostics, isOpen: (uri) => docs.has(uri), publish, message });
