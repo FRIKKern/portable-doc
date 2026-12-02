@@ -14,12 +14,15 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const doc = JSON.stringify({ blocks: [{ type: 'heading', level: 1, text: 'Hi' }, { type: 'paragraph', text: 'Hello there' }] });
 const other = path.join(tmp, 'other.json');
 fs.writeFileSync(other, doc);
+const ops = path.join(tmp, 'ops.json');
+fs.writeFileSync(ops, '[]');
 
 // The least arguments each command needs around "-"; a command not named here gets just "-".
 const ARGS = {
   find: ['Hello', '-'],
   get: ['-', '0'],
   set: ['-', '0', 'text=Hey'],
+  apply: ['-', '--ops', ops],
   relink: ['a', 'b', '-'],
   replace: ['Hello', 'Hey', '-'],
   split: ['-', '-o', path.join(tmp, 'parts')],
