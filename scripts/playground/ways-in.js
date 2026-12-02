@@ -5,12 +5,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { closestExample } from './near.js';
 import { tidyJson } from './parse.js';
-import { docFromMarkdown } from './outputs.js';
+import { docFromMarkdown, docFromNotebook } from './outputs.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
 import { draftAge, pageStorage, readDraft, readDraftAt, replaced, saveDraft, saveReplaced } from './draft.js';
 
 const MB = MAX_DOC_BYTES / 1_000_000;
 const pretty = (value) => JSON.stringify(value, null, 2);
+
+/**
+ * An imported doc ({ text, blocks, notices } or { error }) as a way in gives it: in the status how many
+ * blocks it made `from`, how many notices the import gave and where the first one is.
+ */
+function imported(made, from) {
+  if (made.error) return { error: made.error };
+  const said = `Made a doc of ${made.blocks} ${made.blocks === 1 ? 'block' : 'blocks'} from ${from}.`;
+  const [first] = made.notices;
+  if (!first) return { text: made.text, status: said };
+  const count = made.notices.length;
+  const where = `${first.cell ? ` in cell ${first.cell}` : ''}${first.line ? ` at line ${first.line}` : ''}`;
+  return { text: made.text, status: `${said} ${count} ${count === 1 ? 'notice' : 'notices'}, the first ${first.code}${where}.` };
+}
 
 /**
  * Each way in takes its input and gives { text, status } for the editor, { error } when
@@ -20,18 +34,11 @@ export const WAYS_IN = Object.freeze({
   /** JSON typed or pasted into the editor, or the editor's own JSON formatted. Going in clears any message. */
   typed: (text) => (overCap(text) ? { error: `The doc is too big for the editor (over ${MB} MB)` } : { text, status: '' }),
   /** Markdown pasted in the Markdown box: its doc's JSON, and in the status how many notices the import gave and the first one's code. */
-  markdown: (markdown) => {
-    const made = docFromMarkdown(markdown);
-    if (made.error) return { error: made.error };
-    const said = `Made a doc of ${made.blocks} ${made.blocks === 1 ? 'block' : 'blocks'} from the Markdown.`;
-    const [first] = made.notices;
-    if (!first) return { text: made.text, status: said };
-    const count = made.notices.length;
-    return { text: made.text, status: `${said} ${count} ${count === 1 ? 'notice' : 'notices'}, the first ${first.code}${first.line ? ` at line ${first.line}` : ''}.` };
-  },
+  markdown: (markdown) => imported(docFromMarkdown(markdown), 'the Markdown'),
   /**
    * A file picked with Open file or dropped on the editor (a File, or anything with name, size and
    * text()). A .json file goes in as it is; a .md or .markdown file is imported as pasted Markdown;
+   * an .ipynb file is imported as `portable-doc import` reads a notebook, its images inline;
    * any other name is JSON when its text starts with { or [, else Markdown.
    */
   file: async (file) => {
@@ -44,7 +51,11 @@ export const WAYS_IN = Object.freeze({
       return { error: `Could not read ${file.name}` };
     }
     if (overCap(text)) return refused;
-    const named = /\.(json|md|markdown)$/i.exec(file.name)?.[1].toLowerCase();
+    const named = /\.(json|md|markdown|ipynb)$/i.exec(file.name)?.[1].toLowerCase();
+    if (named === 'ipynb') {
+      const made = imported(docFromNotebook(text), 'the notebook');
+      return made.error ? { error: `${file.name}: ${made.error}` } : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
+    }
     const json = named ? named === 'json' : /^\uFEFF?\s*[[{]/.test(text);
     if (json) return { text, status: `Opened ${file.name} as JSON.` };
     const made = WAYS_IN.markdown(text);
