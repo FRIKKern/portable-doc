@@ -27,8 +27,8 @@ export function termsPattern(terms) {
   return keys.length ? new RegExp(`(?<!${WORD})(?:${keys.map(escape).join('|')})(?!${WORD})`, 'gu') : null;
 }
 
-// Each string a reader sees under `blocks`, outside code and maths: { path, holder, key }, path the block's.
-function spots(blocks) {
+/** Each string a reader sees under `blocks`, outside code and maths: { path, holder, key }, path the block's. terms --suggest reads its words here too. */
+export function spots(blocks) {
   const paths = new Set();
   eachBlock(blocks, (_, path) => paths.add(path));
   const left = [];

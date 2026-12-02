@@ -68,6 +68,7 @@ const RUNS = {
   split: { args: (d) => ['split', `${d}/a.json`, '-o', `${d}/parts`, '--level', '1', '--dry-run', '--json'] },
   stats: { args: (d) => ['stats', d, '--json'] },
   tasks: { args: (d) => ['tasks', d, '--json'] },
+  terms: { args: (d) => ['terms', '--suggest', d, '--json'] },
   tree: { args: (d) => ['tree', `${d}/a.json`, '--json'] },
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
