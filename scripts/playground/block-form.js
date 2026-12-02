@@ -122,6 +122,26 @@ const under = (errors, path) => errors.filter((e) => e.path === path || String(e
  * { text, start, end, replacement } (start..end the old block's place) or { error }.
  */
 export function setField(text, path, key, value, check = () => []) {
+  return setBlock(
+    text,
+    path,
+    (block) => {
+      const next = { ...block };
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+      return next;
+    },
+    check,
+    key,
+  );
+}
+
+/**
+ * `text` with the block at `path` replaced by `change(block)` (the block as the text holds it now), the
+ * way setField writes one field, so a grid edit that moves several fields at once is one change. A
+ * change that gives no block is refused; `label` names it in a refusal.
+ */
+export function setBlock(text, path, change, check = () => [], label = 'the change') {
   const parsed = parseJson(text);
   if (!parsed.ok) return { error: 'the JSON does not parse; fix it first' };
   const block = blockAt(parsed.value, path);
@@ -133,9 +153,8 @@ export function setField(text, path, key, value, check = () => []) {
     there = undefined;
   }
   if (!block || JSON.stringify(there) !== JSON.stringify(block)) return { error: 'the block is no longer in the JSON' };
-  const next = { ...block };
-  if (value === undefined) delete next[key];
-  else next[key] = value;
+  const next = change(block);
+  if (!isBlock(next)) return { error: `${label} cannot be made here` };
   const lineStart = text.lastIndexOf('\n', range.start - 1) + 1;
   const pad = /^[ \t]*/.exec(text.slice(lineStart, range.start))[0];
   const indent = indentOf(text);
@@ -148,6 +167,6 @@ export function setField(text, path, key, value, check = () => []) {
     seen.splice(i, 1);
     return false;
   });
-  if (fresh.length) return { error: `${key} refused: ${fresh[0].text}` };
+  if (fresh.length) return { error: `${label} refused: ${fresh[0].text}` };
   return { text: out, start: range.start, end: range.end, replacement };
 }

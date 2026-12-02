@@ -1,8 +1,10 @@
 // The playground's Fields pane: the fields of the block last selected (in the Blocks tab, the
 // Outline, Find or a check), one input each, so a person changes a block without its JSON. A change
 // goes to `onSet(path, key, value)`, which writes the block back and returns { error } when refused.
+// A table also gets a grid of its cells, whose edits go to `onSetBlock(path, edit, label)` the same way.
 import { useState } from 'react';
 import { blockAt, fieldsOf, shownOf, valueOf } from './block-form.js';
+import { TableGrid } from './table-grid.jsx';
 
 function Input({ field, id, onValue }) {
   const { kind, value } = field;
@@ -35,7 +37,7 @@ function Input({ field, id, onValue }) {
   );
 }
 
-export function BlockForm({ doc, path, onSet }) {
+export function BlockForm({ doc, path, onSet, onSetBlock, onJump }) {
   const [refused, setRefused] = useState(null);
   const block = blockAt(doc, path);
   if (!block) return <p className="pg-hint" data-state="no-block">Pick a block in the Blocks tab, the Outline or Find to edit its fields here.</p>;
@@ -50,6 +52,7 @@ export function BlockForm({ doc, path, onSet }) {
         <strong>{block.type}</strong> <code className="pg-error-path">{path}</code>
         {typeof block.id === 'string' && block.id !== '' ? <> id <code>{block.id}</code></> : null}
       </p>
+      {onSetBlock ? <TableGrid key={path} block={block} path={path} onChange={(edit, label) => onSetBlock(path, edit, label)} onJump={onJump} /> : null}
       {fields.length === 0 ? <p className="pg-hint" data-state="no-fields">This block type has no fields to edit here.</p> : null}
       <ul className="pg-outline pg-fields" aria-label="Block fields">
         {fields.map((field) => {
