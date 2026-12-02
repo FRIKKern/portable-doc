@@ -18,7 +18,7 @@ import { toDocx } from '../docx.js';
 export const order = 3;
 export const synopsis = '[file]';
 export const summary = 'print a doc as html, markdown, text, email or LaTeX, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
                         latex (a LaTeX article) or docx (a Word file; needs -o)
@@ -31,6 +31,8 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
   --links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
   --images <i>          inline (the default), alt (its alt text alone) or none, for markdown or text
   --front-matter        with --format markdown: open with the title and meta as a --- block
+  --callouts <c>        with --format markdown: callouts as github alerts, or mkdocs or docusaurus
+                        admonitions, with tabs as that site's content tabs
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
@@ -42,7 +44,7 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'docx'];
 
 export async function run(args, io) {
@@ -243,7 +245,10 @@ $ cat notes.json | npx portable-doc render --format text
   under the text; \`--links notes\` (text) writes \`the docs [1]\` and a numbered
   note per address. \`--images alt\` writes each image as its alt text alone,
   \`none\` leaves it out. \`--front-matter\` (markdown) opens with the title and
-  meta as a \`---\` block. Each is a usage error where it does not apply (exit 2).
+  meta as a \`---\` block. \`--callouts github|mkdocs|docusaurus\` (markdown)
+  writes callouts as GitHub alerts, MkDocs \`!!! note\` or Docusaurus
+  \`:::note\` admonitions, and with mkdocs or docusaurus tabs as that site's
+  content tabs. Each is a usage error where it does not apply (exit 2).
 - \`--round-trip\` writes Markdown that \`import\` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on

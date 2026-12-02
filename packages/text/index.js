@@ -12,6 +12,8 @@ import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
 import { sectionOf } from './section.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
+// toMarkdown's callouts option: each form a callout can be written in.
+const CALLOUT_FORMS = ['label', 'github', 'mkdocs', 'docusaurus'];
 
 /** Every block type (aliases included) with its own text handler. */
 export const BLOCK_TYPES = Object.freeze(Object.keys(HANDLERS).sort());
@@ -195,10 +197,10 @@ function baseUrlOf(options, name) {
   return u.href;
 }
 
-/** Markdown's `callouts` option: absent or 'label' (the default), or 'github', else a TypeError. */
+/** Markdown's `callouts` option: absent or 'label' (the default), 'github', 'mkdocs' or 'docusaurus', else a TypeError. */
 function calloutsOf(options) {
   const v = isMap(options) ? options.callouts : undefined;
-  if (v !== undefined && v !== 'label' && v !== 'github') throw new TypeError("toMarkdown: callouts must be 'label' or 'github'");
+  if (v !== undefined && !CALLOUT_FORMS.includes(v)) throw new TypeError("toMarkdown: callouts must be 'label', 'github', 'mkdocs' or 'docusaurus'");
   return v ?? 'label';
 }
 
@@ -256,7 +258,12 @@ export { fromMarkdown, readMarkdown } from './heading-attrs.js';
  * blocks under it, up to the next heading of its level or higher, are written; '' when none has it.
  * With `{ callouts: 'github' }` each callout is a GitHub alert: `> [!NOTE]`, `[!TIP]`, `[!WARNING]`
  * or `[!CAUTION]` alone on its first line, its title in bold, then its text and body in the quote.
- * 'label' (the default) writes `> **Warning:** text`; round-trip mode refuses 'github'.
+ * With `{ callouts: 'mkdocs' }` a callout is `!!! note "Title"` (`???` when collapsed, `???+` when
+ * collapsible and open) with its text and body indented four, and a tabs or code-tabs block is one
+ * `=== "Label"` per tab with its body indented four. 'docusaurus' writes `:::note[Title]` ... `:::`
+ * (more colons around one that holds another) and tabs as `<Tabs>` of `<TabItem value label>`, a
+ * blank line around each body; the page imports Tabs and TabItem. Tones are note, tip, warning, danger.
+ * 'label' (the default) writes `> **Warning:** text`; round-trip mode refuses the others.
  * With `{ omitTypes: ['chat-thinking'] }` blocks of those types are left out wherever they sit (a
  * section, a callout's body, a tab), as the React renderer's omitTypes does; toPlainText takes it
  * too. Not an array of strings is a TypeError; round-trip mode refuses it.
@@ -290,7 +297,7 @@ export const toMarkdown = (doc, options) => {
   // An image written as its alt, or not at all, would not read back as the image.
   if (images !== 'inline') throw new TypeError(`toMarkdown: round-trip mode cannot take images: '${images}'`);
   // Round-trip Markdown keeps its own > [!tone] callouts, which import reads back.
-  if (callouts !== 'label') throw new TypeError("toMarkdown: round-trip mode cannot take callouts: 'github'");
+  if (callouts !== 'label') throw new TypeError(`toMarkdown: round-trip mode cannot take callouts: '${callouts}'`);
   // Part of the doc would not read back as the doc.
   if (options.section !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take a section');
   if (options.omitTypes !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take omitTypes');

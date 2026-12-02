@@ -5,6 +5,7 @@
 import { anchor } from './heading-anchors.js';
 import { inlineText } from './inline.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
+import { SITE_FLAVORS, siteCallout } from './site-flavors.js';
 import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
 
 /**
@@ -120,6 +121,14 @@ function callout(b, ctx) {
   const tone = CALLOUT_TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
   const label = ctx.text(nonblank(b.title) || capitalize(tone), { oneLine: true });
   const content = ctx.inline(body(b));
+  // callouts: 'mkdocs' and 'docusaurus': each site's admonition (site-flavors.js); MkDocs indents its body four.
+  const site = ctx.md && SITE_FLAVORS.includes(ctx.options.callouts) ? ctx.options.callouts : null;
+  if (site) {
+    const inner = site === 'mkdocs' ? ctx.narrow(4) : ctx;
+    const parts = [inner.wrap(content), inner.blocks(isMap(b.slots) ? asList(b.slots.body) : [])];
+    const fold = { collapsible: b.collapsible === true, collapsed: b.collapsed === true };
+    return siteCallout(site, { tone, title: nonblank(b.title), fold, parts, escTitle: ctx.text(nonblank(b.title), { oneLine: true }) });
+  }
   // Markdown wraps inside the quote's `> `.
   const within = ctx.md ? ctx.narrow(2) : ctx;
   const rest = within.blocks(isMap(b.slots) ? asList(b.slots.body) : []);

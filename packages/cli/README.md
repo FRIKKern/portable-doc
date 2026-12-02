@@ -370,7 +370,10 @@ $ cat notes.json | npx portable-doc render --format text
   under the text; `--links notes` (text) writes `the docs [1]` and a numbered
   note per address. `--images alt` writes each image as its alt text alone,
   `none` leaves it out. `--front-matter` (markdown) opens with the title and
-  meta as a `---` block. Each is a usage error where it does not apply (exit 2).
+  meta as a `---` block. `--callouts github|mkdocs|docusaurus` (markdown)
+  writes callouts as GitHub alerts, MkDocs `!!! note` or Docusaurus
+  `:::note` admonitions, and with mkdocs or docusaurus tabs as that site's
+  content tabs. Each is a usage error where it does not apply (exit 2).
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on

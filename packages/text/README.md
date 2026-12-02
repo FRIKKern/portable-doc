@@ -107,7 +107,14 @@ its target instead.
   then its text and body, so GitHub draws a colored box, and `fromMarkdown`
   reads it back with its tone, title, text and body. `'label'` (the
   default) writes `> **Warning:** text`; any other value is a TypeError, and
-  round-trip mode refuses `'github'`.
+  round-trip mode refuses all but `'label'`. `{ callouts: 'mkdocs' }` writes a
+  callout as `!!! note "Title"` (`???` collapsed, `???+` collapsible and open)
+  with its text and body indented four, and a tabs or code-tabs block as one
+  `=== "Label"` per tab, for MkDocs Material; `fromMarkdown` reads both back.
+  `{ callouts: 'docusaurus' }` writes `:::note[Title]` ... `:::` (more colons
+  around one that holds another) and tabs as `<Tabs>` of
+  `<TabItem value label>` MDX, a blank line around each body; the page imports
+  `Tabs` and `TabItem`. Both name tones note, tip, warning and danger.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up

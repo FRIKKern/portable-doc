@@ -7,6 +7,7 @@ import { asList, codeSpan, fence, isMap, listIndent, maxOf, nonblank, paras, par
 import { body, bodyOf, linked } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
+import { SITE_FLAVORS, siteTabs } from './site-flavors.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -26,19 +27,28 @@ function terminal(b, ctx) {
   return paras(title && ctx.bold(title), ctx.blocks(asList(fieldOf(b, 'children'))), ctx.text(str(b.footer)));
 }
 
-const tabs = (b, ctx) =>
-  parasOf(asList(b.tabs).filter(isMap).map((t) => paras(titled(ctx, str(t.label)), ctx.blocks(asList(t.blocks)))));
+// toMarkdown's callouts: 'mkdocs' or 'docusaurus': tabs as that site's content tabs (site-flavors.js), else null.
+const siteOf = (ctx) => (ctx.md && SITE_FLAVORS.includes(ctx.options?.callouts) ? ctx.options.callouts : null);
+
+function tabs(b, ctx) {
+  const site = siteOf(ctx);
+  const list = asList(b.tabs).filter(isMap);
+  // MkDocs indents each tab's body four.
+  if (site) return siteTabs(site, list.map((t) => ({ label: str(t.label), body: (site === 'mkdocs' ? ctx.narrow(4) : ctx).blocks(asList(t.blocks)) })));
+  return parasOf(list.map((t) => paras(titled(ctx, str(t.label)), ctx.blocks(asList(t.blocks)))));
+}
 
 function codeTabs(b, ctx) {
-  return parasOf(
-    asList(b.tabs)
-      .filter(isMap)
-      .map((t) => {
-        const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
-        const src = source.trim() === '' ? '' : ctx.md ? fence(source, str(t.language)) : source.replace(/\n+$/, '');
-        return paras(titled(ctx, str(t.label)), src);
-      }),
-  );
+  const site = siteOf(ctx);
+  const list = asList(b.tabs)
+    .filter(isMap)
+    .map((t) => {
+      const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
+      const src = source.trim() === '' ? '' : ctx.md ? fence(source, str(t.language)) : source.replace(/\n+$/, '');
+      return { label: str(t.label), src };
+    });
+  if (site) return siteTabs(site, list.map(({ label, src }) => ({ label, body: src })));
+  return parasOf(list.map(({ label, src }) => paras(titled(ctx, label), src)));
 }
 
 function apiEndpoint(b, ctx) {
