@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc hook`: put a pre-commit hook in a repo that runs validate --staged, take it out, or say if it is there.
+// `portable-doc hook`: put a pre-commit hook in a repo that runs validate --staged (or check --staged), take it out, or say if it is there.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,9 +8,9 @@ import { UsageError, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 9.85;
-export const synopsis = '<action> [--append]';
+export const synopsis = '<action> [--append] [--check]';
 export const summary = 'add, remove or report a git pre-commit hook that refuses a commit with an invalid doc';
-export const usage = `Usage: portable-doc hook <install|uninstall|status> [--append]
+export const usage = `Usage: portable-doc hook <install|uninstall|status> [--append] [--check]
 
 Manages a git pre-commit hook that runs "npx portable-doc validate --staged", so a commit with an
 invalid doc in it is refused. The hook goes in the folder git runs hooks from: core.hooksPath when
@@ -19,15 +19,17 @@ it is set, else the repo's own hooks folder. Our lines sit between a begin and a
   uninstall  remove our lines only, and the file too when nothing else is left in it
   status     print installed, not installed or foreign (a pre-commit hook without our lines)
   --append   with install, add our lines to the end of a hook that is not ours
+  --check    with install, run "npx portable-doc check --staged" instead: validate, lint and links
 Exit: 0 done, or status installed; 1 install met a hook not ours, or status not installed or foreign;
 2 usage error, a file that cannot be written, or a folder outside a git checkout.`;
 
-const flags = { '--append': 'append' };
+const flags = { '--append': 'append', '--check': 'check' };
 const ACTIONS = ['install', 'uninstall', 'status'];
 
 export const BEGIN = '# >>> portable-doc validate --staged >>>';
 export const END = '# <<< portable-doc validate --staged <<<';
-const BLOCK = `${BEGIN}\n# Added by "portable-doc hook install"; "portable-doc hook uninstall" removes it.\nnpx portable-doc validate --staged || exit $?\n${END}\n`;
+/** Our lines, running validate --staged, or check --staged with --check; both between the same begin and end lines. */
+const block = (command) => `${BEGIN}\n# Added by "portable-doc hook install"; "portable-doc hook uninstall" removes it.\nnpx portable-doc ${command} --staged || exit $?\n${END}\n`;
 const SHEBANG = '#!/bin/sh\n';
 
 const git = (args) => spawnSync('git', args, { encoding: 'utf8' });
@@ -61,6 +63,7 @@ export async function run(args, io) {
   if (!ACTIONS.includes(action)) throw new UsageError(action === undefined ? 'name install, uninstall or status' : `unknown action ${shown(action)}; name install, uninstall or status`);
   if (rest.length) throw new UsageError(`${action} takes no other argument: ${shown(rest[0])}`);
   if (opts.append && action !== 'install') throw new UsageError('--append goes with install only');
+  if (opts.check && action !== 'install') throw new UsageError('--check goes with install only');
   const file = hookFile();
   if (file === undefined) {
     io.stderr('portable-doc hook: needs a git checkout, and this folder is not in one\n');
@@ -87,7 +90,8 @@ export async function run(args, io) {
         return 1;
       }
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const body = text === undefined ? SHEBANG + BLOCK : `${text}${text.endsWith('\n') || text === '' ? '' : '\n'}\n${BLOCK}`;
+      const ourLines = block(opts.check ? 'check' : 'validate');
+      const body = text === undefined ? SHEBANG + ourLines : `${text}${text.endsWith('\n') || text === '' ? '' : '\n'}\n${ourLines}`;
       fs.writeFileSync(file, body);
       // Git runs a hook only when it is executable, so ours and an appended one both are.
       fs.chmodSync(file, (fs.statSync(file).mode & 0o7777) | 0o111);
@@ -130,6 +134,12 @@ it executable. \`hook uninstall\` removes only our lines, and the file too when
 nothing but \`#!/bin/sh\` is left. \`hook status\` prints \`installed\`, \`not
 installed\` or \`foreign\` (a pre-commit hook without our lines) and the file,
 exiting 0 only when installed. Outside a git checkout every action exits 2.
+
+\`hook install --check\` puts \`npx portable-doc check --staged\` in the hook
+instead, so a commit is also refused for a lint problem or a relative link to a
+missing file, in the docs it stages (see [Check](#check)). Both sit between
+the same lines, so \`uninstall\` and \`status\` find either; to switch, run
+\`hook uninstall\` and install again.
 
 \`\`\`console
 $ npx portable-doc hook status
