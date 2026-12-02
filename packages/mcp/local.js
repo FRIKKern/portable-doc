@@ -2,8 +2,9 @@ import { validate } from '@portable-doc/validate';
 import { toChatMessages, toEmailHtml, toMarkdown, toPlainText } from '@portable-doc/text';
 import { standalonePage, stylesheet } from '../cli/shared.js';
 import { pageLang } from '../cli/page-lang.js';
+import { latexOf } from './render-latex.js';
 
-export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email'];
+export const FORMATS = ['html', 'markdown', 'text', 'slack', 'discord', 'email', 'latex'];
 export const MODES = ['readable', 'round-trip'];
 // Plain text's wrap width, the range toPlainText accepts.
 export const MIN_WIDTH = 20;
@@ -66,6 +67,8 @@ export async function renderLocal(doc, format, mode = 'readable', standalone = f
   if (format === 'slack' || format === 'discord') return { ok: true, value: { messages: toChatMessages(doc, { flavor: format }) } };
   // An email ready to send: the body styled inline for mail apps, the text part wrapped at 72 with its links as notes.
   if (format === 'email') return { ok: true, value: { html: toEmailHtml(doc), text: toPlainText(doc, { width: 72, links: 'notes' }), subject: subjectOf(doc) } };
+  // A LaTeX article, or with options.body only its blocks, as portable-doc render --format latex prints it.
+  if (format === 'latex') return { ok: true, value: latexOf(doc, options) };
   if (format === 'text') return { ok: true, value: { text: toPlainText(doc, width === undefined ? options : { ...options, width }) } };
   let renderer;
   try {

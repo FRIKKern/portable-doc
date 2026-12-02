@@ -78,7 +78,7 @@ describe('with no Barkpark server', () => {
   });
 
   test('a broken doc is a tool error carrying the validator codes, in every format', async () => {
-    for (const format of ['html', 'markdown', 'text']) {
+    for (const format of ['html', 'markdown', 'text', 'latex']) {
       const result = await call(client, 'render', { doc: BROKEN, format });
       assert.equal(result.isError, true, format);
       assert.deepEqual(result.structuredContent.errors.map((e) => [e.code, e.path]), [['value_not_allowed', '/blocks/0/level'], ['unknown_block_type', '/blocks/1/type']]);

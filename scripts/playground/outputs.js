@@ -1,6 +1,6 @@
 // The playground's other views of a doc, and Markdown into a doc. Plain
 // functions, so the tests run them without a browser.
-import { readMarkdown, toEmailHtml, toExcerpt, toMarkdown, toPlainText } from '@portable-doc/text';
+import { readMarkdown, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { readNotebook } from '../../packages/cli/notebook-read.js';
 import { headingsOf } from './outline.js';
 import { tidyJson } from './parse.js';
@@ -19,6 +19,9 @@ export const markdownWithAnchors = (doc) => toMarkdown(doc, { frontMatter: true,
 
 /** The Email tab: the doc as toEmailHtml writes it, every element inline-styled for a mail app, with a final newline. */
 export const emailHtmlOf = (doc) => `${toEmailHtml(doc)}\n`;
+
+/** The LaTeX tab: the doc as a whole LaTeX article, preamble and title too, as portable-doc render --format latex prints it. */
+export const latexOf = (doc) => toLatex(doc);
 
 /**
  * Markdown as a new doc for the editor (plain front matter as its title and meta, as
@@ -54,6 +57,7 @@ export function docFromNotebook(notebook, limit = MAX_DOC_BYTES) {
 
 const FILES = {
   email: ['html', 'text/html;charset=utf-8'],
+  latex: ['tex', 'text/x-tex;charset=utf-8'],
   markdown: ['md', 'text/markdown;charset=utf-8'],
   text: ['txt', 'text/plain;charset=utf-8'],
 };
@@ -90,7 +94,7 @@ function rootLangOf(doc) {
 /**
  * What the Download button saves for the open `tab`: { name, type, text }, or null when
  * there is nothing to save. The Render tab saves the doc's `json`; the HTML tab a whole
- * page around the view's HTML that links `stylesheet`; Email, Markdown and Text their view.
+ * page around the view's HTML that links `stylesheet`; Email, Markdown, Text and LaTeX (a .tex) their view.
  * Files are named after `doc` (the parsed doc) by nameOf, and the page carries its title and,
  * when the doc has words, a meta description of its first 30 as toExcerpt writes them. Its
  * <html> takes lang and dir from the doc's meta by rootLangOf.
@@ -110,12 +114,12 @@ export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', do
   return file && view?.[tab] ? { name: `${slug}.${file[0]}`, type: file[1], text: view[tab] } : null;
 }
 
-const COPY_LABELS = { html: 'HTML', email: 'email HTML', markdown: 'Markdown', text: 'text' };
+const COPY_LABELS = { html: 'HTML', email: 'email HTML', markdown: 'Markdown', text: 'text', latex: 'LaTeX' };
 
 /**
  * What the Copy button puts on the clipboard for the open `tab`: { label, text }, or null when
  * there is nothing to copy. The Render tab copies the doc's `json` with a final newline, as
- * Download saves it; HTML, Email, Markdown and Text copy their view as the tab shows it.
+ * Download saves it; HTML, Email, Markdown, Text and LaTeX copy their view as the tab shows it.
  */
 export function copyOf(tab, view, json) {
   if (tab === 'render') return json?.trim() ? { label: 'JSON', text: json.endsWith('\n') ? json : `${json}\n` } : null;
