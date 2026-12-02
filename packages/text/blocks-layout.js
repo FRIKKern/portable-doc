@@ -10,6 +10,7 @@ import { slug } from './heading-anchors.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
 import { hugoOf, hugoVideo } from './hugo-flavor.js';
 import { obsidianFootnotes, obsidianOf } from './obsidian-flavor.js';
+import { diffFile, fenceInfo, langOfFile, sessionOf } from './fence-types.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -23,8 +24,20 @@ function section(b, ctx) {
 
 const columns = (b, ctx) => ctx.blocks(asList(b.columns).flatMap((col) => asList(col)));
 
+/** A fence of `source` whose info string is `info` (a language and a title="…"). */
+const infoFence = (source, info) => fence(source, 'x').replace(/^(`+)x/, (_, f) => `${f}${info}`);
+
 function terminal(b, ctx) {
   const live = b.live === true || b.live === 'true' || b.live === 'live';
+  // Markdown: a terminal of shell commands alone, no live or footer, is the ```console fence
+  // fromMarkdown reads back as it (fence-types.js), its title as title="…".
+  const session = ctx.md && !live && str(b.footer).trim() === '' ? sessionOf(asList(fieldOf(b, 'children'))) : null;
+  if (session) {
+    // A title it cannot write in the info string (a quote in it) keeps the form below.
+    const name = str(b.title).trim();
+    const info = fenceInfo(session.lang, name);
+    if (name === '' || info !== session.lang) return infoFence(session.body, info);
+  }
   const title = [ctx.text(str(b.title), { oneLine: true }), live ? '(live)' : ''].filter(Boolean).join(' ');
   return paras(title && ctx.bold(title), ctx.blocks(asList(fieldOf(b, 'children'))), ctx.text(str(b.footer)));
 }
@@ -219,6 +232,14 @@ function diff(b, ctx) {
   const source = str(b.diff);
   const ops = source === '' ? [] : source.replace(/\n$/, '').split('\n').map(diffOp);
   const tally = source.trim() === '' ? '' : `+${ops.filter((o) => o === '+').length} −${ops.filter((o) => o === '-').length}`;
+  // Markdown: a diff whose language is its file's is the ```diff fence alone, as fromMarkdown reads
+  // it back (fence-types.js): its file from the headers, else as title="…".
+  // A file it cannot write as a title (a quote in it), or a language not its file's, keeps the
+  // form below, which names both.
+  const named = diffFile(source);
+  const info = file === '' || file === named ? 'diff' : fenceInfo('diff', file);
+  const fileKept = info !== 'diff' || file === '' || file === named;
+  if (ctx.md && source.trim() !== '' && fileKept && (lang === '' || lang === langOfFile(file || named))) return infoFence(source, info);
   const head = [file && (ctx.md ? codeSpan(file) : file), lang, tally].filter(Boolean).join(' · ');
   return paras(head, verbatim(ctx, source, 'diff'));
 }

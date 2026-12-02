@@ -660,9 +660,20 @@ inline code (`pandoc-import.js`), each line kept where it was:
 
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
-or indented code they stay code. Three fences do more:
+or indented code they stay code. Five fences do more:
 
 - ` ```mermaid ` is a `diagram` block.
+- ` ```diff ` or ` ```patch ` is a `diff` block of its lines: its `file` the
+  fence's `title="…"`, else its `+++ b/` (or `--- a/`) header's path, and its
+  `lang` that file's extension's (`.js` is `javascript`, `.ex` `elixir`). A
+  blank one stays code.
+- ` ```console ` or ` ```shell-session `, or ` ```sh `, ` ```bash ` or
+  ` ```zsh `, whose first line is a `$ ` or `> ` prompt, is a `terminal`
+  block, its `title` the fence's `title="…"`: one code block of the fence's
+  language per command, from its prompt line to the next, its output with it.
+  A shell fence of plain script stays code. Both Markdown modes write a diff
+  whose language is its file's, and a terminal of such commands alone (no
+  `live`, no `footer`), back as these fences.
 - ` ```math ` is a display `equation` block of its TeX (a blank ` ```math `
   fence stays an empty code block), and a paragraph that is only a `` $`tex`$ `` span is an
   inline one; such a span among other words stays inline code.
@@ -1123,7 +1134,7 @@ back and compares, never by a list of types.
 The round trip is lossless only for blocks of these types, and only where import accepts the block:
 
 - in their own Markdown or a portabledoc fence: `callout`, `chart`, `code`, `diagram`, `divider`, `eyebrow`, `heading`, `heatmap`, `list`, `paragraph`, `pullquote`, `stat`, `stats`, `table`;
-- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `equation`.
+- in their own Markdown only, for the forms that read back as themselves: `blockquote`, `diff`, `equation`.
 <!-- round-trip-types:end -->
 
 Round-trip mode reads the Markdown back once per block and once for the whole.

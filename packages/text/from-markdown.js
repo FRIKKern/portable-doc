@@ -6,6 +6,7 @@
 
 import { MAX_DEPTH, MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/validate';
 import { everyBlockAllowed } from './fence-blocks.js';
+import { DIFF_LANGS, diffBlock, terminalBlock } from './fence-types.js';
 import { IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, normalize, planText } from './import-work.js';
 import { attr, flattenText, inline, langOf, merge, parser, text, tree, visibleText, WORDS_ONLY } from './from-markdown-inline.js';
 import { renderInline } from './inline.js';
@@ -444,6 +445,11 @@ function code(node, state) {
   if (lang === 'portabledoc') return fence(source, node, state);
   // A Hugo {{< highlight >}} read as a fence names the options it drops (shortcode-import.js).
   for (const n of highlightNotices(node.tok)) state.splits.push({ code: n.code, ...whereOf(node, state), ...n });
+  // A ```diff fence is a diff block; a shell session's, its first line a $ or > prompt, a terminal
+  // of its commands, where one more block level fits (fence-types.js). A blank one stays code.
+  if (DIFF_LANGS.has(lang) && source.trim() !== '') return [diffBlock(source, title)];
+  const session = state.depth + 1 < MAX_DEPTH ? terminalBlock(source, lang, title) : null;
+  if (session) return [session];
   return [title ? { ...codeBlock(source, lang), filename: title } : codeBlock(source, lang)];
 }
 
