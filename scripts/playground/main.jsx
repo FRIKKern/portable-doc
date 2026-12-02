@@ -435,7 +435,7 @@ function App({ examples, initial }) {
         <button type="button" onClick={share}>Share link</button>
         <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
         <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
-        <input ref={fileInput} type="file" hidden accept=".json,.md,.markdown,application/json,text/markdown" aria-label="Open a .json or .md file" onChange={pickFile} />
+        <input ref={fileInput} type="file" hidden accept=".json,.md,.markdown,.ipynb,application/json,text/markdown" aria-label="Open a .json, .md or .ipynb file" onChange={pickFile} />
         <span className="pg-status" role="status">{status}</span>
         {undo !== null ? (
           <span className="pg-undo" aria-live="polite">

@@ -1,6 +1,7 @@
 // The playground's other views of a doc, and Markdown into a doc. Plain
 // functions, so the tests run them without a browser.
 import { readMarkdown, toEmailHtml, toExcerpt, toMarkdown, toPlainText } from '@portable-doc/text';
+import { readNotebook } from '../../packages/cli/notebook-read.js';
 import { headingsOf } from './outline.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
@@ -33,6 +34,22 @@ export function docFromMarkdown(markdown, limit = MAX_DOC_BYTES) {
   const compact = JSON.stringify({ ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks });
   if (overCap(compact, limit)) return { error: `The Markdown makes a doc too big for the editor (over ${limit / 1_000_000} MB)`, blocks: blocks.length, notices };
   return { text: tidyJson(compact, limit), blocks: blocks.length, notices };
+}
+
+/** The largest image output, in bytes, a notebook keeps inline in the editor's doc. */
+export const NOTEBOOK_IMAGE_BYTES = 500_000;
+
+/**
+ * A Jupyter notebook's text as the doc `portable-doc import` makes of it: { text, blocks, notices },
+ * each image output an image block with a data:image URL (one over NOTEBOOK_IMAGE_BYTES left out with
+ * a notebook_image_too_big notice), or { error } with the command line's message, or when the doc is over `limit`.
+ */
+export function docFromNotebook(notebook, limit = MAX_DOC_BYTES) {
+  const read = readNotebook(notebook, { inline: NOTEBOOK_IMAGE_BYTES });
+  if (read.failure) return { error: read.failure.message };
+  const compact = JSON.stringify(read.doc);
+  if (overCap(compact, limit)) return { error: `The notebook makes a doc too big for the editor (over ${limit / 1_000_000} MB)` };
+  return { text: tidyJson(compact, limit), blocks: read.doc.blocks.length, notices: read.notices };
 }
 
 const FILES = {
