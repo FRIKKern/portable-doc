@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 209 changes · The docs site has a Formats page listing every format render writes and import reads, with a sample of each ([#1209](https://github.com/FRIKKern/portable-doc/pull/1209))
+- **Today** · 210 changes · The playground has a Readability tab: the doc's Flesch or LIX score, one row per section with the numbers stats --readability gives, and a click to its longest sentence ([#1206](https://github.com/FRIKKern/portable-doc/pull/1206))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
