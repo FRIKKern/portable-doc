@@ -96,8 +96,6 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text currentNames', 'rewrites old field names in a doc to their current names; returns a doc, writes no text'],
   ['@portable-doc/text fromMarkdown', 'reads Markdown into blocks'],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
-  ['@portable-doc/text toChatMessages', "writes chat messages, a list of strings under a platform's limit, not one document string; a block it has no form for reads as its words"],
-  ['@portable-doc/text toEmailHtml', "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all"],
   ['@portable-doc/text toExcerpt', 'writes the first words of a document as a one-line preview; leaving the rest out is its job'],
   ['@portable-doc/validate compile', 'compiles a schema'],
   ['@portable-doc/validate validate', 'validates a document'],
@@ -134,11 +132,14 @@ test("source mode's checks in the editor answer a place or nothing, never a docu
   assert.deepEqual(sourceLoss(nestedList), { index: 0, type: 'list', path: 'items[0]', part: 'items' });
 });
 
-test('the registry holds these eight writers, each writing a string of its kind', () => {
+test('the registry holds these eleven writers, each writing a string of its kind', () => {
   assert.deepEqual(WRITERS.map((w) => w.name), [
     'readable Markdown',
     'plain text',
     'round-trip Markdown',
+    'email HTML',
+    'Slack messages',
+    'Discord messages',
     'HTML',
     'HTML page',
     'HTML with field and embed blocks',

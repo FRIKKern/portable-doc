@@ -2,10 +2,13 @@
 // toEmailHtml: a PortableDoc document as HTML a mail app shows as written. Every element carries
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
+// A block whose form here would drop a word its plain text writes (one with no form of its own:
+// steps, tabs, a footnote, a stat) is written as that plain text, in paragraphs.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
+import { plainWhenDropped, wordsIn } from './kept-words.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -181,7 +184,8 @@ function table(b) {
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
-  if (!isMap(b) || depth >= MAX_DEPTH) return '';
+  if (!isMap(b)) return '';
+  if (depth >= MAX_DEPTH) return tag('p', S.p, TOO_DEEP);
   const type = str(b.type);
   if (type === 'heading') return heading(b, b.level);
   if (Object.hasOwn(HEADINGS, type)) return heading(b, HEADINGS[type]);
@@ -201,8 +205,27 @@ function block(b, depth) {
 
 const blocks = (list, depth) => asList(list).map((b) => block(b, depth)).join('');
 
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+/** The words some HTML shows: its text, and its images' alt text and addresses. */
+const shownWords = (html) =>
+  new Set(wordsIn(html.replace(/<[^>]*>/g, (t) => ` ${[...t.matchAll(/\s(?:alt|src)="([^"]*)"/g)].map((m) => m[1]).join(' ')} `).replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e])));
+
+// A link keeps only an http, https or mailto address, so its address is not owed.
+const NOT_OWED = new Set(['href']);
+
+/** Plain text as paragraphs, its line breaks kept. */
+const paragraphs = (text) =>
+  text.split(/\n{2,}/).filter((p) => p.trim() !== '').map((p) => tag('p', S.p, escapeHtml(p.trim()).replace(/\n/g, '<br>'))).join('');
+
+/** A top-level block in its form, or as its plain text when the form drops a word that writes. */
+function topBlock(b) {
+  const html = block(b, 0);
+  const text = plainWhenDropped(b, shownWords(html), NOT_OWED);
+  return text === null ? html : paragraphs(text);
+}
+
 /** A doc (an array of blocks, or `{ blocks }`) as one inline-styled HTML column for an email body. */
 export function toEmailHtml(doc) {
   const list = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
-  return `<div style="${S.column}">${blocks(list, 0)}</div>`;
+  return `<div style="${S.column}">${list.map(topBlock).join('')}</div>`;
 }

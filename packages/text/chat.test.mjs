@@ -101,3 +101,15 @@ test('an empty doc gives no message; a flavor other than slack or discord is a T
   assert.deepEqual(toChatMessages({ blocks: [p(t(''))] }, { flavor: 'discord' }), []);
   for (const options of [undefined, {}, { flavor: 'teams' }]) assert.throws(() => toChatMessages(DOC, options), TypeError);
 });
+
+test('tabs, steps and a footnote, with no form of their own, read as their words on both platforms', () => {
+  const doc = [
+    { type: 'tabs', tabs: [{ label: 'Harbour', blocks: [p(t('Moor the skiff.'))] }, { label: 'Ridge', blocks: [p(t('Climb slowly.'))] }] },
+    { type: 'steps', steps: [{ title: 'Pack the kettle', blocks: [p(t('Fill it first.'))] }, { title: 'Light the stove' }] },
+    { type: 'footnote', notes: [{ id: 'fn1', text: 'Tides turn twice daily.' }] },
+  ];
+  for (const flavor of ['slack', 'discord']) {
+    const out = toChatMessages(doc, { flavor }).join('\n');
+    for (const w of ['Harbour', 'Moor', 'skiff', 'Ridge', 'Climb', 'slowly', 'Pack', 'kettle', 'Fill', 'first', 'Light', 'stove', 'Tides', 'turn', 'twice', 'daily']) assert.match(out, new RegExp(`\\b${w}\\b`), `${flavor}: ${w}`);
+  }
+});

@@ -2,12 +2,15 @@
 // toChatMessages: a PortableDoc document as chat messages, in Slack's mrkdwn or Discord's Markdown.
 // Headings become bold lines, tables aligned text in a code fence, images their alt and address.
 // The text is split between blocks into messages under the platform's limit, never inside a fence.
+// A block whose form here would drop a word its plain text writes (one with no form of its own:
+// steps, tabs, a footnote, a stat) is written as that plain text, escaped for the platform.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 import { emailHref } from './email-html.js';
 import { inlineText } from './inline.js';
+import { plainWhenDropped, wordsIn } from './kept-words.js';
 
 /** Each platform's message cap, in UTF-16 units (never fewer than its characters). */
 export const CHAT_LIMITS = Object.freeze({ slack: 4000, discord: 2000 });
@@ -121,7 +124,8 @@ function table(f, b) {
 }
 
 function block(f, b, depth = 0) {
-  if (!isMap(b) || depth >= MAX_DEPTH) return '';
+  if (!isMap(b)) return '';
+  if (depth >= MAX_DEPTH) return TOO_DEEP;
   const type = str(b.type);
   if (HEADINGS.has(type)) {
     const text = plain(body(b));
@@ -157,6 +161,13 @@ function block(f, b, depth = 0) {
     case 'table': return table(f, b);
     default: return inline(f, body(b)).trim();
   }
+}
+
+/** A top-level block in its form, or as its plain text when the form drops a word that writes. */
+function topBlock(f, b) {
+  const form = block(f, b);
+  const text = plainWhenDropped(b, new Set(wordsIn(nestedText(form))));
+  return text === null ? form : f.esc(text.replace(/\n{3,}/g, '\n\n').trim());
 }
 
 /* ── splitting ── */
@@ -236,7 +247,7 @@ export function toChatMessages(doc, options) {
   const messages = [];
   let now = '';
   for (const b of list) {
-    const rendered = block(f, b);
+    const rendered = topBlock(f, b);
     if (rendered === '') continue;
     for (const piece of pieces(rendered, max)) {
       if (now !== '' && now.length + 2 + piece.length > max) {

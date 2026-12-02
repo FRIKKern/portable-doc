@@ -87,3 +87,18 @@ test('render --format email prints the column, with --section and -o as for html
   assert.ok(fs.readFileSync(file, 'utf8').includes('Open the harbour map.'));
   fs.rmSync(dir, { recursive: true });
 });
+
+// Blocks with no form of their own in an email or a chat message.
+const NO_FORM = [
+  { type: 'tabs', tabs: [{ label: 'Harbour', blocks: [{ type: 'paragraph', text: 'Moor the skiff.' }] }, { label: 'Ridge', blocks: [{ type: 'paragraph', text: 'Climb slowly.' }] }] },
+  { type: 'steps', steps: [{ title: 'Pack the kettle', blocks: [{ type: 'paragraph', text: 'Fill it first.' }] }, { title: 'Light the stove' }] },
+  { type: 'footnote', notes: [{ id: 'fn1', text: 'Tides turn twice daily.' }] },
+];
+const NO_FORM_WORDS = ['Harbour', 'Moor', 'skiff', 'Ridge', 'Climb', 'slowly', 'Pack', 'kettle', 'Fill', 'first', 'Light', 'stove', 'Tides', 'turn', 'twice', 'daily'];
+
+test('tabs, steps and a footnote, with no form of their own, read as their words in styled paragraphs', () => {
+  const out = toEmailHtml(NO_FORM);
+  const shown = out.replace(/<[^>]*>/g, ' ');
+  for (const w of NO_FORM_WORDS) assert.match(shown, new RegExp(`\\b${w}\\b`), w);
+  assert.equal(styleOf(out, 'p'), styleOf(golden, 'p'));
+});
