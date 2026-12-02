@@ -276,12 +276,35 @@ export function MarkdownBox({ onDoc, onHtml, onClose }) {
 
 // The blocks holding some words, nested ones too, as MCP find lists them: type, id and a snippet;
 // one click selects the block in the JSON. Follows the last good render, as the Outline does.
-export function FindPane({ doc, onJump }) {
+// What Replace did, in words: the count, the matches split across text leaves it left, or why it changed nothing.
+function replacedWords({ error, replaced, split, stopped }) {
+  if (error) return `Nothing replaced: ${error}.`;
+  const splits = split ? ` ${split} ${split === 1 ? 'match is' : 'matches are'} split across text leaves (such as bold and plain) and not changed.` : '';
+  const stop = stopped ? ' Replace all stops at 10,000; press it again for the rest.' : '';
+  return `Replaced ${replaced} ${replaced === 1 ? 'match' : 'matches'}.${stop}${splits}`;
+}
+
+export function FindPane({ doc, onJump, onReplace }) {
   const [words, setWords] = useState('');
+  const [to, setTo] = useState('');
+  const [toggles, setToggles] = useState({ matchCase: true, word: false, regex: false });
+  const [said, setSaid] = useState(null);
   const found = useMemo(() => findIn(doc ?? [], words), [doc, words]);
+  const toggle = (key) => (event) => setToggles({ ...toggles, [key]: event.target.checked });
+  // Replace and Replace all go through onReplace, which puts the new doc in as one undoable edit.
+  const replace = (all) => setSaid(onReplace ? onReplace(words, to, { ...toggles, all }) : { error: 'the editor is not ready' });
   return (
     <>
       <input className="pg-find" type="search" value={words} placeholder="Words to find" aria-label="Words to find" onChange={(event) => setWords(event.target.value)} />
+      <div className="pg-replace">
+        <input className="pg-find" type="text" value={to} placeholder="Replace with" aria-label="Replace with" onChange={(event) => setTo(event.target.value)} />
+        <label><input type="checkbox" checked={toggles.matchCase} onChange={toggle('matchCase')} /> Match case</label>
+        <label><input type="checkbox" checked={toggles.word} onChange={toggle('word')} /> Whole word</label>
+        <label><input type="checkbox" checked={toggles.regex} onChange={toggle('regex')} /> Regex</label>
+        <button type="button" disabled={!onReplace || words === ''} onClick={() => replace(false)}>Replace</button>
+        <button type="button" disabled={!onReplace || words === ''} onClick={() => replace(true)}>Replace all</button>
+      </div>
+      {said ? <p className="pg-hint" role="status" data-state={said.error ? 'replace-error' : 'replaced'}>{replacedWords(said)}</p> : null}
       {words.trim() !== '' && found.list.length === 0 ? <p className="pg-hint" data-state="no-finds">No block holds these words.</p> : null}
       <ul className="pg-outline pg-finds">
         {found.list.map((hit, index) => (

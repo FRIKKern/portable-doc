@@ -25,6 +25,7 @@ import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
 import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
 import { BlockForm } from './block-form.jsx';
+import { replaceIn } from './find.js';
 import { lintFixOf } from './lint.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
@@ -430,6 +431,19 @@ function App({ examples, initial }) {
     setStatus(`Fixed ${fixed.fixes.length} lint ${fixed.fixes.length === 1 ? 'problem' : 'problems'}.`);
     return { text: next, fixes: fixed.fixes };
   };
+  // The Find pane's Replace: replaceIn on the editor's doc, put in through the browser's own edit so Undo
+  // takes back a whole Replace all as one change. Gives what replaceIn gave, for the pane to say.
+  const replaceWords = (from, to, options) => {
+    const area = editor.current;
+    if (!area) return { error: 'the editor is not ready' };
+    const parsed = parseJson(area.value);
+    if (!parsed.ok) return { error: 'the JSON in the editor does not parse' };
+    const done = replaceIn(parsed.value, from, to, options);
+    if (done.error || done.replaced === 0) return done;
+    replaceRange(area, 0, area.value.length, pretty(done.doc));
+    setStatus(`Replaced ${done.replaced} ${done.replaced === 1 ? 'match' : 'matches'}.`);
+    return done;
+  };
   // Edit as Markdown: the doc as round-trip Markdown; a doc with blocks Markdown cannot keep asks first.
   const openMarkdown = (sure) => {
     const parsed = parseJson(text);
@@ -581,7 +595,7 @@ function App({ examples, initial }) {
           </section>
           <section className="pg-pane pg-find-pane" aria-labelledby="pg-find">
             <h2 id="pg-find">Find</h2>
-            <FindPane doc={view.doc} onJump={jump} />
+            <FindPane doc={view.doc} onJump={jump} onReplace={editingMarkdown ? undefined : replaceWords} />
           </section>
           <section className="pg-pane pg-fields-pane" aria-labelledby="pg-fields">
             <h2 id="pg-fields">Fields</h2>
