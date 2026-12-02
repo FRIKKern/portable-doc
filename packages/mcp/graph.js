@@ -51,9 +51,9 @@ export const graphTool = (DOC, annotations) => ({
 });
 
 // A relative .json path in its plain form: guide/setup.json, not /a.json, ./a.json, ../a.json, a//b.json or a\b.json.
-const isName = (name) => /\.json$/i.test(name) && isRelative(name) && !name.includes('\\') && !/[?#]/.test(name) && path.posix.normalize(name) === name && !name.startsWith('../');
+export const isName = (name) => /\.json$/i.test(name) && isRelative(name) && !name.includes('\\') && !/[?#]/.test(name) && path.posix.normalize(name) === name && !name.startsWith('../');
 
-function named(names, wanted, key) {
+export function named(names, wanted, key) {
   if (typeof wanted !== 'string') throw bad(`${key} must be a doc's name`);
   if (names.includes(wanted)) return wanted;
   const near = closest(wanted, names);
