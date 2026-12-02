@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { closestExample } from './near.js';
 import { tidyJson } from './parse.js';
 import { docFromMarkdown, docFromNotebook } from './outputs.js';
+import { docFromHtml } from './paste-html.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
 import { draftAge, pageStorage, readDraft, readDraftAt, replaced, saveDraft, saveReplaced } from './draft.js';
 
@@ -35,6 +36,11 @@ export const WAYS_IN = Object.freeze({
   typed: (text) => (overCap(text) ? { error: `The doc is too big for the editor (over ${MB} MB)` } : { text, status: '' }),
   /** Markdown pasted in the Markdown box: its doc's JSON, and in the status how many notices the import gave and the first one's code. */
   markdown: (markdown) => imported(docFromMarkdown(markdown), 'the Markdown'),
+  /**
+   * HTML pasted from a web page or Google Docs into the Markdown box or an empty editor, read by the
+   * HTML import (paste-html.js): its doc's JSON, each block a fresh id, and the import's notices as the Markdown way says them.
+   */
+  html: (html) => imported(docFromHtml(html), 'the pasted page'),
   /**
    * A file picked with Open file or dropped on the editor (a File, or anything with name, size and
    * text()). A .json file goes in as it is; a .md or .markdown file is imported as pasted Markdown;

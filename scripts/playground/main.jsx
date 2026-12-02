@@ -25,6 +25,7 @@ import { opening, useEditorDoc } from './ways-in.js';
 import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
+import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
 
 const explain = explainWith(readCodes(codesMarkdown));
@@ -190,6 +191,7 @@ function App({ examples, initial }) {
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
   const [markdownMode, setMarkdownMode] = useState(null);
   const tabOut = useRef(false);
+  const plainPaste = useRef(false);
   const fileInput = useRef(null);
   const editor = useRef(null);
   const download = useRef(null);
@@ -236,6 +238,13 @@ function App({ examples, initial }) {
   };
   const fromMarkdown = (markdown) => {
     if (!take('markdown', markdown)) return;
+    setExampleId('');
+    setLink('');
+    setPasting(false);
+    dropHash();
+  };
+  const fromHtml = (html) => {
+    if (!take('html', html)) return;
     setExampleId('');
     setLink('');
     setPasting(false);
@@ -301,6 +310,7 @@ function App({ examples, initial }) {
     setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${kind}${long}${broken}`);
   };
   const onKeyDown = (event) => {
+    plainPaste.current = plainPasteKey(event);
     const shortcut = shortcutOf(event, MAC);
     if (shortcut) {
       event.preventDefault();
@@ -329,6 +339,25 @@ function App({ examples, initial }) {
     area.setSelectionRange(start, end);
     const lineHeight = parseFloat(getComputedStyle(area).lineHeight);
     if (lineHeight > 0) area.scrollTop = Math.max(0, (lineColumn(area.value, start).line - 1) * lineHeight - area.clientHeight / 3);
+  };
+  // HTML on the clipboard (a web page, Google Docs) goes in as blocks after the block the caret is
+  // in, or as a new doc in an empty editor, through the browser's own edit so Undo takes it back.
+  // Plain text, and Shift+paste, paste as text as before.
+  const pasteHtml = (event) => {
+    const plain = plainPaste.current;
+    plainPaste.current = false;
+    const area = event.currentTarget;
+    const html = plain ? '' : (event.clipboardData?.getData('text/html') ?? '');
+    const pasted = pastedHtml(html, area.value, area.selectionStart);
+    if (!pasted) return;
+    event.preventDefault();
+    if (pasted.newDoc) return fromHtml(html);
+    if (pasted.error) return setStatus(`Cannot paste: ${pasted.error}.`);
+    replaceRange(area, 0, area.value.length, pasted.text);
+    const range = rangeOfPointer(area.value, pasted.at);
+    if (range) selectIn(area, range.start, range.start);
+    setExampleId('');
+    setStatus(pasted.status);
   };
   // A check's or a heading's path selected in the editor and scrolled to; a path gone since selects its nearest parent.
   const jump = (path) => {
@@ -468,7 +497,7 @@ function App({ examples, initial }) {
         ) : null}
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
-      {pasting ? <MarkdownBox onDoc={fromMarkdown} onClose={() => setPasting(false)} /> : null}
+      {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
         <div className="pg-column">
           <section className="pg-pane" aria-labelledby="pg-json">
@@ -529,11 +558,12 @@ function App({ examples, initial }) {
                   if (take('typed', event.target.value, false)) setExampleId('');
                 }}
                 onKeyDown={onKeyDown}
+                onPaste={pasteHtml}
                 onDragOver={dragOver}
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
