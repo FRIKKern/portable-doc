@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text or email |
+| [`render [file]`](#render) | print a doc as html, markdown, text or email, or write it as a Word document |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -321,6 +321,15 @@ $ cat notes.json | npx portable-doc render --format text
   the style strings of `goldens/email.html`. A link keeps only an http, https
   or mailto address, an image only http or https. `-o` and `--section` work
   as for html.
+- `--format docx -o notes.docx` writes a Word document: the title and headings
+  in Word's Title and Heading 1 to 6 styles (so its navigation pane and
+  contents list see them), lists numbered or bulleted at their own levels from
+  their own start, tables with a header row repeated on each page, links (http,
+  https and mailto only), bold, italic, struck and code words, code blocks in a
+  monospace style, and local png, jpeg and gif images embedded at their width
+  and height. Web images and any image not there are written as their alt text;
+  a block with no Word form writes its plain text. `-o` is required, as the
+  file is binary; `--section` works as for the other formats.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
