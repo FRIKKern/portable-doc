@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 74 changes · apply_ops and portable-doc apply take insert-markdown and replace-section: Markdown imported into blocks in place, with fresh ids and the import notices ([#866](https://github.com/FRIKKern/portable-doc/pull/866))
+- **Today** · 75 changes · portable-doc lsp follows and renames anchors: go to definition on a #link opens its block, references list the links to it, and rename rewrites the id and every #link to it ([#876](https://github.com/FRIKKern/portable-doc/pull/876))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
