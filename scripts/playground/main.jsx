@@ -1,7 +1,7 @@
 // The docs-site playground: a JSON editor, a live render with @portable-doc/react
 // beside its HTML, Markdown and text, live checks with @portable-doc/validate,
 // and Markdown pasted in as a new doc or edited in place (markdown-mode.js). Bundled into one file by build.mjs.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { validate } from '@portable-doc/validate';
 import { renderPortableDocument } from '../../packages/react/src/index.ts';
@@ -29,6 +29,9 @@ import { lintFixOf } from './lint.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
+import { pageStorage } from './draft.js';
+import { budgetOf, lintChoicesOf, readSavedSettings, readSettings, saveSettings, settingsField, splitSettings } from './settings.js';
+import { Settings } from './settings-pane.jsx';
 
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
@@ -116,6 +119,24 @@ function Checks({ view, onJump, onJumpTo }) {
   );
 }
 
+// The Check pane's budget problems: docs and sections over the Settings' budget, as portable-doc check lists them.
+function Budget({ problems, onJump }) {
+  if (problems.length === 0) return null;
+  return (
+    <ol className="pg-errors" aria-label="Over the budget" data-state="budget">
+      {problems.map((problem, index) => (
+        <li key={`${index}:${problem.path}`}>
+          <code className="pg-error-code">budget {problem.rule}</code>
+          <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(problem.path)}>
+            <code className="pg-error-path">{problem.path || '(the doc)'}</code>
+            <span className="pg-error-text">{problem.message}</span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 // The Check pane's last line: the doc's words, headings, links and reading time, as portable-doc
 // stats counts them. While the JSON does not parse it keeps the last good numbers, tagged.
 function Size({ view }) {
@@ -197,6 +218,12 @@ function App({ examples, initial }) {
   const fileInput = useRef(null);
   const editor = useRef(null);
   const download = useRef(null);
+  // The Settings panel's portable-doc.json: its lint choices go to the Lint tab, its budget to the Check pane.
+  const [settingsText, setSettingsText] = useState(initial.settings ?? '');
+  const settings = useMemo(() => readSettings(settingsText), [settingsText]);
+  const choices = useMemo(() => lintChoicesOf(settings.config), [settings]);
+  const budget = useMemo(() => budgetOf(view.doc, settings.config), [view.doc, settings]);
+  useEffect(() => saveSettings(pageStorage(), settingsText), [settingsText]);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
 
@@ -221,12 +248,15 @@ function App({ examples, initial }) {
 
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
-    const onHash = () =>
-      take('link', location.hash).then((entered) => {
+    const onHash = () => {
+      const { hash, settings: shared } = splitSettings(location.hash);
+      if (shared !== null) setSettingsText(shared);
+      return take('link', hash).then((entered) => {
         if (!entered) return;
         setExampleId('');
         setLink((shown) => (shown === location.href ? shown : ''));
       });
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -293,7 +323,7 @@ function App({ examples, initial }) {
     const parsed = parseJson(text);
     let hash;
     try {
-      hash = await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId));
+      hash = (await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId))) + settingsField(settingsText);
     } catch (error) {
       return setStatus(`${error.message}.`);
     }
@@ -424,7 +454,7 @@ function App({ examples, initial }) {
     if (!area) return null;
     const parsed = parseJson(area.value);
     if (!parsed.ok) return { text: area.value, error: 'the JSON in the editor does not parse' };
-    const fixed = lintFixOf(parsed.value);
+    const fixed = lintFixOf(parsed.value, { skip: choices.ignore, terms: choices.terms, headingCase: choices.headingCase });
     if (fixed.error || !fixed.fixes.length) return { text: area.value, error: fixed.error ?? 'lint --fix finds nothing to repair in it' };
     const next = pretty(fixed.doc);
     replaceRange(area, 0, area.value.length, next);
@@ -581,7 +611,12 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
             <Checks view={view} onJump={jump} onJumpTo={jumpTo} />
+            <Budget problems={budget} onJump={jump} />
             <Size view={view} />
+          </section>
+          <section className="pg-pane pg-settings-pane" aria-labelledby="pg-settings">
+            <h2 id="pg-settings">Settings</h2>
+            <Settings text={settingsText} read={settings} onText={setSettingsText} say={setStatus} />
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
@@ -600,7 +635,7 @@ function App({ examples, initial }) {
             <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} onChange={changeBlock} onJump={jump} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} headingPrefix={ID_PREFIX} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} lintChoices={choices} downloadRef={download} headingPrefix={ID_PREFIX} />
       </div>
     </>
   );
@@ -618,7 +653,8 @@ function followTheme() {
 async function start() {
   followTheme();
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
-  const initial = await opening(examples, location.hash);
+  const { hash, settings } = splitSettings(location.hash);
+  const initial = { ...(await opening(examples, hash)), settings: settings ?? readSavedSettings(pageStorage()) };
   if (initial.broken) dropHash(); // a reload then opens the page, not the same broken link
   createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} />);
 }
