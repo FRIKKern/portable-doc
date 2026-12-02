@@ -10,7 +10,7 @@ import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
 import { readEmbed, srcOfEmbed } from './obsidian-embed.js';
 import { shortcodes } from './shortcode-import.js';
-import { asList, isMap, safeUrl, str } from './util.js';
+import { asList, isMap, isTagName, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
 // (packages/validate/index.js:31): one Markdown level is one format level. A list in a list
@@ -66,6 +66,84 @@ parser.inline.ruler.before('wikilink', 'wikiembed', (state, silent) => {
   }
   state.pos += e.length;
   return true;
+});
+
+// An Obsidian or Bear tag, #name: letters, digits, _, - and / (nesting), at least one of them no
+// digit, after a space or at a line's start. Not in a link's words, nor in a heading's attribute
+// block ({: #id}); in code, an address or after a backslash the rules before it keep it text.
+parser.inline.ruler.push('tag', (state, silent) => {
+  const { src, pos } = state;
+  if (src.charCodeAt(pos) !== 0x23 || state.linkLevel > 0 || (pos > 0 && !/\s/.test(src[pos - 1]))) return false;
+  const name = (/^#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/u.exec(src.slice(pos, pos + 256))?.[1] ?? '').replace(/\/+$/, '');
+  const before = src.slice(Math.max(0, pos - 256), pos);
+  if (!isTagName(name) || before.lastIndexOf('{') > before.lastIndexOf('}')) return false;
+  if (!silent) {
+    const tok = state.push('tag', '', 0);
+    tok.content = `#${name}`;
+    tok.meta = { name };
+  }
+  state.pos += 1 + name.length;
+  return true;
+});
+
+// An Obsidian comment, %%words%%, in a paragraph: a `comment` token the core rule below drops.
+// One with no closing %% is text. A space on each side becomes one.
+parser.inline.ruler.push('comment', (state, silent) => {
+  const { src, pos } = state;
+  if (src.charCodeAt(pos) !== 0x25 || src.charCodeAt(pos + 1) !== 0x25) return false;
+  const end = src.indexOf('%%', pos + 2);
+  if (end < 0) return false;
+  if (!silent) state.push('comment', '', 0);
+  state.pos = end + 2;
+  if (pos === 0 || /[ \t]/.test(src[pos - 1])) while (/[ \t]/.test(src[state.pos] ?? '')) state.pos++;
+  return true;
+});
+
+// An Obsidian comment block: a line opening with %%, to the line that ends with %% (at most
+// COMMENT_LINES on), as one `comment` token. A %% with words after it is an inline comment.
+const COMMENT_LINES = 500;
+parser.block.ruler.before('paragraph', 'comment_block', (state, startLine, endLine, silent) => {
+  if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+  const start = state.bMarks[startLine] + state.tShift[startLine];
+  if (state.src.slice(start, start + 2) !== '%%') return false;
+  for (let line = startLine; line < Math.min(endLine, startLine + COMMENT_LINES); line++) {
+    if (line > startLine && !state.isEmpty(line) && state.sCount[line] < state.blkIndent) return false;
+    const from = line === startLine ? start + 2 : state.bMarks[line] + state.tShift[line];
+    const words = state.src.slice(from, state.eMarks[line]);
+    const at = words.indexOf('%%');
+    if (at < 0) continue;
+    if (words.slice(at + 2).trim() !== '') return false;
+    if (silent) return true;
+    state.push('comment', '', 0).map = [startLine, line + 1];
+    state.line = line + 1;
+    return true;
+  }
+  return false;
+});
+
+// Comments are dropped once parsed: each is counted on env.comments, when the parse has one,
+// as { count, first, end }: the lines of the blocks that held them, from 0 in the whole text.
+parser.core.ruler.push('drop_comments', (state) => {
+  const seen = state.env?.comments;
+  const base = state.env?.base ?? 0;
+  const note = (map) => {
+    if (!seen) return;
+    seen.count++;
+    if (!map) return;
+    seen.first = Math.min(seen.first ?? Infinity, base + map[0]);
+    seen.end = Math.max(seen.end ?? 0, base + map[1]);
+  };
+  state.tokens = state.tokens.filter((tok) => {
+    if (tok.type === 'comment') {
+      note(tok.map);
+      return false;
+    }
+    if (tok.type === 'inline' && Array.isArray(tok.children) && tok.children.some((c) => c.type === 'comment')) {
+      for (const c of tok.children) if (c.type === 'comment') note(tok.map);
+      tok.children = tok.children.filter((c) => c.type !== 'comment');
+    }
+    return true;
+  });
 });
 
 // What markdown-it re-scans, counted as it parses (env.work): each tokenize call adds the
@@ -457,6 +535,7 @@ function inlineNode(node, level, past) {
     case 'em': return wrap('em');
     case 's': return wrap('strikethrough');
     case 'code_inline': return [{ type: 'code', value: str(node.tok.content) }];
+    case 'tag': return [{ type: 'tag', name: node.tok.meta.name }];
     // <code> in inline HTML (inline-html.js): its words as code, as `code` gives them.
     case 'code_html': {
       const value = flattenText(node.children, undefined, WORDS_ONLY);
