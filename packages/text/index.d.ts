@@ -538,3 +538,14 @@ export function readMarkdown(
   markdown: string,
   limits?: Partial<ImportLimits>,
 ): { blocks: Block[]; notices: ImportNotice[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
+
+export const MDX_ESM_DROPPED: 'mdx_esm_dropped';
+export const MDX_COMPONENT_KEPT_AS_WORDS: 'mdx_component_kept_as_words';
+export const MDX_EXPRESSION_KEPT_AS_CODE: 'mdx_expression_kept_as_code';
+/** An MDX pass notice: ESM left out (`count`), a component read as words (`name`), or {expressions} as code (`count`). */
+export interface MdxNotice { code: 'mdx_esm_dropped' | 'mdx_component_kept_as_words' | 'mdx_expression_kept_as_code'; path: string; line: number; lines: number; count?: number; name?: string; fix?: string }
+/** readMarkdown for an MDX page (mdx-import.js): ESM out, Tabs as tabs, Admonitions as callouts, other components as words. Never throws. */
+export function readMdx(
+  mdx: string,
+  limits?: Partial<ImportLimits>,
+): { blocks: Block[]; notices: (MdxNotice | ImportNotice)[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
