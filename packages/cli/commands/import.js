@@ -7,6 +7,7 @@ import { readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
+import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { relinkDoc } from '../import-links.js';
 import { UsageError, jsonText, parseArgs, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -18,6 +19,10 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
+A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
+the kernel's language, stream, text and error outputs as terminal blocks without colour codes, and png or jpeg
+outputs written beside the -o doc as notebook-cell-N.png image blocks (left out on stdout, one notice);
+HTML outputs are left out with a notice. Its title is the notebook's metadata title, else the first # heading.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -31,7 +36,7 @@ Each notice (text cut by the work budget or a line limit, the cut runs past the 
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
 stderr as file:line: code at path: fix. They do not change the exit.
-A folder imports each .md and .markdown file under it (sorted; dot folders and node_modules skipped)
+A folder imports each .md, .markdown and .ipynb file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
@@ -50,7 +55,7 @@ export function convert(text, ids = false) {
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
-export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : `${name}:${n.line}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
+export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : `${name}${[n.cell && `cell ${n.cell}`, n.line].filter(Boolean).map((x) => `:${x}`).join('')}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
 
 /** Write `doc` to `file`, making its folder when `mkdir`; a failure as { kind: 'write', message }. */
 function write(file, doc, mkdir) {
@@ -68,13 +73,15 @@ async function runFolder(folder, outFolder, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
-  const notes = filesUnder(folder, ['.md', '.markdown'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown)$/, '.json'));
+  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb'], 'Markdown (.md or .markdown)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb)$/i, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
+  // A notebook's images are named for it (a.ipynb's as a-cell-3.png), so two notebooks in one folder do not share one.
   const relinked = (text, ids, note) => {
-    const out = convert(text, ids);
+    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : convert(text, ids);
+    if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return out;
   };
@@ -86,9 +93,9 @@ async function runFolder(folder, outFolder, opts, io) {
     let entry;
     if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
     else {
-      const { doc, notices } = relinked(input.text, opts.ids, note);
-      const error = write(target(note), doc, true);
-      entry = error ? { ok: false, file: input.name, output, error } : { ok: true, file: input.name, output, notices };
+      const { doc, notices, images, failure } = relinked(input.text, opts.ids, note);
+      const error = failure ?? write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note)));
+      entry = error ? { ok: false, file: input.name, ...(failure ? {} : { output }), error } : { ok: true, file: input.name, output, notices };
     }
     files.push(entry);
     if (opts.json) continue;
@@ -118,9 +125,11 @@ export async function run(args, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const { doc, notices } = convert(input.text, opts.ids);
+  const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : 'notebook' }) : undefined;
+  if (notebook?.failure) return fail(input.name, notebook.failure);
+  const { doc, notices } = notebook ?? convert(input.text, opts.ids);
   if (output !== undefined) {
-    const error = write(output, doc, false);
+    const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output));
     if (error) return fail(shown(output), error, { output: shown(output) });
   }
   if (opts.json) io.stdout(jsonText({ ok: true, file: input.name, ...(output === undefined ? { doc } : { output: shown(output) }), notices }));
