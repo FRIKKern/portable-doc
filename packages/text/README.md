@@ -531,6 +531,37 @@ Where it differs from Barkpark, on purpose:
   the key it names was dropped, so it is not there, and the value that held it
   is.
 
+## From HTML
+
+```js
+import { fromHtml, readHtml } from '@portable-doc/text';
+
+fromHtml('<h2>Plan</h2><ul><li><input type="checkbox" checked> parse</li><li><input type="checkbox"> ship</li></ul>');
+// the same blocks as fromMarkdown('## Plan\n\n- [x] parse\n- [ ] ship')
+readHtml('<title>Notes</title><p>Hi <b>there</b></p>');
+// { blocks: [{ type: 'paragraph', content: [...] }], notices: [], title: 'Notes' }
+```
+
+A page saved from a browser, a CMS export or a Google Docs HTML export reads
+with no DOM: a small tokenizer, closing an open `<p>` before the next block and
+an `<li>` before the next item as a browser does. `<h1>` to `<h6>` are
+headings; `<p>` paragraphs; `<ul>` and `<ol>` lists, nested, an `<ol start>`
+kept, and an item that opens with `<input type="checkbox">` (`checked` or not)
+makes the list a checklist; `<blockquote>` a quote of its words and marks;
+`<pre>` (or `<pre><code class="language-js">`, its language kept) code, with
+its white space; `<hr>` a divider; an `<img>` on its own an image (its alt,
+and a plain number width and height); a `<figure>` of one picture with its
+`<figcaption>` a figure. Inline, `<b>`/`<strong>`, `<i>`/`<em>`,
+`<s>`/`<del>`/`<strike>` and `<code>` (and `<kbd>`, `<samp>`) are marks and
+code, `<a href>` a link (only a safe address, as a Markdown link's), `<br>` a
+line break, and an `<img>` among words a link to it labelled by its alt. White
+space runs together as a browser shows it; entities are decoded. Script,
+style, template and title text and comments are left out; any other tag
+(`<div>`, `<span>`, a table) keeps its words, a block-level one as its own
+paragraphs. `readHtml` gives `{ blocks, notices, title }`, `title` the page's
+`<title>`; elements nested more than 64 deep keep their words only, with one
+`nesting_kept_as_text` notice. Neither throws, and the blocks pass `validate`.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,
