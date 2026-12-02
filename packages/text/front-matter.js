@@ -7,7 +7,9 @@
 // key: | or key: > (with - or + to drop or keep trailing breaks) then indented lines, reads as YAML
 // does: | keeps the line breaks, > folds them to spaces; one as the title, or |2, leaves it unset.
 // readMarkdown leaves front matter with `keys` out of the blocks; round-trip toMarkdown writes it.
+// A first line +++ (Hugo's TOML) or { (JSON) reads in front-matter-forms.js. Every form drops FORM.
 
+import { FORM, jsonFront, tomlFront } from './front-matter-forms.js';
 import { numberText } from './number-text.js';
 
 const PLAIN = /^(?:"([^"\\]*)"|'((?:[^']|'')*)'|([^\s"'[\]{}>|*&!%@`#,?:-](?:[^#]|(?<=\S)#)*?|[-?:][^\s#](?:[^#]|(?<=\S)#)*?))\s*(?:\s#.*)?$/;
@@ -61,6 +63,8 @@ function flow(text) {
 /** `text`'s front matter as { lines, body?, keys? }: lines 0 when it opens with none. */
 export function frontMatter(text) {
   const lines = text.split('\n');
+  if (/^\+\+\+[ \t]*\r?$/.test(lines[0])) return tomlFront(lines);
+  if (/^\{[ \t]*\r?$/.test(lines[0])) return jsonFront(text);
   if (!/^---[ \t]*\r?$/.test(lines[0])) return { lines: 0 };
   const end = lines.findIndex((l, i) => i > 0 && /^---[ \t]*\r?$/.test(l));
   if (end < 0) return { lines: 0 };
@@ -83,5 +87,5 @@ export function frontMatter(text) {
     if (value === undefined || (m[1] === 'title' && typeof value !== 'string') || (Array.isArray(value) && ((!raw && !value.length) || value.includes(undefined)))) return found;
     keys.push([m[1], value]);
   }
-  return { ...found, keys: Object.fromEntries(keys) };
+  return { ...found, keys: Object.fromEntries(keys.filter(([k]) => k !== FORM)) };
 }

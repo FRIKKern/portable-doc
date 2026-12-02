@@ -9,6 +9,7 @@ import { FOOTNOTES } from './blocks-layout.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
 import { frontLiteral } from './front-matter.js';
+import { FORM, FORMS } from './front-matter-forms.js';
 import { fromMarkdown } from './heading-attrs.js';
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { isMap } from './util.js';
@@ -207,25 +208,40 @@ const listValue = (vs) => `[${vs.map((v) => (v.includes(',') ? `'${v.replaceAll(
 const listOk = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && !/[\r\n]/.test(s));
 const pointer = (k) => k.replaceAll('~', '~0').replaceAll('/', '~1');
 
+// The --- form: a key a name, a value text, a list of it, true, false or a plain decimal.
+const YAML = {
+  value: (key, v, isMeta) => (!KEY.test(key) ? undefined : typeof v === 'string' && !/[\r\n]/.test(v) ? frontValue(v) : !isMeta ? undefined : listOk(v) ? listValue(v) : frontLiteral(v)),
+  block: (pairs) => `---\n${pairs.map(([key, text]) => `${key}: ${text}`).join('\n')}\n---\n`,
+};
+
 /**
  * A doc's title and meta as front matter, { text, lost }: `text` is '' when there is nothing to
  * write; a meta list of strings is written as [a, b], and a meta true, false or plain decimal
  * as is (draft: true, weight: 10). A title that is not a string, a meta value not one of those,
  * one that holds a line break, or one whose key import
  * cannot read back (a meta `title`, a key that is not a name) is left out and listed in `lost`
- * as { path, id: null, type: null, reason: 'front_matter' }.
+ * as { path, id: null, type: null, reason: 'front_matter' }. A meta FORM of 'toml' or 'json'
+ * writes Hugo's +++ or JSON form instead (front-matter-forms.js), FORM itself not written; any other FORM is lost.
  */
 export function frontMatterOf(doc) {
-  const lines = [];
+  const pairs = [];
   const lost = [];
   if (!isMap(doc)) return { text: '', lost };
+  const miss = (path) => lost.push({ path, id: null, type: null, reason: 'front_matter' });
+  const form = isMap(doc.meta) && Object.hasOwn(doc.meta, FORM) ? doc.meta[FORM] : undefined;
+  const writer = form === 'toml' || form === 'json' ? FORMS[form] : YAML;
   const add = (key, value, path) => {
-    if (typeof value === 'string' && !/[\r\n]/.test(value) && KEY.test(key)) lines.push(`${key}: ${frontValue(value)}`);
-    else if (path.startsWith('/meta/') && KEY.test(key) && (listOk(value) || frontLiteral(value) !== undefined)) lines.push(`${key}: ${listOk(value) ? listValue(value) : frontLiteral(value)}`);
-    else lost.push({ path, id: null, type: null, reason: 'front_matter' });
+    const text = key === undefined ? undefined : writer.value(key, value, path !== '/title');
+    if (text === undefined) miss(path);
+    else pairs.push([key, text]);
   };
   if (Object.hasOwn(doc, 'title')) add('title', doc.title, '/title');
-  if (isMap(doc.meta)) for (const [k, v] of Object.entries(doc.meta)) add(k === 'title' ? '' : k, v, `/meta/${pointer(k)}`);
-  else if (Object.hasOwn(doc, 'meta')) lost.push({ path: '/meta', id: null, type: null, reason: 'front_matter' });
-  return { text: lines.length ? `---\n${lines.join('\n')}\n---\n` : '', lost };
+  if (isMap(doc.meta)) {
+    for (const [k, v] of Object.entries(doc.meta)) {
+      if (k !== FORM) add(k === 'title' ? undefined : k, v, `/meta/${pointer(k)}`);
+      else if (writer === YAML) miss(`/meta/${pointer(k)}`);
+    }
+  } else if (Object.hasOwn(doc, 'meta')) miss('/meta');
+  // A +++ or JSON doc keeps its form even with nothing else to write.
+  return { text: pairs.length || writer !== YAML ? writer.block(pairs) : '', lost };
 }
