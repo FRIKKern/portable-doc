@@ -7,6 +7,7 @@ import { asList, codeSpan, fence, isMap, listIndent, maxOf, nonblank, paras, par
 import { body, bodyOf, linked } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
+import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
 
 /** A bold title line (plain: the title alone). */
 export const titled = (ctx, raw) => {
@@ -26,10 +27,21 @@ function terminal(b, ctx) {
   return paras(title && ctx.bold(title), ctx.blocks(asList(fieldOf(b, 'children'))), ctx.text(str(b.footer)));
 }
 
-const tabs = (b, ctx) =>
-  parasOf(asList(b.tabs).filter(isMap).map((t) => paras(titled(ctx, str(t.label)), ctx.blocks(asList(t.blocks)))));
+function tabs(b, ctx) {
+  const list = asList(b.tabs).filter(isMap);
+  // callouts: 'mkdocs' or 'docusaurus': that site's content tabs (callout-flavors.js).
+  if (flavorOf(ctx)) return flavoredTabs(ctx, list.map((t) => ({ label: str(t.label), body: tabWidth(ctx).blocks(asList(t.blocks)) })));
+  return parasOf(list.map((t) => paras(titled(ctx, str(t.label)), ctx.blocks(asList(t.blocks)))));
+}
 
 function codeTabs(b, ctx) {
+  if (flavorOf(ctx)) {
+    const list = asList(b.tabs).filter(isMap);
+    return flavoredTabs(ctx, list.map((t) => {
+      const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
+      return { label: str(t.label), body: source.trim() === '' ? '' : fence(source, str(t.language)) };
+    }));
+  }
   return parasOf(
     asList(b.tabs)
       .filter(isMap)

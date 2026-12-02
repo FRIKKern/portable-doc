@@ -1,4 +1,4 @@
-// render's options: links, heading_offset and omit_types, checked for the format and mode they
+// render's options: links, heading_offset, omit_types and callouts, checked for the format and mode they
 // apply to, as toMarkdown and toPlainText take them, and section, cutting the doc before it is
 // rendered. A wrong one is InvalidParams naming it.
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
@@ -8,10 +8,11 @@ import { clip, missed, section } from './section.js';
 
 export const LINKS = { markdown: ['inline', 'reference'], text: ['inline', 'notes'] };
 export const MAX_HEADING_OFFSET = 5;
+export const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
 
 const bad = (message) => new McpError(ErrorCode.InvalidParams, message);
 
-/** The toMarkdown or toPlainText options that args ask for: { links?, headingOffset?, omitTypes? }. */
+/** The toMarkdown or toPlainText options that args ask for: { links?, headingOffset?, omitTypes?, callouts? }. */
 export function textOptions(args, format, mode) {
   const options = {};
   if (Object.hasOwn(args, 'links')) {
@@ -36,6 +37,12 @@ export function textOptions(args, format, mode) {
     const near = unknown === undefined ? undefined : nearestType(unknown);
     if (unknown !== undefined) throw bad(`omit_types holds ${JSON.stringify(clip(unknown))}, not a block type${near === undefined ? '' : `; Did you mean ${near}?`}`);
     options.omitTypes = types;
+  }
+  if (Object.hasOwn(args, 'callouts')) {
+    if (format !== 'markdown') throw bad(`callouts applies only to format markdown, not ${format}`);
+    if (mode === 'round-trip') throw bad('callouts applies only to mode readable, not round-trip');
+    if (!CALLOUTS.includes(args.callouts)) throw bad(`callouts must be ${CALLOUTS.map((v) => `'${v}'`).join(', ')}`);
+    options.callouts = args.callouts;
   }
   return options;
 }

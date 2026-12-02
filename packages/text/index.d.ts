@@ -33,9 +33,14 @@ export interface TextOptions {
    * `[!WARNING]` or `[!CAUTION]` alone on its first line (info, neutral, peace: NOTE; success: TIP;
    * warning: WARNING; danger, loss: CAUTION), its title in bold, then its text and body in the
    * quote. 'label' (the default) writes `> **Warning:** text`. Any other value is a TypeError;
-   * round-trip mode keeps its own `> [!tone]` form and refuses 'github'.
+   * round-trip mode keeps its own `> [!tone]` form and refuses all but 'label'.
+   * 'mkdocs' writes MkDocs Material admonitions, `!!! note "Title"` (`???` folded, `???+` open)
+   * with the text and body four spaces in, and tabs and code tabs as `=== "Label"` content tabs;
+   * 'docusaurus' writes `:::note[Title]` ... `:::` (more colons outside an inner one) and tabs as
+   * `<Tabs><TabItem>` MDX, its two imports opening the page. Types: info, neutral, peace note;
+   * success tip; warning warning; danger, loss danger.
    */
-  callouts?: 'label' | 'github';
+  callouts?: 'label' | 'github' | 'mkdocs' | 'docusaurus';
   /**
    * toMarkdown only: open readable Markdown with the doc's title and string meta as front
    * matter, the same --- block round-trip mode writes; a value it cannot write is left out.

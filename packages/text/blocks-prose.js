@@ -3,6 +3,7 @@
 // buttons. Each handler takes (block, ctx) and returns a string ('' = nothing).
 
 import { anchor } from './heading-anchors.js';
+import { flavorOf, flavoredCallout } from './callout-flavors.js';
 import { inlineText } from './inline.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
 import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
@@ -120,6 +121,8 @@ function callout(b, ctx) {
   const tone = CALLOUT_TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
   const label = ctx.text(nonblank(b.title) || capitalize(tone), { oneLine: true });
   const content = ctx.inline(body(b));
+  // callouts: 'mkdocs' or 'docusaurus': that site's admonition (callout-flavors.js).
+  if (flavorOf(ctx)) return flavoredCallout(b, ctx, tone, content, isMap(b.slots) ? asList(b.slots.body) : []);
   // Markdown wraps inside the quote's `> `.
   const within = ctx.md ? ctx.narrow(2) : ctx;
   const rest = within.blocks(isMap(b.slots) ? asList(b.slots.body) : []);
