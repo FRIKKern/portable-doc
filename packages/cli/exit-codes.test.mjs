@@ -126,7 +126,7 @@ const NOT_DRIVEN = {
   blame: 'git history', history: 'git history', hook: 'a git checkout', check: 'git (--staged, --since) beyond what validate and lint drive',
   post: 'the network (a webhook)', preview: 'a server, a port and Ctrl-C (130)', watch: 'a watched folder and Ctrl-C', lsp: 'an editor on stdin',
   book: 'an EPUB build and the built React package', feed: 'the built React package and an output folder', report: 'an output file',
-  convert: 'an output file', import: 'Markdown input and output files', init: 'a folder to set up', new: 'templates and an output file',
+  convert: 'an output file', import: 'Markdown input and output files', init: 'a folder to set up', doctor: 'a repo to check', new: 'templates and an output file',
   apply: 'an ops file', merge: 'two docs and an output', 'move-section': 'two docs it rewrites', rename: 'docs it moves and relinks',
   relink: 'docs it rewrites', replace: 'docs it rewrites', terms: 'a folder and the portable-doc.json --write adds to', split: 'an output folder', strings: 'a translation file',
   upgrade: 'docs with old names', ids: 'docs it rewrites', graph: 'a folder of linked docs',

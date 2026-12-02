@@ -53,7 +53,7 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['anchors', 'blame', 'codes', 'completion', 'excerpt', 'explain', 'find', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'search', 'stats', 'tasks', 'tree', 'types', 'validate', 'watch', 'words'];
+const READ_ONLY = ['anchors', 'blame', 'codes', 'completion', 'doctor', 'excerpt', 'explain', 'find', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'search', 'stats', 'tasks', 'tree', 'types', 'validate', 'watch', 'words'];
 
 // A command looks like it writes when its --help has an output, --write or --fix flag line, or its file writes.
 const WRITES_FLAG = /^\s+(-o\b|--output\b|--write\b|--fix\b)/m;

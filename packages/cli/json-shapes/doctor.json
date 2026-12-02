@@ -1,0 +1,20 @@
+{
+  "description": "doctor [folder] --json: each setup check, ok or the problem and the command that fixes it",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["checks"],
+  "properties": {
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "ok", "detail", "fix"],
+        "properties": {
+          "name": {"type": "string", "enum": ["node", "config", "hook", "editor", "react", "docs"]},
+          "ok": {"type": "boolean"},
+          "detail": {"type": "string"},
+          "fix": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

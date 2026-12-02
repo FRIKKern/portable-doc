@@ -31,6 +31,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
+| [`doctor [folder] [--docs <folder>]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema setting, the React build and the docs |
 | [`new [file] [--title T] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
@@ -209,6 +210,38 @@ its other keys; one that is not plain JSON (VS Code also reads comments) is
 refused, saying so on stderr, and `init` exits 1. Outside git the hook step
 skips. `--no-hook` and `--no-editor` leave those steps out; `--json`
 prints `{ steps: [{ step, file, done, why }] }`.
+
+## Doctor
+
+```console
+$ npx portable-doc doctor
+node: ok (Node 22.11.0 meets >=22)
+config: no portable-doc.json from the folder up to the git root; fix: portable-doc init --no-hook --no-editor
+hook: not installed: .git/hooks/pre-commit; fix: portable-doc hook install
+editor: ok (no .vscode folder; nothing to check)
+react: ok (@portable-doc/react is built)
+docs: ok (12 docs in docs, all valid)
+```
+
+Checks a repo's setup in one run and prints one line per check: `ok`, or the
+problem and the exact command that fixes it. `node`: the Node running it is
+at or above the CLI's engines field. `config`: a `portable-doc.json` is
+found, from the folder up to the git root, and the strict reader takes it (an
+unknown key or a wrong value is named, as every command would name it; see
+[A config file](#a-config-file)). `hook`: the git pre-commit hook calls
+portable-doc, as `hook status` reports it (see [Hook](#hook)). `editor`:
+when the folder has a `.vscode` folder, its `settings.json` maps
+`*.pdoc.json` or the docs folder to the schema in `json.schemas`, as
+`init` writes it. `react`: `@portable-doc/react` is built, as render needs
+it for html, slides, book and feed. `docs`: the docs folder is there, with
+how many docs it holds and how many fail validate; only its first 10,000
+`.json` files are counted, so a huge repo stays fast.
+
+A folder argument checks that folder instead of the working one, and each fix
+then starts with `cd` to it. `--docs <folder>` names the docs folder
+(default `docs`). `--json` prints `{ checks: [{ name, ok, detail, fix }] }`,
+`fix` null for a check that passed. Exit 0 when every check passes, 1
+otherwise.
 
 ## New
 
