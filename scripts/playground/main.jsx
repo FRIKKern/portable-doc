@@ -12,7 +12,8 @@ import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, lineColumn, offsetOf, parseJson, rangeOfPointer } from './parse.js';
 import { isExampleHash, shareHashOf } from './share.js';
 import { canonicalIn } from './canonical.js';
-import { appendBlock, copyText, currentNamesIn, shiftLines, shortcutOf } from './editing.js';
+import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortcutOf } from './editing.js';
+import { blockPathOf, setField } from './block-form.js';
 import { outputsOf } from './outputs.js';
 import { headingsOf } from './outline.js';
 import { contentsOf } from './contents.js';
@@ -22,6 +23,7 @@ import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
+import { BlockForm } from './block-form.jsx';
 
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
@@ -29,6 +31,11 @@ const LONG_LINK = 8000;
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = MAC ? 'Cmd' : 'Ctrl';
 const pretty = (value) => JSON.stringify(value, null, 2);
+// The doc's errors in plain words, each with its path, as the Check pane lists them.
+const checkOf = (doc) => {
+  const result = validate(doc);
+  return result.ok ? [] : explain(result.errors, doc);
+};
 // Engine messages for a blown stack differ by browser and mean nothing to a reader.
 const plainWords = (error) => (error instanceof RangeError && /call stack|recursion/i.test(error.message) ? 'the doc nests too deep to draw' : error.message);
 
@@ -176,6 +183,7 @@ function App({ examples, initial }) {
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
+  const [fieldsPath, setFieldsPath] = useState(null);
   const tabOut = useRef(false);
   const fileInput = useRef(null);
   const editor = useRef(null);
@@ -300,6 +308,9 @@ function App({ examples, initial }) {
   };
   // A check's or a heading's path selected in the editor and scrolled to; a path gone since selects its nearest parent.
   const jump = (path) => {
+    // The Fields pane follows the block a jump lands in; a jump to the doc itself leaves it be.
+    const picked = blockPathOf(view.doc, path);
+    if (picked) setFieldsPath(picked);
     const area = editor.current;
     const range = area ? rangeOfPointer(area.value, path) : null;
     if (range) selectIn(area, range.start, range.end);
@@ -332,6 +343,15 @@ function App({ examples, initial }) {
     setLink('');
     dropHash();
     setStatus('Brought back your doc.');
+  };
+  // The Fields pane's change: the block rewritten in the editor through the browser's own edit, so Undo takes it back.
+  const setBlockField = (path, key, value) => {
+    const area = editor.current;
+    if (!area) return { error: 'the editor is not ready' };
+    const next = setField(area.value, path, key, value, checkOf);
+    if (next.error) return next;
+    replaceRange(area, next.start, next.end, next.replacement);
+    return {};
   };
   const groups = [...new Set(examples.map((example) => example.group))];
   // The Add block menu: each golden block type, appended to the doc through the typed way, so the cap holds.
@@ -430,6 +450,10 @@ function App({ examples, initial }) {
           <section className="pg-pane pg-find-pane" aria-labelledby="pg-find">
             <h2 id="pg-find">Find</h2>
             <FindPane doc={view.doc} onJump={jump} />
+          </section>
+          <section className="pg-pane pg-fields-pane" aria-labelledby="pg-fields">
+            <h2 id="pg-fields">Fields</h2>
+            <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} />
           </section>
         </div>
         <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} />
