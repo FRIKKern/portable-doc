@@ -35,6 +35,7 @@ const REVIEW_STEPS = [
 const TRANSLATE_STEPS = [
   'Call `ids` with the doc so every block has an id; keep the doc it gives.',
   'For a long doc, call `section` with the id of its first heading and go on with next until it is null, so you translate one section at a time.',
+  'Or, for a long doc, call `strings` with action export, the doc and to (the language tag, such as nb) to get its words as one XLIFF file; after each <source> add a <target> holding its translation, keeping the <pc> and <ph> placeholders; then call `strings` with action import, the doc and that file, keep the doc it gives, and reword only the blocks it lists as untranslated, stale or bad.',
   'Translate each heading, paragraph and quote: call `apply_ops` with one op "set-text" per block, { op: "set-text", id, text }, the text being its translated words. Leave code, addresses and ids as they are.',
   'Call `validate` on the doc until it gives { ok: true }.',
   'Call `render` with the doc (format markdown) and show it to the user.',

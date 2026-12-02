@@ -30,7 +30,7 @@ unreadable file, bad JSON or not a doc.`;
 const flags = { '--to': 'to=', '--format': 'format=', '-o': 'out=', '--output': 'out=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const LANG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
+export const LANG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
 /** Keys whose string a reader sees, wherever they sit: an image's alt, a figure's caption. */
 const TEXT_KEYS = new Set(['alt', 'caption', 'title', 'text']);
 /** Blocks whose strings are code or maths, not words to translate. */
@@ -135,7 +135,7 @@ const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 const unxml = (s) => s.replace(/&(lt|gt|amp|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+);/g, (m, e) => ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" })[e] ?? String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))));
 const xliffText = (tokens) => tokens.map((t) => (t.text !== undefined ? xml(t.text) : t.ph ? `<ph id="${t.ph}"/>` : t.open ? `<pc id="${t.open}">` : '</pc>')).join('');
 
-function toXliff(units, from, to, original) {
+export function toXliff(units, from, to, original) {
   const body = units.map((u, i) => `    <unit id="u${i + 1}" name="${xml(u.pointer)}">\n      <notes><note category="type">${xml(u.note)}</note></notes>\n      <segment>\n        <source>${xliffText(u.tokens)}</source>\n      </segment>\n    </unit>\n`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="${xml(from)}" trgLang="${xml(to)}">\n  <file id="f1" original="${xml(original)}">\n${body.join('')}  </file>\n</xliff>\n`;
 }
@@ -154,7 +154,7 @@ function xliffTokens(s) {
   }
   return tokens;
 }
-function readXliff(text) {
+export function readXliff(text) {
   const entries = new Map();
   for (const [, open, body] of text.matchAll(/(<unit\b[^>]*>)([\s\S]*?)<\/unit>/g)) {
     const part = (name) => [...body.matchAll(new RegExp(`<${name}\\b[^>]*?(?:/>|>([\\s\\S]*?)</${name}>)`, 'g'))].map((m) => m[1] ?? '');
@@ -169,7 +169,7 @@ const poText = (tokens) => tokens.map((t) => (t.text !== undefined ? t.text.repl
 const poQuote = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t')}"`;
 const poUnquote = (s) => s.slice(1, -1).replace(/\\(.)/g, (_, c) => ({ n: '\n', r: '\r', t: '\t' })[c] ?? c);
 
-function toPo(units, from, to) {
+export function toPo(units, from, to) {
   const head = `msgid ""\nmsgstr ""\n"Language: ${to}\\n"\n"MIME-Version: 1.0\\n"\n"Content-Type: text/plain; charset=UTF-8\\n"\n"Content-Transfer-Encoding: 8bit\\n"\n"X-Source-Language: ${from}\\n"\n`;
   return [head, ...units.map((u) => `#. ${u.note.replace(/\n/g, ' ')}\nmsgctxt ${poQuote(u.pointer)}\nmsgid ${poQuote(poText(u.tokens))}\nmsgstr ""\n`)].join('\n');
 }
@@ -181,7 +181,7 @@ function poTokens(s) {
   }
   return tokens;
 }
-function readPo(text) {
+export function readPo(text) {
   const entries = new Map();
   let lang;
   for (const block of text.replace(/\r\n?/g, '\n').split(/\n\s*\n/)) {
