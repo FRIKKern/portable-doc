@@ -223,17 +223,24 @@ export function fromMarkdown(markdown: string): Block[];
 /**
  * An HTML page as PortableDoc blocks, with no DOM: h1-h6 headings, paragraphs, lists (nested, an
  * <ol>'s start kept, an item opening with a checkbox <input> a checklist item), blockquotes,
- * <pre>/<code> code (its lang from a language-x class), <hr> dividers, <img> images and
- * <figure>/<figcaption> figures; <b>/<strong>, <i>/<em>, <s>/<del>, <code> and <a href> inline.
+ * <pre>/<code> code (its lang from a language-x class), <hr> dividers, <img> images,
+ * <figure>/<figcaption> figures, <table> tables (as fromMarkdown reads a raw one), <details> as
+ * expandables, and GitHub, Docusaurus and MkDocs alert boxes and role="note" or role="alert"
+ * elements as callouts; <b>/<strong>, <i>/<em>, <s>/<del>, <code> and <a href> inline.
  * Script, style and comments are left out; any other tag keeps its words. Passes validate. Never throws.
  */
 export function fromHtml(html: string): Block[];
 
 /**
- * fromHtml, with the page's <title> as `title` and what it noticed: one `nesting_kept_as_text`
- * notice when elements nest past the limit and keep their words only. Never throws.
+ * fromHtml, with the page's <title> as `title` and what it noticed, in line order: one
+ * `nesting_kept_as_text` notice when elements nest past the limit and keep their words only, and
+ * a table kept as its words or with its spans spread noticed as fromMarkdown notices it. Never throws.
  */
-export function readHtml(html: string): { blocks: Block[]; notices: NestingKeptAsTextNotice[]; title?: string };
+export function readHtml(html: string): {
+  blocks: Block[];
+  notices: (NestingKeptAsTextNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice)[];
+  title?: string;
+};
 
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each

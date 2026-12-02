@@ -628,16 +628,31 @@ makes the list a checklist; `<blockquote>` a quote of its words and marks;
 `<pre>` (or `<pre><code class="language-js">`, its language kept) code, with
 its white space; `<hr>` a divider; an `<img>` on its own an image (its alt,
 and a plain number width and height); a `<figure>` of one picture with its
-`<figcaption>` a figure. Inline, `<b>`/`<strong>`, `<i>`/`<em>`,
+`<figcaption>` a figure. A `<table>` is a table block, read as
+[`fromMarkdown`](#from-markdown) reads a raw HTML table: its head row, cell
+marks and links, align, and spans spread with an `html_table_spans_spread`
+notice; one holding a list, a block or a nested table keeps its words, as
+before, with an `html_table_kept_as_text` notice naming why. A `<details>`
+with a `<summary>` is an expandable (`open` kept), its body read as blocks. A
+rendered alert box is a callout: GitHub's `div.markdown-alert-note` (`tip`,
+`important`, `warning`, `caution`), Docusaurus' `div.theme-admonition-<type>`
+or `div.admonition-<type>`, MkDocs Material's `div.admonition <type>`, and a
+`role="note"` or `role="alert"` element. Its tone comes from the type as a
+`> [!type]` marker's does; its title element (`p.markdown-alert-title`,
+`p.admonition-title`, Docusaurus' heading) is its title unless it only names
+the type; its first paragraph is its content and the rest its body. A custom
+element holding a block (GitHub's table wrapper) reads as a `<div>`.
+Inline, `<b>`/`<strong>`, `<i>`/`<em>`,
 `<s>`/`<del>`/`<strike>` and `<code>` (and `<kbd>`, `<samp>`) are marks and
 code, `<a href>` a link (only a safe address, as a Markdown link's), `<br>` a
 line break, and an `<img>` among words a link to it labelled by its alt. White
 space runs together as a browser shows it; entities are decoded. Script,
 style, template and title text and comments are left out; any other tag
-(`<div>`, `<span>`, a table) keeps its words, a block-level one as its own
+(`<div>`, `<span>`) keeps its words, a block-level one as its own
 paragraphs. `readHtml` gives `{ blocks, notices, title }`, `title` the page's
-`<title>`; elements nested more than 64 deep keep their words only, with one
-`nesting_kept_as_text` notice. Neither throws, and the blocks pass `validate`.
+`<title>`, its notices in line order; elements nested more than 64 deep keep
+their words only, with one `nesting_kept_as_text` notice. Neither throws, and
+the blocks pass `validate`.
 
 ## Round trip
 

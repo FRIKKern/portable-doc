@@ -4,9 +4,13 @@
 // cases (a <p> before the next block, an <li> before the next item), and the tree becomes blocks.
 // Script, style, template and title text and comments are left out; any tag not read here keeps
 // its words. Linear in the page; nesting past LIMIT elements keeps its words, with one notice.
+// A <table> is read by the Markdown import's own reader (table-import.js), a <details> as its
+// expandable and a rendered alert box (GitHub, Docusaurus, MkDocs) as its callout.
 
+import { toneOf } from './admonition-import.js';
 import { NESTING_KEPT_AS_TEXT } from './from-markdown.js';
 import { merge, parser, text } from './from-markdown-inline.js';
+import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { safeUrl, str } from './util.js';
 
 // The deepest element kept: past it a tag is dropped and its words stay in the element above,
@@ -89,7 +93,7 @@ function tokens(s) {
     if (!m) continue; // <!DOCTYPE html>, <?xml ?>
     const name = m[2].toLowerCase();
     if (m[1]) {
-      out.push({ kind: 'close', name });
+      out.push({ kind: 'close', name, end: i });
       continue;
     }
     const attrs = new Map();
@@ -109,7 +113,10 @@ function tokens(s) {
   return { list: out, title };
 }
 
-/** The tokens as a tree of { name, attrs, children }, a child a string of text or an element. */
+/**
+ * The tokens as a tree of { name, attrs, children, at, end? }, a child a string of text or an
+ * element; `at` is where its tag opens in the page and `end` where its own close tag ends.
+ */
 function tree(list, notices, s) {
   const root = { name: '#root', attrs: new Map(), children: [] };
   const stack = [root];
@@ -133,13 +140,16 @@ function tree(list, notices, s) {
       if (dropped.get(tok.name)) dropped.set(tok.name, dropped.get(tok.name) - 1);
       else {
         const k = stack.findLastIndex((n) => n.name === tok.name);
-        if (k > 0) stack.length = k;
+        if (k > 0) {
+          stack[k].end = tok.end;
+          stack.length = k;
+        }
       }
       continue;
     }
     if (BLOCK.has(tok.name)) popTo('p', BLOCK);
     if (tok.name === 'li') popTo('li', LISTS);
-    const el = { name: tok.name, attrs: tok.attrs, children: [] };
+    const el = { name: tok.name, attrs: tok.attrs, children: [], at: tok.at };
     if (VOID.has(tok.name)) {
       stack.at(-1).children.push(el);
       continue;
@@ -266,14 +276,14 @@ function taskBox(nodes) {
   return null;
 }
 
-function list(node) {
+function list(node, ctx) {
   const items = [];
   for (const child of node.children) {
     if (typeof child === 'string' && blank(child)) continue;
     // Words or a tag straight in the list read as an item of their own.
     const li = typeof child !== 'string' && child.name === 'li' ? child : { name: 'li', attrs: new Map(), children: [child] };
     const box = taskBox(li.children);
-    const blocks = flow(li.children);
+    const blocks = flow(li.children, ctx);
     const head = blocks[0]?.type === 'paragraph' ? blocks.shift().content : [];
     if (head.length || blocks.length || box) items.push({ content: head, children: blocks, box });
   }
@@ -301,17 +311,84 @@ function code(pre) {
 }
 
 // A <figure> of one picture and its <figcaption> as a figure block; any other figure reads as its parts.
-function figure(node) {
+function figure(node, ctx) {
   const imgs = findAll(node, 'img');
   const caption = findAll(node, 'figcaption')[0];
   const rest = { name: '#rest', children: node.children.filter((c) => c !== caption) };
   const child = imgs.length === 1 && !words(rest) ? image(imgs[0])[0] : undefined;
-  if (!child) return flow(node.children);
+  if (!child) return flow(node.children, ctx);
   const said = caption ? words(caption) : '';
   return [{ type: 'figure', child, ...(said ? { caption: said } : {}) }];
 }
 
-function flow(nodes) {
+// A <table> as the Markdown import reads a raw one (table-import.js), from its source: head row,
+// cell marks and links, align and spans. One it cannot read keeps its words, as before. Either
+// way a notice names the first block it gave (named once the doc is built, readHtml). Its value
+// level is taken as the deepest a block can sit: an element adds at most 4 (a callout, its slots,
+// its body, a block), and elements nest at most LIMIT deep, so its marks stay within validate's.
+function table(node, ctx) {
+  const read = node.end === undefined ? null : htmlTable(ctx.s.slice(node.at, node.end), 4 * (LIMIT + 1), {});
+  const blocks = read && !read.why ? [read.table] : flow(node.children, ctx);
+  if (blocks.length && (read?.why || read?.spread)) {
+    const line = ctx.lineAt(node.at);
+    const lines = ctx.lineAt(node.end - 1) - line + 1;
+    const code = read.why ? HTML_TABLE_KEPT_AS_TEXT : HTML_TABLE_SPANS_SPREAD;
+    ctx.named.push({ block: blocks[0], notice: { code, path: '/blocks', line, lines, ...(read.why ? { why: read.why } : {}) } });
+  }
+  return blocks;
+}
+
+// A <details> with a <summary> as an expandable, as a README's (details-import.js): the summary's
+// words, `open`, and the rest read as blocks. One with no <summary> reads as its parts.
+function details(node, ctx) {
+  const summary = node.children.find((c) => typeof c !== 'string' && c.name === 'summary');
+  if (!summary) return flow(node.children, ctx);
+  const blocks = flow(node.children.filter((c) => c !== summary), ctx);
+  return [{ type: 'expandable', summary: words(summary), ...(node.attrs.has('open') ? { open: true } : {}), blocks }];
+}
+
+// The tags a rendered alert box comes in, and the class of its title (GitHub's p.markdown-alert-title,
+// MkDocs' p.admonition-title, Docusaurus' div.admonition-heading or div.admonitionHeading_xyz).
+const ALERT_HOSTS = new Set(['aside', 'blockquote', 'div', 'section']);
+const ALERT_TITLE = /^(?:markdown-alert-title|admonition-title|admonition-?heading)/i;
+const ALERT_CLASS = /^(?:markdown-alert|theme-admonition|admonition)-([a-z]+)$/i;
+const ALERT_PARTS = new Set(['content', 'heading', 'icon', 'title']);
+const classes = (node) => (node.attrs.get('class') ?? '').split(WS).filter(Boolean);
+
+/**
+ * A rendered alert box's type word, else null: GitHub's markdown-alert-<type>, Docusaurus'
+ * theme-admonition-<type> or admonition-<type>, MkDocs Material's `admonition <type>`, or the
+ * role of a role="note" or role="alert" element.
+ */
+function alertType(node) {
+  const names = classes(node);
+  for (const c of names) {
+    const m = ALERT_CLASS.exec(c);
+    if (m && !ALERT_PARTS.has(m[1].toLowerCase())) return m[1];
+  }
+  if (names.includes('admonition')) return names.find((c) => c !== 'admonition') ?? 'note';
+  const role = (node.attrs.get('role') ?? '').trim().toLowerCase();
+  return role === 'note' || role === 'alert' ? role : null;
+}
+
+// An alert box as a callout, as the Markdown import reads `> [!type]` and admonitions: its tone
+// from the type word (toneOf), its title element's words its title unless they only name the type
+// (as `> [!NOTE]` has none), its first paragraph its content and the rest its body.
+function callout(node, type, ctx) {
+  const head = node.children.find((c) => typeof c !== 'string' && !blank(raw(c)));
+  const titled = typeof head === 'object' && classes(head).some((c) => ALERT_TITLE.test(c)) ? head : null;
+  const said = titled ? words(titled) : '';
+  const title = said.toLowerCase() === type.toLowerCase() ? '' : said;
+  const body = flow(node.children.filter((c) => c !== titled), ctx);
+  const content = body[0]?.type === 'paragraph' ? body.shift().content : [];
+  const block = { type: 'callout', tone: toneOf(type), ...(title && { title }), content };
+  return [body.length ? { ...block, slots: { body } } : block];
+}
+
+// A custom element (GitHub's <markdown-accessiblity-table>) that holds a block reads as a <div>.
+const wrapper = (node) => node.name.includes('-') && node.children.some((c) => typeof c !== 'string' && BLOCK.has(c.name));
+
+function flow(nodes, ctx) {
   const out = [];
   let run = [];
   const flush = () => {
@@ -319,41 +396,75 @@ function flow(nodes) {
     run = [];
   };
   for (const node of nodes) {
-    if (typeof node === 'string' || !BLOCK.has(node.name)) {
+    if (typeof node === 'string' || (!BLOCK.has(node.name) && !wrapper(node))) {
       run.push(node);
       continue;
     }
     flush();
     const { name } = node;
     const level = HEADING.exec(name);
-    if (level) {
+    const type = ALERT_HOSTS.has(name) ? alertType(node) : null;
+    if (type) add(out, callout(node, type, ctx));
+    else if (level) {
       const inner = content(node.children);
       if (inner.length) out.push({ type: 'heading', level: Number(level[1]), content: inner });
     } else if (name === 'p') add(out, paragraph(node.children));
-    else if (LISTS.has(name)) add(out, list(node));
+    else if (LISTS.has(name)) add(out, list(node, ctx));
     else if (name === 'blockquote') {
       const inner = content(node.children);
       if (inner.length) out.push({ type: 'blockquote', content: inner });
     } else if (name === 'pre') add(out, code(node));
     else if (name === 'hr') out.push({ type: 'divider' });
-    else if (name === 'figure') add(out, figure(node));
-    else add(out, flow(node.children));
+    else if (name === 'figure') add(out, figure(node, ctx));
+    else if (name === 'table') add(out, table(node, ctx));
+    else if (name === 'details') add(out, details(node, ctx));
+    else add(out, flow(node.children, ctx));
   }
   flush();
   return out;
 }
 
+// The line (from 1) of an offset in the page: the page's newlines found once, then a binary search.
+function lineCounter(s) {
+  let breaks;
+  return (at) => {
+    breaks ??= Array.from(s.matchAll(/\n/g), (m) => m.index);
+    let [lo, hi] = [0, breaks.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (breaks[mid] < at) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo + 1;
+  };
+}
+
+// Each notice's path: where its block, or the content a list item or callout took from it, sits.
+function withPaths(blocks, named) {
+  const wanted = new Set(named.flatMap((n) => [n.block, n.block.content]).filter(Boolean));
+  const found = new Map();
+  const walk = (v, at) => {
+    if (wanted.has(v) && !found.has(v)) found.set(v, at);
+    if (v && typeof v === 'object') for (const [k, c] of Object.entries(v)) walk(c, `${at}/${k}`);
+  };
+  walk(blocks, '/blocks');
+  return named.map(({ block, notice }) => ({ ...notice, path: found.get(block) ?? found.get(block.content) ?? notice.path }));
+}
+
 /**
  * An HTML page as { blocks, notices, title? }: headings, paragraphs, lists (a leading checkbox makes
- * a checklist), quotes, code, dividers, images and figures, with bold, italic, strikethrough, code
- * and links inline. `title` is the page's <title>. A NESTING_KEPT_AS_TEXT notice says nesting past
- * the limit kept its words only. Never throws.
+ * a checklist), quotes, code, dividers, images, figures, tables, <details> as expandables and alert
+ * boxes as callouts, with bold, italic, strikethrough, code and links inline. `title` is the page's
+ * <title>. A NESTING_KEPT_AS_TEXT notice says nesting past the limit kept its words only; a table
+ * kept as its words or with its spans spread adds the Markdown import's notice. Never throws.
  */
 export function readHtml(html) {
   const s = str(html);
   const notices = [];
   const { list: toks, title } = tokens(s);
-  const blocks = flow(tree(toks, notices, s).children);
+  const ctx = { s, lineAt: lineCounter(s), named: [] };
+  const blocks = flow(tree(toks, notices, s).children, ctx);
+  if (ctx.named.length) add(notices, withPaths(blocks, ctx.named)).sort((a, b) => a.line - b.line);
   return { blocks, notices, ...(title ? { title } : {}) };
 }
 
