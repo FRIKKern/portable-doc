@@ -7,7 +7,7 @@
 // word test (writers-keep-words.test.mjs) holds this writer to the same words.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, leafValue, objectText } from './inline.js';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { calloutLabel } from './callout-tone.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
@@ -133,7 +133,11 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'tag': return esc(`#${str(n.name)}`);
     case 'chip': return words([str(n.text), str(n.note)].filter(Boolean).join(' — '), c);
     case 'valueref': return words(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), c);
-    default: return asList(n.children).length || 'content' in n ? kids() : words(objectText(n), c);
+    default: {
+      // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
+      const run = unknownRun(n);
+      return run ? inline(run, c, depth + 1, linked) : words(objectText(n), c);
+    }
   }
 }
 
