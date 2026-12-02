@@ -105,6 +105,9 @@ export const TOOLS = [
       'replace-block { id, block }; remove-block { id }; move-block { id, after } (after: a top-level block id, or null for the top); ' +
       'patch-card-body { id, content } (content: the card body inline nodes); ' +
       'set-text { id, text } (the words of a heading, paragraph or quote become one plain text node); set-link { id, from, to } (every address from in that block and the blocks inside it becomes to); ' +
+      "insert-markdown { markdown, after | before | at } (the Markdown read as import_markdown reads it, its blocks put after or before a block id, JSON pointer or #anchor, or at: 'end'); " +
+      'replace-section { anchor, markdown, keep_heading? } (the blocks of the section that heading heads, as the section tool cuts it, become the Markdown\'s; the heading and its id stay unless keep_heading is false). ' +
+      'Their new blocks get fresh ids as the ids tool gives them, and the reply adds imported: [{ index, op, ids, notices }], the new ids and the import notices of each; Markdown past the import work budget is refused. ' +
       'add-item { id, text, after? } (a plain-text item at the end of a list, or after the item at index after); check-item { id, item, checked } (true ticks, false clears the item at index item of a task list); remove-item { id, item } (drops the item at index item); move-item { id, item, to } (the item at index item ends at index to); ' +
       'patch-table-cells { id, shape, cells } (cells: [{ area: head or body, row, column, content }] in order); ' +
       'patch-table-structure { id, shape, action } (action: add-row, add-column, add-header, remove-header, or remove-row, up-row, down-row, remove-column, left-column, right-column with :index, such as remove-row:2). ' +
@@ -414,7 +417,7 @@ export function handlers(config) {
       const applied = applyOps(args.doc, args.ops);
       if (!applied.ok) return result({ ok: false, index: applied.index, error: applied.error }, true, 'apply_ops');
       // The edit stands as Barkpark Patch makes it; check says whether the doc it gives still validates.
-      const reply = { ok: true, doc: applied.value, check: validate(applied.value) };
+      const reply = { ok: true, doc: applied.value, check: validate(applied.value), ...(applied.imported ? { imported: applied.imported } : {}) };
       if (args.diff !== true) return result(reply, false, 'apply_ops');
       const { summary, changes } = diffReply(args.doc, applied.value);
       return result({ ...reply, changes, summary }, false, 'apply_ops');

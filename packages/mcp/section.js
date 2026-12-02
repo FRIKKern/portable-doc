@@ -30,7 +30,7 @@ function pathOf(blocks, hit) {
  * The pointer of the block `id` names: a block id (a top-level one first), a JSON pointer such as /blocks/2/blocks/0, or a
  * heading anchor such as #install, as render --heading-ids and outline --markdown write them, when no block id equals it. null when none.
  */
-function pointerOf(blocks, id) {
+export function pointerOf(blocks, id) {
   if (id.startsWith('/')) {
     const n = /^\/blocks\/(0|[1-9][0-9]*)$/.exec(id);
     return n ? (Number(n[1]) < blocks.length ? id : null) : pathOf(blocks, (b, path) => path === id);
@@ -45,7 +45,7 @@ function pointerOf(blocks, id) {
 }
 
 /** The list a block pointer sits in, as { list, parent, from }: parent the list's pointer, from the block's index in it. null when not in a list. */
-function place(blocks, pointer) {
+export function place(blocks, pointer) {
   const m = pointer === null ? null : /^(.*)\/(0|[1-9][0-9]*)$/.exec(pointer);
   if (!m) return null;
   const keys = m[1].slice(1).split('/').map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'));
