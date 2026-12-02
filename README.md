@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 144 changes · Import reads Confluence storage format: panels as callouts, code and expand macros, task lists, tables, images and page links ([#1066](https://github.com/FRIKKern/portable-doc/pull/1066))
+- **Today** · 145 changes · MCP render takes format docx and returns the Word file portable-doc render --format docx writes, as base64 ([#1070](https://github.com/FRIKKern/portable-doc/pull/1070))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
