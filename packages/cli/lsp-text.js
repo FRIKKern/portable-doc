@@ -9,8 +9,12 @@ export const lineStarts = (text) => {
 
 /** An offset as an LSP position: 0-based line, and character in UTF-16 units, as LSP counts by default. */
 export function positionAt(starts, offset) {
-  let line = starts.length - 1;
-  while (line > 0 && starts[line] > offset) line--;
+  let [line, hi] = [0, starts.length - 1];
+  while (line < hi) {
+    const mid = (line + hi + 1) >> 1;
+    if (starts[mid] <= offset) line = mid;
+    else hi = mid - 1;
+  }
   return { line, character: offset - starts[line] };
 }
 

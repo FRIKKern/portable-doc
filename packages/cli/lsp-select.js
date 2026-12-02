@@ -23,6 +23,9 @@ function keyStart(body, start) {
   return start;
 }
 
+/** The most positions one request answers in full; the rest get the empty range at their position. */
+export const MAX_POSITIONS = 10000;
+
 /** For each of `positions`, its selection range chain, innermost first; null for bad JSON. */
 export function selectionRanges(text, positions) {
   const parsed = parseText(text);
@@ -30,21 +33,39 @@ export function selectionRanges(text, positions) {
   const { body, shift, doc } = parsed;
   const starts = lineStarts(text);
   const offsets = pointerOffsets(body);
-  const spans = [];
+  const all = [];
   for (const [pointer, start] of offsets) {
     const end = valueEnd(body, start);
-    spans.push({ start: start + shift, end: end + shift });
+    all.push({ start: start + shift, end: end + shift });
     const key = pointer === '' ? start : keyStart(body, start);
-    if (key !== start) spans.push({ start: key + shift, end: end + shift });
+    if (key !== start) all.push({ start: key + shift, end: end + shift });
   }
-  if (isRenderable(doc)) for (const s of sections(parsed, offsets)) spans.push(s);
-  return (positions ?? []).map((position) => {
+  if (isRenderable(doc)) for (const s of sections(parsed, offsets)) all.push(s);
+  // The spans nest (a value in its field, block, section, doc), so sorted outer-first each one's
+  // parent is the nearest earlier span still open; built once, each position then costs a binary search.
+  all.sort((a, b) => a.start - b.start || b.end - a.end);
+  const spans = [];
+  const open = [];
+  for (const s of all) {
+    const last = spans.at(-1);
+    if (last && last.start === s.start && last.end === s.end) continue;
+    while (open.length && open.at(-1).end < s.start) open.pop();
+    s.parent = open.at(-1) ?? null;
+    spans.push(s);
+    open.push(s);
+  }
+  const chainOf = (s) => (s.chain ??= { range: { start: positionAt(starts, s.start), end: positionAt(starts, s.end) }, ...(s.parent ? { parent: chainOf(s.parent) } : {}) });
+  return (positions ?? []).map((position, n) => {
+    if (n >= MAX_POSITIONS) return { range: { start: position, end: position } };
     const at = offsetAt(text, starts, position);
-    const around = spans.filter((s) => s.start <= at && at <= s.end).sort((a, b) => a.end - a.start - (b.end - b.start));
-    const outward = [];
-    for (const s of around) if (!outward.some((o) => o.start === s.start && o.end === s.end)) outward.push(s);
-    let chain = null;
-    for (const s of outward.reverse()) chain = { range: { start: positionAt(starts, s.start), end: positionAt(starts, s.end) }, ...(chain ? { parent: chain } : {}) };
-    return chain ?? { range: { start: position, end: position } };
+    let [lo, hi] = [0, spans.length - 1];
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (spans[mid].start <= at) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    let s = spans[hi];
+    while (s && s.end < at) s = s.parent;
+    return s ? chainOf(s) : { range: { start: position, end: position } };
   });
 }
