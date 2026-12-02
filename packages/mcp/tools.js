@@ -18,7 +18,7 @@ import { fillIds } from '../cli/commands/ids.js';
 import { getBlock } from '../cli/commands/get.js';
 import { anchorKeys, byAnchor } from '../cli/anchor-key.js';
 import { closest } from '../cli/shared.js';
-import { MAX_WORDS, MIN_WORDS, RULES, lintProblems } from './lint-options.js';
+import { MAX_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintProblems } from './lint-options.js';
 import { outline } from '../cli/commands/outline.js';
 import { byAddress, links as listLinks } from '../cli/commands/links.js';
 import { statsReply } from './stats-sections.js';
@@ -51,10 +51,19 @@ export const TOOLS = [
     description:
       `List what a valid PortableDoc does that readers suffer from, nested blocks too, as portable-doc lint --json does for one doc: a heading level that skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph, two headings with the same anchor, a link whose words are its address, a paragraph of more than max_words words (default ${MAX_WORDS}), alt text that is a file name (IMG_1234.jpg), a link whose words say nothing of where it goes (click here, read more, les mer), a table of more than one row with no head row, alt text of more than 150 characters. ` +
       `Gives { problems: [{ rule, path, message }] }: rule one of ${RULES.join(', ')}, path the JSON pointer of the block, message the fix. ` +
-      'ignore leaves the rules it names out, as portable-doc lint --ignore does. A clean doc gives { problems: [] }. Fix each with one apply_ops edit to the block at its path.',
+      'ignore leaves the rules it names out and only keeps just the rules it names, as portable-doc lint --ignore and --only do; give one, not both. A clean doc gives { problems: [] }. Fix each with one apply_ops edit to the block at its path. ' +
+      'fix: true fixes what needs no new words, as portable-doc lint --fix does, on a copy: a heading that jumps a level is lowered with the headings under it, and an empty paragraph is removed, except for the rules left out. ' +
+      "It gives { doc, fixed: [{ rule, path, before, after }], problems, valid }: doc the fixed doc, one fixed row per fix (heading-jump: before h4, after h3; empty-paragraph: before 'empty paragraph', after null), path in the doc as sent, problems those left in the fixed doc, valid true. " +
+      'A fixed doc the validator would refuse is not given: the doc comes back as sent with fixed [], valid false, a reason and the errors.',
     inputSchema: {
       type: 'object',
-      properties: { doc: DOC, ignore: { type: 'array', items: { type: 'string', enum: RULES }, description: 'rules to leave out, as portable-doc lint --ignore' }, max_words: { type: 'integer', minimum: MIN_WORDS, default: MAX_WORDS, description: `the most words a paragraph may hold before long-paragraph flags it, a whole number from ${MIN_WORDS}, as portable-doc lint --max-words` } },
+      properties: {
+        doc: DOC,
+        ignore: { type: 'array', items: { type: 'string', enum: RULES }, description: 'rules to leave out, as portable-doc lint --ignore' },
+        only: { type: 'array', items: { type: 'string', enum: RULES }, description: 'just these rules, as portable-doc lint --only; not with ignore' },
+        max_words: { type: 'integer', minimum: MIN_WORDS, default: MAX_WORDS, description: `the most words a paragraph may hold before long-paragraph flags it, a whole number from ${MIN_WORDS}, as portable-doc lint --max-words` },
+        fix: { type: 'boolean', default: false, description: 'true gives the doc with heading jumps and empty paragraphs fixed, as portable-doc lint --fix, with each fix' },
+      },
       required: ['doc'],
       additionalProperties: false,
     },
@@ -372,7 +381,7 @@ export function handlers(config) {
     },
     lint(args, size) {
       checkDoc(args.doc, size);
-      return result({ problems: lintProblems(args) }, false, 'lint');
+      return result(fixing(args) ? lintFix(args) : { problems: lintProblems(args) }, false, 'lint');
     },
     explain(args) {
       checkErrors(args.errors);
