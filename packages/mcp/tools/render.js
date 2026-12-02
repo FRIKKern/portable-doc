@@ -22,7 +22,7 @@ const FORMAT_LIST = `Every format, from the table portable-doc render --format r
 
 export const schema = {
   annotations: NETWORK,
-  description: `Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. slack and discord give { messages }, the doc as chat messages in Slack mrkdwn or Discord Markdown, each under the platform's limit (4000, 2000), split between blocks and never inside a code fence, as toChatMessages writes them. email gives { html, text, subject }, an email ready to send, always locally: html the body styled inline for mail apps, as toEmailHtml and portable-doc render --format email write it; text the plain-text part wrapped at 72 with its links as numbered notes; subject the doc's title, else its first heading's text, else PortableDoc. email takes section and none of standalone, width, links, heading_offset or omit_types. latex gives { latex }, the doc as a LaTeX article, as toLatex and portable-doc render --format latex write it; body: true gives only its body, without \\documentclass or the preamble, for a team's own preamble. confluence gives { confluence }, the doc as Confluence storage format (the XHTML a Confluence page body is saved as), as toConfluence and portable-doc render --format confluence write it. Both render locally, take section and omit_types, and refuse a broken doc as the other formats do. docx gives { docx, bytes }: docx the base64 of the Word file portable-doc render --format docx writes, bytes its size; it renders locally and fetches nothing: an http or https image is its alt text linked to its address, a data:image png, jpeg or gif is packed in, and a local path is left out with a line in notices, since no file is read. docx takes section and omit_types and none of standalone, width, links or heading_offset; a file over the reply limit is a tool error naming its size. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. standalone: true, for html only, gives { html } as one whole page that opens offline, as portable-doc render --standalone writes it: the doc's title (else PortableDoc) and the stylesheet inline. width, for text only, a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}, wraps { text } at that many cells, as toPlainText does, such as 72 for an email. links, readable mode only: 'reference' for markdown gives numbered reference links with their addresses under the text, and 'notes' for text gives [1] after each link with a numbered note per address, as for an email; 'inline' (the default) keeps them in place. heading_offset, for markdown readable only, a whole number from 0 to ${MAX_HEADING_OFFSET}, moves every heading that many levels down, such as 1 to turn # into ##. section, a heading's id, its anchor (install or #install) or its JSON pointer, as the section tool takes it, renders only that heading and the blocks under it, in every format. omit_types, for markdown and text readable only and for latex, confluence and docx, leaves blocks of those types out at any depth, such as ['code']. callouts, for markdown readable only: 'github' writes each callout as a GitHub alert, 'mkdocs' as a MkDocs Material admonition (!!! note "Title", its body four spaces in) and tabs as === "Label" content tabs, 'docusaurus' as a :::note[Title] admonition and tabs as <Tabs> MDX; 'label' (the default) writes > **Warning:** text. A local render validates first: a broken doc is a tool error with the validator's errors. ${FORMAT_LIST}`,
+  description: `Render a PortableDoc. format html (the default) gives { html }: from Barkpark's reader when BARKPARK_URL is set, else locally with @portable-doc/react. markdown gives { markdown } and text gives { text }, always locally with @portable-doc/text. slack and discord give { messages }, the doc as chat messages in Slack mrkdwn or Discord Markdown, each under the platform's limit (4000, 2000), split between blocks and never inside a code fence, as toChatMessages writes them. email gives { html, text, subject }, an email ready to send, always locally: html the body styled inline for mail apps, as toEmailHtml and portable-doc render --format email write it; text the plain-text part wrapped at 72 with its links as numbered notes; subject the doc's title, else its first heading's text, else PortableDoc. email takes section and none of standalone, width, links, heading_offset or omit_types. latex gives { latex }, the doc as a LaTeX article, as toLatex and portable-doc render --format latex write it; body: true gives only its body, without \\documentclass or the preamble, for a team's own preamble. confluence gives { confluence }, the doc as Confluence storage format (the XHTML a Confluence page body is saved as), as toConfluence and portable-doc render --format confluence write it. Both render locally, take section and omit_types, and refuse a broken doc as the other formats do. docx gives { docx, bytes }: docx the base64 of the Word file portable-doc render --format docx writes, bytes its size; it renders locally and fetches nothing: an http or https image is its alt text linked to its address, a data:image png, jpeg or gif is packed in, and a local path is left out with a line in notices, since no file is read. docx takes section and omit_types and none of standalone, width, links or heading_offset; a file over the reply limit is a tool error naming its size. mode round-trip, for markdown only, gives { markdown, lost }: Markdown that @portable-doc/text fromMarkdown reads back, with the blocks it could not keep listed in lost. standalone: true, for html only, gives { html } as one whole page that opens offline, as portable-doc render --standalone writes it: the doc's title (else PortableDoc) and the stylesheet inline. width, for text only, a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}, wraps { text } at that many cells, as toPlainText does, such as 72 for an email. links, readable mode only: 'reference' for markdown gives numbered reference links with their addresses under the text, and 'notes' for text gives [1] after each link with a numbered note per address, as for an email; 'inline' (the default) keeps them in place. heading_offset, for markdown readable only, a whole number from 0 to ${MAX_HEADING_OFFSET}, moves every heading that many levels down, such as 1 to turn # into ##. section, a heading's id, its anchor (install or #install) or its JSON pointer, as the section tool takes it, renders only that heading and the blocks under it, in every format. omit_types, for markdown and text readable only and for latex, confluence and docx, leaves blocks of those types out at any depth, such as ['code']. callouts, for markdown readable only: 'github' writes each callout as a GitHub alert, 'mkdocs' as a MkDocs Material admonition (!!! note "Title", its body four spaces in) and tabs as === "Label" content tabs, 'docusaurus' as a :::note[Title] admonition and tabs as <Tabs> MDX; 'label' (the default) writes > **Warning:** text. A local render validates first: a broken doc is a tool error with the validator's errors. man takes name and man_section, the page's name in its .TH line and its section (1 to 9, as 1 or 3p), as render --format man takes --name and --man-section. ${FORMAT_LIST}`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -37,6 +37,8 @@ export const schema = {
       omit_types: { type: 'array', items: { type: 'string' }, description: "markdown and text readable only, latex, confluence and docx: block types left out at any depth, such as ['code']" },
       callouts: { type: 'string', enum: CALLOUTS, description: 'markdown readable only: label (default), github alerts, or mkdocs or docusaurus admonitions and content tabs' },
       body: { type: 'boolean', default: false, description: 'latex only: true gives the body alone, no \\documentclass or preamble, for your own preamble' },
+      name: { type: 'string', description: "man only: the page's name in its .TH line, such as mytool; else the doc's title" },
+      man_section: { type: ['integer', 'string'], description: 'man only: the man section, 1 (the default) to 9, as 1 or 3p' },
     },
     required: ['doc'],
     additionalProperties: false,
@@ -63,6 +65,7 @@ export async function handler(args, size, config) {
   if (width !== undefined && (!Number.isInteger(width) || width < MIN_WIDTH || width > MAX_WIDTH)) throw bad(`width must be a whole number from ${MIN_WIDTH} to ${MAX_WIDTH}`);
   if (width !== undefined && format !== 'text') throw bad(`width applies only to format text, not ${format}`);
   const options = textOptions(args, format, mode);
+  const man = manOptions(args, format);
   const doc = docOf(args, mode);
   if (format === 'html' && config.base) {
     const rendered = await render(doc, config);
@@ -70,20 +73,38 @@ export async function handler(args, size, config) {
     const page = standalone ? pageOf(doc, rendered.html) : { ok: true, value: { html: rendered.html } };
     return result(page.value, !page.ok, 'render');
   }
-  const local = LOCAL.includes(format) ? await renderLocal(doc, format, mode, standalone, width, options) : rowLocal(row, doc);
+  const local = LOCAL.includes(format) ? await renderLocal(doc, format, mode, standalone, width, options) : rowLocal(row, doc, man);
   return result(local.value, !local.ok, 'render');
+}
+
+// format man's name and man_section, as render --format man takes --name and --man-section: { name, manSection }.
+function manOptions(args, format) {
+  const given = ['name', 'man_section'].filter((k) => Object.hasOwn(args, k));
+  if (given.length && format !== 'man') throw bad(`${given[0]} applies only to format man, not ${format}`);
+  const options = {};
+  if (Object.hasOwn(args, 'name')) {
+    if (typeof args.name !== 'string' || args.name.trim() === '') throw bad('name must be some text, such as mytool');
+    options.name = args.name;
+  }
+  if (Object.hasOwn(args, 'man_section')) {
+    const n = args.man_section;
+    const section = Number.isInteger(n) ? String(n) : n;
+    if (typeof section !== 'string' || !/^[1-9][a-z]*$/.test(section)) throw bad('man_section must be 1 to 9, as 1 or 3p');
+    options.manSection = section;
+  }
+  return options;
 }
 
 // A format renderLocal does not know, written by its row as portable-doc render --format writes it:
 // validated first as renderLocal does, a file as base64 with its size.
-function rowLocal(row, doc) {
+function rowLocal(row, doc, options = {}) {
   const checked = validate(doc);
   if (!checked.ok) {
     const n = checked.errors.length + (checked.more ?? 0);
     const more = checked.more ? { more: checked.more } : {};
     return { ok: false, value: { error: `the doc does not validate (${n} ${n === 1 ? 'error' : 'errors'}); explain turns them into words`, errors: checked.errors, ...more } };
   }
-  const value = row.write(doc, {});
+  const value = row.write(doc, options);
   if (!row.binary) return { ok: true, value: { [row.key]: value } };
   return { ok: true, value: { [row.key]: value.data.toString('base64'), bytes: value.data.length, ...(value.notes.length ? { notices: value.notes } : {}) } };
 }
