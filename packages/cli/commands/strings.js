@@ -17,7 +17,7 @@ export const usage = `Usage: portable-doc strings export <doc> --to <lang> [--fo
 export writes one unit per text a reader sees (title, headings, paragraphs, list items, table
 cells, alt, caption), keyed by its JSON pointer, with the block type as a note. Marks, links and
 inline nodes are placeholders: <pc>/<ph> in XLIFF 2.0, <1>…</1> and <2/> in PO; keep them in the
-translation and they come back. Code, terminal, diff and equation blocks are left out.
+translation and they come back. Code, terminal, diff, equation and filetree blocks are left out.
 import reads an XLIFF or PO file (by its content) and puts each translation at its pointer, sets
 meta.lang, and keeps ids and structure. A unit with no translation, or with bad placeholders, keeps
 its source words; one whose source changed since export is left alone; each is listed on stderr.
@@ -34,7 +34,7 @@ const LANG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
 /** Keys whose string a reader sees, wherever they sit: an image's alt, a figure's caption. */
 const TEXT_KEYS = new Set(['alt', 'caption', 'title', 'text']);
 /** Blocks whose strings are code or maths, not words to translate. */
-const NOT_WORDS = new Set(['code', 'code-tabs', 'diff', 'equation', 'terminal']);
+const NOT_WORDS = new Set(['code', 'code-tabs', 'diff', 'equation', 'filetree', 'terminal']);
 /** Inline nodes that hold words in children: a list holding one of them, or a text leaf, is an inline run. */
 const WRAPS = new Set(['strong', 'bold', 'em', 'italic', 'strike', 's', 'strikethrough', 'underline', 'link']);
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
@@ -295,7 +295,7 @@ Translation tools such as Weblate, Crowdin, Poedit and Lokalise read XLIFF 2.0
 and gettext PO, not PortableDoc JSON. \`strings export\` writes one unit per
 text a reader sees (the title, headings, paragraphs, list items, table cells,
 alt and caption), keyed by its JSON pointer, with the block type as a note;
-code, terminal, diff and equation blocks are left out. \`--format po\` writes PO,
+code, terminal, diff, equation and filetree blocks are left out. \`--format po\` writes PO,
 the pointer as each entry's \`msgctxt\`. Marks, links and other inline nodes are
 placeholders, \`<pc id="1">…</pc>\` and \`<ph id="2"/>\` in XLIFF and
 \`<1>…</1>\` and \`<2/>\` in PO; a translator keeps them around the right words
