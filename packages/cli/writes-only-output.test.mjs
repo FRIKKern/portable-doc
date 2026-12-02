@@ -47,6 +47,7 @@ const ROWS = [
   ['set', ['set', 'guide.json', 'intro', 'level=2', '--write'], ['guide.json']],
   ['split', ['split', 'guide.json', '-o', 'out/parts'], ['out/']],
   ['strings', ['strings', 'export', 'guide.json', '--to', 'nb', '-o', 'out/guide.xlf'], ['out/']],
+  ['terms', ['terms', '--suggest', 'mail.md', '--write'], ['portable-doc.json']],
   ['toc', ['toc', 'guide.json', '--write'], ['guide.json']],
   ['upgrade', ['upgrade', 'old.json', '--write'], ['old.json']],
 ];
@@ -86,6 +87,7 @@ const FILES = {
   'ops.txt': JSON.stringify([{ op: 'patch-block', id: 'tide', patch: { content: text('The tide turns at one.') } }]),
   'page.md': `# Page\n\nHello [guide](./guide.json).\n\n![dot](data:image/png;base64,${png.toString('base64')})\n`,
   'swap.md': 'Run the river tool instead.\n',
+  'mail.md': 'Send an email. Read the email. Answer the email. Skip the e-mail.\n',
   'img/a.png': png,
 };
 
