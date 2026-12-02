@@ -74,6 +74,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
+| [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
 | [`hook <action> [--append] [--check]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
@@ -2353,6 +2354,35 @@ where the cuts fall and try another `--level` first, and `N links would
 move` on stderr; `--json` prints `[{ file, blocks, words, exists }]` instead.
 Exit 2 for a usage error, bad JSON, a file that is not a doc or has no blocks,
 a file already there, or a file that cannot be written.
+
+## Move section
+
+```console
+$ npx portable-doc move-section guide.json '#install' install.json
+guide.json #install -> install.json: 3 blocks
+install.json: /blocks/2: id note -> note-2
+guide.json: /blocks/1: #install -> ./install.json#install
+notes/todo.json: /blocks/0: ../guide.json#install -> ../install.json#install
+```
+
+Splitting a long guide one section at a time by hand means cutting JSON
+from one file, pasting it into another and hunting down every `#anchor`
+link. `move-section` cuts one top-level heading and the blocks under it, up
+to the next heading as high, as `section` cuts it, and puts them at the end
+of the target doc, or after one of its sections with `--after #anchor`. A
+target that is not there is made, titled with the heading's text. A block id
+the target already has gets `-2`, `-3`, as `merge` renames it. A section
+the doc has not exits 2 and names the closest.
+
+Every `#link` to a block that moved follows it: in the doc it left, and as
+`./from.json#name` in each doc under the root (the git top, else the
+current folder, or `--root <folder>`), each becomes `./to.json#<its anchor
+there>`, relative to the doc that links it. The moved blocks' own links still
+name the same places from their new doc. It prints the move, each renamed id
+and each rewritten link; `--dry-run` prints the same and writes nothing, and
+`--json` prints `{ moved, renamed, changed }`. Both docs, and each doc whose
+links changed, must validate after the move, else nothing is written (exit
+1). It reads at most 10,000 docs, each at most 32 MiB.
 
 ## Merge
 
