@@ -13,11 +13,17 @@ const strong = (value) => ({ type: 'strong', children: [t(value)] });
 // `body` (a module's code, `T` this package's exports) run in a child node whose heap is capped at
 // `mb` MB: it ends with an error, and the test fails, when the work needs more than that.
 const withinHeap = (mb, body) => {
-  const run = spawnSync(process.execPath, [`--max-old-space-size=${mb}`, '--input-type=module', '-e', `const T = await import(${JSON.stringify(new URL('./index.js', import.meta.url).href)});\n${body}`], {
+  // The code goes in on stdin, not as an argument: Linux refuses one argument over 128 kB (E2BIG), and the
+  // attack pages are larger than that.
+  const code = `const T = await import(${JSON.stringify(new URL('./index.js', import.meta.url).href)});\n${body}`;
+  const run = spawnSync(process.execPath, [`--max-old-space-size=${mb}`, '--input-type=module'], {
+    input: code,
     encoding: 'utf8',
+    maxBuffer: 1 << 20,
     timeout: 120_000, // hang deadline: a child that never ends fails the test
   });
-  assert.equal(run.status, 0, `the child needed more than ${mb} MB of heap or failed: ${run.stderr.slice(-400)}`);
+  assert.equal(run.error, undefined, `the child could not run: ${run.error?.message}`);
+  assert.equal(run.status, 0, `the child needed more than ${mb} MB of heap or failed: ${String(run.stderr).slice(-400)}`);
 };
 
 test('an AsciiDoc page reads as a valid doc: title and meta, sections with ids, a nested list, source, a table, a warning, an image, and an ifdef:: kept as text', () => {
