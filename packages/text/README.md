@@ -233,7 +233,9 @@ tabs and diffs too, a source holding one form's `\end` written in the other; an
 equation `equation*` (display) or `$…$` with its TeX as written; links
 `\href`; images `\includegraphics` with the alt as a comment; figure captions
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
-marker the note of the doc's footnote block as `\footnote`. The composed blocks
+marker the note of the doc's footnote block as `\footnote[n]`, a second marker
+to it `\footnotemark[n]`, as is one in a heading or a table cell, its
+`\footnotetext[n]` on the line after the heading or the table. The composed blocks
 each have a form of their own too, and read their fields as plain text does, so
 they keep the same words:
 

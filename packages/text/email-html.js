@@ -197,6 +197,11 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
+    // Each note with words, numbered n as its [n] markers name it.
+    case 'footnote': {
+      const notes = asList(b.notes).map((note, i) => [i + 1, isMap(note) ? str(note.text).trim() : '']).filter(([, t]) => t !== '');
+      return notes.length ? tag('ol', S.list, notes.map(([n, t]) => tag('li', S.li, escapeHtml(t), ` value="${n}"`)).join('')) : '';
+    }
     // A paragraph, and any other block with words of its own, reads as a paragraph.
     default: return paragraph(b);
   }
