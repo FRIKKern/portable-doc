@@ -7,6 +7,7 @@ import { fromLatex, fromOrg, readHtml, readMarkdown, readMdx } from '@portable-d
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
+import { isDocx, runDocx } from '../docx-import.js';
 import { isEpub, runEpub } from '../epub-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
@@ -24,6 +25,7 @@ export const summary = 'turn a Markdown, notebook or HTML file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--report [--strict]]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
+       portable-doc import <file.docx> -o <file> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
@@ -46,6 +48,11 @@ An EPUB book (.epub) imports too, -o required: its spine's chapters in order, ea
 (the nav and a cover-only page left out), its dc:title the doc's title and dc:language, dc:creator and dc:date
 its meta lang, author and date; its images written beside the doc as <doc>-images/<file>, and a link to another
 chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is refused, exit 2.
+A Word file (.docx) imports too, -o required: Title and heading styles (or outline levels) as the title and headings,
+numbered and bulleted paragraphs as nested lists (start kept), tables (a header row as the head), links, bold, italic,
+strike and monospace runs as marks, and embedded png, jpeg, gif or webp images written beside the doc as
+<doc>-images/<file>, alt from the picture's description; other content keeps its words, and what is left out
+is one docx_left_out notice per kind, with its count.
 An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, headings, lists with checkboxes,
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
 A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
@@ -219,6 +226,7 @@ export async function run(args, io) {
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
   if (isEpub(files[0])) return runEpub(files[0], output, opts, io);
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
+  if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
@@ -370,4 +378,15 @@ typed \`num\` in \`cols\`, so it right-aligns, and its cells keep their text as
 written. Rows shorter than the widest are padded with empty cells, with one
 \`csv_rows_padded\` notice; past 10000 rows or 100000 cells the import stops there,
 keeping what it read, with one \`csv_rows_left_out\` notice. \`get <doc> <table>
---format csv\` writes the table back out.`;
+--format csv\` writes the table back out.
+
+A Word file imports too, \`import report.docx -o report.json\`: its Title
+style is the doc's \`title\`, \`Heading 1\` to \`Heading 6\` (by name, else
+outline level) its headings, numbered and bulleted paragraphs nested lists with
+their start number, tables lists of rows (a row marked to repeat as a header
+row is the head), hyperlinks links, and bold, italic, strikethrough and
+monospace-font runs marks. Embedded png, jpeg, gif and webp images are written
+beside the doc as \`report-images/<file>\`, each an image block with its size
+and its description as alt. Other content keeps its words; what is left out (a
+link within the document, a footnote, a linked image) is one \`docx_left_out\`
+notice per kind with its count. The zip is read with the same limits as an EPUB's.`;

@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: Apache-2.0
+// `import file.docx -o doc.json`: a Word file (Office Open XML) as a doc. word/document.xml is read with
+// styles.xml (Title and heading styles, outline levels), numbering.xml (bullets, numbers and their start)
+// and document.xml.rels (links, images); zip.js unzips it, with its inflate caps, and xml-read.js parses it.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { writeDataImages } from './data-images.js';
+import { withIds } from './import-ids.js';
+import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
+import { shown } from './words.js';
+import { elements, localName, parseXml } from './xml-read.js';
+import { unzip } from './zip.js';
+
+export const isDocx = (file) => typeof file === 'string' && /\.docx$/i.test(file);
+
+const MONO = /consolas|courier|menlo|monaco|lucida console|mono|source code|fira code|cascadia/i;
+const IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
+const EMU_PER_PX = 9525;
+const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '�');
+// parseXml keeps an element's text as written; its five entities and character references read here.
+const decode = (s) => s.replace(/&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (m, hex, dec, name) => (hex ? point(parseInt(hex, 16)) : dec ? point(Number(dec)) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name]));
+const kids = (node, name) => (node?.children ?? []).filter((c) => localName(c.name) === name);
+const child = (node, name) => kids(node, name)[0];
+// An attribute by its name without a prefix (w:val, r:id, r:embed).
+const attr = (node, name) => (node ? Object.entries(node.attrs).find(([k]) => localName(k) === name)?.[1] : undefined);
+// A toggle such as <w:b/> is on unless its val says 0, false, off or none.
+const on = (node) => !!node && !/^(?:0|false|off|none)$/i.test(attr(node, 'val') ?? '');
+const safeHref = (href) => (/^(?:https?:|mailto:)/i.test(href ?? '') ? href.trim() : null);
+const find = (node, name) => [...elements(node)].filter((e) => localName(e.name) === name);
+
+function readStyles(xml) {
+  const styles = new Map();
+  for (const s of xml ? kids(parseXml(xml), 'style') : []) {
+    const pPr = child(s, 'pPr');
+    styles.set(attr(s, 'styleId'), { name: attr(child(s, 'name'), 'val') ?? '', based: attr(child(s, 'basedOn'), 'val'), outline: attr(child(pPr, 'outlineLvl'), 'val'), numPr: child(pPr, 'numPr'), rPr: child(s, 'rPr') });
+  }
+  return styles;
+}
+
+// 'title', a heading level 1 to 6, or undefined: by the style's name or id (Word names them in English
+// whatever the language of its ids), else its outline level, following basedOn; the paragraph's own outline level first.
+function headingOf(styles, id, outline) {
+  const level = (o) => (/^[0-5]$/.test(o ?? '') ? Number(o) + 1 : undefined);
+  if (level(outline)) return level(outline);
+  for (let n = 0; id !== undefined && n < 10; n++) {
+    const s = styles.get(id);
+    for (const said of [s?.name ?? '', id]) {
+      if (/^title$/i.test(said)) return 'title';
+      const m = /^heading\s*([1-6])$/i.exec(said);
+      if (m) return Number(m[1]);
+    }
+    if (level(s?.outline)) return level(s.outline);
+    id = s?.based;
+  }
+}
+
+// Each numId's levels, ilvl -> { ordered, start }: its abstractNum's, with the num's startOverride.
+function readNumbering(xml) {
+  const nums = new Map();
+  if (!xml) return nums;
+  const root = parseXml(xml);
+  const abstract = new Map(kids(root, 'abstractNum').map((a) => [attr(a, 'abstractNumId'), kids(a, 'lvl').map((l) => [attr(l, 'ilvl'), { ordered: !/^(?:bullet|none)$/.test(attr(child(l, 'numFmt'), 'val') ?? 'decimal'), start: Number(attr(child(l, 'start'), 'val') ?? 1) }])]));
+  for (const n of kids(root, 'num')) {
+    const levels = new Map(abstract.get(attr(child(n, 'abstractNumId'), 'val')) ?? []);
+    for (const o of kids(n, 'lvlOverride')) {
+      const start = attr(child(o, 'startOverride'), 'val');
+      if (start !== undefined && levels.has(attr(o, 'ilvl'))) levels.set(attr(o, 'ilvl'), { ...levels.get(attr(o, 'ilvl')), start: Number(start) });
+    }
+    nums.set(attr(n, 'numId'), levels);
+  }
+  return nums;
+}
+
+// A run's marks: its character style's, then its own; a monospace font or a code style is code.
+function runMarks(rPr, styles) {
+  const style = styles.get(attr(child(rPr, 'rStyle'), 'val'));
+  const marks = {};
+  for (const p of [style?.rPr, rPr].filter(Boolean)) {
+    for (const [mark, names] of [['bold', ['b']], ['italic', ['i']], ['strike', ['strike', 'dstrike']]]) {
+      const set = names.map((n) => child(p, n)).filter(Boolean);
+      if (set.length) marks[mark] = set.some(on);
+    }
+    const font = attr(child(p, 'rFonts'), 'ascii') ?? attr(child(p, 'rFonts'), 'hAnsi');
+    if (font) marks.code = MONO.test(font);
+  }
+  if (/code|verbatim/i.test(style?.name ?? '')) marks.code = true;
+  return marks;
+}
+
+// A paragraph's (or cell's) inline parts: text pieces with their marks and link, pictures and text boxes.
+function inlineOf(nodes, ctx, outer = {}, out = { pieces: [], pictures: [], boxes: [] }) {
+  for (const n of nodes) {
+    const name = localName(n.name);
+    if (name === 'r') {
+      const own = { ...outer, ...runMarks(child(n, 'rPr'), ctx.styles) };
+      for (const c of n.children) {
+        const k = localName(c.name);
+        const piece = k === 't' ? decode(c.text) : k === 'tab' ? '\t' : k === 'noBreakHyphen' ? '-' : k === 'cr' || (k === 'br' && !/^(?:page|column)$/.test(attr(c, 'type') ?? '')) ? '\n' : null;
+        if (piece !== null) out.pieces.push({ ...own, text: piece });
+        else if (['drawing', 'pict', 'object', 'AlternateContent'].includes(k)) media(k === 'AlternateContent' ? c.children[0] ?? c : c, out);
+        else if (/^(?:footnote|endnote|comment)Reference$/.test(k)) ctx.drop('a footnote, endnote or comment');
+      }
+    } else if (name === 'hyperlink') {
+      const rel = ctx.rels.get(attr(n, 'id'));
+      const href = rel?.external ? safeHref(rel.target) : null;
+      if (!href) ctx.drop(attr(n, 'anchor') !== undefined ? 'a link to a place within the document (its words kept)' : 'a link that is not http, https or mailto (its words kept)');
+      inlineOf(n.children, ctx, href ? { ...outer, href } : outer, out);
+    } else if (name === 'AlternateContent') inlineOf(n.children.slice(0, 1), ctx, outer, out);
+    else if (!['pPr', 'rPr', 'del', 'moveFrom'].includes(name)) inlineOf(n.children, ctx, outer, out);
+  }
+  return out;
+}
+
+// A drawing's picture (its r:embed, alt from the description, size from its extent) and its text boxes.
+function media(node, out) {
+  for (const box of find(node, 'txbxContent')) out.boxes.push(box);
+  const blip = find(node, 'blip')[0] ?? find(node, 'imagedata')[0];
+  if (!blip) return;
+  const docPr = find(node, 'docPr')[0];
+  const extent = find(node, 'extent')[0];
+  const px = (v) => Math.round(Number(v) / EMU_PER_PX);
+  const size = px(attr(extent, 'cx')) > 0 && px(attr(extent, 'cy')) > 0 ? { width: px(attr(extent, 'cx')), height: px(attr(extent, 'cy')) } : {};
+  out.pictures.push({ id: attr(blip, 'embed') ?? attr(blip, 'id'), alt: (attr(docPr, 'descr') || attr(docPr, 'title') || '').trim(), size });
+}
+
+// Text pieces as inline nodes: neighbours with the same marks joined, marks as strong, em, strikethrough and code, links around them.
+function inline(pieces) {
+  const same = (a, b) => ['bold', 'italic', 'strike', 'code', 'href'].every((k) => (a[k] || false) === (b[k] || false));
+  const joined = [];
+  for (const p of pieces) {
+    if (joined.length && same(joined.at(-1), p)) joined.at(-1).text += p.text;
+    else if (p.text) joined.push({ ...p });
+  }
+  const out = [];
+  for (const p of joined) {
+    let node = p.code ? { type: 'code', value: p.text } : { type: 'text', value: p.text };
+    for (const [mark, type] of [['strike', 'strikethrough'], ['italic', 'em'], ['bold', 'strong']]) if (p[mark]) node = { type, children: [node] };
+    const last = out.at(-1);
+    if (p.href && last?.type === 'link' && last.href === p.href) last.children.push(node);
+    else out.push(p.href ? { type: 'link', href: p.href, children: [node] } : node);
+  }
+  return out;
+}
+
+function table(tbl, ctx) {
+  const rows = kids(tbl, 'tr').map((tr) => ({
+    head: on(child(child(tr, 'trPr'), 'tblHeader')),
+    cells: kids(tr, 'tc').flatMap((tc) => {
+      const content = [];
+      for (const p of find(tc, 'p')) {
+        const got = inlineOf(p.children, ctx);
+        if (got.pictures.length) ctx.drop('an image in a table cell');
+        const words = inline(got.pieces);
+        if (content.length && words.length) content.push({ type: 'text', value: '\n' });
+        for (const w of words) content.push(w);
+      }
+      const span = Math.min(Number(attr(child(child(tc, 'tcPr'), 'gridSpan'), 'val')) || 1, 64);
+      return [content, ...Array.from({ length: span - 1 }, () => [])];
+    }),
+  }));
+  const width = rows.reduce((n, r) => Math.max(n, r.cells.length), 0);
+  if (!width) return null;
+  const pad = (r) => [...r.cells, ...Array.from({ length: width - r.cells.length }, () => [])];
+  return rows[0].head ? { type: 'table', head: pad(rows[0]), rows: rows.slice(1).map(pad) } : { type: 'table', rows: rows.map(pad) };
+}
+
+// A list paragraph at `level` of list `numId`: an item of the open list there, else a new list (nested in the last item above it).
+function item(ctx, level, numId, content) {
+  const open = ctx.lists;
+  while (open.length && open.at(-1).level > level) open.pop();
+  let top = open.at(-1);
+  if (!top || top.level < level || top.numId !== numId) {
+    const container = top && top.level < level ? (top.list.items.at(-1).children ??= []) : top ? top.container : ctx.blocks;
+    if (top && top.level === level) open.pop();
+    const { ordered, start } = ctx.nums.get(numId)?.get(String(level)) ?? { ordered: false, start: 1 };
+    const list = { type: 'list', ...(ordered ? { ordered: true } : {}), ...(ordered && Number.isInteger(start) && start !== 1 ? { start } : {}), items: [] };
+    container.push(list);
+    open.push((top = { level, numId, list, container }));
+  }
+  top.list.items.push({ content });
+}
+
+function paragraph(p, ctx) {
+  const pPr = child(p, 'pPr');
+  const style = attr(child(pPr, 'pStyle'), 'val');
+  const heading = headingOf(ctx.styles, style, attr(child(pPr, 'outlineLvl'), 'val'));
+  let numPr = child(pPr, 'numPr');
+  for (let id = style, n = 0; !numPr && id !== undefined && n < 10; n++, id = ctx.styles.get(id)?.based) numPr = ctx.styles.get(id)?.numPr;
+  const numId = attr(child(numPr, 'numId'), 'val');
+  const got = inlineOf(p.children, ctx);
+  const words = got.pieces.map((x) => x.text).join('').trim();
+  const add = (block) => {
+    ctx.lists = [];
+    if (block) ctx.blocks.push(block);
+  };
+  if (!words) {
+    // An empty paragraph adds nothing and leaves an open list open.
+  } else if (heading === 'title' && ctx.title === undefined) {
+    add();
+    ctx.title = words.replace(/\s+/g, ' ');
+  } else if (heading) add({ type: 'heading', level: heading === 'title' ? 1 : heading, content: inline(got.pieces) });
+  else if (numId !== undefined && numId !== '0') item(ctx, Number(attr(child(numPr, 'ilvl'), 'val')) || 0, numId, inline(got.pieces));
+  else add({ type: 'paragraph', content: inline(got.pieces) });
+  for (const pic of got.pictures) {
+    const rel = ctx.rels.get(pic.id);
+    const data = rel && !rel.external ? ctx.files.get(rel.file) : undefined;
+    if (!data || !IMAGE.test(rel.file)) {
+      ctx.drop(rel?.external ? 'a linked (not embedded) image' : 'an image that is not png, jpeg, gif or webp');
+      continue;
+    }
+    if (!ctx.images.has(rel.file)) {
+      const taken = new Set([...ctx.images.values()].map((i) => i.name));
+      let name = `${ctx.stem}-images/${path.posix.basename(rel.file)}`;
+      for (let n = 2; taken.has(name); n++) name = `${ctx.stem}-images/${n}-${path.posix.basename(rel.file)}`;
+      ctx.images.set(rel.file, { name, data });
+    }
+    add({ type: 'image', src: `./${ctx.images.get(rel.file).name}`, ...(pic.alt ? { alt: pic.alt } : {}), ...pic.size });
+  }
+  for (const box of got.boxes) body(box.children, ctx);
+}
+
+function body(nodes, ctx) {
+  for (const n of nodes) {
+    const name = localName(n.name);
+    if (name === 'p') paragraph(n, ctx);
+    else if (name === 'tbl') {
+      ctx.lists = [];
+      const t = table(n, ctx);
+      if (t) ctx.blocks.push(t);
+    } else if (name === 'altChunk') ctx.drop('an embedded file (altChunk)');
+    else if (name === 'AlternateContent') body(n.children.slice(0, 1), ctx);
+    else if (!['sectPr', 'del', 'moveFrom'].includes(name)) body(n.children, ctx);
+  }
+}
+
+/**
+ * Word file `bytes` as { doc, notices, pictures } or { error }: pictures [{ name, data }] the embedded images,
+ * each named `<stem>-images/<file>` and pointed at by its image block. Notices name, by kind and count, what was left out.
+ */
+export function readDocx(bytes, { stem = 'doc' } = {}) {
+  let files;
+  try {
+    files = new Map(unzip(bytes).map((e) => [e.name, e.data]));
+  } catch (error) {
+    return { error: error.message };
+  }
+  const text = (name) => files.get(name)?.toString('utf8').replace(/^﻿/, '');
+  if (text('word/document.xml') === undefined) return { error: 'not a Word file: it has no word/document.xml' };
+  const dropped = new Map();
+  const ctx = { files, stem, blocks: [], lists: [], images: new Map(), title: undefined, drop: (what) => dropped.set(what, (dropped.get(what) ?? 0) + 1) };
+  let part = 'word/document.xml';
+  try {
+    ctx.rels = new Map();
+    for (const r of find(parseXml(text('word/_rels/document.xml.rels') ?? '<Relationships/>'), 'Relationship')) {
+      const external = attr(r, 'TargetMode') === 'External';
+      const target = attr(r, 'Target') ?? '';
+      ctx.rels.set(attr(r, 'Id'), { external, target, file: external ? undefined : target.startsWith('/') ? target.slice(1) : path.posix.normalize(`word/${target}`) });
+    }
+    part = 'word/styles.xml';
+    ctx.styles = readStyles(text(part));
+    part = 'word/numbering.xml';
+    ctx.nums = readNumbering(text(part));
+    part = 'word/document.xml';
+    body(child(parseXml(text(part)), 'body')?.children ?? [], ctx);
+  } catch (error) {
+    return { error: `${part}: ${error.message}` };
+  }
+  const notices = [...dropped].map(([what, count]) => ({ code: 'docx_left_out', path: '/blocks', count, fix: `${count} × ${what} left out` }));
+  const doc = { ...(ctx.title ? { title: ctx.title } : {}), blocks: ctx.blocks };
+  return { doc, notices, pictures: [...ctx.images.values()] };
+}
+
+/** `import file.docx -o doc.json`: write the doc and its images beside it; 0, or 2 when the file cannot be read or written. */
+export function runDocx(file, output, opts, io) {
+  if (output === undefined) throw new UsageError('importing a Word file needs -o naming the doc to write');
+  if (opts.check || opts.report) throw new UsageError(`${opts.check ? '--check' : '--report'} does not read a Word file`);
+  if (sameFile(file, output)) throw new UsageError('-o would overwrite the input file');
+  const fail = (said, error, extra = {}) => {
+    if (opts.json) io.stdout(jsonText({ ok: false, file: shown(file), ...extra, error }));
+    else io.stderr(`${said}: ${error.message}\n`);
+    return 2;
+  };
+  let got;
+  try {
+    got = readDocx(fs.readFileSync(file), { stem: path.basename(output, path.extname(output)) });
+  } catch (error) {
+    return fail(shown(file), { kind: 'read', message: readWords(error) });
+  }
+  if (got.error) return fail(shown(file), { kind: 'read', message: got.error });
+  const { doc, notices } = opts.ids ? withIds(got.doc, got.notices) : got;
+  try {
+    fs.writeFileSync(output, jsonText(doc));
+  } catch (error) {
+    return fail(shown(output), { kind: 'write', message: `cannot write: ${writeWords(error)}` }, { output: shown(output) });
+  }
+  const error = writeDataImages(got.pictures, path.dirname(output));
+  if (error) return fail(shown(output), error, { output: shown(output) });
+  if (opts.json) io.stdout(jsonText({ ok: true, file: shown(file), output: shown(output), notices }));
+  else if (notices.length) io.stderr(notices.map((n) => `${shown(file)}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`).join(''));
+  return 0;
+}

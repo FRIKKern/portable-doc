@@ -920,6 +920,17 @@ written. Rows shorter than the widest are padded with empty cells, with one
 keeping what it read, with one `csv_rows_left_out` notice. `get <doc> <table>
 --format csv` writes the table back out.
 
+A Word file imports too, `import report.docx -o report.json`: its Title
+style is the doc's `title`, `Heading 1` to `Heading 6` (by name, else
+outline level) its headings, numbered and bulleted paragraphs nested lists with
+their start number, tables lists of rows (a row marked to repeat as a header
+row is the head), hyperlinks links, and bold, italic, strikethrough and
+monospace-font runs marks. Embedded png, jpeg, gif and webp images are written
+beside the doc as `report-images/<file>`, each an image block with its size
+and its description as alt. Other content keeps its words; what is left out (a
+link within the document, a footnote, a linked image) is one `docx_left_out`
+notice per kind with its count. The zip is read with the same limits as an EPUB's.
+
 ## Convert
 
 ```console
