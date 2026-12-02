@@ -34,10 +34,15 @@ export function inlayHints(text, range) {
   const own = m.links.filter((l) => l.file === null && !l.wiki && l.href.startsWith('#') && l.href !== '#');
   const pathOf = (l) => byId.get(l.anchor) ?? byKey.get(`#${l.anchor}`);
 
-  // What a hint calls the block at a path: its heading text, else its words, else its type.
+  // What a hint calls the block at a path: its heading text, else its words, else its type; worked out once per path.
   const headText = new Map(heads.map((h) => [h.path, h.text]));
   let byPath;
+  const names = new Map();
   const named = (path) => {
+    if (!names.has(path)) names.set(path, name(path));
+    return names.get(path);
+  };
+  const name = (path) => {
     const head = headText.get(path);
     if (head) return clip(head, 40);
     if (!byPath) {

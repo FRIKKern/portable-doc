@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { frame, framer } from './lsp-core.js';
 import { inlayHints } from './lsp-inlay.js';
 
@@ -81,4 +82,16 @@ test('a #link to a block id that is not a heading shows its words, and bad JSON 
     ['1 link', '→ Keep the keys dry'],
   );
   assert.deepEqual(inlayHints('{ "blocks": [', undefined), []);
+});
+
+test('5,000 #links to one 200 kB paragraph are named once, under a CPU budget, each with the same label', () => {
+  const long = { type: 'paragraph', id: 'long', content: [{ type: 'text', value: 'word '.repeat(40_000) }] };
+  const link = { type: 'paragraph', content: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: '#long' }] }] };
+  const doc = JSON.stringify({ blocks: [long, ...Array.from({ length: 5000 }, () => link)] });
+  const hints = underBudget(2000, () => inlayHints(doc));
+  const labels = hints.map((h) => h.label);
+  assert.equal(labels[0], '5000 links');
+  assert.equal(labels.length, 5001);
+  assert.deepEqual(new Set(labels.slice(1)), new Set([labels[1]]));
+  assert.match(labels[1], /^→ word word/);
 });
