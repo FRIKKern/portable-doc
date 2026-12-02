@@ -760,3 +760,15 @@ export function readMdx(
   mdx: string,
   limits?: Partial<ImportLimits>,
 ): { blocks: Block[]; notices: (MdxNotice | ImportNotice)[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
+
+/** True when the text reads as a Logseq or Roam page: key:: lines lead it, or most lines are bullets with an outliner mark. */
+export function looksLikeOutliner(text: string): boolean;
+
+/**
+ * A Logseq or Roam Markdown page as readMarkdown reads a note: top-level bullets as paragraphs and
+ * headings, nested bullets as lists, TODO/DONE as checklist items, id:: as block ids and ((uuid)) as
+ * #links to them; its leading key:: lines are `front.keys` (title, tags, aliases). Never throws.
+ */
+export function readOutliner(
+  text: string,
+): { blocks: Block[]; notices: ImportNotice[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };

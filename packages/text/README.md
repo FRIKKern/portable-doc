@@ -796,6 +796,20 @@ keeps its source as inline code (one `mdx_expression_kept_as_code` notice).
 Lowercase HTML (`<details>`) reads as in Markdown, and nothing changes in a
 code fence or inline code.
 
+## Logseq and Roam pages
+
+`readOutliner(text)` reads a Logseq or Roam Markdown page, where every block is
+a `- ` bullet, as `readMarkdown` reads a note. Top-level bullets are paragraphs,
+`# text` or `heading:: true` bullets headings (their children read as
+top-level), nested bullets a list, a bullet opening a fence a code block, and
+`TODO`/`DONE` checklist items. Leading `key:: value` lines (or a first bullet of
+only those) are `front.keys`: `tags::` and `alias::` as lists `tags` and
+`aliases`. `id:: uuid` is a paragraph's or heading's id and `((uuid))` a
+`#uuid` link worded with its first words; `#[[Long page]]` is a tag when its
+name is one, else a wikilink; `collapsed::` lines go. `looksLikeOutliner(text)`
+says whether a note is one: key:: lines lead it, or most lines are bullets with
+a key:: line, a tab indent, a `((ref))`, `#[[` or `{{[[TODO]]}}`.
+
 ## From HTML
 
 ```js
