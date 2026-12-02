@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { diagnostics, frame, framer } from './lsp-core.js';
+import { diagnostics, frame, framer, lintOptions } from './lsp-core.js';
 
 const BIN = fileURLToPath(new URL('bin/portable-doc.mjs', import.meta.url));
 const URI = 'file:///tmp/portable-doc-lsp/notes.json';
@@ -89,4 +92,21 @@ test('lsp exits 1 on exit without shutdown, and a stray request gets method not 
   assert.equal((await lsp.next((m) => m.id === 1)).error.code, -32601);
   lsp.send({ method: 'exit' });
   assert.equal(await lsp.exited, 1);
+});
+
+test('lsp warns on heading-case when portable-doc.json sets lint.headingCase', () => {
+  const text = '{\n  "blocks": [\n    { "type": "heading", "level": 1, "text": "Install The Tool" }\n  ]\n}';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-lsp-case-'));
+  try {
+    const doc = path.join(dir, 'guide.json');
+    assert.equal(lintOptions(doc).headingCase, undefined);
+    assert.ok(!diagnostics(text, doc).some((d) => d.code === 'heading-case'), 'no case set, no heading-case');
+    fs.writeFileSync(path.join(dir, 'portable-doc.json'), '{ "lint": { "headingCase": "sentence" } }');
+    assert.equal(lintOptions(doc).headingCase, 'sentence');
+    const found = diagnostics(text, doc).filter((d) => d.code === 'heading-case');
+    assert.deepEqual(found.map((d) => [d.severity, d.range.start.line]), [[2, 2]]);
+    assert.match(found[0].message, /Install the tool/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
