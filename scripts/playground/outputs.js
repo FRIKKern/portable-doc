@@ -1,17 +1,17 @@
 // The playground's other views of a doc, and Markdown into a doc. Plain
 // functions, so the tests run them without a browser.
-import { readMarkdown, toExcerpt, toMarkdown, toPlainText } from '@portable-doc/text';
+import { readMarkdown, toEmailHtml, toExcerpt, toMarkdown, toPlainText } from '@portable-doc/text';
 import { headingsOf } from './outline.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
 
 /**
- * The doc as Markdown (opening with its title and meta as front matter when it has them) and as
- * plain text, as @portable-doc/text writes them, and `roundTrip`:
+ * The doc as Markdown (opening with its title and meta as front matter when it has them), as
+ * plain text and as inline-styled email HTML, as @portable-doc/text writes them, and `roundTrip`:
  * { markdown, lost }, Markdown that import reads back as the same blocks and each block it
  * could not keep ({ path, id, type, reason }).
  */
-export const outputsOf = (doc) => ({ markdown: toMarkdown(doc, { frontMatter: true }), text: toPlainText(doc), roundTrip: toMarkdown(doc, { mode: 'round-trip' }) });
+export const outputsOf = (doc) => ({ markdown: toMarkdown(doc, { frontMatter: true }), text: toPlainText(doc), email: toEmailHtml(doc), roundTrip: toMarkdown(doc, { mode: 'round-trip' }) });
 
 /** The readable Markdown of outputsOf with each heading ending in {#anchor}, as toMarkdown's headingIds writes it, for site generators. */
 export const markdownWithAnchors = (doc) => toMarkdown(doc, { frontMatter: true, headingIds: true });
@@ -35,6 +35,7 @@ export function docFromMarkdown(markdown, limit = MAX_DOC_BYTES) {
 const FILES = {
   markdown: ['md', 'text/markdown;charset=utf-8'],
   text: ['txt', 'text/plain;charset=utf-8'],
+  email: ['html', 'text/html;charset=utf-8'],
 };
 
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -69,7 +70,7 @@ function rootLangOf(doc) {
 /**
  * What the Download button saves for the open `tab`: { name, type, text }, or null when
  * there is nothing to save. The Render tab saves the doc's `json`; the HTML tab a whole
- * page around the view's HTML that links `stylesheet`; Markdown and Text their view.
+ * page around the view's HTML that links `stylesheet`; Markdown, Text and Email their view.
  * Files are named after `doc` (the parsed doc) by nameOf, and the page carries its title and,
  * when the doc has words, a meta description of its first 30 as toExcerpt writes them. Its
  * <html> takes lang and dir from the doc's meta by rootLangOf.
@@ -89,12 +90,12 @@ export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', do
   return file && view?.[tab] ? { name: `${slug}.${file[0]}`, type: file[1], text: view[tab] } : null;
 }
 
-const COPY_LABELS = { html: 'HTML', markdown: 'Markdown', text: 'text' };
+const COPY_LABELS = { html: 'HTML', markdown: 'Markdown', text: 'text', email: 'email HTML' };
 
 /**
  * What the Copy button puts on the clipboard for the open `tab`: { label, text }, or null when
  * there is nothing to copy. The Render tab copies the doc's `json` with a final newline, as
- * Download saves it; HTML, Markdown and Text copy their view as the tab shows it.
+ * Download saves it; HTML, Markdown, Text and Email copy their view as the tab shows it.
  */
 export function copyOf(tab, view, json) {
   if (tab === 'render') return json?.trim() ? { label: 'JSON', text: json.endsWith('\n') ? json : `${json}\n` } : null;

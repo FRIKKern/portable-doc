@@ -1,5 +1,5 @@
 // The docs-site playground: a JSON editor, a live render with @portable-doc/react
-// beside its HTML, Markdown and text, live checks with @portable-doc/validate,
+// beside its HTML, Markdown, text and email HTML, an EPUB download, live checks with @portable-doc/validate,
 // and Markdown pasted in as a new doc or edited in place (markdown-mode.js). Bundled into one file by build.mjs.
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -28,6 +28,8 @@ import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } fr
 
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
+// The doc as an EPUB chapter: heading ids without the page's prefix, so the book's contents and in-doc links find them.
+const bookHtml = (doc) => renderPortableDocument(blocksOf(doc), { blocks: renderOptions.blocks, headingIds: true });
 const LONG_LINK = 8000;
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = MAC ? 'Cmd' : 'Ctrl';
@@ -533,7 +535,7 @@ function App({ examples, initial }) {
             <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} bookHtml={bookHtml} />
       </div>
     </>
   );

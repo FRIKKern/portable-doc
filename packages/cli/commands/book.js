@@ -8,7 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, moreLine, parseArgs, renderHtml, sameFile, stylesheet, writeWords } from '../shared.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { anchors } from '../anchors.js';
+import { chapterPages, epubEntries } from '../epub.js';
 import { pageLang } from '../page-lang.js';
 import { shown } from '../words.js';
 import { zip } from '../zip.js';
@@ -34,54 +34,8 @@ const flags = { '--output': 'output=', '-o': 'output=', '--title': 'title=', '--
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.json$/i, '');
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const MEDIA = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
-const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
-
-/** The renderer's HTML as XHTML: void tags closed, bare and unquoted attributes quoted, &nbsp; as a number, svg in its namespace. */
-export function xhtml(html) {
-  const tags = html.replace(/<([A-Za-z][\w:-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*(\/?)>/g, (_, name, attrs, closed) => {
-    const list = [...attrs.matchAll(/([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g)].map(([, a, v]) => ` ${a}=${v === undefined ? `"${a}"` : /^["']/.test(v) ? v : `"${v}"`}`);
-    if (name.toLowerCase() === 'svg' && !list.some((a) => a.startsWith(' xmlns='))) list.push(' xmlns="http://www.w3.org/2000/svg"');
-    return `<${name}${list.join('')}${closed || VOID.has(name.toLowerCase()) ? '/' : ''}>`;
-  });
-  return tags.replace(/&nbsp;/g, '&#160;').replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;');
-}
-
-/** Headings nested by level as an EPUB nav <ol>: items [{ level, html }]; a deeper heading goes under the one before it. */
-function nested(items) {
-  const root = { children: [] };
-  const stack = [{ level: 0, node: root }];
-  for (const item of items) {
-    while (stack.at(-1).level >= item.level) stack.pop();
-    const node = { html: item.html, children: [] };
-    stack.at(-1).node.children.push(node);
-    stack.push({ level: item.level, node });
-  }
-  const list = (nodes) => `<ol>${nodes.map((n) => `<li>${n.html}${n.children.length ? list(n.children) : ''}</li>`).join('')}</ol>`;
-  return root.children.length ? list(root.children) : '';
-}
-
-const page = ({ title, lang, dir, body, head = '' }) => `<?xml version="1.0" encoding="utf-8"?>
-<!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${esc(lang)}" xml:lang="${esc(lang)}"${dir ? ` dir="${esc(dir)}"` : ''}>
-<head>
-<meta charset="utf-8"/>
-<title>${esc(title)}</title>
-${head}</head>
-<body>
-${body}</body>
-</html>
-`;
-
-const CONTAINER = `<?xml version="1.0" encoding="utf-8"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-<rootfiles>
-<rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/>
-</rootfiles>
-</container>
-`;
 
 // Each local image in `doc` copied into the book as images/image-N.ext and its src pointed there; a doc is cloned first.
 // A file not there, or of a type an EPUB cannot hold, stays as it was and is named on stderr.
@@ -138,54 +92,17 @@ export async function run(args, io) {
   if (css === null) return io.stderr('portable-doc book: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
   const packed = new Map();
   const chapters = [];
-  for (const [i, { file, doc }] of docs.entries()) {
+  for (const { file, doc } of docs) {
     const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true });
     if (r.missing) return io.stderr(`portable-doc book: ${r.missing}\n`), 2;
-    const name = `chapter-${i + 1}.xhtml`;
-    const title = titleOf(doc, file);
-    const heads = outline(blocksOf(doc));
-    const ids = anchors(heads);
-    const body = xhtml(r.html);
     const { lang = 'en', dir } = pageLang(doc);
-    const toc = nested(heads.map((h, j) => ({ level: h.level, html: `<a href="${name}#${esc(encodeURIComponent(ids[j]))}">${esc(h.text || ids[j])}</a>` })));
-    chapters.push({ name, body, toc: `<a href="${name}">${esc(title)}</a>${toc}`, svg: /<svg\b/.test(body), data: page({ title, lang, dir, body, head: '<link rel="stylesheet" type="text/css" href="style.css"/>\n' }) });
+    chapters.push({ title: titleOf(doc, file), html: r.html, headings: outline(blocksOf(doc)), lang, dir });
   }
   const title = opts.title?.trim() || (folder ? path.basename(path.resolve(files[0])) : titleOf(docs[0].doc, files[0]));
   const lang = pageLang(docs[0].doc).lang ?? 'en';
-  const nav = page({ title, lang, body: `<nav epub:type="toc" id="toc">\n<h1>${esc(title)}</h1>\n<ol>${chapters.map((c) => `<li>${c.toc}</li>`).join('')}</ol>\n</nav>\n` });
-  const hash = crypto.createHash('sha256').update(title).update(chapters.map((c) => c.data).join('\0')).digest('hex');
+  const hash = crypto.createHash('sha256').update(title).update(chapterPages(chapters, css).join('\0')).digest('hex');
   const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-  const items = [
-    '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
-    '<item id="style" href="style.css" media-type="text/css"/>',
-    ...chapters.map((c, i) => `<item id="chapter-${i + 1}" href="${c.name}" media-type="application/xhtml+xml"${c.svg ? ' properties="svg"' : ''}/>`),
-    ...[...packed.values()].map((p, i) => `<item id="image-${i + 1}" href="${p.name}" media-type="${p.media}"/>`),
-  ];
-  const opf = `<?xml version="1.0" encoding="utf-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" xml:lang="${esc(lang)}">
-<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:identifier id="book-id">urn:uuid:${uuid}</dc:identifier>
-<dc:title>${esc(title)}</dc:title>
-<dc:language>${esc(lang)}</dc:language>
-<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</meta>
-</metadata>
-<manifest>
-${items.join('\n')}
-</manifest>
-<spine>
-${chapters.map((_, i) => `<itemref idref="chapter-${i + 1}"/>`).join('\n')}
-</spine>
-</package>
-`;
-  const book = zip([
-    { name: 'mimetype', data: 'application/epub+zip', store: true },
-    { name: 'META-INF/container.xml', data: CONTAINER },
-    { name: 'EPUB/package.opf', data: opf },
-    { name: 'EPUB/nav.xhtml', data: nav },
-    { name: 'EPUB/style.css', data: css },
-    ...chapters.map((c) => ({ name: `EPUB/${c.name}`, data: c.data })),
-    ...[...packed.values()].map((p) => ({ name: `EPUB/${p.name}`, data: p.data })),
-  ]);
+  const book = zip(epubEntries({ title, lang, chapters, css, images: [...packed.values()], uuid, modified: new Date().toISOString() }));
   try {
     fs.writeFileSync(opts.output, book);
   } catch (error) {
