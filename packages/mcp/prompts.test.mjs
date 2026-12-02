@@ -9,7 +9,7 @@ import { TOOLS } from './tools.js';
 
 const ARGS = { write_doc: { topic: 'A packing list' }, draft_from_markdown: { markdown: '# Plan\n\n- [ ] draft\n' }, fix_doc: { doc: '{"blocks":[]}' }, review_doc: { doc: '{"blocks":[]}' }, translate_doc: { doc: '{"blocks":[]}', language: 'Norwegian' }, summarize_doc: { doc: '{"blocks":[]}' }, edit_section: { doc: '{"blocks":[]}', section: '#install', request: 'Add a step for Windows' }, make_accessible: { doc: '{"blocks":[]}' } };
 const SAFE_PATH = ['apply_ops', 'explain', 'import_markdown', 'render', 'validate'];
-const NAMED = { write_doc: SAFE_PATH, draft_from_markdown: SAFE_PATH, fix_doc: ['apply_ops', 'explain', 'find', 'render', 'upgrade', 'validate'], review_doc: ['apply_ops', 'links', 'lint', 'stats', 'validate'], translate_doc: ['apply_ops', 'ids', 'render', 'section', 'validate'], summarize_doc: ['outline', 'section', 'stats'], edit_section: ['apply_ops', 'render', 'section', 'validate'], make_accessible: ['apply_ops', 'get', 'ids', 'images', 'lint', 'stats', 'validate'] };
+const NAMED = { write_doc: SAFE_PATH, draft_from_markdown: SAFE_PATH, fix_doc: ['apply_ops', 'explain', 'find', 'render', 'upgrade', 'validate'], review_doc: ['apply_ops', 'links', 'lint', 'stats', 'validate'], translate_doc: ['apply_ops', 'ids', 'render', 'section', 'strings', 'validate'], summarize_doc: ['outline', 'section', 'stats'], edit_section: ['apply_ops', 'render', 'section', 'validate'], make_accessible: ['apply_ops', 'get', 'ids', 'images', 'lint', 'stats', 'validate'] };
 
 async function connect() {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
