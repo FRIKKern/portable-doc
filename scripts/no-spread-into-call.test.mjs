@@ -86,5 +86,5 @@ test('a spread in a package folder the scan has never seen turns it red; one in 
 
 test('no shipped code spreads an array into a call or a new', () => {
   const found = shippedSources().flatMap((f) => spreadsIntoCalls(f, fs.readFileSync(path.join(root, f), 'utf8')));
-  assert.deepEqual(found, []);
+  assert.deepEqual(found, [], `Fix: use a loop instead of spreading into a call: not Math.max(...xs) or out.push(...xs), but for (const x of xs) m = Math.max(m, x) or out.push(x)\n${found.join('\n')}`);
 });

@@ -77,6 +77,7 @@ test('a root outside any git checkout throws, saying the check needs one', () =>
 });
 
 test("React's source holds no dot-named or git-ignored folder or source file", () => {
-  assert.deepEqual(reactSources().refused, []);
+  const { refused } = reactSources();
+  assert.deepEqual(refused, [], `Fix: rename the dot-named file or folder in packages/react/src, or move the git-ignored one out of it\n${refused.join('\n')}`);
   assert.ok(reactSources().files.length > 0, 'no source files');
 });

@@ -573,9 +573,10 @@ test('no number reaches React\'s HTML or the text writers\' output outside numbe
   assert.ok(search.opens.length > 0, 'the plain search finds no style');
   assert.deepEqual(routes.opens, [...new Set(search.opens)].sort(), 'lines opening a style, as the scan read them and as the plain search finds them');
   const styles = Object.values(WHY);
-  assert.deepEqual(routes.filter((r) => styles.some((why) => r.includes(`: ${why}: `))), [], 'styles with a value outside the door');
+  const outside = routes.filter((r) => styles.some((why) => r.includes(`: ${why}: `)));
+  assert.deepEqual(outside, [], `Fix: write a style value through styleAttr, styleOf or styleColor (packages/text/number-text.js)\nstyles with a value outside the door:\n${outside.join('\n')}`);
   const found = [...routes, ...textFiles().flatMap((f) => textRoutes(f, fs.readFileSync(path.join(root, f), 'utf8')))];
-  assert.deepEqual(found, []);
+  assert.deepEqual(found, [], `Fix: format numbers with numberText() (packages/text/number-text.js), never String(), toFixed, a template or + beside a string\n${found.join('\n')}`);
 });
 
 test('a style colour has one check, the door\'s', () => {
@@ -588,5 +589,5 @@ test('a style colour has one check, the door\'s', () => {
   const door = fs.readFileSync(path.join(root, DOOR), 'utf8').split('\n');
   const own = Object.values(STYLE_COLORS).map((re) => `${DOOR}:${door.findIndex((l) => l.includes(re.source)) + 1}`);
   assert.deepEqual(Object.keys(STYLE_COLORS), ['hex', 'hex6']);
-  assert.deepEqual(hits, own, 'colour checks outside STYLE_COLORS');
+  assert.deepEqual(hits, own, 'Fix: check a colour with styleColor and STYLE_COLORS (packages/text/number-text.js), not a pattern of your own');
 });

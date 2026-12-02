@@ -147,7 +147,8 @@ test('no package declares a depth number of its own: each depth-shaped constant 
   const files = packageSources();
   for (const pkg of ['cli', 'code', 'mcp', 'react', 'text', 'validate']) assert.ok(Object.keys(files).some((f) => f.startsWith(`packages/${pkg}/`)), pkg);
   assert.ok(!Object.keys(files).some((f) => f.startsWith('packages/editor/')));
-  assert.deepEqual(strayDepthNumbers(files), []);
+  const stray = strayDepthNumbers(files);
+  assert.deepEqual(stray, [], `Fix: take the depth from validate's MAX_DEPTH (or MAX_VALUE_DEPTH) constant, or list the name in OWN in scripts/depth-numbers.test.mjs with why it is not the format's depth\n${stray.join('\n')}`);
 });
 
 test('the row names a second depth number by name: any declarator, a derivation from a number, a copy, a wrong pin or formula, a re-export', () => {

@@ -4,7 +4,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
-import { BUILT_ELSEWHERE, NOT_A_WRITER, WRITERS } from './lib/writers.mjs';
+import { NOT_A_WRITER } from './lib/not-a-writer.mjs';
+
+// The registry imports React's build, so it is read only by the tests that need it: the NOT_A_WRITER
+// pin below imports nothing built and runs in `npm run fences`.
+const registry = () => import('./lib/writers.mjs');
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -15,6 +19,7 @@ const isCode = (file) => /\.[cm]?js$/.test(file);
 
 /** Every function each package exports, as `<package> <export>`, and the problems met on the way. */
 async function exportedFunctions() {
+  const { BUILT_ELSEWHERE } = await registry();
   const found = new Set();
   const problems = [];
   const elsewhere = new Set();
@@ -54,15 +59,17 @@ const isMethodKey = (key) => / <[^>]+>\./.test(key);
 
 test('every function a package exports is a writer in the registry, or named with why it is not one', async () => {
   const { found, problems } = await exportedFunctions();
+  const { WRITERS } = await registry();
   assert.deepEqual(problems, []);
   const writers = new Set(WRITERS.map((w) => `${w.package} ${w.export}`));
-  assert.deepEqual([...found].filter((k) => !writers.has(k) && !(k in NOT_A_WRITER)), [], 'exported, but neither a writer in scripts/lib/writers.mjs nor in its NOT_A_WRITER');
-  assert.deepEqual([...writers, ...Object.keys(NOT_A_WRITER).filter((k) => !isMethodKey(k))].filter((k) => !found.has(k)), [], 'named in scripts/lib/writers.mjs, but no package exports it');
+  const unnamed = [...found].filter((k) => !writers.has(k) && !(k in NOT_A_WRITER));
+  assert.deepEqual(unnamed, [], `Fix: register it as a writer in WRITERS (scripts/lib/writers.mjs), or name it in NOT_A_WRITER (scripts/lib/not-a-writer.mjs) and pin it in writer-registry.test.mjs NOT_A_WRITER_PINNED\nexported, but neither a writer nor named as not one:\n${unnamed.join('\n')}`);
+  assert.deepEqual([...writers, ...Object.keys(NOT_A_WRITER).filter((k) => !isMethodKey(k))].filter((k) => !found.has(k)), [], 'named in scripts/lib/writers.mjs or scripts/lib/not-a-writer.mjs, but no package exports it');
   assert.deepEqual([...writers].filter((k) => k in NOT_A_WRITER), [], 'both a writer and not one');
 });
 
 // NOT_A_WRITER, pinned: each name with its reason, in the list's order. A line added to the list
-// in scripts/lib/writers.mjs, such as a function that writes a document named there as not a
+// in scripts/lib/not-a-writer.mjs, such as a function that writes a document named there as not a
 // writer, is red here by name until it is pinned with its reason in the same change, where a
 // review reads it. A changed reason or a name taken out is red the same way.
 const NOT_A_WRITER_PINNED = [
@@ -110,14 +117,12 @@ test('NOT_A_WRITER holds exactly the pinned names, each with its pinned reason',
   const pinned = new Map(NOT_A_WRITER_PINNED);
   assert.equal(pinned.size, NOT_A_WRITER_PINNED.length, 'a name pinned twice');
   const listed = Object.entries(NOT_A_WRITER);
-  assert.deepEqual(
-    [
-      ...listed.filter(([key]) => !pinned.has(key)).map(([key, why]) => `${key}: in NOT_A_WRITER as ${JSON.stringify(why)}, but not pinned here`),
-      ...[...pinned.keys()].filter((key) => !(key in NOT_A_WRITER)).map((key) => `${key}: pinned here, but not in NOT_A_WRITER`),
-      ...listed.filter(([key, why]) => pinned.has(key) && pinned.get(key) !== why).map(([key, why]) => `${key}: NOT_A_WRITER says ${JSON.stringify(why)}, the pin says ${JSON.stringify(pinned.get(key))}`),
-    ],
-    [],
-  );
+  const off = [
+    ...listed.filter(([key]) => !pinned.has(key)).map(([key, why]) => `${key}: in NOT_A_WRITER as ${JSON.stringify(why)}, but not pinned here`),
+    ...[...pinned.keys()].filter((key) => !(key in NOT_A_WRITER)).map((key) => `${key}: pinned here, but not in NOT_A_WRITER`),
+    ...listed.filter(([key, why]) => pinned.has(key) && pinned.get(key) !== why).map(([key, why]) => `${key}: NOT_A_WRITER says ${JSON.stringify(why)}, the pin says ${JSON.stringify(pinned.get(key))}`),
+  ];
+  assert.deepEqual(off, [], `Fix: pin the new name in writer-registry.test.mjs NOT_A_WRITER_PINNED with the reason scripts/lib/not-a-writer.mjs gives it, or register it as a writer in WRITERS (scripts/lib/writers.mjs)\n${off.join('\n')}`);
   assert.deepEqual(NOT_A_WRITER_PINNED.filter(([, why]) => typeof why !== 'string' || why.trim().split(/\s+/).length < 3).map(([key]) => key), [], 'a pinned name without a reason of at least three words');
 });
 
@@ -136,7 +141,8 @@ test("source mode's checks in the editor answer a place or nothing, never a docu
   assert.deepEqual(sourceLoss(nestedList), { index: 0, type: 'list', path: 'items[0]', part: 'items' });
 });
 
-test('the registry holds these eleven writers, each writing a string of its kind', () => {
+test('the registry holds these eleven writers, each writing a string of its kind', async () => {
+  const { WRITERS } = await registry();
   assert.deepEqual(WRITERS.map((w) => w.name), [
     'readable Markdown',
     'plain text',
@@ -252,7 +258,8 @@ function declaredMethods() {
   return { found, elements, problems };
 }
 
-test('every method returning a string on an element a package declares is a writer\'s method, or named with why it is not one', () => {
+test('every method returning a string on an element a package declares is a writer\'s method, or named with why it is not one', async () => {
+  const { WRITERS } = await registry();
   const { found, elements, problems } = declaredMethods();
   assert.deepEqual(problems, []);
   assert.deepEqual([...elements].sort(), ['@portable-doc/editor <bp-paper-canvas>', '@portable-doc/editor <bp-paper-editor>'], 'the elements the declarations name');

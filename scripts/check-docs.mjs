@@ -20,10 +20,15 @@ const files = checkout
   ? execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', '*.md', ':(exclude)packages/editor/'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
   : markdownOnDisk();
 const errors = [];
+// One line per kind of error met, printed after the errors: what to do about it.
+const fixes = new Set();
 
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
 const readmeLines = readme.trimEnd().split('\n').length;
-if (readmeLines > 80) errors.push(`README.md: ${readmeLines} lines, cap is 80`);
+if (readmeLines > 80) {
+  errors.push(`README.md: ${readmeLines} lines, cap is 80`);
+  fixes.add('Fix: cut README.md to 80 lines; move the detail to a page under docs/ and link to it');
+}
 const START = '<!-- timeline:start -->';
 const END = '<!-- timeline:end -->';
 const count = (marker) => readme.split(marker).length - 1;
@@ -45,12 +50,15 @@ for (const file of files) {
   for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
     if (/^(https?:|mailto:|#)/.test(target)) continue;
     const resolved = path.join(root, path.dirname(file), target.split('#')[0]);
-    if (!fs.existsSync(resolved)) errors.push(`${file}: broken link ${target}`);
+    if (!fs.existsSync(resolved)) {
+      errors.push(`${file}: broken link ${target}`);
+      fixes.add("Fix: point each link at a file that exists, written relative to the Markdown file's own folder, or use a full https:// address");
+    }
   }
 }
 
 if (errors.length) {
-  console.error(errors.join('\n'));
+  console.error([...errors, ...fixes].join('\n'));
   process.exit(1);
 }
 console.log(`docs ok: ${files.length} files, README ${readmeLines} lines`);

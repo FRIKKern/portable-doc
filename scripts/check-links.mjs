@@ -40,7 +40,7 @@ function main() {
     return 1;
   }
   const links = committedLinks(root);
-  for (const file of links) console.error(`check-links: ${JSON.stringify(file)} is a committed symbolic link; the repo holds none.`);
+  for (const file of links) console.error(`check-links: ${JSON.stringify(file)} is a committed symbolic link; the repo holds none. Fix: commit the file it points at in its place, or drop it.`);
   return links.length ? 1 : 0;
 }
 
