@@ -237,6 +237,24 @@ image's path, so build a doc you did not write with `pdflatex -no-shell-escape`
 and `openin_any=p` (no absolute or parent paths). `portable-doc render --format
 latex` prints it.
 
+## Confluence
+
+`toConfluence(doc)` writes the doc's blocks as Confluence storage format, the
+XHTML a Confluence page body is saved as, to paste in the storage format editor
+or send as a page body. Headings are `<h1>` to `<h6>`; paragraphs keep strong,
+em, s, u, code and `<a href>`; lists `<ul>` and `<ol start>`; a checklist an
+`ac:task-list` with each task `complete` or `incomplete`; tables a `<th>` head
+row; code the `code` macro with its language as Confluence names it (`py` is
+`python`, an unknown one `none`) and the source in CDATA, each `]]>` in it split
+across two sections; an equation the `code` macro in `latex`; a callout the
+`info` (info, neutral), `tip` (success), `note` (warning, Confluence's yellow
+panel) or `warning` (danger, loss, its red one) macro with its title and its
+content and body as rich text; an expandable the `expand` macro with its summary
+as title; images `ac:image` with `ri:url`; dividers `<hr />`. Any other block is
+its plain text, an equation in it kept as its TeX in a code span. Text is
+escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
+--format confluence` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
