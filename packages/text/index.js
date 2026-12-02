@@ -10,6 +10,7 @@ import { appHandlers } from './blocks-apps.js';
 import { frontMatterOf, roundTrip } from './round-trip.js';
 import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
 import { sectionOf } from './section.js';
+import { TABS_IMPORT } from './callout-flavors.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -195,10 +196,11 @@ function baseUrlOf(options, name) {
   return u.href;
 }
 
-/** Markdown's `callouts` option: absent or 'label' (the default), or 'github', else a TypeError. */
+const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
+/** Markdown's `callouts` option: absent or 'label' (the default), 'github', 'mkdocs' or 'docusaurus', else a TypeError. */
 function calloutsOf(options) {
   const v = isMap(options) ? options.callouts : undefined;
-  if (v !== undefined && v !== 'label' && v !== 'github') throw new TypeError("toMarkdown: callouts must be 'label' or 'github'");
+  if (v !== undefined && !CALLOUTS.includes(v)) throw new TypeError("toMarkdown: callouts must be 'label', 'github', 'mkdocs' or 'docusaurus'");
   return v ?? 'label';
 }
 
@@ -220,7 +222,8 @@ function render(doc, md, options, width = 0, references = false) {
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
   const note = ([url, n]) => (md ? `[${n}]: ${mdUrl(url)}` : `[${n}] ${url}`);
   const defs = state.refs?.size ? `\n\n${[...state.refs].map(note).join('\n')}` : '';
-  return `${out}${defs}\n`;
+  // Docusaurus tabs need their components imported at the top of the page.
+  return `${state.tabsImport ? `${TABS_IMPORT}\n\n` : ''}${out}${defs}\n`;
 }
 
 export { currentNames } from './current-names.js';
@@ -257,7 +260,12 @@ export { fromHtml, readHtml } from './from-html.js';
  * blocks under it, up to the next heading of its level or higher, are written; '' when none has it.
  * With `{ callouts: 'github' }` each callout is a GitHub alert: `> [!NOTE]`, `[!TIP]`, `[!WARNING]`
  * or `[!CAUTION]` alone on its first line, its title in bold, then its text and body in the quote.
- * 'label' (the default) writes `> **Warning:** text`; round-trip mode refuses 'github'.
+ * With `{ callouts: 'mkdocs' }` each callout is an admonition, `!!! note "Title"` (`???` folded,
+ * `???+` open) with its text and body four spaces in, and tabs and code tabs are `=== "Label"`
+ * content tabs; with 'docusaurus' a callout is `:::note[Title]` ... `:::` (more colons outside
+ * an inner one) and tabs are <Tabs><TabItem> MDX, its imports opening the page. Tones are each
+ * site's types: info, neutral and peace note, success tip, warning warning, danger and loss danger.
+ * 'label' (the default) writes `> **Warning:** text`; round-trip mode refuses the others.
  * With `{ omitTypes: ['chat-thinking'] }` blocks of those types are left out wherever they sit (a
  * section, a callout's body, a tab), as the React renderer's omitTypes does; toPlainText takes it
  * too. Not an array of strings is a TypeError; round-trip mode refuses it.
@@ -291,7 +299,7 @@ export const toMarkdown = (doc, options) => {
   // An image written as its alt, or not at all, would not read back as the image.
   if (images !== 'inline') throw new TypeError(`toMarkdown: round-trip mode cannot take images: '${images}'`);
   // Round-trip Markdown keeps its own > [!tone] callouts, which import reads back.
-  if (callouts !== 'label') throw new TypeError("toMarkdown: round-trip mode cannot take callouts: 'github'");
+  if (callouts !== 'label') throw new TypeError(`toMarkdown: round-trip mode cannot take callouts: '${callouts}'`);
   // Part of the doc would not read back as the doc.
   if (options.section !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take a section');
   if (options.omitTypes !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take omitTypes');
