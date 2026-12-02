@@ -15,6 +15,7 @@ import { zip } from '../zip.js';
 import { chapterPages, epubEntries } from '../epub.js';
 import { checkEpub } from '../epub-check.js';
 import { images } from './images.js';
+import { imageSize } from '../image-size.js';
 import { isRelative, target } from './links.js';
 import { outline } from './outline.js';
 import { wikiPages } from '../wikilinks.js';
@@ -67,16 +68,35 @@ function check(files, opts, io) {
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
-const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.json$/i, '');
+export const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.json$/i, '');
 
 const MEDIA = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 
-// Each local image in `doc` copied into the book as images/image-N.ext and its src pointed there; a doc is cloned first.
-// A file not there, or of a type an EPUB cannot hold, stays as it was and is named on stderr.
-function packImages(doc, file, packed, io) {
+const DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/]*={0,2})$/i;
+
+// A data: image's picture as a book image { name, data, media }, or null when it does not decode as its type.
+function dataImage(m, n) {
+  const type = m[1].toLowerCase();
+  const data = Buffer.from(m[2], 'base64');
+  if (imageSize(data)?.type !== type) return null;
+  return { name: `images/image-${n}${type === 'jpeg' ? '.jpg' : `.${type}`}`, data, media: `image/${type}` };
+}
+
+// Each local image in `doc`, and each base64 png, jpeg, gif or webp data: image, copied into the book as
+// images/image-N.ext and its src pointed there; a doc is cloned first. A file not there, or of a type an EPUB
+// cannot hold, stays as it was and is named on stderr. With `local` false no file is read: only data: images.
+export function packImages(doc, file, packed, io, local = true) {
   const copy = structuredClone(doc);
   for (const img of images(blocksOf(copy))) {
-    if (img.type === 'field-image' || !isRelative(img.src)) continue;
+    if (img.type === 'field-image') continue;
+    const m = DATA_IMAGE.exec(img.src);
+    if (m) {
+      const entry = packed.get(img.src) ?? dataImage(m, packed.size + 1);
+      if (!entry) io.stderr(`${shown(file)}: the data: image at ${img.path} does not decode as ${m[1].toLowerCase()}; left as it was\n`);
+      else img.block.src = `./${packed.set(img.src, entry).get(img.src).name}`;
+      continue;
+    }
+    if (!local || !isRelative(img.src)) continue;
     const at = path.resolve(path.dirname(file), target(img.src));
     const media = MEDIA[path.extname(at).toLowerCase()];
     let entry = packed.get(at);
@@ -98,6 +118,35 @@ function packImages(doc, file, packed, io) {
     img.block.src = `./${entry.name}`;
   }
   return copy;
+}
+
+/**
+ * The EPUB bytes for `docs` [{ file, doc }], one chapter each in order, as `book` writes them: { book, pages },
+ * or { missing } naming what to build. `pack(doc, file)` gives the doc a chapter renders (its images packed);
+ * `images` are the packed files; `note(line)` hears each unmatched wikilink. `lang` defaults to the first doc's.
+ */
+export async function makeBook(docs, { title, lang, author, cover, images = () => [], pack = (doc) => doc, note = () => {}, modified = new Date().toISOString() }) {
+  const css = stylesheet();
+  if (css === null) return { missing: 'html needs @portable-doc/react built; run "npm run react:build" in the repo' };
+  const chapters = [];
+  // Each chapter's wikilinks, matched among the book's docs as links --check matches them, link to their chapter.
+  const named = wikiPages(docs);
+  const hrefOf = (p) => `chapter-${named.indexOf(p) + 1}.xhtml`;
+  for (const [i, { file, doc }] of docs.entries()) {
+    for (const line of unmatchedLines(shown(file), file, doc, named)) note(line);
+    const wikilink = htmlWikilink(wikiResolver(named, named[i], hrefOf));
+    const r = await renderHtml(blocksOf(pack(doc, file)), { headingIds: true, wikilink });
+    if (r.missing) return { missing: r.missing };
+    const heads = outline(blocksOf(doc));
+    const ids = anchors(heads);
+    const { lang = 'en', dir } = pageLang(doc);
+    chapters.push({ title: titleOf(doc, file), html: r.html, heads: heads.map((h, j) => ({ level: h.level, text: h.text, id: ids[j] })), lang, dir });
+  }
+  const pages = chapterPages(chapters);
+  const hash = crypto.createHash('sha256').update(title).update(pages.map((c) => c.data).join('\0')).digest('hex');
+  const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+  const book = zip(epubEntries({ title, lang: lang ?? pageLang(docs[0].doc).lang ?? 'en', uuid, modified, css, pages, images: images(), author, cover }));
+  return { book, pages };
 }
 
 export async function run(args, io) {
@@ -123,29 +172,11 @@ export async function run(args, io) {
     docs.push({ file, doc: input.doc });
   }
   if (invalid && !opts.force) return io.stderr(`portable-doc book: no book written, a doc is invalid (--force makes it anyway)\n`), 1;
-  const css = stylesheet();
-  if (css === null) return io.stderr('portable-doc book: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
-  const packed = new Map();
-  const chapters = [];
-  // Each chapter's wikilinks, matched among the book's docs as links --check matches them, link to their chapter.
-  const named = wikiPages(docs);
-  const hrefOf = (p) => `chapter-${named.indexOf(p) + 1}.xhtml`;
-  for (const [i, { file, doc }] of docs.entries()) {
-    for (const line of unmatchedLines(shown(file), file, doc, named)) io.stderr(line);
-    const wikilink = htmlWikilink(wikiResolver(named, named[i], hrefOf));
-    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true, wikilink });
-    if (r.missing) return io.stderr(`portable-doc book: ${r.missing}\n`), 2;
-    const heads = outline(blocksOf(doc));
-    const ids = anchors(heads);
-    const { lang = 'en', dir } = pageLang(doc);
-    chapters.push({ title: titleOf(doc, file), html: r.html, heads: heads.map((h, j) => ({ level: h.level, text: h.text, id: ids[j] })), lang, dir });
-  }
-  const pages = chapterPages(chapters);
   const title = opts.title?.trim() || (folder ? path.basename(path.resolve(files[0])) : titleOf(docs[0].doc, files[0]));
-  const lang = pageLang(docs[0].doc).lang ?? 'en';
-  const hash = crypto.createHash('sha256').update(title).update(pages.map((c) => c.data).join('\0')).digest('hex');
-  const uuid = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-  const book = zip(epubEntries({ title, lang, uuid, modified: new Date().toISOString(), css, pages, images: [...packed.values()] }));
+  const packed = new Map();
+  const made = await makeBook(docs, { title, pack: (doc, file) => packImages(doc, file, packed, io), images: () => [...packed.values()], note: (line) => io.stderr(line) });
+  if (made.missing) return io.stderr(`portable-doc book: ${made.missing}\n`), 2;
+  const { book, pages } = made;
   try {
     fs.writeFileSync(opts.output, book);
   } catch (error) {
@@ -175,9 +206,10 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
   heading or block id in it), links to that doc's chapter, its words kept, so
   the notes read as linked pages. One that names none stays as written and is
   listed on stderr with the nearest real one.
-- Local images (\`./img/map.png\`) are packed into the book; web images stay
-  links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
-  named on stderr and left as it was.
+- Local images (\`./img/map.png\`) and base64 \`data:\` png, jpeg, gif and webp
+  images are packed into the book; web images stay links. A local image that
+  is not there, or not png, jpeg, gif, svg or webp, is named on stderr and left
+  as it was.
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   \`--force\` makes it anyway. It loads the built renderer, so run \`npm run
   react:build\` once first; without it the command exits 2 and says what to run.
