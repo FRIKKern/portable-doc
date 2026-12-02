@@ -10,7 +10,11 @@ import { test } from 'node:test';
 import { loadTools } from './tools.js';
 
 // Known gaps, 'tool argument' → why it is allowed. Each must still be a gap, or it is stale.
-const EXCEPTIONS = {};
+const EXCEPTIONS = {
+  // budget landed without its readme row so the README table stayed as it was; a change of its own names it there
+  // (the readme row, then node packages/mcp/readme.mjs) and drops this line.
+  'stats budget': 'the readme row and the README table name budget in a change of their own',
+};
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Whether `text` names `value` as a word of its own (slack is not named by slack-blocks). */

@@ -1,5 +1,5 @@
 {
-  "about": "Each CLI command with a matching MCP tool, and each of its flags (as its usage text lists them): the tool argument that does the same (or { tool, argument } when another tool takes it), or none and why. parity.test.mjs holds it to the usage texts and the tool schemas.",
+  "about": "Each CLI command with a matching MCP tool, and each of its flags (as its usage text lists them): the tool argument that does the same (or { tool, argument } when another tool takes it), or none and why. parity.test.mjs holds it to the usage texts and the tool schemas. A command's config maps a portable-doc.json key it reads to the tool argument that takes it.",
   "reasons": {
     "file": "reads or writes files or folders; a tool takes values and gives values",
     "git": "reads git; a tool sees only the docs it is sent",
@@ -83,7 +83,8 @@
     "stats": { "tool": "stats", "flags": {
       "--sections": "sections", "--readability": "readability",
       "--json": { "none": "format" }, "--csv": { "none": "format" }, "--markdown": { "none": "format" }, "--top": { "none": "file" },
-      "--near": { "none": "file" }, "--no-config": { "none": "file" } } },
+      "--near": { "none": "file" }, "--no-config": { "none": "file" } },
+      "config": { "budget": "budget" } },
     "strings": { "tool": "strings", "flags": { "--to": "to", "--format": "format", "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "tasks": { "tool": "tasks", "flags": {
       "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" } } },

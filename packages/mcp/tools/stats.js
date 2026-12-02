@@ -2,6 +2,7 @@
 // The stats MCP tool. tools.js lists this file as the tool stats, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
+import { BUDGET, withBudget } from '../stats-budget.js';
 import { statsReply } from '../stats-sections.js';
 import { DOC, LOCAL, checkDoc, result } from '../tool-kit.js';
 
@@ -19,17 +20,20 @@ export const schema = {
     'A doc with no blocks gives zeros. A large doc is read a part at a time with section. ' +
     'With sections: true it also gives sections: [{ heading, id, path, words, minutes, blocks }], as portable-doc stats --sections counts them: each top-level section in order, heading null for the blocks before the first heading, id the heading\'s block id or null, path the JSON pointer section takes. ' +
     "With readability: true it also gives readability: { sentences, averageWords, longest: { words, path }, score, scale }, as portable-doc stats --readability scores the prose (code, tables, terminals and headings left out), on the doc and, with sections: true, on each section: " +
-    "longest.path the JSON pointer of the block holding the longest sentence, which get and apply_ops take; scale 'flesch' (reading ease, higher is easier) for an English meta.lang or none, else 'lix' (lower is easier); score and longest.path are null with no sentence. Measure before and after an edit meant to make a doc easier to read.",
+    "longest.path the JSON pointer of the block holding the longest sentence, which get and apply_ops take; scale 'flesch' (reading ease, higher is easier) for an English meta.lang or none, else 'lix' (lower is easier); score and longest.path are null with no sentence. Measure before and after an edit meant to make a doc easier to read. " +
+    'With budget, the limits portable-doc.json\'s budget sets ({ docWords, docMinutes, sectionWords, sectionMinutes }, each optional), it also gives budget: { words, minutes }, the percent of each limit the doc uses as portable-doc stats shows it (rounded down, null where unset), ' +
+    'with sections: true the same budget on each section, and over: the paths that go over a limit as check counts them (\'\' the doc, else a section\'s path), so an agent asked to shorten a doc trims the section over its budget. An unknown budget key is InvalidParams.',
   inputSchema: {
     type: 'object',
     properties: {
       doc: DOC,
       sections: { type: 'boolean', default: false, description: 'true adds the words, minutes and blocks of each top-level section, with its path for section' },
       readability: { type: 'boolean', default: false, description: 'true adds the sentences, words a sentence, longest sentence and reading ease score of the doc and of each section' },
+      budget: BUDGET,
     },
     required: ['doc'],
     additionalProperties: false,
   },
 };
 
-export const handler = (args, size) => (checkDoc(args.doc, size), result(statsReply(args), false, 'stats'));
+export const handler = (args, size) => (checkDoc(args.doc, size), result(withBudget(statsReply(args), args), false, 'stats'));
