@@ -11,14 +11,18 @@ import { checkFence } from './from-markdown.js';
 import { frontLiteral } from './front-matter.js';
 import { fromMarkdown } from './heading-attrs.js';
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { EMBEDDED } from './obsidian-embeds.js';
 import { isMap } from './util.js';
 
+/** The blocks round-trip mode may write as an Obsidian ![[name]] embed (obsidian-embeds.js). */
+const MEDIA = new Set(['image', 'video']);
 /** A copy of a callout that the writer writes in its `> [!tone]` form. */
 const quoted = (block) => ({ ...block, [QUOTED]: true });
 /** A copy of a heading with an id that the writer writes ending in ` {#id}`, as import reads ids. */
 const named = (block) => ({ ...block, [NAMED]: true });
-/** Whether a plan entry is its block in its own Markdown: the block, a callout's quoted copy or a heading's named one. */
-const ownForm = (entry, block) => entry === block || entry[QUOTED] === true || entry[NAMED] === true || entry[FOOTNOTES] === true;
+/** Whether a plan entry is its block in its own Markdown: the block, a callout's quoted copy, a heading's named one or a picture's embed. */
+const ownForm = (entry, block) =>
+  entry === block || entry[QUOTED] === true || entry[NAMED] === true || entry[FOOTNOTES] === true || entry[EMBEDDED] === true;
 /**
  * A block's entry in its own Markdown: a callout quoted, a heading with an id named, the doc's
  * last top-level footnote as [^n]: lines (import reads those into a footnote at the end), else the block.
@@ -110,10 +114,13 @@ function planLevel(list, base, write, levels, depth = 0) {
   };
   // Any other block in its own Markdown, a callout in its `> [!tone]` form, a heading with its
   // {#id} (one import would not take, a space or brace in it, reads back as text), else a fence.
+  // An image or video its own form would change (a size, a vault name) is tried as an Obsidian ![[name]] embed.
   const own = (i) => {
     if (drops(i)) return blocks[i];
     const entry = ownEntry(blocks[i], depth === 0 && i === blocks.length - 1);
-    return readsBack(write([entry]), [blocks[i]]) ? entry : fence(i);
+    if (readsBack(write([entry]), [blocks[i]])) return entry;
+    const embed = { ...blocks[i], [EMBEDDED]: true };
+    return MEDIA.has(blocks[i].type) && readsBack(write([embed]), [blocks[i]]) ? embed : fence(i);
   };
   level.plan = blocks.map((block, i) => (calloutBody(block) && depth + calloutDepth(block) < MAX_DEPTH ? nest(i) : own(i)));
   const { plan } = level;

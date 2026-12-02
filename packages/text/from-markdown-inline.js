@@ -8,6 +8,7 @@ import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
+import { embedMedia } from './obsidian-embeds.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
@@ -34,19 +35,27 @@ parser.use(admonitions);
 // A wikilink, as Barkdown and Obsidian notes write one: [[Target]], [[Target|words]] or
 // [[Target#Heading]], on one line, with no bracket inside. It is read before links, so the
 // outer [ never opens one; code spans and a backslash before the first [ come first and keep it text.
+// With a ! before it, ![[Target]], it is an Obsidian embed, read before images (obsidian-embeds.js):
+// the token keeps `embed`, and `media` when it names a picture or clip, whose alt is then its words.
 export const WIKILINK = /^\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/;
-parser.inline.ruler.before('link', 'wikilink', (state, silent) => {
-  if (state.src.charCodeAt(state.pos) !== 0x5b || state.src.charCodeAt(state.pos + 1) !== 0x5b) return false;
-  const m = WIKILINK.exec(state.src.slice(state.pos, state.pos + 2048));
+const wikilink = (embed) => (state, silent) => {
+  const at = state.pos + (embed ? 1 : 0);
+  if (embed && state.src.charCodeAt(state.pos) !== 0x21) return false;
+  if (state.src.charCodeAt(at) !== 0x5b || state.src.charCodeAt(at + 1) !== 0x5b) return false;
+  const m = WIKILINK.exec(state.src.slice(at, at + 2048));
   if (!m || m[1].trim() === '' || (m[2] !== undefined && m[2].trim() === '')) return false;
   if (!silent) {
     const tok = state.push('wikilink', '', 0);
-    tok.meta = { target: m[1].trim() };
-    tok.content = (m[2] ?? m[1]).trim();
+    const target = m[1].trim();
+    const media = embed ? embedMedia(target, m[2]?.trim()) : null;
+    tok.meta = embed ? { target, embed: true, media } : { target };
+    tok.content = media ? media.alt : (m[2] ?? m[1]).trim();
   }
-  state.pos += m[0].length;
+  state.pos = at + m[0].length;
   return true;
-});
+};
+parser.inline.ruler.before('link', 'wikilink', wikilink(false));
+parser.inline.ruler.before('image', 'wikilink_embed', wikilink(true));
 
 // What markdown-it re-scans, counted as it parses (env.work): each tokenize call adds the
 // lines it took and their characters, so a line nested d deep counts d + 1 times, in
@@ -446,7 +455,12 @@ function inlineNode(node, level, past) {
     case 'hardbreak': return [text('\n')];
     case 'link': return link(attr(node, 'href'), inner());
     // [[Target|words]]: its words are its children, and [[Target]] reads as its target.
-    case 'wikilink': return [{ type: 'wikilink', target: node.tok.meta.target, children: [text(str(node.tok.content))] }];
+    // ![[Note]] keeps `embed: true`; a picture or clip among words is a link to it, as ![alt](src) is.
+    case 'wikilink': {
+      const { target, embed, media } = node.tok.meta;
+      if (media) return link(media.src, [text(media.alt || media.src)]);
+      return [{ type: 'wikilink', target, ...(embed ? { embed: true } : {}), children: [text(str(node.tok.content))] }];
+    }
     case 'image': {
       // An image is a link to it, labelled by its alt text (Barkpark's chat rule), or by its
       // address when that is safe. An unsafe address never shows, not even as text.

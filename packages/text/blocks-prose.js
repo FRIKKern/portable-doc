@@ -4,6 +4,7 @@
 
 import { anchor } from './heading-anchors.js';
 import { inlineText } from './inline.js';
+import { EMBEDDED, embedSource } from './obsidian-embeds.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
 import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
 
@@ -181,6 +182,7 @@ function image(b, ctx) {
   const images = ctx.options?.images;
   if (images === 'none') return '';
   if (images === 'alt') return ctx.md ? ctx.start(alt) : alt;
+  if (ctx.md && b[EMBEDDED] === true && embedSource(b)) return embedSource(b);
   if (ctx.md) return url === null ? ctx.start(alt) : `![${alt}](${ctx.url(url)})`;
   // Like a link, an address already shown as the alt is not written twice.
   const shown = url && ctx.url(url);
@@ -213,6 +215,7 @@ function asciicast(b, ctx) {
 function video(b, ctx) {
   // A blank or refused address (javascript:, //host) renders no video, so write none.
   const url = safeUrl(str(b.src).trim());
+  if (url !== null && ctx.md && b[EMBEDDED] === true && embedSource(b)) return embedSource(b);
   return url === null ? '' : ctx.link('Video', url);
 }
 

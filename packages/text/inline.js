@@ -112,7 +112,10 @@ function flatten(nodes, marks, out, depth) {
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
-      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words) });
+      // An embed, ![[target]], is written with its ! in Markdown; plain text writes its words.
+      const wiki = wikiSource(str(n.target).trim(), words);
+      const embed = n.embed === true && wiki !== null;
+      return void out.push({ text: words, marks, code: false, wiki: embed ? `!${wiki}` : wiki, embed });
     }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
     case 'tag': return leaf(`#${str(n.name)}`);
@@ -134,6 +137,15 @@ const wikiSource = (target, words) => {
 };
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
+
+// `out` with a bare "!" at its end escaped: one with an even run of backslashes before it.
+// Read back from the end only: a regex on all of `out` per link is quadratic in a long paragraph.
+function escBang(out) {
+  if (!out.endsWith('!')) return out;
+  let k = out.length - 1;
+  while (k > 0 && out[k - 1] === '\\') k--;
+  return (out.length - 1 - k) % 2 === 0 ? out.slice(0, -1) + '\\!' : out;
+}
 
 /** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL;
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
@@ -168,13 +180,8 @@ function emit(leaves, md, ref, bare, base) {
     for (const m of marks) {
       if (stack.some((s) => s.key === m.key)) continue;
       if (m.url !== undefined) {
-        // A "!" with an even run of backslashes before it is bare, and "![" opens an image.
-        // Read back from the end only: a regex on all of `out` per link is quadratic in a long paragraph.
-        if (md && out.endsWith('!')) {
-          let k = out.length - 1;
-          while (k > 0 && out[k - 1] === '\\') k--;
-          if ((out.length - 1 - k) % 2 === 0) out = out.slice(0, -1) + '\\!';
-        }
+        // A bare "!" before "[" would open an image.
+        if (md) out = escBang(out);
         if (md) out += '[';
         stack.push({ ...m, start: out.length });
       } else {
@@ -182,6 +189,8 @@ function emit(leaves, md, ref, bare, base) {
         stack.push(m);
       }
     }
+    // A bare "!" before a wikilink would make it an embed.
+    if (md && leaf.wiki && !leaf.embed) out = escBang(out);
     out += !md ? core : leaf.wiki ? leaf.wiki : leaf.code ? codeSpan(core) : escInline(core);
     pending = trail;
   }
