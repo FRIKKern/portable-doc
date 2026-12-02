@@ -18,6 +18,7 @@ import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.j
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
+import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
 const MAX_FENCE_BLOCKS = 50;
@@ -435,6 +436,8 @@ function code(node, state) {
   // The display equation toMarkdown writes; a blank one stays an empty code block.
   if (lang === 'math' && source.trim() !== '') return [{ type: 'equation', tex: source, display: true }];
   if (lang === 'portabledoc') return fence(source, node, state);
+  // A Hugo {{< highlight >}} read as a fence names the options it drops (shortcode-import.js).
+  for (const n of highlightNotices(node.tok)) state.splits.push({ code: n.code, ...whereOf(node, state), ...n });
   return [codeBlock(source, lang)];
 }
 
@@ -460,7 +463,7 @@ function block(node, state) {
       const content = inline(node.children, state.level + 1, state.past);
       return blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }];
     }
-    case 'paragraph': return loneImage(node) ?? loneMath(node) ?? paragraphVideo(node) ?? paragraph(inline(node.children, state.level + 1, state.past));
+    case 'paragraph': return loneImage(node) ?? loneMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? paragraph(inline(node.children, state.level + 1, state.past));
     case 'bullet_list': case 'ordered_list': {
       const notes = [];
       const out = list(node, state.depth, notes, state.base, state.level, state.ids);
@@ -544,6 +547,21 @@ function mediaBlock(node, i, state) {
   return { blocks: block(node, state), end: i };
 }
 
+// A paragraph that is one Hugo shortcode (shortcode-import.js) as its blocks, its notices at its place; else null.
+function shortcodeBlock(node, state) {
+  const read = loneShortcode(paragraphSource(node), state.depth + 1 < MAX_DEPTH);
+  if (!read) return null;
+  for (const n of read.notices) state.splits.push({ code: n.code, ...whereOf(node, state), ...n });
+  return read.blocks;
+}
+
+// A paired Hugo shortcode (notice, alert, hint, callout, admonition) from the paragraph at nodes[i],
+// as { blocks: [callout], end }, else null. Its inline Markdown is read at the level it lands at.
+function shortcodeCalloutBlock(nodes, i, state) {
+  const readInline = (source) => inline(tree(parser.parseInline(source, {})), state.level + 1, state.past);
+  return shortcodeCallout(nodes, i, state, convert, readInline, state.depth + 1 < MAX_DEPTH);
+}
+
 // A paragraph that is one emphasised run of words, right after a diagram, is its caption: its
 // text, with the address an empty link in it shows.
 function caption(node) {
@@ -577,8 +595,10 @@ function convert(nodes, state, out = [], net = undefined) {
     const past = (state.past = { past: false });
     const slot = state.splits.length;
     // A <details> takes the nodes up to its </details> as its body (details-import.js); a <table> is a
-    // table; a <figure>, <video> or player <iframe> a figure, video or embed (media-import.js).
-    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) ?? mediaBlock(node, i, state) : null;
+    // table; a <figure>, <video> or player <iframe> a figure, video or embed (media-import.js). A Hugo
+    // notice shortcode takes the nodes up to its closing one as a callout (shortcode-import.js).
+    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) ?? mediaBlock(node, i, state)
+      : node.type === 'paragraph' ? shortcodeCalloutBlock(nodes, i, state) : null;
     const blocks = folded ? folded.blocks : block(node, state);
     if (folded) i = folded.end;
     state.past = outer;
@@ -590,7 +610,7 @@ function convert(nodes, state, out = [], net = undefined) {
   return out;
 }
 
-export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
+export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED };
 
 /**
  * GFM Markdown as { blocks, notices, work }. `blocks` pass @portable-doc/validate. `work` is the
@@ -620,7 +640,9 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, 
  * { code: HTML_TABLE_KEPT_AS_TEXT, path, line, lines, why }, and one whose colspan or rowspan cells
  * were spread over empty cells one { code: HTML_TABLE_SPANS_SPREAD, path, line, lines }
  * (table-import.js), and an <iframe> kept as before, not embedded, one { code: IFRAME_NOT_EMBEDDED, path, line, lines, host }
- * (media-import.js), in source order with the splits. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
+ * (media-import.js), and a paragraph of one Hugo shortcode kept as written one { code: SHORTCODE_KEPT_AS_TEXT, path, line, lines, name }
+ * and one read without some arguments one { code: SHORTCODE_OPTIONS_DROPPED, path, line, lines, name, options } (shortcode-import.js),
+ * in source order with the splits. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
  * notice and no other. Text that opens with front matter (`---` lines) also gives

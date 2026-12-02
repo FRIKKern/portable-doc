@@ -340,6 +340,23 @@ or `:::tip Fast` up to a line of as many colons or more is a success callout
 titled `Fast` (an outer one with more colons holds an inner one; one never
 closed stays text). The body's first paragraph is the `content` and the rest
 its `slots.body`, read as a quote's callout body is, limits and notices alike.
+Hugo shortcodes, `{{< name args >}}` or `{{% name args %}}` with quoted or
+bare, positional or named arguments, are read too. A paragraph that is one
+`figure` is an `image` of its `src` (a bare `a.png` as `./a.png`), `alt`,
+`width` and `height`, in a `figure` captioned with its `title` and `caption`
+when it has either; one `youtube` or `vimeo` (its id, or `id=`) is an `embed`
+of the player's address, in a figure captioned with its `title` when given.
+`{{< highlight go "opts" >}}` up to `{{< /highlight >}}` is a `code` block of
+the lines between, as typed. `notice`, `alert`, `hint`, `callout` and
+`admonition` up to their closing shortcode are a callout: its type word
+(`type=`, `color=` or the first positional) the tone, as a marker's word is,
+`title=` or the second positional its `title`, and the Markdown between its
+`content` and `slots.body`, as an admonition's. Arguments no field holds (a
+figure's `link`, highlight's line numbers and highlighted lines) go, with one
+`{ code: 'shortcode_options_dropped', path, line, lines, name, options }`
+(`SHORTCODE_OPTIONS_DROPPED`); a paragraph that is any other one shortcode
+stays as written, with one `{ code: 'shortcode_kept_as_text', path, line,
+lines, name }` (`SHORTCODE_KEPT_AS_TEXT`) naming it.
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Three fences do more:

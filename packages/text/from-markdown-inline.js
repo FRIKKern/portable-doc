@@ -8,6 +8,7 @@ import MarkdownIt from 'markdown-it';
 import { MAX_DEPTH, MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { admonitions } from './admonition-import.js';
 import { pairTags } from './inline-html.js';
+import { shortcodes } from './shortcode-import.js';
 import { asList, isMap, safeUrl, str } from './util.js';
 
 // Blocks nest in the import as deep as validate allows them, MAX_DEPTH
@@ -30,6 +31,8 @@ parser.validateLink = () => true;
 parser.normalizeLink = (url) => url;
 // MkDocs and Docusaurus admonitions and content tabs (admonition-import.js).
 parser.use(admonitions);
+// Hugo's {{< highlight >}} shortcode, as a fence (shortcode-import.js).
+parser.use(shortcodes);
 
 // A wikilink, as Barkdown and Obsidian notes write one: [[Target]], [[Target|words]] or
 // [[Target#Heading]], on one line, with no bracket inside. It is read before links, so the
