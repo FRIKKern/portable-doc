@@ -6,8 +6,62 @@
 //   a callout                        {{< notice warning "Title" >}} … {{< /notice >}} (hugoNotice names it)
 //   code with a filename             {{< highlight lang "title=a.js" >}} … {{< /highlight >}} (hugoHighlight)
 //   a link to a relative .json doc   [words]({{< ref "other.md" >}})
+// Hugo runs {{< and {{% anywhere in a page's text, fenced code too, so hugoText writes each one the
+// doc's own text holds (its words, headings, cells, code, alt and addresses) as Hugo's comment form
+// {{</* … */>}}, which Hugo shows as the words; only the shortcodes above stay live.
 
 import { isMap, nonblank, paras, safeImageUrl, safeUrl, str } from './util.js';
+
+// The writer's own {{< and >}} carry a mark until hugoText: combining marks, which add no width
+// where a paragraph wraps, drawn at random on load, so no doc's text can hold them.
+const MARK = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => String.fromCharCode(0x300 + (n % 0x70))).join('');
+const sc = (inner) => `{${MARK}{< ${inner} >}${MARK}}`;
+const OWN_OPEN = `{${MARK}{<`;
+const OWN_CLOSE = `>}${MARK}}`;
+
+// The page's text with each {{< or {{% the doc wrote as Hugo shows it: one closing on its >}} or
+// %}} in Hugo's comment form ({{</* x */>}}), one that never closes with a zero-width space after
+// {{; the writer's own shortcodes kept as they are, their marks gone.
+export function hugoText(md) {
+  let out = '';
+  let i = 0;
+  while (i < md.length) {
+    const own = md.indexOf(OWN_OPEN, i);
+    const stop = own === -1 ? md.length : own;
+    out += escapeShortcodes(md.slice(i, stop));
+    if (own === -1) break;
+    const end = md.indexOf(OWN_CLOSE, own);
+    const to = end === -1 ? md.length : end + OWN_CLOSE.length;
+    out += md.slice(own, to);
+    i = to;
+  }
+  return out.replaceAll(MARK, '');
+}
+
+// Text holding none of the writer's own shortcodes: each {{< or {{% in it as Hugo shows it.
+function escapeShortcodes(s) {
+  let out = '';
+  let i = 0;
+  for (let at = s.search(/\{\{[<%]/); at !== -1; at = nextOpen(s, i)) {
+    const d = s[at + 2];
+    // Its closer, before any other opener: Hugo would read one inside the words as their end.
+    const close = s.indexOf(`${d === '<' ? '>' : '%'}}}`, at + 3);
+    const next = nextOpen(s, at + 3);
+    if (close === -1 || (next !== -1 && next < close)) {
+      out += `${s.slice(i, at)}{{\u200b${d}`;
+      i = at + 3;
+    } else {
+      out += `${s.slice(i, at)}{{${d}/*${s.slice(at + 3, close)}*/${d === '<' ? '>' : '%'}}}`;
+      i = close + 3;
+    }
+  }
+  return out + s.slice(i);
+}
+const nextOpen = (s, from) => {
+  const a = s.indexOf('{{<', from);
+  const b = s.indexOf('{{%', from);
+  return a === -1 ? b : b === -1 ? a : Math.min(a, b);
+};
 
 /** The paired shortcodes hugoNotice may name: each one import reads back as a callout. */
 export const HUGO_NOTICES = Object.freeze(['notice', 'alert', 'hint', 'admonition', 'callout']);
@@ -38,7 +92,7 @@ export function playerOf(address) {
   return /^[\w-]{1,64}$/.test(id ?? '') ? { name: 'youtube', id } : null;
 }
 
-const player = ({ name, id }, title = '') => `{{< ${name} ${id}${nonblank(title) ? ` title=${arg(title)}` : ''} >}}`;
+const player = ({ name, id }, title = '') => sc(`${name} ${id}${nonblank(title) ? ` title=${arg(title)}` : ''}`);
 
 /** A video or embed block as its player shortcode, else null. */
 export const hugoVideo = (address) => {
@@ -61,15 +115,15 @@ export function hugoFigure(b) {
   if (nonblank(child.alt)) parts.push(`alt=${arg(child.alt)}`);
   if (nonblank(b.caption)) parts.push(`caption=${arg(b.caption)}`);
   for (const k of ['width', 'height']) if (Number.isInteger(child[k]) && child[k] > 0) parts.push(`${k}="${child[k]}"`);
-  return `{{< figure ${parts.join(' ')} >}}`;
+  return sc(`figure ${parts.join(' ')}`);
 }
 
 /** A callout as a paired notice: `content` its rendered text, `rest` its body's rendered blocks. */
 export function hugoCallout(b, ctx, tone, content, rest) {
   const name = HUGO_NOTICES.includes(ctx.options.hugoNotice) ? ctx.options.hugoNotice : 'notice';
   const title = nonblank(b.title);
-  const open = `{{< ${name} ${TYPES[tone] ?? 'note'}${title ? ` ${arg(title)}` : ''} >}}`;
-  return paras(open, content, rest, `{{< /${name} >}}`);
+  const open = sc(`${name} ${TYPES[tone] ?? 'note'}${title ? ` ${arg(title)}` : ''}`);
+  return paras(open, content, rest, sc(`/${name}`));
 }
 
 /** A code block with a filename as a highlight shortcode titled with it, when hugoHighlight asks; else null. */
@@ -77,11 +131,11 @@ export function hugoHighlight(b, ctx, source, lang) {
   const file = nonblank(b.filename);
   if (ctx.options.hugoHighlight !== true || file === '' || /\{\{[<%]\s*\/\s*highlight\b/i.test(source)) return null;
   const word = /^[\w+#.-]+$/.test(lang) ? lang : 'text';
-  return `{{< highlight ${word} ${arg(`title=${file}`)} >}}\n${source.replace(/\n+$/, '')}\n{{< /highlight >}}`;
+  return `${sc(`highlight ${word} ${arg(`title=${file}`)}`)}\n${source.replace(/\n+$/, '')}\n${sc('/highlight')}`;
 }
 
 /** A relative link to a .json doc as Hugo's {{< ref "x.md" >}}, its #anchor kept; else null. */
 export function hugoRef(href) {
   const m = /^((?:\.{1,2}\/)*[\w-][^:?#"\s]*)\.json(#[^"\s]*)?$/.exec(str(href));
-  return m ? `{{< ref "${m[1].replace(/^\.\//, '')}.md${m[2] ?? ''}" >}}` : null;
+  return m ? sc(`ref "${m[1].replace(/^\.\//, '')}.md${m[2] ?? ''}"`) : null;
 }

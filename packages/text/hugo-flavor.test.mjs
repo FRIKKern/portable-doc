@@ -86,3 +86,63 @@ test('a bad flavor, callouts beside it, hugo options without it, and round-trip 
     { flavor: 'hugo', mode: 'round-trip' },
   ]) assert.throws(() => toMarkdown(DOC, options), TypeError, JSON.stringify(options));
 });
+
+// What Hugo runs in a page, read as its lexer does past the front matter: each {{< or {{% not
+// opening a /* comment */ (its name), and the page as Hugo shows it, each comment as its words.
+function hugoReads(md) {
+  const page = md.replace(/^\+\+\+\n[\s\S]*?\n\+\+\+\n/, '');
+  const live = [];
+  let shown = '';
+  let i = 0;
+  for (let at = page.search(/\{\{[<%]/); at !== -1; at = page.slice(i).search(/\{\{[<%]/), at = at === -1 ? -1 : at + i) {
+    const right = `${page[at + 2] === '<' ? '>' : '%'}}}`;
+    shown += page.slice(i, at + 3);
+    if (page.startsWith('/*', at + 3)) {
+      const end = page.indexOf(`*/${right}`, at + 5);
+      assert.notEqual(end, -1, 'a comment never closed');
+      shown += page.slice(at + 5, end) + right;
+      i = end + 2 + right.length;
+    } else {
+      live.push(/^\s*(\/?[\w.-]*)/.exec(page.slice(at + 3))[1]);
+      // Its arguments up to its closer; a quoted one may hold anything, \" its quote.
+      let k = at + 3;
+      while (k < page.length && !page.startsWith(right, k)) k = page[k] === '"' ? /^"(?:[^"\\]|\\[\s\S])*"?/.exec(page.slice(k))[0].length + k : k + 1;
+      shown += page.slice(at + 3, k + right.length);
+      i = k + right.length;
+    }
+  }
+  return { live, shown: shown + page.slice(i) };
+}
+
+test('shortcode syntax in a doc\'s text, headings, cells, links, alt, code and addresses is written as words Hugo shows, not as a shortcode it runs', () => {
+  const RUN = 'x {{< param "s" >}} y {{% x %}} z';
+  const tx = (value, marks) => [{ type: 'text', value, ...(marks ? { marks } : {}) }];
+  const doc = {
+    title: RUN,
+    blocks: [
+      para(RUN),
+      { type: 'heading', level: 2, content: text(RUN) },
+      { type: 'code', value: '{{% x %}}\n{{< y >}}\n{{<z' },
+      { type: 'code', filename: 'a.js', lang: 'js', value: '{{< param "s" >}}' },
+      { type: 'paragraph', content: [...tx('a '), ...tx('{{< c >}}', ['code']), ...tx(' b '), ...tx(RUN, [{ type: 'link', attrs: { href: 'https://e.com/{{< p >}}' } }])] },
+      { type: 'paragraph', content: [...tx('{'), ...tx('{< split >'), ...tx('}} lone {{< and {{%')] },
+      { type: 'table', head: [text(RUN)], rows: [[text('{{<x>}}')]] },
+      { type: 'list', items: [text(RUN)] },
+      { type: 'quote', content: text(RUN) },
+      { type: 'image', src: 'https://e.com/{{% q %}}.png', alt: RUN },
+      { type: 'figure', caption: RUN, child: { type: 'image', src: './a.png', alt: RUN } },
+      { type: 'callout', tone: 'warning', title: RUN, content: text(RUN) },
+      { type: 'paragraph', content: tx('ref', [{ type: 'link', attrs: { href: './other.json' } }]) },
+    ],
+  };
+  for (const options of [HUGO, { ...HUGO, hugoHighlight: true }, { ...HUGO, width: 30 }]) {
+    const md = toMarkdown(doc, options);
+    const { live, shown } = hugoReads(md);
+    assert.deepEqual(live, options.hugoHighlight ? ['highlight', '/highlight', 'figure', 'notice', '/notice', 'ref'] : ['figure', 'notice', '/notice', 'ref'], md);
+    assert.ok(shown.includes('```\n{{% x %}}\n{{< y >}}\n{{​<z\n```'), md);
+    assert.ok(shown.includes('`{{< c >}}`'), md);
+  }
+  // Hugo shows the comment form as the words, in text and code alike.
+  const { shown } = hugoReads(toMarkdown({ blocks: [para('x {{< param "s" >}}'), { type: 'code', value: '{{% x %}}' }] }, HUGO));
+  assert.equal(shown, 'x {{< param "s" >}}\n\n```\n{{% x %}}\n```\n');
+});

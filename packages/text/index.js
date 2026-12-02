@@ -11,7 +11,7 @@ import { frontMatterOf, roundTrip } from './round-trip.js';
 import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
 import { sectionOf } from './section.js';
 import { TABS_IMPORT } from './callout-flavors.js';
-import { HUGO_NOTICES, hugoRef } from './hugo-flavor.js';
+import { HUGO_NOTICES, hugoRef, hugoText } from './hugo-flavor.js';
 import { linkedIdsOf, notesOf } from './obsidian-flavor.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
@@ -361,7 +361,8 @@ export const toMarkdown = (doc, options) => {
   const wiki = isMap(options) ? options.resolveWikilink : undefined;
   if (wiki !== undefined && typeof wiki !== 'function') throw new TypeError('toMarkdown: resolveWikilink must be a function');
   if (!isMap(options) || options.mode !== 'round-trip') {
-    const out = render(doc, true, options, width, references);
+    // flavor: 'hugo': a {{< or {{% from the doc's text is written as words Hugo shows (hugo-flavor.js).
+    const out = hugo ? hugoText(render(doc, true, options, width, references)) : render(doc, true, options, width, references);
     return withFront ? frontMatterOf(doc, withFront === true ? undefined : withFront).text + out : out;
   }
   // Import reads the shortcodes back, but not as every block (a video comes back an embed).
