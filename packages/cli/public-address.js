@@ -126,7 +126,11 @@ export function vettedLookup(lookup = dns.lookup, refusal = addressRefusal) {
 }
 
 const NULL_BODY = new Set([101, 204, 205, 304]);
-const DECODERS = { gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate: zlib.createInflate, br: zlib.createBrotliDecompress };
+// Decoders that end quietly on a body that stops short (an empty 3xx, a cut-off answer), as browsers and
+// undici read one, instead of failing with "unexpected end of file".
+const SYNC = { flush: zlib.constants.Z_SYNC_FLUSH, finishFlush: zlib.constants.Z_SYNC_FLUSH };
+const BROTLI_SYNC = { flush: zlib.constants.BROTLI_OPERATION_FLUSH, finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH };
+const DECODERS = { gzip: () => zlib.createGunzip(SYNC), 'x-gzip': () => zlib.createGunzip(SYNC), deflate: () => zlib.createInflate(SYNC), br: () => zlib.createBrotliDecompress(BROTLI_SYNC) };
 
 /**
  * A fetch for one request, no redirect followed, made with node:http(s) so the connection goes only to an
@@ -149,12 +153,17 @@ export function pinnedFetch({ lookup = dns.lookup, refusal = addressRefusal } = 
       const request = client.request(url, { method: init.method ?? 'GET', headers: init.headers, signal: init.signal, lookup: vetted, agent: false }, (res) => {
         const headers = new Headers();
         for (const [name, value] of Object.entries(res.headers)) for (const v of [value].flat()) if (v !== undefined) headers.append(name, v);
-        const decode = DECODERS[String(res.headers['content-encoding'] ?? '').trim().toLowerCase()];
-        const stream = decode ? pipeline(res, decode(), () => {}) : res;
         try {
+          // A HEAD or a 1xx/204/205/304 answer has no body: nothing is decoded, so its content-encoding can
+          // start no decoder that would fail on the empty stream.
           const bodyless = NULL_BODY.has(res.statusCode) || init.method === 'HEAD';
-          if (bodyless) res.resume();
-          resolve(new Response(bodyless ? null : Readable.toWeb(stream), { status: res.statusCode, statusText: res.statusMessage ?? '', headers }));
+          if (bodyless) {
+            res.resume();
+            return resolve(new Response(null, { status: res.statusCode, statusText: res.statusMessage ?? '', headers }));
+          }
+          const decode = DECODERS[String(res.headers['content-encoding'] ?? '').trim().toLowerCase()];
+          const stream = decode ? pipeline(res, decode(), () => {}) : res;
+          resolve(new Response(Readable.toWeb(stream), { status: res.statusCode, statusText: res.statusMessage ?? '', headers }));
         } catch (error) {
           res.destroy();
           reject(error);

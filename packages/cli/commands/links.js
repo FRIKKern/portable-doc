@@ -353,7 +353,9 @@ resolve (\`dns\`), so a page that is gone fails the run too; \`403\` and \`429\`
 private, loopback or link-local address (cloud metadata at \`169.254.169.254\`), or a
 host or redirect that leads to one, is never requested and prints a \`warning\` line
 with status \`refused\`, so a run in CI on a pull request's docs cannot reach the
-runner's own network.
+runner's own network. Each address is asked straight from this machine, after its host is
+looked up and checked; \`HTTP_PROXY\`/\`HTTPS_PROXY\` are not used, as a proxy would look
+the host up again where it cannot be checked.
 \`--check --json\` prints \`{ missing: [{ file, href, path, near }], checked, skipped }\`
 instead, \`near\` the did-you-mean address or \`null\`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds \`errors: [{ file,

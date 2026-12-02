@@ -24,6 +24,12 @@ before(async () => {
     if (req.url === '/no-head') return void res.writeHead(req.method === 'HEAD' ? 405 : 200).end();
     if (req.url === '/busy') return void res.writeHead(429).end();
     if (req.url === '/ok') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<p>ok</p>');
+    // Answers that say gzip and carry no body, as S3 and CDNs give a HEAD of a gzipped object.
+    if (req.url === '/gz-head') return void res.writeHead(200, { 'content-encoding': 'gzip' }).end();
+    if (req.url === '/gz-204') return void res.writeHead(req.method === 'HEAD' ? 405 : 204, { 'content-encoding': 'gzip' }).end();
+    if (req.url === '/gz-moved') return void res.writeHead(req.method === 'HEAD' ? 405 : 302, { 'content-encoding': 'gzip', location: '/ok' }).end();
+    if (req.url === '/gz-cut') return void res.writeHead(req.method === 'HEAD' ? 405 : 200, { 'content-encoding': 'gzip' }).end(Buffer.from([0x1f, 0x8b, 0x08]));
+    if (req.url === '/br-head') return void res.writeHead(200, { 'content-encoding': 'br' }).end();
     res.writeHead(404).end();
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -162,4 +168,21 @@ test('links --check --external prints a refused link as a warning, asks nothing 
   assert.match(r.stdout, /warning http:\/\/0x7f\.1\/ at \/blocks\/1 \(refused\)/);
   assert.equal(count('HEAD', '/ok'), before, 'the loopback test server was never asked');
   fs.rmSync(dir, { recursive: true });
+});
+
+test('an answer that says gzip or br and has no body, or a cut-off one, is read without failing the process', async () => {
+  const failures = [];
+  const onError = (e) => failures.push(e);
+  process.on('uncaughtException', onError);
+  try {
+    assert.equal(await ask(`${base}/gz-head`, LOCAL), 200);
+    assert.equal(await ask(`${base}/br-head`, LOCAL), 200);
+    assert.equal(await ask(`${base}/gz-204`, LOCAL), 204);
+    assert.equal(await ask(`${base}/gz-moved`, LOCAL), 200);
+    assert.equal(await ask(`${base}/gz-cut`, LOCAL), 200);
+    await new Promise((done) => setTimeout(done, 50)); // a decoder error would surface on a later tick
+  } finally {
+    process.off('uncaughtException', onError);
+  }
+  assert.deepEqual(failures, []);
 });
