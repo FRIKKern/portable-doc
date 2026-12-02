@@ -111,8 +111,27 @@ function replacement(text, pattern, hit, to, regex) {
   return whole.slice(hit.index, whole.length - (text.length - hit.index - hit[0].length));
 }
 
+/** `text` with each match of `pattern` made `to`: with `regex` its $ groups filled in, else `to` as written. */
+export const rewrite = (text, pattern, to, regex) => (regex ? text.replace(pattern, to) : text.replace(pattern, () => to));
+
+/** The global pattern for the old words `from`: literal, a whole word, or with `regex` a regular expression. */
+export function patternFor(from, { ignoreCase, word, regex } = {}) {
+  const literal = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const source = regex ? from : word ? `(?<!${WORD})${literal}(?!${WORD})` : literal;
+  return new RegExp(source, ignoreCase ? 'giu' : 'gu');
+}
+
+/** Why `type` names no block type or alias, with the closest within two edits, or undefined when it does. */
+export function unknownType(type) {
+  const { blocks, aliases } = listTypes();
+  const known = [...blocks, ...aliases].map((t) => t.type);
+  if (known.includes(type)) return undefined;
+  const near = closest(type, known);
+  return { message: `unknown block type "${shown(type)}"`, near };
+}
+
 /** Each match of `pattern` in `text`: { before, after }, the text around it with old and new words, `…` where cut. */
-function changes(text, pattern, to, regex) {
+export function changes(text, pattern, to, regex) {
   const rows = [];
   for (const hit of text.matchAll(pattern)) {
     const end = hit.index + hit[0].length;
@@ -140,17 +159,9 @@ export async function run(args, io) {
   if (opts.regex && opts.word) throw new UsageError('--word cannot go with --regex: write \\b in the pattern');
   // compileRegex refuses a pattern that does not compile or that matches empty text, as find --regex does.
   if (opts.regex) compileRegex(from);
-  if (opts.type !== undefined) {
-    const { blocks, aliases } = listTypes();
-    const known = [...blocks, ...aliases].map((t) => t.type);
-    if (!known.includes(opts.type)) {
-      const near = closest(opts.type, known);
-      throw new UsageError(`unknown block type "${shown(opts.type)}"\n${near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${near}?`}`);
-    }
-  }
-  const literal = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const source = opts.regex ? from : opts.word ? `(?<!${WORD})${literal}(?!${WORD})` : literal;
-  const pattern = new RegExp(source, opts.ignoreCase ? 'giu' : 'gu');
+  const unknown = opts.type === undefined ? undefined : unknownType(opts.type);
+  if (unknown) throw new UsageError(`${unknown.message}\n${unknown.near === undefined ? 'Run "portable-doc types" for the list.' : `Did you mean ${unknown.near}?`}`);
+  const pattern = patternFor(from, opts);
   let code = 0;
   let found = 0;
   let split = 0;
@@ -180,7 +191,7 @@ export async function run(args, io) {
       code = 2;
       continue;
     }
-    for (const p of seen.out) p.set(opts.regex ? p.text.replace(pattern, to) : p.text.replace(pattern, () => to));
+    for (const p of seen.out) p.set(rewrite(p.text, pattern, to, opts.regex));
     try {
       fs.writeFileSync(file, jsonText(doc));
       out.replaced(input.name, count);

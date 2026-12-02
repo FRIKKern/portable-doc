@@ -30,6 +30,7 @@ Tools:
   toc              write or refresh the toc block from the headings
   relink           move one address to another across the doc
   split            cut a doc into one doc per top-level heading, links pointed at their part
+  replace          rewrite a word or phrase in the text, leaving ids, addresses and code alone
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
