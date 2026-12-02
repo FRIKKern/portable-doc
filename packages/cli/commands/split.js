@@ -38,7 +38,7 @@ blocks, a file already there (without --force or --dry-run; nothing is written),
 be written, or a doc whose repeated key or inexact number a rewrite would change (nothing is
 written).`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force', '--index': 'index', '--keep-links': 'keepLinks', '--dry-run': 'dryRun', '--json': 'json' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force', '--index': 'index', '--keep-links': 'keepLinks', '--dry-run': 'dryRun', '--json': 'json' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 

@@ -45,7 +45,7 @@ Exit: 0 moved (or, with --dry-run, would move), 1 a doc would not validate after
 is written), 2 usage error, unreadable file, bad JSON, not a doc, a section the doc has not (naming
 the closest), a doc whose rewrite would change a value, or a file that cannot be written.`;
 
-const flags = { '--after': 'after=', '--at': 'at=', '--root': 'root=', '--dry-run': 'dryRun', '--json': 'json' };
+export const flags = { '--after': 'after=', '--at': 'at=', '--root': 'root=', '--dry-run': 'dryRun', '--json': 'json' };
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 const hasId = (b) => typeof b.id === 'string' && b.id.trim() !== '';

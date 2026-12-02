@@ -30,7 +30,7 @@ file that cannot be read or does not validate once filled, a --from
 doc that cannot be read or has no headings, the file exists (without --force) or
 cannot be written.`;
 
-const flags = { '--title': 'title=', '--template': 'template=', '--from': 'from=', '--force': 'force' };
+export const flags = { '--title': 'title=', '--template': 'template=', '--from': 'from=', '--force': 'force' };
 
 const text = (value) => [{ type: 'text', value }];
 

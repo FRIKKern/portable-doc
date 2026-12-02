@@ -36,7 +36,7 @@ it names, is named on stderr before that doc's places, with the nearest one ther
 Exit: 0 nothing to relink (with --write: rewritten), 1 without --write: some address to relink,
 2 usage error, unreadable file, bad JSON, a file that is not a doc, or one that cannot be written.`;
 
-const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=' };
+export const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 

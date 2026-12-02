@@ -32,7 +32,7 @@ Exit: 0 written or up to date, 1 out of date (--check) or the changed doc does n
 2 usage error, unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact
 number a rewrite would change, or a file that cannot be written.`;
 
-const flags = { '--depth': 'depth=', '--numbered': 'numbered', '--output': 'output=', '-o': 'output=', '--write': 'write', '--check': 'check' };
+export const flags = { '--depth': 'depth=', '--numbered': 'numbered', '--output': 'output=', '-o': 'output=', '--write': 'write', '--check': 'check' };
 
 /** The toc items for `blocks`: every heading, nested ones too, as { text, level, anchor }. */
 export function tocItems(blocks) {

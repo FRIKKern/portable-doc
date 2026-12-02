@@ -35,7 +35,7 @@ A doc that would not validate after the change, or whose rewrite would change a 
 move: nothing is written. At most ${MAX_DOCS} docs are read, each at most 32 MiB, else it stops.
 Exit: 0 moved (or, with --dry-run, would move), 2 usage error, a refused move or an unwritable file.`;
 
-const flags = { '--root': 'root=', '--dry-run': 'dryRun', '--json': 'json' };
+export const flags = { '--root': 'root=', '--dry-run': 'dryRun', '--json': 'json' };
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 const baseOf = (file) => path.basename(file).replace(/\.json$/i, '');

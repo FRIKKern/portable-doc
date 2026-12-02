@@ -20,7 +20,7 @@ and the start of its text.
   --json      print the blocks as a JSON list
 Exit: 0 listed (an empty doc says so), 2 usage error, unreadable file, bad JSON or no block for the --at key.`;
 
-const flags = { '--at': 'at=', '--depth': 'depth=', '--json': 'json' };
+export const flags = { '--at': 'at=', '--depth': 'depth=', '--json': 'json' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const TEXT = 40;

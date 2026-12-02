@@ -43,7 +43,7 @@ Exit: 0 set, 1 no such block (names the nearest path or id) or the changed doc d
 validate, 2 usage error, unreadable file, bad JSON, not a doc, a doc whose repeated key or
 inexact number a rewrite would change, or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--write': 'write', '--type': 'type=', '--block': 'block=', '--doc': 'doc' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--write': 'write', '--type': 'type=', '--block': 'block=', '--doc': 'doc' };
 
 /** `key=value` words as [{ key, value }]; value undefined removes the key. Throws UsageError for a bad one. */
 export function assignments(words) {

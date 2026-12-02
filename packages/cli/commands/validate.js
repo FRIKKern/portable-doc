@@ -29,7 +29,7 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
   --no-config  walk a folder without portable-doc.json's exclude globs
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary', '--since': 'since=', '--quiet': 'quiet', '--max-errors': 'maxErrors=', '--no-config': 'noConfig' };
+export const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary', '--since': 'since=', '--quiet': 'quiet', '--max-errors': 'maxErrors=', '--no-config': 'noConfig' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);

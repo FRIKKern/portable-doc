@@ -32,7 +32,7 @@ Exit: 0 done (with --check: every file is laid out), 1 with --check: some file i
 unreadable file, bad JSON (with its line and column), a file that cannot be written, or a file
 whose repeated key or inexact number a rewrite would change (it is left as it is).`;
 
-const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=' };
+export const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=' };
 
 export { canonical };
 

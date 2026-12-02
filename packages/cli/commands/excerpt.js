@@ -25,7 +25,7 @@ A note is read as import reads it, so block paths in the output are its imported
 Exit: 0 printed (a doc with no words prints an empty excerpt), 2 usage error, unreadable file,
 bad JSON, not a doc, or a --section the doc has not.`;
 
-const flags = { '--words': 'words=', '--chars': 'chars=', '--section': 'section=', '--json': 'json' };
+export const flags = { '--words': 'words=', '--chars': 'chars=', '--section': 'section=', '--json': 'json' };
 
 const whole = (v) => (v === undefined ? undefined : /^[0-9]+$/.test(v) ? Number(v) : NaN);
 

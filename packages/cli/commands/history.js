@@ -28,7 +28,7 @@ else by content). A commit where the file is not valid JSON or not a doc gets a 
   --markdown        print a Markdown table for a pull request
 Exit: 0 listed, 2 usage error, not in a git repository or no commit holds the file.`;
 
-const flags = { '--limit': 'limit=', '--since': 'since=', '--json': 'json', '--markdown': 'markdown' };
+export const flags = { '--limit': 'limit=', '--since': 'since=', '--json': 'json', '--markdown': 'markdown' };
 const RS = '\x1e';
 const US = '\x1f';
 
