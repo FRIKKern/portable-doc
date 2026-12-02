@@ -15,6 +15,7 @@ the file changes. A broken doc shows explain's words above the last version that
 A valid doc shows lint's problems in a For readers box above the page; a clean one shows none.
 A .md or .markdown file is imported as import does on each save, its notices shown above the page.
 Given a folder, the page lists its .json docs, ok or with their error count, each opening its own preview.
+In a folder, a search box ranks the docs' sections as search does and opens the one picked at its heading.
   --port <n>   the port (default 4317, or any free one when that is taken; 0 picks one)
   --open       open the page in the system browser
 Runs until Ctrl-C, which waits up to PORTABLE_DOC_CLOSE_GRACE_MS (default 1000) for each tab to take its end.
@@ -69,7 +70,7 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 - The server listens on 127.0.0.1 only, on port 4317, or on any free port
   when that one is taken. \`--port 0\` always picks a free one. It answers GET
   and HEAD for \`/\` (also with \`?view=markdown\` or \`?view=text\`),
-  \`/paper-surface.css\` and \`/events\` (the reload stream, GET only), with \`127.0.0.1\` or \`localhost\` as the host. Anything else is a 404.
+  \`/paper-surface.css\` and \`/events\` (the reload stream, GET only), in a folder also \`/search\` and \`/search.js\`, with \`127.0.0.1\` or \`localhost\` as the host. Anything else is a 404.
   No other site may frame the page.
 - Give a folder (\`portable-doc preview docs/\`) and \`/\` lists every \`.json\`
   file directly in it, each with \`ok\` or its error count, linked to
@@ -82,6 +83,12 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   folder's docs (as \`graph\` finds them, wikilinks too) and an \`orphan\` badge
   on a doc no other doc links to. Each doc page ends with Linked from: every
   doc that links to it, at the heading that holds the link.
+- In a folder, a search box tops the list. As you type it asks
+  \`/search?q=<words>\`, which ranks the folder's heading sections as \`search\`
+  does and answers JSON \`{ words, results: [{ file, heading, anchor, snippet,
+  score }] }\`, at most 20, the snippet's matched words marked. A result opens
+  its doc at the heading. A blank or common-words query shows the list again.
+  Each save re-reads only the changed doc into the search.
 - If the file's folder cannot be watched at start, it says \`cannot watch
   <folder> for changes\` and exits 2.
 - If the file can no longer be watched, the page says so above the last

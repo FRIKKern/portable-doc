@@ -76,28 +76,55 @@ export function sectionsOf(blocks) {
   return sections.filter((s) => s.heading !== null || s.blocks.length);
 }
 
-/** An index of the sections of many docs: add each doc, then rank. */
+/** An index of the sections of many docs: add each doc, then rank; replace or remove one doc as it changes. */
 export function createIndex() {
-  const entries = [];
+  let entries = [];
   const docFreq = new Map();
   let totalLength = 0;
+  const entriesOf = (file, blocks) =>
+    sectionsOf(blocks).map((section) => {
+      const tf = new Map();
+      const count = (text, weight) => {
+        for (const { word } of wordsOf(text)) tf.set(word, (tf.get(word) ?? 0) + weight);
+      };
+      if (section.heading !== null) count(section.heading, HEADING_WEIGHT);
+      for (const b of section.blocks) count(b.text, 1);
+      let length = 0;
+      for (const n of tf.values()) length += n;
+      return { file, section, tf, length };
+    });
+  // Counts `list` into (sign 1) or out of (sign -1) the index's word and length totals.
+  const tally = (list, sign) => {
+    for (const e of list) {
+      for (const word of e.tf.keys()) {
+        const df = (docFreq.get(word) ?? 0) + sign;
+        if (df > 0) docFreq.set(word, df);
+        else docFreq.delete(word);
+      }
+      totalLength += sign * e.length;
+    }
+  };
+  /** Puts `file`'s sections in place of its old ones, where they stood, so ties rank as before; a new file goes last. */
+  const replace = (file, blocks) => {
+    const at = entries.findIndex((e) => e.file === file);
+    const old = entries.filter((e) => e.file === file);
+    const fresh = blocks === null ? [] : entriesOf(file, blocks);
+    tally(old, -1);
+    tally(fresh, 1);
+    const rest = entries.filter((e) => e.file !== file);
+    const where = at < 0 ? rest.length : at;
+    entries = [...rest.slice(0, where), ...fresh, ...rest.slice(where)];
+  };
   return {
     /** Adds every section of `blocks`, under `file`. */
     add(file, blocks) {
-      for (const section of sectionsOf(blocks)) {
-        const tf = new Map();
-        const count = (text, weight) => {
-          for (const { word } of wordsOf(text)) tf.set(word, (tf.get(word) ?? 0) + weight);
-        };
-        if (section.heading !== null) count(section.heading, HEADING_WEIGHT);
-        for (const b of section.blocks) count(b.text, 1);
-        let length = 0;
-        for (const n of tf.values()) length += n;
-        for (const word of tf.keys()) docFreq.set(word, (docFreq.get(word) ?? 0) + 1);
-        totalLength += length;
-        entries.push({ file, section, tf, length });
-      }
+      const fresh = entriesOf(file, blocks);
+      tally(fresh, 1);
+      entries.push(...fresh);
     },
+    replace,
+    /** Takes every section of `file` out. */
+    remove: (file) => replace(file, null),
     /** The sections that hold a word of `query`, best first: { file, heading, anchor, path, score, snippet, blocks }. */
     search(query, { limit = 10 } = {}) {
       const wanted = queryWords(query);

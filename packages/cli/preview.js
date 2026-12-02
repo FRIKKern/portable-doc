@@ -2,7 +2,8 @@
 // `portable-doc preview`: one doc, rendered by @portable-doc/react, served on
 // 127.0.0.1 and reloaded through server-sent events whenever its file changes.
 // It serves the page, its stylesheet and the event stream, and nothing else.
-// Given a folder, the page is an index of its docs, each served at /doc/<name>.
+// Given a folder, the page is an index of its docs, each served at /doc/<name>,
+// with a search box that asks /search for the folder's best sections.
 
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -16,6 +17,8 @@ import { eachBlock } from './block-walk.js';
 import { edges } from './commands/graph.js';
 import { outline } from './commands/outline.js';
 import { lintBox } from './preview-lint.js';
+import { searchAnswer, searchScript } from './preview-search.js';
+import { createIndex } from './search-index.js';
 import { readWords, stylesheet } from './shared.js';
 import { explainError, shown } from './words.js';
 
@@ -209,15 +212,21 @@ li { overflow-wrap: anywhere; }
 .pd-title { font-weight: 600; }
 .pd-links { color: GrayText; }
 .pd-orphan { border: 1px solid #c2410c; border-radius: 4px; padding: 0 0.25rem; font-size: 0.85em; }
+.pd-search { display: block; margin: 0 0 1rem; }
+.pd-search input { font: inherit; width: 100%; box-sizing: border-box; padding: 0.25rem 0.5rem; }
+.pd-snippet { margin: 0.25rem 0 0.75rem; }
 </style>
 <script nonce="${nonce}">
 new EventSource('/events').addEventListener('reload', () => location.reload());
 </script>
+<script nonce="${nonce}" src="/search.js" defer></script>
 </head>
 <body>
 <main>
 ${notice}<h1>${esc(title)}</h1>
-${rows.length ? `<ul>${rows.join('')}</ul>` : '<p>No .json docs in this folder yet.</p>'}
+<label class="pd-search">Search these docs <input type="search" id="pd-search" autocomplete="off" spellcheck="false"></label>
+<ol id="pd-results" aria-live="polite" hidden></ol>
+<div id="pd-docs">${rows.length ? `<ul>${rows.join('')}</ul>` : '<p>No .json docs in this folder yet.</p>'}</div>
 </main>
 </body>
 </html>
@@ -254,7 +263,9 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
   };
 
   // One doc's state, refreshed one load at a time: a change during a load runs it again.
-  const docOf = (docFile) => {
+  // Folder mode: every doc's sections by name, as `portable-doc search` ranks them; each load replaces its own doc's.
+  const index = createIndex();
+  const docOf = (docFile, name = null) => {
     const state = { title: path.basename(docFile), doc: null, problems: [], more: 0, notices: [], lint: '', body: null, markdown: null, text: null };
     let running = null;
     let again = false;
@@ -286,6 +297,8 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
           }
           // The links read the doc as it is now, even one with problems; a file that is not a doc has none.
           state.doc = input.failure ? null : input.doc;
+          // A load that ends after its doc left the folder leaves the search as the deletion did.
+          if (name !== null && docs.get(name)?.state === state) index.replace(name, state.doc === null ? null : blocksOf(state.doc));
           state.problems = problems;
           state.more = more;
           state.notices = input.notices ?? [];
@@ -315,8 +328,11 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     }
   };
   const sync = async (name) => {
-    if (!isDoc(name)) return void (docs.delete(name) && reload());
-    if (!docs.has(name)) docs.set(name, docOf(path.join(file, name)));
+    if (!isDoc(name)) {
+      index.remove(name);
+      return void (docs.delete(name) && reload());
+    }
+    if (!docs.has(name)) docs.set(name, docOf(path.join(file, name), name));
     await docs.get(name).refresh();
   };
   const rescan = async () => {
@@ -326,7 +342,11 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
     } catch {
       // The folder is gone: the watcher's error says so.
     }
-    for (const name of [...docs.keys()]) if (!names.includes(name)) docs.delete(name);
+    for (const name of [...docs.keys()]) {
+      if (names.includes(name)) continue;
+      docs.delete(name);
+      index.remove(name);
+    }
     for (const name of names) await sync(name);
     reload();
   };
@@ -390,6 +410,12 @@ export async function startPreview({ file, port, load, renderHtml, io, watch = f
       return html((nonce) => pageHtml({ ...viewPage(hit[1].state, view, where), backlinks, watch: notice, nonce }));
     }
     if (req.url === '/paper-surface.css') return send(200, 'text/css; charset=utf-8', css);
+    if (many && req.url === '/search.js') return send(200, 'text/javascript; charset=utf-8', searchScript);
+    // The folder's best sections for ?q=, as JSON; a blank or stop-word q has none.
+    if (many && where === '/search') {
+      const q = new URL(req.url, `http://${HOST}`).searchParams.get('q') ?? '';
+      return send(200, 'application/json; charset=utf-8', JSON.stringify(searchAnswer(index, q)));
+    }
     if (req.url === '/events' && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       res.write(`retry: 1000\nevent: hello\ndata: ${version}\n\n`);

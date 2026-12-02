@@ -693,7 +693,7 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
 - The server listens on 127.0.0.1 only, on port 4317, or on any free port
   when that one is taken. `--port 0` always picks a free one. It answers GET
   and HEAD for `/` (also with `?view=markdown` or `?view=text`),
-  `/paper-surface.css` and `/events` (the reload stream, GET only), with `127.0.0.1` or `localhost` as the host. Anything else is a 404.
+  `/paper-surface.css` and `/events` (the reload stream, GET only), in a folder also `/search` and `/search.js`, with `127.0.0.1` or `localhost` as the host. Anything else is a 404.
   No other site may frame the page.
 - Give a folder (`portable-doc preview docs/`) and `/` lists every `.json`
   file directly in it, each with `ok` or its error count, linked to
@@ -706,6 +706,12 @@ Previewing notes.json at http://127.0.0.1:4317/ (Ctrl-C stops)
   folder's docs (as `graph` finds them, wikilinks too) and an `orphan` badge
   on a doc no other doc links to. Each doc page ends with Linked from: every
   doc that links to it, at the heading that holds the link.
+- In a folder, a search box tops the list. As you type it asks
+  `/search?q=<words>`, which ranks the folder's heading sections as `search`
+  does and answers JSON `{ words, results: [{ file, heading, anchor, snippet,
+  score }] }`, at most 20, the snippet's matched words marked. A result opens
+  its doc at the heading. A blank or common-words query shows the list again.
+  Each save re-reads only the changed doc into the search.
 - If the file's folder cannot be watched at start, it says `cannot watch
   <folder> for changes` and exits 2.
 - If the file can no longer be watched, the page says so above the last
