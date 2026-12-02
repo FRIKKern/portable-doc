@@ -51,6 +51,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF or PO for translation tools, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
+| [`feed <folder> --base-url <url>`](#feed) | write an Atom or JSON Feed of the dated docs in a folder, newest first |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
@@ -1039,6 +1040,29 @@ than one file, and each doc gets a `file: excerpt` line; `--json` prints a
 list of `{ file, excerpt }`. A doc with no words prints an empty excerpt and
 exits 0; a length out of range exits 2, as does an unreadable file, bad JSON
 or a file that is not a doc.
+
+## Feed
+
+```console
+$ npx portable-doc feed posts --base-url https://example.org/blog -o feed.xml
+posts/notes.json: no ISO meta.date or meta.published, left out of the feed
+```
+
+A blog or changelog kept as a folder of docs gets its feed with one command.
+Each doc with a `meta.date` or `meta.published` (an ISO date such as
+`2026-12-01`, or a date-time) is one entry, newest first, then by path; a doc
+with `meta.draft: true` is left out, and so is one with no date, named on
+stderr. An entry has the doc's `title` (else its first heading, else its file
+name), the date as published, `meta.updated` as its update time, a
+160-character `excerpt` as summary, a link to `--base-url` plus the doc's
+path with `.json` as `--ext` (default `.html`), and a `tag:` id that stays
+the same as long as the path does. `--format atom` (default) writes Atom 1.0,
+every text XML-escaped; `--format json` writes JSON Feed 1.1. `--content`
+adds each doc's rendered HTML. `--title` names the feed (default the folder's
+name), `--limit 20` keeps the newest twenty, `-o feed.xml` writes a file, not
+stdout. `--base-url` must be http or https.
+Exit 0 written, 2 for a usage error or a file that cannot be read or is not a
+doc (the feed is still written without it).
 
 ## Get
 

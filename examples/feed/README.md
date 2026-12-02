@@ -14,3 +14,12 @@ in a warning.
 The script is [`src/feed.mjs`](src/feed.mjs): `buildFeed(docs, { base, title })` returns
 `{ xml, entries, warnings }` and writes nothing.
 [scripts/example-feed.test.mjs](../../scripts/example-feed.test.mjs) runs it on [`docs/`](docs).
+
+To feed your own folder, you do not need this script:
+[`portable-doc feed`](../../packages/cli/README.md#feed) does the same from the CLI, and adds
+JSON Feed, drafts, `meta.published` and `meta.updated`:
+
+```sh
+npx portable-doc feed docs --base-url https://example.com/ -o feed.xml
+npx portable-doc feed docs --base-url https://example.com/ --format json -o feed.json
+```
