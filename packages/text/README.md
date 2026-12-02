@@ -39,7 +39,8 @@ its target instead.
   `{ markdown, lost }`. Every block import accepts comes back the same, and the
   rest are written readably and reported in `lost`. The types it keeps are
   listed under [Round trip](#round-trip). A doc's string title and meta (meta
-  also lists of strings, `true`, `false` and numbers) open it as front matter (`---` lines), which `readMarkdown`, `fromMarkdown` and
+  also lists of strings, `true`, `false` and numbers) open it as front matter (`---` lines, or `+++`
+  TOML or JSON when `meta.frontMatterForm` is `'toml'` or `'json'`, see [From Markdown](#from-markdown)), which `readMarkdown`, `fromMarkdown` and
   `portable-doc import` leave out of the blocks; a value it cannot write so is
   in `lost` with reason `front_matter`.
 
@@ -349,7 +350,26 @@ before a wikilink.
 default: `readMarkdown(text, { lineBytes: 4096 })` sets the line limit and
 keeps the budget. Text that opens with front matter whose keys are each
 `key: plain text` (or a list of it, `true`, `false` or a plain number) gives `front: { lines, keys }` and those lines are not
-blocks; other front matter gives `keys: null` and reads as Markdown. A fence
+blocks; other front matter gives `keys: null` and reads as Markdown. Hugo's
+other two forms read the same way:
+
+- **TOML** between `+++` lines: `key = value` with basic (`"…"`, escapes
+  read) and literal (`'…'`) strings, integers, floats, `true`, `false`, dates
+  kept as their text (`date = 2024-01-02` gives `'2024-01-02'`) and inline
+  arrays of those; a `[params]` table's `x = 1` is the key `params.x`. An
+  array of tables, a quoted key, a repeated key or a line that is not
+  `key = value` gives `keys: null`.
+- **JSON**: a first line `{` that parses as one object up to its matching `}`
+  at a line's end, each value a string, `true`, `false`, a number or an array
+  of those; a nested object or `null` gives `keys: null`. A leading `{` that
+  is not JSON, such as a `{{< shortcode >}}`, is no front matter.
+
+Both add the reserved key `frontMatterForm`, `'toml'` or `'json'`, to `keys`
+(so to the doc's `meta`); round-trip `toMarkdown` reads it to write the front
+matter back in that form, not as a key, and a `frontMatterForm` written in
+the front matter itself is ignored. A Hugo note in the form the writer uses
+(double-quoted strings, tables after the plain keys, JSON indented by two)
+comes back byte for byte. A fence
 that is not JSON stays code:
 
 ```js

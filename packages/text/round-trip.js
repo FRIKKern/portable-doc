@@ -8,9 +8,10 @@ import { NAMED, QUOTED } from './blocks-prose.js';
 import { FOOTNOTES } from './blocks-layout.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
-import { frontLiteral } from './front-matter.js';
+import { FORM_KEY, frontLiteral, tomlValue } from './front-matter.js';
 import { fromMarkdown } from './heading-attrs.js';
 import { MAX_DEPTH } from '@portable-doc/validate';
+import { numberText } from './number-text.js';
 import { isMap } from './util.js';
 
 /** A copy of a callout that the writer writes in its `> [!tone]` form. */
@@ -207,25 +208,59 @@ const listValue = (vs) => `[${vs.map((v) => (v.includes(',') ? `'${v.replaceAll(
 const listOk = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && !/[\r\n]/.test(s));
 const pointer = (k) => k.replaceAll('~', '~0').replaceAll('/', '~1');
 
+// TOML (+++) and JSON front matter, the form meta[FORM_KEY] names: strings, true, false, finite
+// numbers and arrays of them. TOML writes a key a.b as b under a [a] table, after the plain keys, a
+// date's text bare and other strings in double quotes; a value is kept only when it reads back the same.
+const TOML_BARE = /^[\w-]+(?:\.[\w-]+)*$/;
+const TOML_DATE = /^(?:\d{4}-\d\d-\d\d(?:[Tt ]\d\d:\d\d:\d\d(?:\.\d+)?(?:[Zz]|[-+]\d\d:\d\d)?)?|\d\d:\d\d:\d\d(?:\.\d+)?)$/;
+const flatOk = (v) => typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v) && !Object.is(v, -0));
+const flatOrList = (v) => flatOk(v) || (Array.isArray(v) && v.every(flatOk));
+const tomlScalar = (v) => (typeof v === 'number' ? numberText(v) : typeof v === 'boolean' ? String(v) : TOML_DATE.test(v) ? v : JSON.stringify(v).replaceAll('\x7f', '\\u007f'));
+const tomlText = (v) => (Array.isArray(v) ? `[${v.map(tomlScalar).join(', ')}]` : tomlScalar(v));
+const valueSame = (a, b) => (Array.isArray(b) ? Array.isArray(a) && a.length === b.length && a.every((x, i) => Object.is(x, b[i])) : Object.is(a, b));
+
+const WRITABLE = {
+  yaml: (key, v, path) => (typeof v === 'string' ? !/[\r\n]/.test(v) : path.startsWith('/meta/') && (listOk(v) || frontLiteral(v) !== undefined)) && KEY.test(key),
+  toml: (key, v, path) => (path !== '/title' || typeof v === 'string') && TOML_BARE.test(key) && flatOrList(v) && valueSame(tomlValue(tomlText(v)), v),
+  json: (key, v, path) => (path !== '/title' || typeof v === 'string') && key !== '' && flatOrList(v),
+};
+
+/** `kept` [key, value] pairs as TOML between +++ lines. */
+function tomlFront(kept) {
+  const top = [];
+  const tables = new Map();
+  for (const [key, value] of kept) {
+    const dot = key.lastIndexOf('.');
+    const line = `${key.slice(dot + 1)} = ${tomlText(value)}`;
+    if (dot < 0) top.push(line);
+    else tables.set(key.slice(0, dot), [...(tables.get(key.slice(0, dot)) ?? []), line]);
+  }
+  return `+++\n${[...top, ...[...tables].flatMap(([t, ls]) => [`[${t}]`, ...ls])].map((l) => `${l}\n`).join('')}+++\n`;
+}
+
 /**
  * A doc's title and meta as front matter, { text, lost }: `text` is '' when there is nothing to
  * write; a meta list of strings is written as [a, b], and a meta true, false or plain decimal
  * as is (draft: true, weight: 10). A title that is not a string, a meta value not one of those,
  * one that holds a line break, or one whose key import
  * cannot read back (a meta `title`, a key that is not a name) is left out and listed in `lost`
- * as { path, id: null, type: null, reason: 'front_matter' }.
+ * as { path, id: null, type: null, reason: 'front_matter' }. A meta[FORM_KEY] of 'toml' or 'json'
+ * is not written as a key: it writes the front matter as TOML between +++ lines or as one JSON
+ * object, as import read it; any other value of it is listed in `lost` and the --- form written.
  */
 export function frontMatterOf(doc) {
-  const lines = [];
   const lost = [];
   if (!isMap(doc)) return { text: '', lost };
-  const add = (key, value, path) => {
-    if (typeof value === 'string' && !/[\r\n]/.test(value) && KEY.test(key)) lines.push(`${key}: ${frontValue(value)}`);
-    else if (path.startsWith('/meta/') && KEY.test(key) && (listOk(value) || frontLiteral(value) !== undefined)) lines.push(`${key}: ${listOk(value) ? listValue(value) : frontLiteral(value)}`);
-    else lost.push({ path, id: null, type: null, reason: 'front_matter' });
-  };
-  if (Object.hasOwn(doc, 'title')) add('title', doc.title, '/title');
-  if (isMap(doc.meta)) for (const [k, v] of Object.entries(doc.meta)) add(k === 'title' ? '' : k, v, `/meta/${pointer(k)}`);
-  else if (Object.hasOwn(doc, 'meta')) lost.push({ path: '/meta', id: null, type: null, reason: 'front_matter' });
-  return { text: lines.length ? `---\n${lines.join('\n')}\n---\n` : '', lost };
+  const lose = (path) => lost.push({ path, id: null, type: null, reason: 'front_matter' });
+  const meta = isMap(doc.meta) ? doc.meta : {};
+  const asked = meta[FORM_KEY];
+  const form = asked === 'toml' || asked === 'json' ? asked : 'yaml';
+  const entries = [...(Object.hasOwn(doc, 'title') ? [['title', doc.title, '/title']] : []), ...Object.entries(meta).filter(([k]) => k !== FORM_KEY).map(([k, v]) => [k === 'title' ? '' : k, v, `/meta/${pointer(k)}`])];
+  const kept = entries.filter(([key, value, path]) => WRITABLE[form](key, value, path) || void lose(path));
+  if (Object.hasOwn(doc, 'meta') && !isMap(doc.meta)) lose('/meta');
+  if (Object.hasOwn(meta, FORM_KEY) && asked !== form) lose(`/meta/${pointer(FORM_KEY)}`);
+  if (form === 'json') return { text: `${JSON.stringify(Object.fromEntries(kept), null, 2)}\n`, lost };
+  if (form === 'toml') return { text: tomlFront(kept), lost };
+  const yaml = (v) => (typeof v === 'string' ? frontValue(v) : listOk(v) ? listValue(v) : frontLiteral(v));
+  return { text: kept.length ? `---\n${kept.map(([k, v]) => `${k}: ${yaml(v)}`).join('\n')}\n---\n` : '', lost };
 }

@@ -646,7 +646,7 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, 
  * in source order with the splits. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
- * notice and no other. Text that opens with front matter (`---` lines) also gives
+ * notice and no other. Text that opens with front matter (`---` or `+++` lines, or a JSON object) also gives
  * `front: { lines, keys }`: with keys (each key: plain text, a list of it, true, false or a
  * plain decimal, wider than index.d.ts's string type) it is left out of the blocks and `keys` holds them; else `keys` is null and it reads as Markdown. Never throws.
  */
