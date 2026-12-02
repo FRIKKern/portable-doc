@@ -24,6 +24,7 @@ import { byAddress } from '../cli/commands/links.js';
 import { allLinks } from '../cli/wikilinks.js';
 import { statsReply } from './stats-sections.js';
 import { MAX_ALT, imageRows } from './images.js';
+import { SPLIT_TOOL, split } from './split.js';
 
 export const MAX_OPS = 100;
 
@@ -317,6 +318,7 @@ export const TOOLS = [
       'A doc without images gives { images: [] }. Fix each problem with one apply_ops edit to the block at its path.',
     inputSchema: { type: 'object', properties: { doc: DOC }, required: ['doc'], additionalProperties: false },
   },
+  SPLIT_TOOL,
 ];
 
 const catalog = loadCatalog();
@@ -359,13 +361,13 @@ const ENVELOPE_BYTES = 1024;
 const fits = (reply) => Buffer.byteLength(JSON.stringify(reply)) + ENVELOPE_BYTES <= MAX_REPLY_BYTES;
 const flag = (isError) => (isError ? { isError: true } : {});
 
-const result = (value, isError = false, tool = 'tool') => {
+const result = (value, isError = false, tool = 'tool', hint = 'send fewer or smaller blocks') => {
   const both = { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], structuredContent: value, ...flag(isError) };
   if (fits(both)) return both;
   const once = { content: [{ type: 'text', text: JSON.stringify(value) }], ...flag(isError) };
   if (fits(once)) return once;
   const bytes = Buffer.byteLength(JSON.stringify(once)) + ENVELOPE_BYTES;
-  const error = { error: `the ${tool} reply would be ${bytes} bytes, over the ${MAX_REPLY_BYTES} one reply may carry; send fewer or smaller blocks` };
+  const error = { error: `the ${tool} reply would be ${bytes} bytes, over the ${MAX_REPLY_BYTES} one reply may carry; ${hint}` };
   return { content: [{ type: 'text', text: JSON.stringify(error, null, 2) }], structuredContent: error, isError: true };
 };
 
@@ -516,6 +518,11 @@ export function handlers(config) {
       return result(concat(args.docs), false, 'concat');
     },
     images: (args, size) => (checkDoc(args.doc, size), result({ images: imageRows(Array.isArray(args.doc) ? args.doc : args.doc.blocks) }, false, 'images')),
+    split(args, size) {
+      checkDoc(args.doc, size);
+      const reply = split(args);
+      return result(reply, false, 'split', `the doc splits into ${reply.parts.length} parts; send the doc in smaller pieces, such as one top-level section at a time`);
+    },
   };
 }
 
