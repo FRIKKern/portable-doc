@@ -41,7 +41,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
 | [`blame <file>`](#blame) | name the last git commit that changed each block of a doc |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
-| [`import [file]`](#import) | turn a Markdown file into a doc |
+| [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`toc <file...>`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
@@ -727,7 +727,11 @@ $ npx portable-doc import notes/ -o docs/
 ```
 
 Reads GFM Markdown and writes a doc, `{ "blocks": [...] }`, as pretty JSON
-that `validate` accepts. A note's front matter (`---` lines at the top) is
+that `validate` accepts. An HTML page, `import page.html -o page.json` (`.html`
+or `.htm`), reads as [`fromHtml`](../text/README.md#from-html) reads it:
+headings, paragraphs, lists and checklists, quotes, code, dividers, images and
+figures, with bold, italic, strikethrough, code and links; its `<title>` is
+the doc's `title`. A note's front matter (`---` lines at the top) is
 left out of the blocks: its `title:` becomes the doc's `title`, `{ "title":
 "...", "blocks": [...] }`, and its other keys go under `meta`, when each is
 `key: plain text` (or a list of it, `true`, `false` or a plain number such
@@ -750,7 +754,7 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 
-Given a folder, import converts each `.md` and `.markdown` file under it,
+Given a folder, import converts each `.md`, `.markdown`, `.html` and `.htm` file under it,
 sorted, skipping dot folders and `node_modules` as `validate` does, into a
 `.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`
 becomes `docs/a/b.json`), front matter included. `-o` is then required; its
