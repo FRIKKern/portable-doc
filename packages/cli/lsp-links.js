@@ -23,7 +23,7 @@ const isJson = (href) => isRelative(href) && /\.json$/i.test(target(href));
 const isWebAddress = (href) => /^https?:\/\//i.test(href);
 
 /** A doc's text read for links: each address with the range of its JSON string's words; null for bad JSON, a file that is not a doc or one too big. */
-function model(text) {
+export function linkModel(text) {
   if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) return null;
   const parsed = parseText(text);
   if (!parsed || !isRenderable(parsed.doc)) return null;
@@ -65,7 +65,7 @@ function model(text) {
 
 /** The document links of a doc's text at `uri`: { range, target } for each #anchor that names a block, relative .json path and web address. */
 export function documentLinks(text, uri) {
-  const m = model(text);
+  const m = linkModel(text);
   if (!m) return [];
   const out = [];
   for (const l of m.links) {
@@ -88,7 +88,7 @@ export function documentLinks(text, uri) {
 
 /** A dead-link Warning for each #anchor naming no heading or block id, and each relative .json path (from `file`'s folder) that is not there. */
 export function linkDiagnostics(text, file) {
-  const m = model(text);
+  const m = linkModel(text);
   if (!m) return [];
   let names;
   const seen = new Map();

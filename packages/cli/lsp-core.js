@@ -2,7 +2,8 @@
 // `portable-doc lsp`: a Language Server Protocol server over a byte stream, framed with
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
-// Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
+// Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does; hover on a
+// link shows its target heading and first words (lsp-hover-link.js). Insert and Refresh contents are lsp-toc-actions.js.
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
@@ -21,6 +22,8 @@ import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
+import { linkHover } from './lsp-hover-link.js';
+import { TOC_KIND, tocActions } from './lsp-toc-actions.js';
 import { completion } from './lsp-complete.js';
 import { foldingRanges } from './lsp-fold.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -187,7 +190,7 @@ export function server(send, version) {
         workspace.start(roots, p.capabilities);
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll', TOC_KIND] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -219,11 +222,11 @@ export function server(send, version) {
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : hover(text, p.position));
+        return reply(m.id, text === undefined ? null : hover(text, p.position) ?? linkHover(text, p.position, fileOf(p.textDocument.uri)));
       }
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : codeActions(text, p, lintOptions(fileOf(p.textDocument.uri))));
+        return reply(m.id, text === undefined ? [] : codeActions(text, p, lintOptions(fileOf(p.textDocument.uri))).concat(tocActions(text, p)));
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);

@@ -51,7 +51,7 @@ const callout = { type: 'callout', text: 'Pay at the harbour office.' };
 test('lsp codeAction: a heading jump and an empty paragraph each get a quickfix on their block, and fixAll fixes both', async () => {
   const lsp = client();
   const init = await lsp.request('initialize', { processId: null, rootUri: null, capabilities: {} });
-  assert.deepEqual(init.result.capabilities.codeActionProvider.codeActionKinds, ['quickfix', 'source.fixAll']);
+  assert.deepEqual(init.result.capabilities.codeActionProvider.codeActionKinds, ['quickfix', 'source.fixAll', 'source.toc']);
   assert.equal(init.result.capabilities.documentSymbolProvider, true);
   assert.ok(init.result.capabilities.completionProvider);
   lsp.open(doc);
