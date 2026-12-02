@@ -1950,6 +1950,8 @@ notes.json: link-vague at /blocks/13: the link to https://example.com/tides says
 notes.json: table-head at /blocks/14: the table has 4 rows and no head row, so screen readers name no columns; give it a head
 notes.json: long-sentence at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
 notes.json: repeated-word at /blocks/18: "the the" has the word twice in a row; remove one
+notes.json: link-ambiguous at /blocks/20: the link to tides.json reads "the guide", as does the link to fuel.json at /blocks/19; give each words that say where it goes
+notes.json: heading-empty at /blocks/21: the h2 heading has no words; write some or remove it
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 ```
@@ -1971,7 +1973,11 @@ readers then name no columns), a sentence of more than 35 words in prose
 (`--max-sentence-words 45` sets the most, a whole number from 10; headings,
 code, tables and terminals are left out), the same word twice in a row
 (`the the`, any case, across bold or italic too; numbers and pairs often
-meant, such as `that that` and `had had`, are left alone), and alt text of more than 150 characters
+meant, such as `that that` and `had had`, are left alone), two links
+whose words are the same, any case and spacing, but whose addresses differ
+once an `#anchor` and a trailing slash are left off (a screen reader says
+the words, not the address; named once, at the second, with both addresses),
+a heading with no words (empty, or only whitespace), and alt text of more than 150 characters
 (read in one breath; put the rest in a caption), and a word the team's
 terms list replaces. The list is `lint.terms` in `portable-doc.json`, such as
 `{ "e-mail": "email", "Github": "GitHub" }`, or the path of a JSON file

@@ -54,6 +54,11 @@ export const EXAMPLES = {
     fixed: [para('Boats leave the harbour on the morning tide. They come back in before dark.')],
   },
   'repeated-word': { fails: [para('Check the the tide table before you sail.')], fixed: [para('Check the tide table before you sail.')] },
+  'link-ambiguous': {
+    fails: [para('Read ', link('guide.json', 'the guide'), ' first.'), para('Then ', link('tides.json', 'the guide'), '.')],
+    fixed: [para('Read ', link('guide.json', 'the harbour guide'), ' first.'), para('Then ', link('tides.json', 'the tide guide'), '.')],
+  },
+  'heading-empty': { fails: [heading(2, 'Tides'), { type: 'heading', level: 2, content: [] }], fixed: [heading(2, 'Tides'), heading(2, 'Spring tides')] },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
