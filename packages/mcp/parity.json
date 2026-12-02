@@ -31,7 +31,8 @@
       "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "find": { "tool": "find", "flags": { "--type": "type", "--regex": "regex", "--json": { "none": "format" }, "--files": { "none": "file" } } },
     "format": { "tool": "format", "flags": {
-      "--canonical": "canonical", "--indent": "indent", "--check": { "none": "format" }, "--write": { "none": "file" }, "--lines": { "none": "gap" } } },
+      "--canonical": "canonical", "--indent": "indent", "--check": { "none": "format" }, "--write": { "none": "file" }, "--lines": { "none": "gap" },
+      "--staged": { "none": "git" }, "--since": { "none": "git" } } },
     "get": { "tool": "get", "flags": { "--path": { "none": "format" }, "--format": { "none": "gap" } } },
     "graph": { "tool": "graph", "flags": {
       "--to": "to", "--orphans": "orphans", "--root-doc": "root",
@@ -85,7 +86,8 @@
       "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" } } },
     "toc": { "tool": "toc", "flags": {
       "--depth": "depth", "--numbered": "numbered", "--check": { "none": "format" },
-      "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
+      "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
+      "--staged": { "none": "git" }, "--since": { "none": "git" } } },
     "tree": { "tool": "tree", "flags": { "--at": "at", "--depth": "depth", "--json": { "none": "format" } } },
     "types": { "tool": "blocks", "flags": {
       "--field": "field", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--example": { "none": "format" }, "--tier": { "none": "gap" } } },

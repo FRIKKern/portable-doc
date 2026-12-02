@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// The git side of `validate --staged` and `validate --since`: which .json docs changed, and their text.
+// The git side of `--staged` and `--since` (validate, check, format, toc): which .json docs changed, and their text.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseDoc, readWords, utf8Text } from './shared.js';
+import { UsageError, parseDoc, readWords, utf8Text } from './shared.js';
 import { shown } from './words.js';
 
 export const git = (args) => spawnSync('git', args, { maxBuffer: 1 << 30 });
@@ -23,12 +23,16 @@ function docFrom(name, bytes) {
   }
 }
 
+/** A file's doc: { name, doc } or { name, failure }. */
+const asDoc = (f) => (f.failure ? { name: f.name, failure: f.failure } : docFrom(f.name, f.bytes));
+
 /**
  * The .json files under `pathspecs` added, copied, modified or renamed since the merge base of
  * `ref` and HEAD, uncommitted edits included, each read from the working tree.
- * { docs } on success, { error } with plain words outside a git checkout or for an unknown ref.
+ * { files: [{ name, file, bytes } or { name, file, failure }] } on success, `file` the path from
+ * the current folder; { error } with plain words outside a git checkout or for an unknown ref.
  */
-export function changedDocs(ref, pathspecs) {
+export function changedFiles(ref, pathspecs) {
   if (!insideCheckout()) return { error: '--since needs a git checkout, and this folder is not in one' };
   const unknown = { error: `--since ${shown(ref)}: no such commit in this checkout` };
   if (!ref.trim() || ref.startsWith('-')) return unknown;
@@ -40,21 +44,29 @@ export function changedDocs(ref, pathspecs) {
   const listed = git(['diff', '--name-only', '--diff-filter=ACMR', '-z', base.stdout.toString('utf8').trim(), '--', ...pathspecs]);
   if (listed.status !== 0) return { error: `--since ${shown(ref)}: git diff failed` };
   const paths = listed.stdout.toString('utf8').split('\0').filter((p) => p.endsWith('.json'));
-  const docs = paths.map((p) => {
+  const files = paths.map((p) => {
     const name = fromHere(top, p);
-    let bytes;
+    const file = path.relative(process.cwd(), path.join(top, p));
     try {
-      bytes = fs.readFileSync(path.join(top, p));
+      return { name, file, bytes: fs.readFileSync(path.join(top, p)) };
     } catch (error) {
-      return { name, failure: { kind: 'read', message: readWords(error) } };
+      return { name, file, failure: { kind: 'read', message: readWords(error) } };
     }
-    return docFrom(name, bytes);
   });
-  return { docs };
+  return { files };
 }
 
-/** The staged .json files under `pathspecs`, each read from the index: { name, doc } or { name, failure }; null outside a git checkout. */
-export function stagedDocs(pathspecs) {
+/** changedFiles as docs: { docs: [{ name, doc } or { name, failure }] }, or { error }. */
+export function changedDocs(ref, pathspecs) {
+  const got = changedFiles(ref, pathspecs);
+  return got.error ? got : { docs: got.files.map(asDoc) };
+}
+
+/**
+ * The staged .json files under `pathspecs`, each read from the index: { name, file, bytes } or
+ * { name, file, failure }, `file` the working-tree path from the current folder; null outside a git checkout.
+ */
+export function stagedFiles(pathspecs) {
   if (!insideCheckout()) return null;
   const listed = git(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z', '--', ...pathspecs]);
   if (listed.status !== 0) return null;
@@ -62,9 +74,27 @@ export function stagedDocs(pathspecs) {
   const top = topOfCheckout();
   return paths.map((p) => {
     const name = fromHere(top, p);
+    const file = path.relative(process.cwd(), path.join(top, p));
     // Paths from diff are relative to the top of the checkout, as ":path" is.
     const blob = git(['show', `:${p}`]);
-    if (blob.status !== 0) return { name, failure: { kind: 'read', message: 'cannot be read from the git index' } };
-    return docFrom(name, blob.stdout);
+    if (blob.status !== 0) return { name, file, failure: { kind: 'read', message: 'cannot be read from the git index' } };
+    return { name, file, bytes: blob.stdout };
   });
+}
+
+/** The staged .json docs under `pathspecs`, read from the index: { name, doc } or { name, failure }; null outside a git checkout. */
+export function stagedDocs(pathspecs) {
+  const files = stagedFiles(pathspecs);
+  return files && files.map(asDoc);
+}
+
+/**
+ * For format and toc: the files --staged or --since picks, { files } or { error } in plain words.
+ * --staged files carry their index bytes; --since ones their working-tree bytes.
+ */
+export function pickedFiles(opts, pathspecs) {
+  if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
+  if (opts.since !== undefined) return changedFiles(opts.since, pathspecs);
+  const files = stagedFiles(pathspecs);
+  return files ? { files } : { error: '--staged needs a git checkout, and this folder is not in one' };
 }
