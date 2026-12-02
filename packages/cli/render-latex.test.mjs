@@ -28,5 +28,5 @@ test('render --format latex prints a LaTeX article: escaped text, a native equat
   }
   const bad = run(['render', file, '--format', 'tex']);
   assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /--format must be html, markdown, text, email, latex, confluence, man or docx/);
+  assert.match(bad.stderr, /--format must be html, markdown, text, email, latex, confluence, man, slides or docx/);
 });

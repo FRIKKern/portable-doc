@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -51,4 +52,13 @@ test('a doc with no headings is one title slide; an empty doc is none', () => {
   const para = [{ type: 'paragraph', content: [{ type: 'text', value: 'only' }] }];
   assert.deepEqual(deck(para, { css: '' }).slides.map((s) => s.anchor), [null]);
   assert.equal(deck({ blocks: [] }, { css: '' }).slides.length, 0);
+});
+
+test('the example builds the same deck as portable-doc render --format slides', () => {
+  const bin = fileURLToPath(new URL('../packages/cli/bin/portable-doc.mjs', import.meta.url));
+  const talkFile = fileURLToPath(new URL('../examples/slides/talk.json', import.meta.url));
+  const r = spawnSync(process.execPath, [bin, 'render', talkFile, '--format', 'slides'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, deck(talk).html);
+  assert.match(r.stdout, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/);
 });
