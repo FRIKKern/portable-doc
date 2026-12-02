@@ -3,8 +3,9 @@
 // reads it, as toWikitext does, so the word test (writers-keep-words.test.mjs) holds this writer to
 // the same words. Org has no escape character; text Org would read as markup (an emphasis marker
 // that could open, [[ and ]] links, [fn: notes, {{{ macros, << targets, @@ snippets, \ entities,
-// $ math, a line opening with * # | : - + 1. or -----) gets a zero-width space that breaks it,
-// never inside a word, as the Org manual advises.
+// $ math, src_LANG{…} and call_NAME(…) code that Babel runs on export, a line opening with * # | :
+// - + 1. or -----) gets a zero-width space that breaks it, never inside a word, as the Org manual
+// advises. Runs written side by side are joined with one more where the join would open one.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
@@ -26,6 +27,25 @@ function esc(s) {
     out += ch;
     const opens = (ch === '[' && (next === '[' || s.startsWith('fn:', i + 1))) || (ch === ']' && next === ']') || (ch === '{' && s.startsWith('{{', i + 1));
     if (opens || (ch === '<' && next === '<') || (ch === '@' && next === '@') || ch === '\\' || ch === '$') out += ZW;
+  }
+  return babel(out);
+}
+// Org runs src_LANG{…} or [ and call_NAME( or [ at a word's start on export: a zero-width space
+// after its first letter keeps it words (one after the _ would only make the space part of LANG,
+// and one before the _ could open an underline). Any case, so a reader without case is safe too.
+const babel = (s) => s.replace(/(?<![\p{L}\p{N}])(?:(s)(?=rc_)|(c)(?=all_))/giu, `$1$2${ZW}`);
+// Openers Org reads across two runs written side by side.
+const OPENERS = ['src_', 'call_', '{{{', '[[', ']]', '[fn:', '<<', '@@'];
+/** Written runs joined, a zero-width space at a join that would open one of OPENERS. */
+function glue(parts) {
+  let out = '';
+  for (const part of parts) {
+    if (out !== '' && part !== '') {
+      const k = Math.min(out.length, 4);
+      const w = (out.slice(-k) + part.slice(0, 5)).toLowerCase();
+      if (OPENERS.some((o) => { for (let i = Math.max(0, k - o.length + 1); i < k; i++) if (w.startsWith(o, i)) return true; return false; })) out += ZW;
+    }
+    out += part;
   }
   return out;
 }
@@ -71,13 +91,12 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
 
 /** Prose: a footnote marker [n] the doc's notes hold is an Org [fn:n] marker. */
 const prose = (t, c) =>
-  t
+  glue(t
     .split(/(\[\d+\])/)
     .map((part, i) => {
       const n = i % 2 ? Number(part.slice(1, -1)) : 0;
       return n >= 1 && c.notes[n - 1] ? `[fn:${n}]` : esc(part);
-    })
-    .join('');
+    }));
 
 function leaf(n, c, linked) {
   let t = leafValue(n);
@@ -111,7 +130,7 @@ function leaf(n, c, linked) {
 function inline(nodes, c, depth = 0, linked = false) {
   if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
   if (typeof nodes === 'string' || typeof nodes === 'number') return prose(str(nodes), c);
-  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)).join('');
+  if (Array.isArray(nodes)) return glue(unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)));
   if (!isMap(nodes)) return '';
   const n = nodes;
   const kids = (inLink = linked) => inline(asList(n.children), c, depth + 1, inLink);
@@ -200,7 +219,7 @@ function image(b, caption = '') {
   if (url === null) return para(esc(join([alt, cap], '\n')));
   const width = /^\d+$/.test(str(b.width).trim()) && Number(str(b.width)) > 0 ? str(b.width).trim() : '';
   // A : opening a word of the alt would open another attribute.
-  const attrs = [alt && `:alt ${alt.replace(/(^|\s):/g, `$1${ZW}:`)}`, width && `:width ${width}`].filter(Boolean).join(' ');
+  const attrs = [alt && `:alt ${babel(alt).replace(/(^|\s):/g, `$1${ZW}:`)}`, width && `:width ${width}`].filter(Boolean).join(' ');
   return join([cap && `#+CAPTION: ${esc(cap)}`, attrs && `#+ATTR_HTML: ${attrs}`, `[[${target(url)}]]`], '\n');
 }
 

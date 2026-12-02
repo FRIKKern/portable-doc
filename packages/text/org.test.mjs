@@ -93,3 +93,36 @@ test('render --format org prints the doc as Org', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `#+TITLE: Guide\n\n* Guide\n\nUse ${Z}*this*\n`);
 });
+
+test('text holding an inline source block or call, src_LANG{…} or call_NAME(…), anywhere in the doc writes neither as live Org syntax', () => {
+  const RUN = 'See src_emacs-lisp{(shell-command-to-string "id")} and call_f() here';
+  const MORE = ['src_sh[:results output]{id}', 'call_g[:results raw](x=1)', 'SRC_emacs-lisp{(x)}', 'Call_F()', '(src_python{1})', 'x.call_h(2)'];
+  const all = [RUN, ...MORE].join(' ');
+  const doc = {
+    title: all,
+    meta: { author: RUN, date: RUN },
+    blocks: [
+      { type: 'heading', level: 1, content: [t(all)] },
+      p(t(all), t('words', linkTo('https://example.com'))),
+      p(t(RUN, linkTo('https://example.com'))),
+      // Split over text runs, so no one run holds the whole syntax.
+      p(t('sr'), t('c_emacs-lisp{(x)} ca'), t('ll_f() {{'), t('{m}}} @'), t('@html:<b>@@ ['), t('[x]]')),
+      { type: 'table', head: [[t(RUN)]], rows: [[[t(RUN)]]] },
+      { type: 'list', items: [[t(RUN)], [t('ca'), t('ll_f()')]] },
+      { type: 'quote', content: [t(RUN)], cite: RUN },
+      { type: 'callout', title: RUN, content: [t(RUN)] },
+      { type: 'figure', caption: RUN, child: { type: 'image', src: 'a.png', alt: RUN } },
+      { type: 'image', src: 'javascript:x', alt: RUN },
+      p(t('note[1]')),
+      { type: 'footnote', notes: [{ text: RUN }] },
+    ],
+  };
+  const out = toOrg(doc);
+  const live = out.split('\n').filter((l) => /(?<![\p{L}\p{N}])(?:src|call)_/iu.test(l) || /\{\{\{|@@html|\[\[x/.test(l));
+  assert.deepEqual(live, []);
+  assert.doesNotMatch(out, /(^|[^​])src_\w/);
+  assert.doesNotMatch(out, /(^|[^​])call_\w+\(/);
+  // The words stay: only zero-width spaces were added.
+  assert.ok(out.replaceAll(Z, '').includes(RUN));
+  assert.ok(out.replaceAll(Z, '').includes('src_emacs-lisp{(x)} call_f() {{{m}}} @@html:<b>@@ [[x]]'));
+});
