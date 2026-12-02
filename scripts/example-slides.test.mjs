@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import * as react from '@portable-doc/react';
 import { renderPortableDocument } from '@portable-doc/react';
+import { deck as cliDeck } from '../packages/cli/slides.js';
 import { deck } from '../examples/slides/src/deck.mjs';
 
 // The slides example's deck, run against the workspace packages so the example cannot rot.
@@ -51,4 +53,12 @@ test('a doc with no headings is one title slide; an empty doc is none', () => {
   const para = [{ type: 'paragraph', content: [{ type: 'text', value: 'only' }] }];
   assert.deepEqual(deck(para, { css: '' }).slides.map((s) => s.anchor), [null]);
   assert.equal(deck({ blocks: [] }, { css: '' }).slides.length, 0);
+});
+
+test('the example builds the same deck as portable-doc render --format slides', () => {
+  const ours = deck(talk);
+  const cli = cliDeck(talk, { react, css });
+  assert.equal(ours.html, cli.html);
+  assert.deepEqual(ours.slides.map((s) => s.html), cli.slides.map((s) => s.html));
+  assert.match(ours.html, /<h1>Notes that present themselves<\/h1>/, 'the title slide carries the doc\'s title');
 });
