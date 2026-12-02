@@ -287,7 +287,21 @@ is a quote and `> [!tone]` a callout, `---` a divider. A paragraph that is
 only `![alt](src)`, or an HTML block of one `<img>` (in `<p>`, `<div>` or
 `<center>` tags, and no text), is an `image` block, with the tag's `alt`,
 `width` and `height`; an image among words, a linked image or a row of badges
-stays inline. A callout's first
+stays inline. An HTML block that is one `<figure>` holding one picture (an
+`<img>` or `![alt](src)`) and at most one `<figcaption>` is a `figure` block,
+the image its `child` and the caption's words its `caption`. One `<video>` (an
+HTML block, or a paragraph that is only `<video …></video>`) is a `video` block:
+its `src`, else its first `<source>` the import takes, its `poster`, `loop`,
+and each captions or subtitles `<track>` as `{ lang, src }` in `captions`; the
+block has no field for `controls` or a track's `label`. One `<iframe>` whose
+`src` is a YouTube or youtube-nocookie `/embed/<id>` or a Vimeo
+`player.vimeo.com/video/<id>` address is an `embed` block, that address its
+`target`, in a `figure` captioned with its `title` when it has one. Any other
+`<iframe>` with a web address reads as before, with one notice
+`{ code: 'iframe_not_embedded', path, line, lines, host }`
+(`IFRAME_NOT_EMBEDDED`) naming its host. Every address goes through the
+checks images do: a refused one gives no such block, and the HTML reads as
+before. A callout's first
 paragraph is its `content`, and every block after it in the quote is read
 into its `slots.body`. A marker names its tone, or an alias of one: `note`
 and `important` are info, `tip` success, `warn` warning, `caution` and `error`
@@ -338,6 +352,8 @@ Where it differs from Barkpark, on purpose:
   HTML block) is an `image` block, not a link to it.
 - `<details><summary>…</summary> … </details>` is an `expandable` block
   holding its body as blocks.
+- A raw `<figure>`, `<video>` or YouTube or Vimeo `<iframe>` is a `figure`,
+  `video` or `embed` block, not its words.
 - Only URLs the renderer allows become links; any other link or image keeps
   its text, and an image with no alt text leaves none. An image's alt is its
   label's words only and never shows its Markdown source: a label with no
