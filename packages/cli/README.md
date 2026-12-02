@@ -369,6 +369,16 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. `-o` is needed (exit 2
   without it), and `--section` works as for html.
+- `--format ipynb` prints the doc as a Jupyter notebook (nbformat 4.5) that
+  opens and runs: each run of prose is a Markdown cell, a heading opening a
+  new one; each top-level code block in the notebook's language is a code cell
+  with no outputs; code in another language is a fenced Markdown cell and a
+  terminal block is fenced in the prose. The language is `--language`, else
+  the doc's most common code language, else python; it names the kernelspec
+  and language_info, and the doc's title is metadata.title. Cell ids come
+  from block ids, else the block's index, so a second export diffs cleanly.
+  import reads the notebook back to the same blocks. `-o` and `--section`
+  work as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
