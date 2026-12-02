@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 150 changes · render --format wikitext writes a doc as MediaWiki markup: headings, links and wikilinks, lists, wikitable tables, syntaxhighlight, callouts, File images, ref footnotes, math, hostile text in nowiki ([#1082](https://github.com/FRIKKern/portable-doc/pull/1082))
+- **Today** · 151 changes · The playground opens and takes dropped HTML, MDX, Org, LaTeX, CSV, TSV and Confluence files, through one table of importers ([#1085](https://github.com/FRIKKern/portable-doc/pull/1085))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
