@@ -831,6 +831,17 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 
+`import book.epub -o book.json` reads an EPUB 3 (or 2) book: its spine pages in
+order, each as an HTML page imports, the nav and any cover-only page left out.
+`dc:title` is the doc's `title`; `dc:language`, `dc:creator` and `dc:date`
+are `meta.lang`, `meta.author` and `meta.date`. Each image of the book is
+written to `book-images/` beside the doc and its `src` pointed there; a link
+from one chapter to another becomes an `#anchor` link in the doc. With
+`--split -o chapters/` each chapter is its own doc, `01-<slug>.json`, and
+those links read `./02-<slug>.json#anchor`, as `split` writes them. The zip is
+read with the same caps as `book --check` (64 MB an entry, 256 MB in all), and a
+DRM-protected book (`META-INF/encryption.xml` beyond font obfuscation) is refused, exit 2.
+
 Given a folder, import converts each `.md`, `.markdown`, `.html` and `.htm` file under it,
 sorted, skipping dot folders and `node_modules` as `validate` does, into a
 `.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`

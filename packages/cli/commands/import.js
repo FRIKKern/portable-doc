@@ -6,6 +6,7 @@ import path from 'node:path';
 import { readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { dataImages, writeDataImages } from '../data-images.js';
+import { isEpub, runEpub } from '../epub-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -22,6 +23,7 @@ export const summary = 'turn a Markdown, notebook or HTML file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--report [--strict]]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--report [--strict] [--verbose]]
+       portable-doc import <book.epub> -o <doc.json | folder --split> [--json] [--ids]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
 A Jupyter notebook (.ipynb, nbformat 4) imports too: Markdown cells as their blocks, code cells as code in
@@ -35,6 +37,10 @@ reads them; its <title> is the doc's title.
 An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.com blob page through its raw
 form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
 and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
+An EPUB (.epub) imports its spine pages in order as HTML pages do, nav and cover-only pages left out, into
+one doc (or with --split one doc per chapter, NN-<slug>.json, in the -o folder): dc:title its title, dc:language,
+dc:creator and dc:date meta lang, author and date; its images written to <name>-images/ beside the doc and links
+between chapters made #anchor (--split: ./NN-<slug>.json#anchor). A DRM-protected book is refused.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -53,6 +59,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --strict              with --report: exit 1 when any note is not the same
   --verbose             with --report and a folder: each note's changes under its row
   --allow-svg           write data: svg images out as files too (an svg can carry script, so they stay in the doc)
+  --split               with an EPUB: one doc per chapter in the -o folder
   --keep-data-images    leave data: images in the doc, with one data_images_inline notice of their bytes
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
 ![][image1] with [image1]: <data:…> at the end) is written with -o to <doc>-images/<hash>.<ext> beside
@@ -70,7 +77,7 @@ link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages' };
+const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--split': 'split' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -183,6 +190,8 @@ export async function run(args, io) {
   const output = opts.output === '-' ? undefined : opts.output;
   if (!opts.report && (opts.strict || opts.verbose)) throw new UsageError(`${opts.strict ? '--strict' : '--verbose'} goes with --report`);
   if (opts.report && opts.check) throw new UsageError('--report and --check do not go together');
+  if (isEpub(files[0])) return runEpub(files[0], output, opts, io, noticeLine);
+  if (opts.split) throw new UsageError('--split goes with an EPUB book');
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
@@ -258,6 +267,17 @@ with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or wr
 (with \`output\` too when the \`-o\` file cannot be written; \`file\` is always the input).
 \`error\` is \`{ kind, message }\`: \`kind\` is \`"read"\` for an input that cannot be
 read or \`"write"\` for an output that cannot be written.
+
+\`import book.epub -o book.json\` reads an EPUB 3 (or 2) book: its spine pages in
+order, each as an HTML page imports, the nav and any cover-only page left out.
+\`dc:title\` is the doc's \`title\`; \`dc:language\`, \`dc:creator\` and \`dc:date\`
+are \`meta.lang\`, \`meta.author\` and \`meta.date\`. Each image of the book is
+written to \`book-images/\` beside the doc and its \`src\` pointed there; a link
+from one chapter to another becomes an \`#anchor\` link in the doc. With
+\`--split -o chapters/\` each chapter is its own doc, \`01-<slug>.json\`, and
+those links read \`./02-<slug>.json#anchor\`, as \`split\` writes them. The zip is
+read with the same caps as \`book --check\` (64 MB an entry, 256 MB in all), and a
+DRM-protected book (\`META-INF/encryption.xml\` beyond font obfuscation) is refused, exit 2.
 
 Given a folder, import converts each \`.md\`, \`.markdown\`, \`.html\` and \`.htm\` file under it,
 sorted, skipping dot folders and \`node_modules\` as \`validate\` does, into a
