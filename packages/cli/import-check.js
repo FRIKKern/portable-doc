@@ -2,6 +2,7 @@
 // `portable-doc import <folder> -o <folder> --check`: name each doc that is missing or not what import would write.
 
 import fs from 'node:fs';
+import { readNote } from './docx-import.js';
 import { firstDiff } from './format-diff.js';
 import { jsonText, read } from './shared.js';
 import { shown } from './words.js';
@@ -12,7 +13,7 @@ import { shown } from './words.js';
 export async function checkFolder(notes, target, convert, ids, io) {
   const rows = [];
   for (const note of notes) {
-    const input = await read(note, io);
+    const input = await readNote(note, io);
     const output = shown(target(note));
     if (input.failure) {
       rows.push({ ok: false, file: input.name, error: input.failure });
