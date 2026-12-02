@@ -40,11 +40,11 @@ const firstArgValues = (commands) =>
     return m ? [[c.name, plain(m[1].split('|'))]] : [];
   }));
 
-/** { types, codes, args, flags }: the type words, the code words, which command takes which as its one argument, and each command's flag values (lint --ignore and --only take its rules). */
+/** { types, codes, args, flags }: the type words, the code words, which command takes which as its one argument, and each command's flag values (lint --ignore, --only and --explain take its rules). */
 export function completionValues(commands = new Map()) {
   const types = typeWords();
   const codes = codeWords();
   const flags = flagValues(commands);
-  if (commands.has('lint')) flags.lint = { ...flags.lint, '--ignore': plain(RULES), '--only': plain(RULES) };
+  if (commands.has('lint')) flags.lint = { ...flags.lint, '--ignore': plain(RULES), '--only': plain(RULES), '--explain': plain(RULES) };
   return { types, codes, args: { ...firstArgValues(commands), types, codes }, flags };
 }

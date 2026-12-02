@@ -46,24 +46,40 @@ export function namesOf(doc) {
   return out;
 }
 
+// Edit-distance cells one doc's likely-new-anchor guesses may cost: past it a removed anchor is still
+// named, with closest null unless a new heading took its place. A doc of thousands of renamed long
+// headings would otherwise cost hours (each guess is length x length per name compared).
+export const MAX_GUESS_WORK = 10_000_000;
+
 /** The anchor `name` (gone from `now`) most likely became: a new heading at its place, else a close new name, else a near one. */
-function likely(name, then, now) {
-  const added = [...now.keys()].filter((n) => !then.has(n));
+function likely(name, then, now, ctx) {
   const was = then.get(name);
-  const same = was.heading !== null && added.find((n) => now.get(n).heading !== null && now.get(n).path === was.path);
+  const same = was.heading !== null && ctx.atPath.get(was.path);
   if (same) return same;
+  const near = (n) => {
+    ctx.work -= name.length * n.length;
+    return ctx.work >= 0;
+  };
   let best;
   let score = 0.5;
-  for (const n of added) {
+  for (const n of ctx.added) {
+    if (!near(n)) return null;
     const s = distance(name, n) / Math.max(name.length, n.length);
     if (s < score) [best, score] = [n, s];
   }
-  return best ?? closest(name, [...now.keys()]) ?? null;
+  if (best !== undefined) return best;
+  const names = [...now.keys()];
+  for (const n of names) if (!near(n)) return null;
+  return closest(name, names) ?? null;
 }
 
 /** What `then` had that `now` has not: [{ anchor, was, closest }]. */
 export function removedSince(then, now) {
-  return [...then.keys()].filter((n) => !now.has(n)).map((n) => ({ anchor: n, was: then.get(n).heading, closest: likely(n, then, now) }));
+  const added = [...now.keys()].filter((n) => !then.has(n));
+  const atPath = new Map();
+  for (const n of added) if (now.get(n).heading !== null && !atPath.has(now.get(n).path)) atPath.set(now.get(n).path, n);
+  const ctx = { added, atPath, work: MAX_GUESS_WORK };
+  return [...then.keys()].filter((n) => !now.has(n)).map((n) => ({ anchor: n, was: then.get(n).heading, closest: likely(n, then, now, ctx) }));
 }
 
 // git's stdout as bytes, run without a shell in `cwd`; null when it fails.

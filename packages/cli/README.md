@@ -2380,6 +2380,15 @@ one. Dot folders, `node_modules`, `portable-doc.json` and editor temp files
 are left out. `--skip`, `--ignore`, `--max-words`, `--no-config` and
 `portable-doc.json` work as for `check`. Ctrl-C stops it with exit 0.
 
+`--fix` tidies each doc as it is saved, before the check: it moves old field
+names as `upgrade --write` does, applies `lint --fix` (left out with
+`--skip lint`; rules `--ignore` names stay unfixed), refreshes the toc of a
+doc that has a toc block as `toc --write` does, and lays it out as
+`format --write` does. The doc is written back only when its bytes change, and named
+(`docs/notes.json: fixed lint 1, toc`), so the editor reloads it once; the
+save that write causes is not checked again. A doc whose repeated key or
+inexact number a rewrite would change is left as it is and named.
+
 ## Lsp
 
 ```lua

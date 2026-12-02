@@ -53,7 +53,11 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['anchors', 'blame', 'codes', 'completion', 'excerpt', 'explain', 'find', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'search', 'stats', 'tasks', 'tree', 'types', 'validate', 'watch', 'words'];
+const READ_ONLY = ['anchors', 'blame', 'codes', 'completion', 'excerpt', 'explain', 'find', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'search', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
+
+// Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
+// test that drives it with a fake watcher and clock and checks the files it wrote.
+const DRIVEN = { watch: 'watch-fix.test.mjs' };
 
 // A command looks like it writes when its --help has an output, --write or --fix flag line, or its file writes.
 const WRITES_FLAG = /^\s+(-o\b|--output\b|--write\b|--fix\b)/m;
@@ -188,10 +192,14 @@ test('every command has a row, and none that looks like it writes is listed as r
   const rowed = new Set(ROWS.map(([name]) => name));
   for (const name of rowed) assert.ok(commands.has(name), `row for ${name}, which is not a command`);
   for (const name of READ_ONLY) assert.ok(!rowed.has(name), `${name} is both a writing row and read-only`);
+  for (const [name, file] of Object.entries(DRIVEN)) {
+    assert.ok(commands.has(name) && !rowed.has(name) && !READ_ONLY.includes(name), `DRIVEN names ${name}: a command with no row, not read-only`);
+    assert.ok(fs.existsSync(new URL(`./${file}`, import.meta.url)), `DRIVEN ${name}: its test ${file} is not there`);
+  }
   for (const [name, command] of commands) {
     const source = fs.readFileSync(new URL(`./commands/${name}.js`, import.meta.url), 'utf8');
     const writes = WRITES_FLAG.test(command.usage) || WRITES_CALL.test(source);
     if (READ_ONLY.includes(name)) assert.ok(!writes, `${name} is listed read-only but looks like it writes: give it a row in ROWS`);
-    else assert.ok(rowed.has(name), `${name} has no row: add it to ROWS with the files it may touch${writes ? '' : ', or to READ_ONLY'}`);
+    else assert.ok(rowed.has(name) || Object.hasOwn(DRIVEN, name), `${name} has no row: add it to ROWS with the files it may touch${writes ? '' : ', or to READ_ONLY'}`);
   }
 });
