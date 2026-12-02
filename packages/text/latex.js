@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: Apache-2.0
+// toLatex: a PortableDoc document as a LaTeX article, or with { body: true } its body alone.
+// Headings, paragraphs, lists, tables, code, equations, quotes, callouts, images, figures and
+// footnotes have a LaTeX form; any other block is its plain text (toPlainText), escaped, with an
+// equation inside it kept as math. Each field is read as the plain-text writer reads it, so the
+// word test (writers-keep-words.test.mjs) holds this writer to the same words.
+
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { codeValue, inlineText, leafValue, objectText } from './inline.js';
+import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
+import { fieldOf, itemOf, readField } from './read-aliases.js';
+import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
+import { toPlainText } from './index.js';
+
+const SPECIAL = { '\\': '\\textbackslash{}', '#': '\\#', $: '\\$', '%': '\\%', '&': '\\&', _: '\\_', '{': '\\{', '}': '\\}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' };
+/** Text with every LaTeX special character escaped. */
+const esc = (s) => str(s).replace(/[\\#$%&_{}~^]/g, (c) => SPECIAL[c]);
+// An address inside \href or \includegraphics: what would break the argument is percent-encoded.
+const addr = (u) => u.replace(/[\\{}^\s]/g, (c) => encodeURIComponent(c)).replace(/[#%&]/g, (c) => `\\${c}`);
+const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+// Lines of a paragraph as LaTeX: a blank line parts paragraphs, a single break is \newline.
+const lines = (s) => s.split(/\n[ \t]*\n\s*/).map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean).join('\\newline\n')).filter(Boolean).join('\n\n');
+const parasOf = (parts) => parts.filter((p) => p !== '').join('\n\n');
+const paras = (...parts) => parasOf(parts);
+// Text after \item or a row's \\ that opens with [ would be read as an option.
+const guard = (s) => (s.startsWith('[') ? `{}${s}` : s);
+const env = (name, inner, arg = '') => `\\begin{${name}}${arg}\n${inner}\n\\end{${name}}`;
+
+// The languages listings knows, as it spells them.
+const LISTINGS = {
+  awk: 'Awk', bash: 'bash', c: 'C', 'c++': 'C++', cpp: 'C++', csh: 'csh', delphi: 'Delphi', erlang: 'erlang', fortran: 'Fortran', go: 'Go', haskell: 'Haskell', html: 'HTML',
+  java: 'Java', ksh: 'ksh', latex: 'TeX', lisp: 'Lisp', lua: 'Lua', make: 'make', makefile: 'make', matlab: 'Matlab', ocaml: 'Caml', octave: 'Octave', pascal: 'Pascal', perl: 'Perl',
+  php: 'PHP', prolog: 'Prolog', py: 'Python', python: 'Python', r: 'R', rb: 'Ruby', ruby: 'Ruby', scala: 'Scala', sh: 'sh', shell: 'bash', sql: 'SQL', tcl: 'tcl', tex: 'TeX',
+  verilog: 'Verilog', vhdl: 'VHDL', xml: 'XML',
+};
+
+/* ── inline: the plain-text writer's leaves (inline.js flatten), each in its LaTeX form ── */
+
+const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? str(m.type) : '');
+const markAttr = (m, k) => (isMap(m) ? str((isMap(m.attrs) ? m.attrs[k] : undefined) ?? m[k]) : '');
+const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.content) && n.content.length ? n.content : [n]));
+const wrap = (cmd, s) => (s.trim() === '' ? s : `${cmd}{${s}}`);
+
+function href(url, label) {
+  if (url === null) return label;
+  if (url.startsWith('#')) return label;
+  return `\\href{${addr(url)}}{${label.trim() === '' ? esc(url) : label}}`;
+}
+
+// Plain words, each [n] that names a note of the doc's footnote block written as that footnote.
+function words(s, c) {
+  if (!c.notes) return esc(s);
+  return s.split(/(\[\d+\])/).map((part, i) => {
+    const text = i % 2 ? c.notes[Number(part.slice(1, -1)) - 1] : undefined;
+    if (!text) return esc(part);
+    c.placed.add(Number(part.slice(1, -1)));
+    return `\\protect\\footnote{${oneLine(esc(text))}}`;
+  }).join('');
+}
+
+function leaf(n, c, linked) {
+  let text = leafValue(n);
+  let code = false;
+  const wraps = [];
+  let url;
+  const raw = asList(n.marks);
+  const firstLink = raw.findIndex((m) => markName(m) === 'link');
+  // Last to first, as the plain-text writer reads them: the first mark that replaces the text wins.
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const m = raw[i];
+    switch (markName(m)) {
+      case 'bold': case 'strong': wraps.push('\\textbf'); break;
+      case 'italic': case 'em': wraps.push('\\emph'); break;
+      case 'strike': case 's': case 'strikethrough': wraps.push('\\sout'); break;
+      case 'code': code = true; break;
+      case 'link': if (i === firstLink && !linked) url = safeUrl(markAttr(m, 'href')); break;
+      case 'wikilink': text = markAttr(m, 'alias') || text; break;
+      case 'blockref': text = `^${markAttr(m, 'anchor')}`; break;
+      case 'tag': text = `#${markAttr(m, 'name')}`; break;
+      case 'valueref': text = markAttr(m, 'fallback'); break;
+      default: break;
+    }
+  }
+  let out = code ? wrap('\\texttt', esc(text)) : words(text, c);
+  for (const w of wraps) out = wrap(w, out);
+  return url === undefined ? out : href(url, out);
+}
+
+/** Inline content as LaTeX, counting levels as the plain-text writer does, to MAX_VALUE_DEPTH. */
+function inline(nodes, c, depth = 0, linked = false) {
+  if (depth >= MAX_VALUE_DEPTH) return esc(TOO_DEEP);
+  if (typeof nodes === 'string' || typeof nodes === 'number') return words(str(nodes), c);
+  if (Array.isArray(nodes)) return unwrap(nodes).map((n) => inline(n, c, depth + 1, linked)).join('');
+  if (!isMap(nodes)) return '';
+  const n = nodes;
+  const kids = (inLink = linked) => inline(asList(n.children), c, depth + 1, inLink);
+  switch (str(n.type)) {
+    case 'text': return leaf(n, c, linked);
+    case 'strong': case 'bold': return wrap('\\textbf', kids());
+    case 'em': case 'italic': return wrap('\\emph', kids());
+    case 'strike': case 's': case 'strikethrough': return wrap('\\sout', kids());
+    case 'underline': return kids();
+    case 'code': return wrap('\\texttt', esc(codeValue(n)));
+    case 'link': return linked ? kids() : href(safeUrl(str(n.href)), kids(true));
+    case 'wikilink': return words((str(n.alias) || inlineText(n.children) || str(n.target)).trim(), c);
+    case 'blockref': return esc(`^${str(n.anchor)}`);
+    case 'tag': return esc(`#${str(n.name)}`);
+    case 'chip': return words([str(n.text), str(n.note)].filter(Boolean).join(' — '), c);
+    case 'valueref': return words(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback), c);
+    default: return asList(n.children).length || 'content' in n ? kids() : words(objectText(n), c);
+  }
+}
+
+/* ── blocks ── */
+
+const SECTION = ['section', 'subsection', 'subsubsection', 'paragraph', 'paragraph', 'paragraph'];
+const TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
+const COUNTERS = ['enumi', 'enumii', 'enumiii', 'enumiv'];
+
+function heading(b, c, fixed) {
+  const t = oneLine(inline(body(b), c));
+  const n = fixed ?? (typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level);
+  return t === '' ? '' : `\\${SECTION[Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n - 1 : 1]}{${t}}`;
+}
+
+// A list item stored as a JSON-encoded inline array decodes to that array.
+function itemContent(item) {
+  if (typeof item === 'string' && item.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(item.trim());
+      if (Array.isArray(parsed) && parsed.length && isMap(parsed[0])) return parsed;
+    } catch {
+      /* plain text */
+    }
+  }
+  return isMap(item) ? bodyOf(item, 'list.items[]') : item;
+}
+const listChildren = (item) => (isMap(item) ? asList(item.children).filter((k) => isMap(k) && typeof k.type === 'string' && (Array.isArray(k.items) || !LIST_TYPES.includes(k.type))) : []);
+
+function list(b, c, ordered = b.ordered === true) {
+  const items = asList(b.items);
+  if (!items.length) return '';
+  const task = b.task === true;
+  const numbered = ordered && !task;
+  const inner = numbered ? { ...c, enums: c.enums + 1 } : c;
+  const start = numbered && Number.isInteger(b.start) && b.start !== 1 && c.enums < 4 ? `\\setcounter{${COUNTERS[c.enums]}}{${b.start - 1}}\n` : '';
+  const out = items.map((item) => {
+    const box = task ? (isMap(item) && item.checked === true ? '[$\\boxtimes$]' : '[$\\square$]') : '';
+    return paras(`\\item${box} ${guard(lines(inline(itemContent(item), inner)))}`.trimEnd(), blocks(listChildren(item), inner));
+  });
+  return env(numbered ? 'enumerate' : 'itemize', start + out.join('\n'));
+}
+
+function callout(b, c) {
+  const tone = TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
+  const label = `\\textbf{${oneLine(words(nonblank(b.title) || capitalize(tone), c))}:}`;
+  return env('framed', paras(`${label} ${lines(inline(body(b), c))}`.trimEnd(), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)));
+}
+
+// A source that would end its environment early is kept from doing so by a space.
+const verbatim = (source, name) => source.replace(/\n+$/, '').replaceAll(`\\end{${name}}`, `\\end {${name}}`);
+
+function code(b) {
+  const source = codeSource(b);
+  if (source.trim() === '') return '';
+  const lang = LISTINGS[str(fieldOf(b, 'lang')).trim().toLowerCase()];
+  // listings reads bytes, so a source past ASCII is verbatim.
+  if (lang && /^[\x09\x0a\x0d\x20-\x7e]*$/.test(source)) return env('lstlisting', verbatim(source, 'lstlisting'), `[language=${lang}]`);
+  return env('verbatim', verbatim(source, 'verbatim'));
+}
+
+function equation(b) {
+  const tex = str(b.tex).trim();
+  if (tex === '') return '';
+  return b.display === true ? env('equation*', tex) : `$${tex}$`;
+}
+
+function quote(b, c, cite = nonblank(fieldOf(b, 'cite'))) {
+  const t = paras(lines(inline(body(b), c)), cite && `--- ${words(cite, c)}`);
+  return t === '' ? '' : env('quote', t);
+}
+
+function image(b, c) {
+  const src = str(b.src).trim();
+  if (src === '') return '';
+  // A file path with no scheme is what LaTeX includes; a scheme only as a link would allow it.
+  const url = safeUrl(src) ?? (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') ? null : src);
+  const alt = oneLine(str(b.alt));
+  if (url === null) return words(alt, c);
+  return `${alt ? `% ${alt}\n` : ''}\\includegraphics[width=\\linewidth]{${addr(url)}}`;
+}
+
+function figure(b, c) {
+  const caption = oneLine(words(str(b.caption), c));
+  const inner = paras('\\centering', isMap(b.child) ? blocks([b.child], c) : '', caption && `\\caption{${caption}}`);
+  return inner === '\\centering' ? '' : env('figure', inner, '[h]');
+}
+
+// A table cell's inline nodes, as the plain-text writer reads them.
+function cellContent(cell) {
+  if (isMap(cell) && typeof cell.text === 'string') return cell.text;
+  if (Array.isArray(cell)) return cell;
+  if (isMap(cell) && Array.isArray(cell.content)) return cell.content.flatMap((n) => (isMap(n) && Array.isArray(n.content) ? n.content : [n]));
+  return cell;
+}
+const rowCells = (row) => (isMap(row) && Array.isArray(row.cells) ? row.cells : Array.isArray(row) ? row : []);
+const ALIGN = { left: 'l', center: 'c', right: 'r' };
+
+function table(b, c) {
+  let head = asList(fieldOf(b, 'head'));
+  let rows = asList(b.rows);
+  const columns = readField(b, 'columns').name === 'columns' ? asList(b.columns) : [];
+  const types = Array.from({ length: Math.max(columns.length, asList(b.cols).length) }, (_, j) => [columns[j], asList(b.cols)[j]].map((x) => (isMap(x) ? str(x.type) : '')).find(Boolean) ?? '');
+  const keyed = columns.length && columns.every(isMap) && !columns.every((x) => typeof x.text === 'string') && columns.every((x) => typeof x.key === 'string' && x.key !== '');
+  const spans = asList(b.spans).some((s) => isMap(s) && (Number(s.colspan) > 1 || Number(s.rowspan) > 1));
+  // Keyed rows, merged cells and drawn columns (delta, spark) keep the plain-text writer's form.
+  if (keyed || spans || types.some((t) => t === 'delta' || t === 'spark')) return fallback(b, c);
+  if (!head.length && columns.length && columns.every(isMap)) head = columns.map((x) => itemOf(x, 'table.columns[]', 'text') ?? str(x.key));
+  else if (!head.length && rows.length && isMap(rows[0]) && (rows[0].header || rowCells(rows[0]).every((x) => isMap(x) && !!x.header))) [head, rows] = [rowCells(rows[0]), rows.slice(1)];
+  const cells = rows.map(rowCells);
+  const n = cells.reduce((m, r) => Math.max(m, r.length), head.length);
+  if (n === 0) return '';
+  const align = Array.from({ length: n }, (_, j) => {
+    const own = [head[j], ...cells.map((r) => r[j])].map((x) => (isMap(x) ? ALIGN[str(x.align)] : undefined)).find(Boolean);
+    return own ?? (types[j] === 'num' ? 'r' : 'l');
+  });
+  const row = (r) => `${guard(Array.from({ length: n }, (_, j) => oneLine(inline(cellContent(r[j] ?? ''), c))).join(' & '))} \\\\`;
+  const rule = ['\\toprule', ...(head.length ? [row(head), '\\midrule'] : []), ...cells.map(row), '\\bottomrule'];
+  return `\\noindent\n${env('tabular', rule.join('\n'), `{${align.join('')}}`)}`;
+}
+
+function footnote(b, c) {
+  const mine = c.noteBlock === b;
+  const notes = asList(b.notes).map((note, i) => [i + 1, isMap(note) ? str(note.text) : '']).filter(([i, t]) => t !== '' && !(mine && c.placed.has(i)));
+  if (!notes.length) return '';
+  return env('enumerate', notes.map(([i, t]) => `\\item[${i}.] ${oneLine(esc(t))}`).join('\n'));
+}
+
+// Another block: its plain text, escaped, each equation in it kept as math.
+const HELD = /\uE010(\d+)\uE011/g;
+function hold(x, math, depth = 0) {
+  if (depth >= MAX_VALUE_DEPTH || !x || typeof x !== 'object') return x;
+  if (Array.isArray(x)) return x.map((y) => hold(y, math, depth + 1));
+  if (x.type === 'equation' && str(x.tex).trim() !== '') return { type: 'paragraph', text: `\uE010${math.push(x) - 1}\uE011` };
+  return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, hold(v, math, depth + 1)]));
+}
+function fallback(b, c) {
+  const math = [];
+  const text = toPlainText([hold(b, math)]);
+  const tex = (m) => str(m.tex).trim();
+  return lines(words(text, c)).replace(HELD, (held, i) => (!math[i] ? held : math[i].display === true ? `\\[${tex(math[i])}\\]` : `$${tex(math[i])}$`));
+}
+
+const HANDLERS = {
+  heading: (b, c) => heading(b, c),
+  h1: (b, c) => heading(b, c, 1),
+  h2: (b, c) => heading(b, c, 2),
+  h3: (b, c) => heading(b, c, 3),
+  paragraph: (b, c) => lines(inline(body(b), c)),
+  ingress: (b, c) => lines(inline(body(b), c)),
+  eyebrow: (b, c) => lines(inline(body(b), c)),
+  blockquote: quote,
+  quote,
+  pullquote: (b, c) => quote(b, c, ''),
+  ...Object.fromEntries(LIST_TYPES.map((t) => [t, (b, c) => list(b, c, b.ordered === true || t === 'ordered-list' || t === 'numbered_list')])),
+  callout,
+  code,
+  terminal: (b, c) => paras(nonblank(b.title) && `\\textbf{${oneLine(words(str(b.title), c))}}`, blocks(asList(fieldOf(b, 'children')), c), lines(words(str(b.footer), c))),
+  equation,
+  image,
+  figure,
+  table,
+  footnote,
+  divider: () => '\\par\\medskip\\hrule\\medskip',
+};
+
+function block(b, c) {
+  if (!isMap(b)) return '';
+  if (c.depth >= MAX_DEPTH) return esc(TOO_DEEP);
+  const type = str(b.type);
+  try {
+    return (Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback)(b, c).trim();
+  } catch {
+    return '';
+  }
+}
+
+/** Blocks one level below the context's. */
+function blocks(list, c) {
+  const inner = { ...c, depth: c.depth + 1 };
+  return parasOf(asList(list).map((b) => block(b, inner)));
+}
+
+const PREAMBLE = [
+  '\\documentclass{article}',
+  '\\usepackage[utf8]{inputenc}',
+  '\\usepackage[T1]{fontenc}',
+  '\\usepackage{amsmath,amssymb}',
+  '\\usepackage{graphicx}',
+  '\\usepackage{booktabs}',
+  '\\usepackage{listings}',
+  '\\usepackage{framed}',
+  '\\usepackage[normalem]{ulem}',
+  '\\usepackage{hyperref}',
+].join('\n');
+
+/**
+ * The document as a LaTeX article: a preamble, the doc's title (when it has one) and its blocks.
+ * With `{ body: true }`, the blocks alone, to place in a document of your own. Throws a TypeError
+ * when `body` is not true or false.
+ */
+export function toLatex(doc, options) {
+  const bodyOnly = isMap(options) ? options.body : undefined;
+  if (bodyOnly !== undefined && typeof bodyOnly !== 'boolean') throw new TypeError('toLatex: body must be true or false');
+  const all = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
+  // The first footnote block at the top: each [n] in the text is its nth note.
+  const noteBlock = all.find((b) => isMap(b) && b.type === 'footnote') ?? null;
+  const notes = noteBlock ? asList(noteBlock.notes).map((n) => (isMap(n) ? str(n.text) : '')) : null;
+  const c = { depth: 0, enums: 0, notes, noteBlock, placed: new Set() };
+  const out = parasOf(all.map((b) => block(b, c)));
+  if (bodyOnly) return out === '' ? '' : `${out}\n`;
+  const title = isMap(doc) ? oneLine(esc(doc.title)) : '';
+  const top = title ? `\\title{${title}}\n\\date{}\n` : '';
+  return `${PREAMBLE}\n${top}\n\\begin{document}\n${title ? '\\maketitle\n' : ''}${out ? `${out}\n` : ''}\\end{document}\n`;
+}

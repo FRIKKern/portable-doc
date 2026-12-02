@@ -142,6 +142,15 @@ export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
  */
 export function toEmailHtml(doc: Doc | unknown): string;
 
+/**
+ * The document as a LaTeX article (article class, utf8, amsmath, graphicx, booktabs, listings,
+ * framed, ulem, hyperref), or with `{ body: true }` its body alone. Headings are section to
+ * paragraph, lists itemize and enumerate, tables tabular with booktabs rules, code lstlisting or
+ * verbatim, equations their TeX as written, and each [n] marker its footnote. Every special
+ * character is escaped outside math and verbatim. Throws a TypeError when `body` is not a boolean.
+ */
+export function toLatex(doc: Doc | unknown, options?: { body?: boolean }): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

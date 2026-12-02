@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// @portable-doc/text: a PortableDoc document as Markdown or as plain text.
+// @portable-doc/text: a PortableDoc document as Markdown, plain text, or another writer's form.
 
 import { MAX_DEPTH, TOO_DEEP, codeSpan, escInline, escLineStart, fullUrl, isMap, listOut, mdUrl, str, wrapText } from './util.js';
 import { renderInline } from './inline.js';
@@ -225,6 +225,7 @@ function render(doc, md, options, width = 0, references = false) {
 
 export { currentNames } from './current-names.js';
 export { toEmailHtml } from './email-html.js';
+export { toLatex } from './latex.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';
 export { aliasTable } from './read-aliases.js';
 export { FENCE_KEPT_AS_CODE, HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED, LIST_ITEM_SPLIT, MAX_LINE_NOTICES, NESTING_KEPT_AS_TEXT, OLD_NAME_DROPPED } from './from-markdown.js';

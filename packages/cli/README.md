@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text or email, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email or LaTeX, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -324,6 +324,15 @@ $ cat notes.json | npx portable-doc render --format text
   the style strings of `goldens/email.html`. A link keeps only an http, https
   or mailto address, an image only http or https. `-o` and `--section` work
   as for html.
+- `--format latex` prints the doc as a LaTeX article (`pdflatex` builds it):
+  headings as `\section` to `\paragraph`, lists as itemize and enumerate
+  (a start kept, a checklist with boxes), tables as tabular with booktabs rules
+  and each column's align, code as lstlisting in a language listings knows,
+  else verbatim, equations as their TeX as written, links as `\href`, images
+  as `\includegraphics` with the alt as a comment, a callout framed with its
+  label in bold, and each `[n]` marker as its footnote. A block with no LaTeX
+  form is its plain text. Every special character is escaped outside math and
+  verbatim. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
