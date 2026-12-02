@@ -1987,7 +1987,8 @@ link in the doc to that block. Rename on a block's `"id"` value or on a
 `ids --rename` does, and refuses an id that is already used or not a valid
 one. Formatting replaces the doc with what `portable-doc format` writes
 (`--canonical` when `portable-doc.json` has `"format": { "canonical": true }`),
-and range formatting lays out a selection that is one whole block; JSON that
+indented as the request's `tabSize` and `insertSpaces` ask (a tab, or that many
+spaces; two when it names none), and range formatting lays out a selection that is one whole block; JSON that
 does not parse, or a doc a rewrite would change a value of, gets no edit.
 Folding gives a range per block over more than one line, nested ones too, and
 per top-level heading's section, from the heading to the block before the next

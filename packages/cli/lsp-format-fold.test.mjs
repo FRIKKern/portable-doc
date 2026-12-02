@@ -102,3 +102,29 @@ test('lsp formats with --canonical key order when portable-doc.json asks for it'
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('lsp indents as the editor asks: tabSize spaces, or a tab when insertSpaces is false', async () => {
+  const lsp = client();
+  await lsp.ask('initialize', { processId: null, rootUri: null, capabilities: {} });
+  lsp.send({ method: 'initialized', params: {} });
+  const laid = (indent) => spawnSync(process.execPath, [BIN, 'format', '--indent', indent], { input: oneLine, encoding: 'utf8' }).stdout;
+  const [four, tab] = [laid('4'), laid('tab')];
+  assert.match(four, /^ {4}"title"/m);
+  assert.match(tab, /^\t"title"/m);
+  lsp.send({ method: 'textDocument/didOpen', params: { textDocument: { uri: URI, languageId: 'json', version: 1, text: four } } });
+  const format = (options) => lsp.ask('textDocument/formatting', { textDocument: { uri: URI }, options }).then((r) => r.result);
+  assert.deepEqual(await format({ tabSize: 4, insertSpaces: true }), [], 'a doc laid out with four spaces gets no edit');
+  const tabbed = await format({ tabSize: 4, insertSpaces: false });
+  assert.equal(tabbed.length, 1);
+  assert.equal(tabbed[0].newText, tab, 'the edit writes what format --indent tab writes');
+
+  const block = '{"type":"paragraph","text":"Install it."}';
+  const from = oneLine.indexOf(block);
+  lsp.send({ method: 'textDocument/didChange', params: { textDocument: { uri: URI, version: 2 }, contentChanges: [{ text: oneLine }] } });
+  const ranged = (await lsp.ask('textDocument/rangeFormatting', { textDocument: { uri: URI }, range: span(0, from, 0, from + block.length), options: { tabSize: 4, insertSpaces: true } })).result;
+  assert.deepEqual(ranged, [{ range: span(0, from, 0, from + block.length), newText: '{\n    "type": "paragraph",\n    "text": "Install it."\n}' }]);
+
+  await lsp.ask('shutdown', null);
+  lsp.send({ method: 'exit' });
+  assert.equal(await lsp.exited, 0);
+});

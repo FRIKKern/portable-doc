@@ -21,18 +21,25 @@ export function canonicalFor(file) {
   }
 }
 
-/** The edits that lay `text` out as format writes it: one that replaces it all, or none when it is already, is not JSON, or a rewrite would change a value. */
-export function formatting(text, ordered) {
+/** The indent unit a request's FormattingOptions ask for: a tab when insertSpaces is false, else tabSize spaces (1-16), two spaces when it names none. */
+export function unitFor(options) {
+  if (options?.insertSpaces === false) return '\t';
+  const size = options?.tabSize;
+  return Number.isInteger(size) && size >= 1 && size <= 16 ? ' '.repeat(size) : '  ';
+}
+
+/** The edits that lay `text` out as format writes it, indented by `unit`: one that replaces it all, or none when it is already, is not JSON, or a rewrite would change a value. */
+export function formatting(text, ordered, unit = '  ') {
   const parsed = parseText(text);
   if (!parsed || lossyAt(parsed.body)) return [];
-  const laid = laidWith(ordered ? canonical(parsed.doc) : parsed.doc, '  ');
+  const laid = laidWith(ordered ? canonical(parsed.doc) : parsed.doc, unit);
   if (laid === text) return [];
   const starts = lineStarts(text);
   return [{ range: { start: { line: 0, character: 0 }, end: positionAt(starts, text.length) }, newText: laid }];
 }
 
-/** The edit that lays out the one block `range` selects (whitespace around it aside) as format writes it, indented as its first line; none for any other selection. */
-export function rangeFormatting(text, range, ordered) {
+/** The edit that lays out the one block `range` selects (whitespace around it aside) as format writes it, indented as its first line and each level by `unit`; none for any other selection. */
+export function rangeFormatting(text, range, ordered, unit = '  ') {
   const parsed = parseText(text);
   if (!parsed || !isRenderable(parsed.doc) || lossyAt(parsed.body)) return [];
   const { body, shift, doc } = parsed;
@@ -49,7 +56,7 @@ export function rangeFormatting(text, range, ordered) {
   if (!found) return [];
   const indent = /^[ \t]*/.exec(text.slice(starts[positionAt(starts, found.start).line]))[0];
   const one = ordered ? canonical([found.block])[0] : found.block;
-  const newText = laidWith(one, '  ').trimEnd().replace(/\n/g, `\n${indent}`);
+  const newText = laidWith(one, unit).trimEnd().replace(/\n/g, `\n${indent}`);
   if (newText === text.slice(from, to)) return [];
   return [{ range: { start: positionAt(starts, from), end: positionAt(starts, to) }, newText }];
 }
