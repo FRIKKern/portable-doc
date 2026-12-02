@@ -7,6 +7,8 @@ import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { fixFiles } from '../check-fix.js';
+import { gitlabIssues } from '../check-gitlab.js';
+import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
@@ -18,7 +20,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint and links --check over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
 
@@ -33,7 +35,12 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --sarif  print the problems as one SARIF 2.1.0 log for GitHub code scanning and other review
            tools: a rule per validate code, lint rule and links check, and a result per problem
            (validate and links as error, lint as warning) on its file, block pointer and line
-  -o, --output <file>   with --sarif, write the log to this file instead of stdout ("-" is stdout); never an input
+  --junit  print the problems as JUnit XML for Jenkins, GitLab and Azure DevOps test tabs: a
+           testsuite per check, a testcase per file, a failure per problem (rule, block path, line)
+  --gitlab print the problems as a GitLab Code Quality report: an issue per problem with its
+           check/rule, a fingerprint stable while the problem stays, severity (lint minor, the
+           others major) and its file and line
+  -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
   --skip   leave these checks out, comma-separated: validate, lint, links
   --ignore leave these lint rules out (and unfixed with --fix), as lint --ignore
   --max-words <n>   the most words a paragraph may hold, as lint --max-words (default 150)
@@ -49,7 +56,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o file it cannot write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
+const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links'];
 
@@ -95,8 +102,10 @@ const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
-  if (opts.sarif && (opts.json || opts.github)) throw new UsageError(`--sarif cannot be used with ${opts.json ? '--json' : '--github'}`);
-  if (opts.output !== undefined && !opts.sarif) throw new UsageError('-o goes with --sarif');
+  const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
+  const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
+  if (forms.length > 1) throw new UsageError(`--${forms[1]} cannot be used with --${forms[0]}`);
+  if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
@@ -123,10 +132,10 @@ export async function run(args, io) {
   } else inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   const docs = [];
-  const sources = new Map(); // under --sarif, each shown name's file
-  const unread = []; // under --json or --sarif, a file it cannot read or parse, as a row
-  // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or SARIF log.
-  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || opts.sarif ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms) : false;
+  const sources = new Map(); // under --sarif, --junit or --gitlab, each shown name's file
+  const unread = []; // under --json, --sarif, --junit or --gitlab, a file it cannot read or parse, as a row
+  // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
+  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms) : false;
   for (const [i, file] of inputs.entries()) {
     const input = preloaded ? preloaded[i] : await load(file, io);
     sources.set(input.name, file);
@@ -134,7 +143,7 @@ export async function run(args, io) {
       failed = true;
       const f = input.failure;
       if (opts.github) io.stdout(`${githubError({ file: input.name, title: f.kind, line: f.line, col: f.column }, f.message)}\n`);
-      else if (opts.json || opts.sarif) unread.push({ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
+      else if (opts.json || report) unread.push({ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
       else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file, name: input.name, doc: input.doc });
   }
@@ -145,8 +154,8 @@ export async function run(args, io) {
     }
   }
   const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
-  if (opts.sarif) {
-    const log = jsonText(sarifLog(problems, checks, sources));
+  if (report) {
+    const log = report === 'junit' ? junitXml(problems, checks, sources) : jsonText(report === 'gitlab' ? gitlabIssues(problems, sources) : sarifLog(problems, checks, sources));
     if (opts.output === undefined || opts.output === '-') io.stdout(log);
     else {
       try {
@@ -248,4 +257,24 @@ block's JSON pointer and the line and column the block starts on, validate and
 links as \`error\`, lint as \`warning\`. A file it cannot read or parse is a
 result too. \`-o check.sarif\` writes the log to a file instead of stdout; it
 cannot go with \`--json\` or \`--github\`, and \`--fix\` names fixed files on
-stderr.`;
+stderr.
+
+\`--junit\` prints the problems as JUnit XML, which Jenkins, GitLab and Azure
+DevOps show in their test tabs: a testsuite per check that ran, a testcase per
+file, and a \`failure\` per problem with its rule, block path, line and message,
+so a broken doc reads as a failed test. \`--gitlab\` prints a GitLab Code
+Quality report, the JSON list a merge request's Code Quality widget reads: an
+issue per problem with its \`check_name\` (\`lint/image-alt\`), a fingerprint
+that stays the same while the problem stays in the same file, rule and block,
+severity \`major\` (validate, links) or \`minor\` (lint), and its file and
+line, the line \`--sarif\` gives. Each takes \`-o file\` as \`--sarif\` does,
+and check's exit code stays the same. In \`.gitlab-ci.yml\`:
+
+\`\`\`yaml
+check-docs:
+  script: npx --no portable-doc check content/ --gitlab -o gl-code-quality.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality.json
+\`\`\``;

@@ -1675,6 +1675,26 @@ result too. `-o check.sarif` writes the log to a file instead of stdout; it
 cannot go with `--json` or `--github`, and `--fix` names fixed files on
 stderr.
 
+`--junit` prints the problems as JUnit XML, which Jenkins, GitLab and Azure
+DevOps show in their test tabs: a testsuite per check that ran, a testcase per
+file, and a `failure` per problem with its rule, block path, line and message,
+so a broken doc reads as a failed test. `--gitlab` prints a GitLab Code
+Quality report, the JSON list a merge request's Code Quality widget reads: an
+issue per problem with its `check_name` (`lint/image-alt`), a fingerprint
+that stays the same while the problem stays in the same file, rule and block,
+severity `major` (validate, links) or `minor` (lint), and its file and
+line, the line `--sarif` gives. Each takes `-o file` as `--sarif` does,
+and check's exit code stays the same. In `.gitlab-ci.yml`:
+
+```yaml
+check-docs:
+  script: npx --no portable-doc check content/ --gitlab -o gl-code-quality.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality.json
+```
+
 ## Watch
 
 ```console
