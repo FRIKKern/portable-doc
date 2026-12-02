@@ -14,6 +14,7 @@ import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
 import { loneMath } from './math-import.js';
 import { details } from './details-import.js';
+import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
@@ -459,7 +460,7 @@ function block(node, state) {
       const content = inline(node.children, state.level + 1, state.past);
       return blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }];
     }
-    case 'paragraph': return loneImage(node) ?? loneMath(node) ?? paragraph(inline(node.children, state.level + 1, state.past));
+    case 'paragraph': return loneImage(node) ?? loneMath(node) ?? paragraphVideo(node) ?? paragraph(inline(node.children, state.level + 1, state.past));
     case 'bullet_list': case 'ordered_list': {
       const notes = [];
       const out = list(node, state.depth, notes, state.base, state.level, state.ids);
@@ -519,11 +520,28 @@ function htmlTableBlock(node, i, state) {
   const read = htmlTable(node.tok.content, state.level, state.past);
   if (!read) return null;
   const blocks = read.why ? block(node, state) : [read.table];
-  const line = lineOf(node.tok, 0, state.base) ?? state.base;
-  const where = { path: state.at, line: line + 1, lines: (lineOf(node.tok, 1, state.base) ?? line + 1) - line };
+  const where = whereOf(node, state);
   if (blocks.length && read.why) state.splits.push({ code: HTML_TABLE_KEPT_AS_TEXT, ...where, why: read.why });
   else if (read.spread) state.splits.push({ code: HTML_TABLE_SPANS_SPREAD, ...where });
   return { blocks, end: i };
+}
+
+// A node's place for a notice: the block's path, its first source line (from 1) and how many.
+function whereOf(node, state) {
+  const line = lineOf(node.tok, 0, state.base) ?? state.base;
+  return { path: state.at, line: line + 1, lines: (lineOf(node.tok, 1, state.base) ?? line + 1) - line };
+}
+
+// A raw HTML <figure>, <video> or player <iframe> as { blocks, end } (media-import.js), or null when it
+// is none. A figure where no block may nest one deeper reads as before. Any other <iframe> with a web
+// address reads as before, with one IFRAME_NOT_EMBEDDED notice naming its host; its path is where the
+// iframe sat.
+function mediaBlock(node, i, state) {
+  const read = htmlMedia(node.tok.content);
+  if (!read) return null;
+  if (read.host === undefined) return read.block.type === 'figure' && state.depth + 1 >= MAX_DEPTH ? null : { blocks: [read.block], end: i };
+  state.splits.push({ code: IFRAME_NOT_EMBEDDED, ...whereOf(node, state), host: read.host });
+  return { blocks: block(node, state), end: i };
 }
 
 // A paragraph that is one emphasised run of words, right after a diagram, is its caption: its
@@ -558,8 +576,9 @@ function convert(nodes, state, out = [], net = undefined) {
     const at = (state.at = `${state.blocks}/${out.length}`);
     const past = (state.past = { past: false });
     const slot = state.splits.length;
-    // A <details> takes the nodes up to its </details> as its body (details-import.js); a <table> is a table.
-    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) : null;
+    // A <details> takes the nodes up to its </details> as its body (details-import.js); a <table> is a
+    // table; a <figure>, <video> or player <iframe> a figure, video or embed (media-import.js).
+    const folded = node.type === 'html_block' ? details(nodes, i, state, convert) ?? htmlTableBlock(node, i, state) ?? mediaBlock(node, i, state) : null;
     const blocks = folded ? folded.blocks : block(node, state);
     if (folded) i = folded.end;
     state.past = outer;
@@ -571,7 +590,7 @@ function convert(nodes, state, out = [], net = undefined) {
   return out;
 }
 
-export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
+export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, IMPORT_WORK, LINE_NOTICES_CAPPED, MAX_LINE_NOTICES };
 
 /**
  * GFM Markdown as { blocks, notices, work }. `blocks` pass @portable-doc/validate. `work` is the
@@ -600,7 +619,8 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IMPORT_WORK, LINE_NOT
  * code, the block whose text holds it), the fence's source lines and the fix. A raw HTML <table> kept as its words adds one
  * { code: HTML_TABLE_KEPT_AS_TEXT, path, line, lines, why }, and one whose colspan or rowspan cells
  * were spread over empty cells one { code: HTML_TABLE_SPANS_SPREAD, path, line, lines }
- * (table-import.js), in source order with the splits. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
+ * (table-import.js), and an <iframe> kept as before, not embedded, one { code: IFRAME_NOT_EMBEDDED, path, line, lines, host }
+ * (media-import.js), in source order with the splits. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
  * notice and no other. Text that opens with front matter (`---` lines) also gives

@@ -10,14 +10,14 @@ import { safeUrl, str } from './util.js';
 // A character reference, as markdown-it matches one (from-markdown-inline.js).
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
 // A tag, its quoted attribute values skipped, so `alt="a>b"` stays in it.
-const TAG = /<(\/?)([a-z][a-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+export const TAG = /<(\/?)([a-z][a-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
 // One attribute: its name, and its value double-quoted, single-quoted or bare.
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 // The tags that may wrap the one <img>, as a README centres a logo.
 const WRAPS = new Set(['p', 'div', 'center']);
 // The longest HTML block read for a picture: one <img> is short, and a cap keeps a long block of
 // unclosed tags from costing the tag scan a pass per '<'.
-const MAX_HTML = 4096;
+export const MAX_HTML = 4096;
 
 const block = (src, alt, size = {}) => {
   const url = safeUrl(src);
@@ -39,6 +39,16 @@ const decode = (value) => value.replace(ENTITY, (ref) => parser.utils.unescapeAl
 // A width or height: a whole number as a number, any other value as written.
 const length = (value) => (/^\d{1,9}$/.test(value) ? Number(value) : value);
 
+/** A tag's attributes (what TAG matched after its name) as a Map of lower-case name to decoded, trimmed value; the first of a name wins. */
+export function attrsOf(raw) {
+  const attrs = new Map();
+  for (const a of raw.matchAll(ATTR)) {
+    const key = a[1].toLowerCase();
+    if (!attrs.has(key)) attrs.set(key, decode(a[2] ?? a[3] ?? a[4] ?? '').trim());
+  }
+  return attrs;
+}
+
 /**
  * An HTML block that holds one <img> with a src, maybe in <p>, <div> or <center> tags, and no text,
  * as [image block] with its src, alt, width and height; else null.
@@ -56,11 +66,7 @@ export function htmlImage(html) {
     else if (!WRAPS.has(name)) return null;
   }
   if (img === null || s.slice(at).trim() !== '') return null;
-  const attrs = new Map();
-  for (const a of img.matchAll(ATTR)) {
-    const key = a[1].toLowerCase();
-    if (!attrs.has(key)) attrs.set(key, decode(a[2] ?? a[3] ?? a[4] ?? '').trim());
-  }
+  const attrs = attrsOf(img);
   const size = {};
   for (const key of ['width', 'height']) if (attrs.get(key)) size[key] = length(attrs.get(key));
   return block(attrs.get('src') ?? '', (attrs.get('alt') ?? '').replace(/\s+/g, ' '), size);

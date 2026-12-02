@@ -376,7 +376,19 @@ export interface HtmlTableSpansSpreadNotice {
   lines: number;
 }
 
-export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice;
+/** The code of the notice that a raw HTML <iframe> is kept as before, not embedded: its src is no YouTube or Vimeo player. */
+export const IFRAME_NOT_EMBEDDED: 'iframe_not_embedded';
+
+/** A raw HTML <iframe> kept as before, not embedded: `host` is its src's host. `path` is where it sat. */
+export interface IframeNotEmbeddedNotice {
+  code: 'iframe_not_embedded';
+  path: string;
+  line: number;
+  lines: number;
+  host: string;
+}
+
+export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice;
 
 /**
  * fromMarkdown, with what it noticed: { blocks, notices, work }. `work` is the import's count
