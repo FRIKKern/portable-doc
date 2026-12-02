@@ -8,7 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, jsonText, load, moreLine } from './shared.js';
 import { summary, summaryLines } from './check-summary.js';
 import { markdownReport } from './check-markdown.js';
-import { excluder, readConfig } from './config.js';
+import { CONFIG_FILE, excluder, readConfig } from './config.js';
 import { explainError, refusedWhen, shown } from './words.js';
 
 export const isFolder = (file) => {
@@ -38,8 +38,14 @@ export function filesUnder(folder, endings, what, skip = () => false) {
   return found.sort();
 }
 
-/** Every .json file under `folder`, sorted, as filesUnder walks, less those `config`'s exclude globs leave out (portable-doc.json's by default; null for none). */
-export const jsonFiles = (folder, config = readConfig()) => filesUnder(folder, ['.json'], '.json', excluder(config));
+/**
+ * Every .json file under `folder`, sorted, as filesUnder walks, less any portable-doc.json (a config, never a doc)
+ * and those `config`'s exclude globs leave out (portable-doc.json's by default; null for none).
+ */
+export function jsonFiles(folder, config = readConfig()) {
+  const excluded = excluder(config);
+  return filesUnder(folder, ['.json'], '.json', (file) => path.basename(file) === CONFIG_FILE || excluded(file));
+}
 
 // GitHub workflow command escapes: % CR LF in the message, and also : and , in a property.
 // Other control characters are then shown as \uXXXX, as in the terminal.
