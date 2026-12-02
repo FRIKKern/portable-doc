@@ -5,8 +5,9 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
-// folding (lsp-fold.js), selection ranges (lsp-select.js) and document links with their dead-link
-// warnings (lsp-links.js) each live in their own module;
+// folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
+// warnings (lsp-links.js) and link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
+// each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -24,6 +25,7 @@ import { foldingRanges } from './lsp-fold.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
+import { fileOperations, willRenameFiles, workspaceRoots } from './lsp-rename-file.js';
 import { selectionRanges } from './lsp-select.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { documentSymbols } from './lsp-symbols.js';
@@ -141,6 +143,7 @@ export function hover(text, position) {
 export function server(send, version) {
   const docs = new Map();
   let shutdown = false;
+  let roots = [];
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
@@ -157,8 +160,9 @@ export function server(send, version) {
     const p = m.params ?? {};
     switch (m.method) {
       case 'initialize':
+        roots = workspaceRoots(p);
         return reply(m.id, {
-          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false } },
+          capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'shutdown':
@@ -229,6 +233,11 @@ export function server(send, version) {
       case 'textDocument/selectionRange': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
+      }
+      case 'workspace/willRenameFiles': {
+        const { edit, message } = willRenameFiles(p, roots, (uri) => docs.get(uri));
+        if (message) send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${message}` } }));
+        return reply(m.id, edit);
       }
       default:
         if (m.id !== undefined && m.method !== undefined) send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `${m.method} is not handled` } }));
