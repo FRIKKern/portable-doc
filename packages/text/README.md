@@ -281,6 +281,20 @@ Markdown modes write a wikilink back as `[[target]]`, or `[[target|words]]`
 when its words (its `alias`, else its children) differ; plain text and
 excerpts write its words.
 
+Obsidian embeds read the same way. A paragraph that is only an image embed,
+`![[name.png]]` (png, jpg, jpeg, gif, webp, svg or avif), is an `image` block
+whose `src` is the name, spaces as `%20`, and whose `alt` is the file name
+without its extension: `![[diagram one.png|400]]` is
+`{ type: 'image', src: 'diagram%20one.png', alt: 'diagram one', width: 400 }`;
+`|words` sets the alt, `|300x200` the width and height, and
+`![[name.png|words|300]]` both. Among words it is an inline image, as
+`![alt](src)` is. `![[clip.mp4]]` (mp4, webm, ogv, mov or mkv) alone is a
+`video` block. `![[Note]]` and `![[Note#Heading]]`, any other embed, are a
+wikilink with `embed: true`. In inline code, a code block or after a backslash
+it stays text. Round-trip Markdown writes each back as `![[…]]`; readable
+Markdown writes a note embed as its link, `[[Note]]`, and escapes a `!` just
+before a wikilink.
+
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;
 `limits` is merged over `IMPORT_WORK`, so each limit left out keeps its

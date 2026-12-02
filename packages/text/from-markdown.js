@@ -12,6 +12,7 @@ import { renderInline } from './inline.js';
 import { currentNames } from './current-names.js';
 import { frontMatter } from './front-matter.js';
 import { htmlImage, loneImage } from './image-import.js';
+import { loneEmbed } from './obsidian-embed.js';
 import { loneMath } from './math-import.js';
 import { details } from './details-import.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
@@ -463,7 +464,7 @@ function block(node, state) {
       const content = inline(node.children, state.level + 1, state.past);
       return blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }];
     }
-    case 'paragraph': return loneImage(node) ?? loneMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? paragraph(inline(node.children, state.level + 1, state.past));
+    case 'paragraph': return loneImage(node) ?? loneEmbed(node) ?? loneMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? paragraph(inline(node.children, state.level + 1, state.past));
     case 'bullet_list': case 'ordered_list': {
       const notes = [];
       const out = list(node, state.depth, notes, state.base, state.level, state.ids);
