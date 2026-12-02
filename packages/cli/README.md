@@ -1084,6 +1084,12 @@ line. For a site that links from its root, `--check --root docs` looks up each
 `/` path (`/guide/setup.json#install`, `/img/map.png`) from that folder with the
 same rules; `//` host addresses stay skipped. A doc on stdin has no folder, so
 relative links there are a usage error.
+`--check --external` asks each distinct `http`/`https` address once (HEAD, GET when
+HEAD is refused, 8 at a time, up to 5 redirects, `--timeout` seconds each, 10 by
+default) and prints `<file>: dead <address> at <block path> (<status>)` for each place
+using one that answers 4xx or 5xx (`404`), does not answer (`timeout`) or does not
+resolve (`dns`), so a page that is gone fails the run too; `403` and `429` print
+`warning` lines and do not fail.
 `--check --json` prints `{ missing: [{ file, href, path, near }], checked, skipped }`
 instead, `near` the did-you-mean address or `null`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds `errors: [{ file,

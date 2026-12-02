@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+// `links --check --external`: each distinct http(s) address asked once, so a link to a page that is gone fails.
+// The fetch is passed in, so tests need no network.
+
+// An address a browser would fetch over the web: http:// or https:// with a host.
+export const isWeb = (href) => /^https?:\/\/[^/]/i.test(href);
+
+// The address asked: its #fragment dropped, so page#a and page#b are asked once.
+export const asked = (href) => href.replace(/#[\s\S]*$/, '');
+
+// HEAD answers a server may give when it does not take HEAD; the address is then asked with GET.
+const REFUSED = new Set([405, 501]);
+// Answers that may only mean the server turns away scripts: a warning, not a dead link.
+const WARNED = new Set([403, 429]);
+
+/** 'ok', 'warning' (403, 429) or 'dead' (another 4xx or 5xx, or a word such as timeout, dns, unreachable). */
+export const verdict = (status) => (typeof status === 'string' || status >= 400 ? (WARNED.has(status) ? 'warning' : 'dead') : 'ok');
+
+async function request(fetch, url, method, signal) {
+  const res = await fetch(url, { method, redirect: 'manual', signal });
+  await res.body?.cancel().catch(() => {});
+  return res;
+}
+
+/**
+ * The answer to one address: its HTTP status after up to `redirects` redirects, else 'timeout' (no answer
+ * within `timeout` seconds), 'dns' (the host does not resolve), 'redirects' (too many), 'invalid' or 'unreachable'.
+ */
+export async function ask(href, { fetch = globalThis.fetch, timeout = 10, redirects = 5 } = {}) {
+  let url;
+  try {
+    url = new URL(href).href;
+  } catch {
+    return 'invalid';
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout * 1000);
+  try {
+    for (let hop = 0; ; hop++) {
+      let res = await request(fetch, url, 'HEAD', controller.signal);
+      if (REFUSED.has(res.status)) res = await request(fetch, url, 'GET', controller.signal);
+      const to = res.headers.get('location');
+      if (res.status < 300 || res.status >= 400 || !to) return res.status;
+      if (hop === redirects) return 'redirects';
+      url = new URL(to, url).href;
+    }
+  } catch (err) {
+    if (controller.signal.aborted) return 'timeout';
+    const code = err?.cause?.code ?? err?.code;
+    return code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? 'dns' : 'unreachable';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A Map of each distinct address (fragment dropped) to its answer, at most `limit` asked at a time. */
+export async function askAll(hrefs, options = {}, limit = 8) {
+  const queue = [...new Set(hrefs.map(asked))];
+  const answers = new Map();
+  const worker = async () => {
+    while (queue.length) {
+      const href = queue.shift();
+      answers.set(href, await ask(href, options));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker));
+  return answers;
+}
+
+/**
+ * Each web link in `places` ([{ file, href, path }]) asked once: { dead, warnings, asked }, dead and warnings
+ * as rows of { file, href, path, status } in the order of `places`, asked the count of distinct addresses.
+ */
+export async function externalLinks(places, options = {}, limit = 8) {
+  const web = places.filter((p) => isWeb(p.href));
+  const answers = await askAll(web.map((p) => p.href), options, limit);
+  const rows = web.map((p) => ({ file: p.file, href: p.href, path: p.path, status: answers.get(asked(p.href)) }));
+  return { dead: rows.filter((r) => verdict(r.status) === 'dead'), warnings: rows.filter((r) => verdict(r.status) === 'warning'), asked: answers.size };
+}
