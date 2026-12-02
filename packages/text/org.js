@@ -62,10 +62,14 @@ function wrap(mark, s) {
   return core === '' ? s : `${lead}${mark}${core}${mark}${s.slice(lead.length + core.length)}`;
 }
 // Inline code as ~code~, =code= when it holds a ~; one holding both is shown as text.
+// Org opens a ~ or = only after a space or -({'" and closes it only before a space or -.,;:!?')}["\,
+// so code beside a letter is no verbatim and its words are read as text: what would run or
+// expand in them (src_, call_, {{{, @@, [[, a \ command) is broken inside the markers too.
+const unlive = (s) => babel(s.replace(/\{(?=\{\{)|@(?=@)|\[(?=\[)|\\/g, `$&${ZW}`));
 function verbatim(s) {
   const t = s.replace(/\s+/g, ' ');
   const mark = !t.includes('~') ? '~' : !t.includes('=') ? '=' : '';
-  return mark && t.trim() !== '' ? wrap(mark, t) : esc(t);
+  return mark && t.trim() !== '' ? wrap(mark, unlive(t)) : esc(t);
 }
 
 /* ── links ── */
@@ -208,7 +212,12 @@ function math(tex, display) {
   const t = str(tex).trim();
   if (t === '') return '';
   const [open, close] = display ? ['\\[', '\\]'] : ['\\(', '\\)'];
-  return t.includes(close) ? code(t, 'latex') : `${open}${t}${close}`;
+  // TeX holding its own closer, a blank line or a line Org reads as its own element (which would end
+  // the paragraph and so the fragment, leaving the rest as text) is LaTeX code.
+  // The first line follows the opener, so only the others can start an element.
+  const lines = t.split('\n').slice(1).map((l) => l.trim());
+  const breaks = lines.some((l) => l === '' || atStart(l) !== l || /^(?:\[fn:|\\begin\{)/i.test(l));
+  return t.includes(close) || breaks ? code(t, 'latex') : `${open}${t}${close}`;
 }
 
 // [[file:x.png]] or the web address, with #+CAPTION and #+ATTR_HTML :alt and :width; an unsafe address is its words only.

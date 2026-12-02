@@ -126,3 +126,33 @@ test('text holding an inline source block or call, src_LANG{…} or call_NAME(�
   assert.ok(out.replaceAll(Z, '').includes(RUN));
   assert.ok(out.replaceAll(Z, '').includes('src_emacs-lisp{(x)} call_f() {{{m}}} @@html:<b>@@ [[x]]'));
 });
+
+test('inline code beside a letter, which Org reads as text and not verbatim, holds no live src_, call_, {{{ or @@ either (the review\'s cases)', () => {
+  const cases = [
+    [p(t('x'), t('src_sh{id}', ['code']))],
+    [p(t('src_sh{id}', ['code']), t('y'))],
+    [p(t('a'), { type: 'code', value: 'call_f()' }, t('b'))],
+    [p(t('x'), t('{{{m}}}', ['code']))],
+    [p(t('x'), t('@@html:<b>@@', ['code']))],
+    [p(t('x'), t('\\input{/etc/passwd}', ['code']))],
+  ];
+  const body = (doc) => toOrg(doc).replace(/^#\+OPTIONS: \^:\{\}\n\n/, '');
+  const out = cases.map((doc) => body(doc).trim());
+  assert.deepEqual(out, [`x~s${Z}rc_sh{id}~`, `~s${Z}rc_sh{id}~y`, `a~c${Z}all_f()~b`, `x~{${Z}{{m}}}~`, `x~@${Z}@html:<b>@${Z}@~`, `x~\\${Z}input{/etc/passwd}~`]);
+  // Code that Org does read as verbatim shows the same words, the breaks being zero-width.
+  assert.equal(body([p(t('run '), t('src_sh{id}', ['code']))]).replaceAll(Z, ''), 'run ~src_sh{id}~\n');
+});
+
+test('an equation with a blank line or a line Org reads as its own element is LaTeX code, so nothing in it leaves the fragment (the review\'s case)', () => {
+  const tex = 'a\n\nsrc_sh{id}\n\n#+INCLUDE: "/etc/passwd"\n#+MACRO: x (eval (shell-command-to-string "id"))\n{{{x}}}';
+  for (const display of [true, false]) {
+    const out = toOrg([{ type: 'equation', display, tex }]).replace(/^#\+OPTIONS: \^:\{\}\n\n/, '');
+    assert.equal(out, `#+BEGIN_SRC latex\na\n\nsrc_sh{id}\n\n,#+INCLUDE: "/etc/passwd"\n,#+MACRO: x (eval (shell-command-to-string "id"))\n{{{x}}}\n#+END_SRC\n`);
+  }
+  assert.equal(toOrg([{ type: 'equation', display: true, tex: '\\begin{pmatrix} a \\end{pmatrix}' }]), '\\[\\begin{pmatrix} a \\end{pmatrix}\\]\n');
+  for (const line of ['* h', '| a |', '- b', '1. c', ': d', '# e', '-----', '[fn:1] f', '\\begin{x}']) {
+    assert.match(toOrg([{ type: 'equation', display: true, tex: `a\n${line}` }]), /^#\+BEGIN_SRC latex\n/, line);
+  }
+  // One that holds none stays \[…\], over lines too.
+  assert.equal(toOrg([{ type: 'equation', display: true, tex: 'a &= b \\\\\nc &= d' }]), '\\[a &= b \\\\\nc &= d\\]\n');
+});
