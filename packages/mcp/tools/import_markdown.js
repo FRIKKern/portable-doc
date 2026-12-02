@@ -9,7 +9,7 @@ import { LOCAL, bad, result } from '../tool-kit.js';
 export const order = 100;
 export const help = 'turn Markdown into a doc, with notices';
 export const flow = '@portable-doc/text readMarkdown ─► { doc: { title?, meta?, blocks }, notices }';
-export const readme = '| `import_markdown` | `markdown` (a string) | `{ doc: { title?, meta?, blocks }, notices }`, the same import as `portable-doc import`: a doc `validate` accepts, its title and meta from plain front matter, and one notice `{ code, path, line, lines?, fix? }` for each thing the import kept or changed (such as `fence_not_json` for a `portabledoc` fence that is not JSON); a `markdown` that is not a string is `InvalidParams` |';
+export const readme = '| `import_markdown` | `markdown` (a string), optional `ids` (default `false`: `true` gives every block an id, as `portable-doc import --ids`) | `{ doc: { title?, meta?, blocks }, notices }`, the same import as `portable-doc import`: a doc `validate` accepts, its title and meta from plain front matter, and one notice `{ code, path, line, lines?, fix? }` for each thing the import kept or changed (such as `fence_not_json` for a `portabledoc` fence that is not JSON); a `markdown` that is not a string is `InvalidParams` |';
 
 export const schema = {
   annotations: LOCAL,
