@@ -681,6 +681,31 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+## From Org
+
+```js
+import { fromOrg } from '@portable-doc/text';
+
+fromOrg('#+TITLE: Notes\n* TODO Ship :work:\n- [X] parse\n- [ ] ship');
+// { doc: { title: 'Notes', blocks: [heading with meta { todo, tags }, checklist] }, notices: [] }
+```
+
+An Emacs Org file reads as a doc. `#+TITLE` is its `title`; `#+AUTHOR`,
+`#+DATE`, `#+LANGUAGE` and `#+FILETAGS` go under `meta` (`author`, `date`,
+`language`, `tags`). `*` to `******` are headings by their star count, a
+`TODO` or `DONE` keyword, a `[#A]` priority and `:tags:` kept as the heading's
+`meta`. `-`, `+` and `1.` lists nest by indent, and `[ ]`, `[X]` and `[-]`
+boxes make a checklist (`[-]` unchecked). `#+BEGIN_SRC lang` and
+`#+BEGIN_EXAMPLE` are code, `#+BEGIN_QUOTE` a quote, `#+BEGIN_NOTE`,
+`WARNING` and `TIP` callouts of that tone; `| tables |` take the row above a
+`|---+---|` rule as their head. Inline, `*bold*`, `/italic/`, `_underline_`,
+`+strike+`, `=verbatim=` and `~code~` are marks, `[[url][words]]` and
+`[[url]]` links (`file:other.org` as `./other.org`; an unsafe address keeps
+its words), and each `[fn:name]` with a definition is `[n]`, the definitions
+one footnote block at the end. A drawer (`:PROPERTIES:` … `:END:`) and any
+other `#+` setting are left out, and an `#+INCLUDE` kept as text, each with a
+notice: `org_drawer_dropped`, `org_keyword_dropped`, `org_include_kept_as_text`.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

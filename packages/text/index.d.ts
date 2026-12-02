@@ -278,6 +278,31 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
 };
 
 /**
+ * What fromOrg left out or kept as text: a drawer (`lines` long), an `#+` setting the doc has no
+ * place for, or an `#+INCLUDE` kept as its line. `line` is the source line, from 1.
+ */
+export interface OrgNotice {
+  code: 'org_drawer_dropped' | 'org_keyword_dropped' | 'org_include_kept_as_text';
+  path: '/blocks';
+  line: number;
+  lines?: number;
+  fix: string;
+}
+
+/**
+ * An Emacs Org file as a doc that passes validate: #+TITLE its title, #+AUTHOR, #+DATE, #+LANGUAGE
+ * and #+FILETAGS its meta (`tags` a list); * headings (TODO or DONE, [#A] and :tags: as the
+ * heading's `meta`), paragraphs, - + and 1. lists nested by indent ([ ] [X] [-] boxes a
+ * checklist), #+BEGIN_SRC and EXAMPLE as code, QUOTE as a quote, NOTE, WARNING and TIP as callouts,
+ * | tables | (the row above a |---+---| rule the head), *bold* /italic/ _underline_ +strike+
+ * =verbatim= ~code~, [[url][words]] links and [fn:name] footnotes as one footnote block. Never throws.
+ */
+export function fromOrg(org: string): {
+  doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
+  notices: OrgNotice[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

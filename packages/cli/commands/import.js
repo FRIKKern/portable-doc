@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml, readMarkdown } from '@portable-doc/text';
+import { fromOrg, readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { checkFolder, reportCheck } from '../import-check.js';
@@ -33,6 +33,8 @@ An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, c
 figures, tables, <details> as expandables and alert boxes as callouts, with their marks and links, as fromHtml
 reads them; its <title> is the doc's title. Only the page's article is read: navigation, header, footer,
 sidebars, cookie banners, share buttons and hidden parts are left out, counted in one page_parts_left_out notice.
+An Org file (.org) imports too, as fromOrg reads it: #+TITLE is the doc's title and #+AUTHOR, #+DATE, #+LANGUAGE and
+#+FILETAGS its meta; a drawer or other #+ setting is left out and an #+INCLUDE kept as text, each with a notice.
 An http or https address is fetched (10 s, 5 redirects, 5 MB at most; a github.com blob page through its raw
 form) and imported as Markdown, -o required: each relative link and image becomes a full address under it,
 and meta.source is the address. A body that is not text, or HTML, is refused; a failed fetch exits 2.
@@ -64,16 +66,16 @@ Each notice (text cut by the work budget or a line limit, the cut runs past the 
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
 stderr as file:line: code at path: fix. They do not change the exit.
-A folder imports each .md, .markdown, .ipynb, .html and .htm file under it (sorted; dot folders and node_modules skipped)
+A folder imports each .md, .markdown, .ipynb, .html, .htm and .org file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
-A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
+A relative link to another note of the import (./b.md#use, or an Org file: link) is renamed to its doc (./b.json#use), one
 link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage' };
-const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
+const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isOrg(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
@@ -93,6 +95,14 @@ export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(fil
 export function convertHtml(text, ids = false, wholePage = false) {
   const { blocks, notices, title } = readHtml(text, { wholePage });
   const doc = { ...(title ? { title } : {}), blocks };
+  return ids ? withIds(doc, notices) : { doc, notices };
+}
+
+export const isOrg = (file) => typeof file === 'string' && /\.org$/i.test(file);
+
+/** An Org file's text as { doc, notices }: fromOrg, #+TITLE its title; with `ids`, withIds. */
+export function convertOrg(text, ids = false) {
+  const { doc, notices } = fromOrg(text);
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
@@ -137,14 +147,14 @@ async function runFolder(folder, outFolder, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
-  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?)$/i, '.json'));
+  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org'], 'Markdown (.md or .markdown)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?|org)$/i, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
   // A notebook's images are named for it (a.ipynb's as a-cell-3.png), so two notebooks in one folder do not share one.
   const relinked = (text, ids, note) => {
-    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : convert(text, ids);
+    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : isOrg(note) ? convertOrg(text, ids) : convert(text, ids);
     if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
@@ -199,7 +209,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : convert(input.text, opts.ids));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
@@ -264,7 +274,13 @@ with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or wr
 \`error\` is \`{ kind, message }\`: \`kind\` is \`"read"\` for an input that cannot be
 read or \`"write"\` for an output that cannot be written.
 
-Given a folder, import converts each \`.md\`, \`.markdown\`, \`.html\` and \`.htm\` file under it,
+An Org file, \`import notes.org -o notes.json\`, reads as
+[\`fromOrg\`](../text/README.md#from-org) reads it: \`#+TITLE\` is the doc's
+\`title\` and \`#+AUTHOR\`, \`#+DATE\`, \`#+LANGUAGE\` and \`#+FILETAGS\` its \`meta\`; a
+drawer (\`:PROPERTIES:\` … \`:END:\`) or any other \`#+\` setting is left out and an
+\`#+INCLUDE\` kept as text, each with a notice.
+
+Given a folder, import converts each \`.md\`, \`.markdown\`, \`.html\`, \`.htm\` and \`.org\` file under it,
 sorted, skipping dot folders and \`node_modules\` as \`validate\` does, into a
 \`.json\` doc at the same relative path under the \`-o\` folder (\`notes/a/b.md\`
 becomes \`docs/a/b.json\`), front matter included. \`-o\` is then required; its

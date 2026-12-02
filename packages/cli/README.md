@@ -834,7 +834,13 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 
-Given a folder, import converts each `.md`, `.markdown`, `.html` and `.htm` file under it,
+An Org file, `import notes.org -o notes.json`, reads as
+[`fromOrg`](../text/README.md#from-org) reads it: `#+TITLE` is the doc's
+`title` and `#+AUTHOR`, `#+DATE`, `#+LANGUAGE` and `#+FILETAGS` its `meta`; a
+drawer (`:PROPERTIES:` … `:END:`) or any other `#+` setting is left out and an
+`#+INCLUDE` kept as text, each with a notice.
+
+Given a folder, import converts each `.md`, `.markdown`, `.html`, `.htm` and `.org` file under it,
 sorted, skipping dot folders and `node_modules` as `validate` does, into a
 `.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`
 becomes `docs/a/b.json`), front matter included. `-o` is then required; its
