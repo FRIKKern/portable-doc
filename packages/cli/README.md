@@ -496,8 +496,8 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
   heading or block id in it), links to that doc's chapter, its words kept, so
   the notes read as linked pages. One that names none stays as written and is
   listed on stderr with the nearest real one.
-- Local images (`./img/map.png`) are packed into the book; web images stay
-  links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
+- Local images (`./img/map.png`) and `data:` images are packed into the
+  book; web images stay links. A local image that is not there, or not png, jpeg, gif, svg or webp, is
   named on stderr and left as it was.
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   `--force` makes it anyway. It loads the built renderer, so run `npm run

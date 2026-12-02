@@ -6,10 +6,13 @@
     "format": "prints what the JSON reply already gives, or prints it in another form",
     "network": "asks the network; this tool stays local",
     "tool": "another tool does it",
-    "gap": "no tool argument yet"
+    "gap": "no tool argument yet",
+    "always": "the tool always does it"
   },
   "commands": {
     "apply": { "tool": "apply_ops", "flags": { "--ops": "ops", "--dry-run": "diff", "--json": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
+    "book": { "tool": "book", "flags": {
+      "--title": "title", "--verify": { "none": "always" }, "--check": { "none": "file" }, "--force": { "none": "gap" }, "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "check": { "tool": "check", "flags": {
       "--skip": "skip", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix",
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--sarif": { "none": "format" }, "--junit": { "none": "format" }, "--gitlab": { "none": "format" },
@@ -56,7 +59,7 @@
       "--format": "format", "--standalone": "standalone", "--width": "width", "--links": "links", "--callouts": "callouts", "--round-trip": "mode", "--section": "section",
       "--template": { "none": "file" }, "--social": { "none": "file" }, "--wikilinks": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
       "--base-url": { "none": "gap" }, "--heading-ids": { "none": "gap" }, "--images": { "none": "gap" }, "--front-matter": { "none": "gap" },
-      "--man-section": { "none": "gap" }, "--name": { "none": "gap" }, "--language": { "none": "gap" }, "--force": { "none": "gap" } } },
+      "--man-section": "man_section", "--name": "name", "--language": { "none": "gap" }, "--force": { "none": "gap" } } },
     "search": { "tool": "search", "flags": { "--limit": "limit", "--json": { "none": "format" } } },
     "section": { "tool": "section", "flags": {
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
