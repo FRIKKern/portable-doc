@@ -31,48 +31,81 @@ function dropElements(html, open) {
   return out;
 }
 
+// Code listings (command runs, MCP calls and replies, lint examples, format samples) are indexed too, at low
+// weight and small: each section keeps its listings' distinct words, in order, up to CODE_CHARS characters, so
+// a name only a listing holds still finds its section without the index carrying every reply in full. Prose is
+// indexed in full: headings and all text, not only each section's first paragraph.
+export const CODE_CHARS = 1500;
+
+/** The search.json size the built site is held under (bytes). */
+export const SEARCH_INDEX_BUDGET = 4 * 1024 * 1024;
+
+const PRE = /<pre\b[^>]*>([\s\S]*?)<\/pre>/gi;
+
+function codeWords(chunk) {
+  const seen = new Set();
+  let out = '';
+  for (const [, inner] of chunk.matchAll(PRE)) {
+    for (const word of textOf(inner).split(' ')) {
+      if (!word || seen.has(word)) continue;
+      if (out.length + word.length + 1 > CODE_CHARS) return out;
+      seen.add(word);
+      out += out ? ` ${word}` : word;
+    }
+  }
+  return out;
+}
+
 /**
  * One page's sections: the words of its <main>, cut at each heading, section or article with an id. Each has
- * the page title, its heading (the page title when it has none), its anchor ('' for the page's top) and its text.
- * Code listings, scripts, rendered sample docs, the contents list and hidden parts are left out.
+ * the page title, its heading (the page title when it has none), its anchor ('' for the page's top), its text
+ * and, when it holds code listings, `code`: their distinct words. The page's top is always one, so every page
+ * is in the index. Scripts, rendered sample docs, the contents list and hidden parts are left out.
  */
 export function pageSections(html) {
   const title = textOf(/<title>([\s\S]*?)<\/title>/.exec(html)?.[1] ?? '').replace(/ · PortableDoc$/, '');
   let main = (/<main>([\s\S]*)<\/main>/.exec(html)?.[1] ?? '')
-    .replace(/<(script|style|pre|noscript|nav)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(script|style|noscript|nav)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<a class="anchor"[^>]*>#<\/a>/g, '');
   main = dropElements(main, /<(div)\b[^>]*\s(?:id="playground"|class="golden[\s"])[^>]*>/);
   main = dropElements(main, /<(div|p|span|ul|section)\b[^>]*\shidden\b[^>]*>/);
   const cuts = [{ index: 0, anchor: '' }, ...[...main.matchAll(/<(?:h[1-6]|section|article)\b[^>]*?\sid="([^"]*)"[^>]*>/g)].map((m) => ({ index: m.index, anchor: decode(m[1]) }))];
   return cuts.map((cut, i) => {
     const chunk = main.slice(cut.index, cuts[i + 1]?.index ?? main.length);
-    const head = /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/.exec(chunk);
+    const code = codeWords(chunk);
+    const prose = chunk.replace(PRE, ' ');
+    const head = /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/.exec(prose);
     const heading = head ? textOf(head[1]) : '';
-    const text = textOf(head ? `${chunk.slice(0, head.index)} ${chunk.slice(head.index + head[0].length)}` : chunk);
-    return { title, heading: heading || title, anchor: cut.anchor, text };
-  }).filter((section) => section.anchor || section.text || section.heading !== section.title);
+    const text = textOf(head ? `${prose.slice(0, head.index)} ${prose.slice(head.index + head[0].length)}` : prose);
+    return { title, heading: heading || title, anchor: cut.anchor, text, ...(code ? { code } : {}) };
+  }).filter((section, i) => i === 0 || section.anchor || section.text || section.code || section.heading !== section.title);
 }
 
-/** The index of every .html page under `directory` but the golden snapshots in fixtures/, in path order. */
-export function buildSearchIndex(directory) {
-  const pages = fs.readdirSync(directory, { recursive: true, withFileTypes: true })
+/** The one list of pages the index is built from: every .html page under `directory` but the golden snapshots in fixtures/, in path order. */
+export function sitePages(directory) {
+  return fs.readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.html'))
     .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
     .filter((file) => !file.startsWith('fixtures/'))
     .sort();
+}
+
+/** The index of `pages` (default: sitePages(directory)). */
+export function buildSearchIndex(directory, pages = sitePages(directory)) {
   return { schema: 1, entries: pages.flatMap((file) => pageSections(fs.readFileSync(path.join(directory, file), 'utf8')).map((section) => ({ page: file, ...section }))) };
 }
 
-/** Writes search.json into `directory` from the pages already there and returns its entry count. */
-export function writeSearchIndex(directory) {
-  const index = buildSearchIndex(directory);
+/** Writes search.json into `directory` from `pages` (default: every page already there) and returns its entry count. */
+export function writeSearchIndex(directory, pages = sitePages(directory)) {
+  const index = buildSearchIndex(directory, pages);
   fs.writeFileSync(path.join(directory, 'search.json'), `${JSON.stringify(index)}\n`);
   return index.entries.length;
 }
 
 // The match, run in the page too, so it holds no outside name. Every word of the query must be in a section's
-// heading, page title or text, case-insensitive; a word in the heading counts most, then the title, then each
-// time the text holds it (up to 10). Best first, ties in index order; at most `limit`.
+// heading, page title, text or code, case-insensitive; a word in the heading counts most, then the title, then
+// each time the text holds it (up to 10), then 1 when only its code holds it. Best first, ties in index order;
+// at most `limit`.
 export function searchIndex(entries, query, limit = 10) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
@@ -81,13 +114,15 @@ export function searchIndex(entries, query, limit = 10) {
     const heading = entry.heading.toLowerCase();
     const title = entry.title.toLowerCase();
     const text = entry.text.toLowerCase();
+    const code = (entry.code || '').toLowerCase();
     let score = 0;
     for (const word of words) {
       const inHeading = heading.includes(word);
       const inTitle = title.includes(word);
       const count = text.split(word).length - 1;
-      if (!inHeading && !inTitle && !count) return;
-      score += (inHeading ? 100 : 0) + (inTitle ? 20 : 0) + Math.min(count, 10);
+      const inCode = !count && code.includes(word);
+      if (!inHeading && !inTitle && !count && !inCode) return;
+      score += (inHeading ? 100 : 0) + (inTitle ? 20 : 0) + Math.min(count, 10) + (inCode ? 1 : 0);
     }
     hits.push({ index, score });
   });

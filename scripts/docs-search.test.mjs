@@ -11,14 +11,14 @@ import { generateDocsSite } from './generate-docs-site.mjs';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-search-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-test('pageSections cuts a page at each id and leaves out code, scripts, sample docs and hidden parts', () => {
+test('pageSections cuts a page at each id, keeps code apart as its distinct words and leaves out scripts, sample docs and hidden parts', () => {
   const html = '<title>Guide &amp; more · PortableDoc</title><header>Header words</header><main><h1>Guide</h1><p>Top words.</p>'
-    + '<pre class="source"><code>listing</code></pre><script>run()</script><div class="find" hidden><label>Find</label></div>'
+    + '<pre class="source"><code>listing &quot;a&quot; listing</code></pre><script>run()</script><div class="find" hidden><label>Find</label></div>'
     + '<h2 id="one">One<a class="anchor" href="#one" aria-label="Link to this section">#</a></h2><p>First &lt;part&gt;.</p>'
     + '<div class="golden bp-paper-surface"><div><h2 id="inside">Sample</h2></div><p>sample words</p></div>'
     + '<section class="code" id="two"><h2><a href="#two"><code>two</code></a></h2><p>Second part.</p></section></main>';
   assert.deepEqual(pageSections(html), [
-    { title: 'Guide & more', heading: 'Guide', anchor: '', text: 'Top words.' },
+    { title: 'Guide & more', heading: 'Guide', anchor: '', text: 'Top words.', code: 'listing "a"' },
     { title: 'Guide & more', heading: 'One', anchor: 'one', text: 'First <part>.' },
     { title: 'Guide & more', heading: 'two', anchor: 'two', text: 'Second part.' },
   ]);
@@ -34,6 +34,9 @@ test('searchIndex needs every word, ranks a heading match first and keeps at mos
   assert.deepEqual(searchIndex(entries, 'links more').map((entry) => entry.page), ['a.html']);
   assert.deepEqual(searchIndex(entries, 'links', 1).map((entry) => entry.page), ['b.html']);
   assert.deepEqual(searchIndex(entries, '  '), []);
+  const coded = [...entries, { page: 'd.html', title: 'D', heading: 'Code', anchor: '', text: 'prose', code: 'links_tool' }];
+  assert.deepEqual(searchIndex(coded, 'links_tool').map((entry) => entry.page), ['d.html'], 'a word only code holds finds its section');
+  assert.deepEqual(searchIndex(coded, 'links').map((entry) => entry.page), ['b.html', 'a.html', 'c.html', 'd.html'], 'code weighs least');
   assert.equal(snippetOf('short text', 'text'), 'short text');
   assert.match(snippetOf(`${'word '.repeat(40)}target and after`, 'target'), /^… .*target and after$/);
 });
