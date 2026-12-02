@@ -36,6 +36,7 @@ export const style = `<style>
   .pg-jump { display: block; width: 100%; margin: -4px 0 0 -6px; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .pg-jump:hover { border-color: var(--pg-line); }
   .pg-outline { margin: 0; padding: 0; list-style: none; line-height: 1.45; } .pg-outline li + li { margin-top: 4px; } .pg-outline .pg-jump { overflow-wrap: anywhere; }
   .pg-find { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; }
+  .pg-grid { margin: 0 0 10px; overflow-x: auto; } .pg-grid-table { border-collapse: collapse; } .pg-grid-table td, .pg-grid-table th { padding: 2px; vertical-align: top; white-space: nowrap; } .pg-grid-head .pg-cell { font-weight: 600; } .pg-grid .pg-cell { margin: 0; min-width: 6em; } .pg-cell-json { font-style: italic; }
   .pg-fields .pg-find { margin: 4px 0 0; } .pg-fields select { font: inherit; } .pg-fields .pg-banner { display: block; margin-top: 4px; }
   .pg-link-bad { margin-right: 6px; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--pg-bad); }
   .pg-error-code, .pg-error-path { font-size: .82rem; padding: 1px 6px; border-radius: 6px; background: var(--pg-chip); overflow-wrap: anywhere; } .pg-error-code { font-weight: 700; color: var(--pg-bad); } .pg-errors > li > .pg-error-code { display: inline-block; margin: 0 0 6px; } a.pg-error-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; text-decoration: underline dotted; }
