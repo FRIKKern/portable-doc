@@ -853,6 +853,24 @@ h1 over h2), and a heading whose anchor an earlier one has gets a numbered id
 `heading_anchors_numbered`. A page that starts at h1 or h2, never jumps and
 repeats no heading reads as written.
 
+## From Logseq and Roam
+
+`readOutliner(page, limits?)` reads a Logseq or Roam page, an outline of `- `
+bullets that plain Markdown would read as one deep list, and gives what
+`readMarkdown` gives. Top-level bullets are paragraphs; a bullet that starts
+with `#` or has `heading:: true` is a heading, its children read as top-level;
+`TODO` and `DONE` (and Roam's `{{[[TODO]]}}`) bullets are checklist items; a
+paragraph's children are a list under it; a code fence in a bullet is code.
+Leading `key:: value` lines are `front.keys`: `title::` the title, `tags::` and
+`alias::` lists under `tags` and `aliases`. `id:: uuid` on a paragraph or
+heading is its id, and `((uuid))` a `#uuid` link to it, its words the target's
+first words. `[[Page]]` and `#Page` read as wikilinks and tags, as in Obsidian
+notes; `#[[Long page]]` is a wikilink. `collapsed::` lines are dropped.
+`looksOutliner(text)` says whether a note reads as one: `key::` lines lead it,
+or most lines are bullets and one is an outliner's own (a `key::` line, a
+`((ref))`, a `#[[tag]]`, a tab-indented bullet). `portable-doc import` reads
+such a note so, and `--outliner` any note.
+
 ## From Org
 
 `fromOrg(org)` reads an Emacs Org file into `{ doc, notices }`. `#+TITLE` is the

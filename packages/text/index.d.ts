@@ -729,3 +729,18 @@ export function readMdx(
   mdx: string,
   limits?: Partial<ImportLimits>,
 ): { blocks: Block[]; notices: (MdxNotice | ImportNotice)[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
+
+/** Whether a note reads as a Logseq or Roam page: key:: lines lead it, or most lines are "- " bullets and one is an outliner's own (a key:: line, a ((ref)), a #[[tag]], a tab-indented bullet). */
+export function looksOutliner(text: string): boolean;
+
+/**
+ * A Logseq or Roam page as readMarkdown reads Markdown: top-level bullets as paragraphs, # or
+ * heading:: bullets as headings (their children top-level), TODO/DONE bullets as checklist items, a
+ * paragraph's children as a list, code fences as code; leading key:: lines as front.keys (title::,
+ * tags:: and alias:: as title, tags and aliases); id:: as the block's id and ((id)) a #link to it;
+ * #[[Long page]] a wikilink; collapsed:: dropped. Notices at the page's own lines. Never throws.
+ */
+export function readOutliner(
+  page: string,
+  limits?: Partial<ImportLimits>,
+): { blocks: Block[]; notices: ImportNotice[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
