@@ -75,6 +75,7 @@ export const EXAMPLES = {
   relink: { doc: TIDES, from: './moorings.json', to: './berths/moorings.json' },
   rename_doc: { docs: DOCS, from: 'moorings.json', to: 'berths/moorings.json' },
   render: { doc: MOORINGS, format: 'markdown' },
+  report: { docs: DOCS },
   replace: { doc: MOORINGS, old: 'north', new: 'south' },
   search: { docs: DOCS, query: 'pier' },
   section: { doc: TIDES, id: 'berths' },
