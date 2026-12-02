@@ -136,11 +136,13 @@ const wikiSource = (target, words) => {
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
 // Text import would read otherwise is escaped: a # that would open a tag (from-markdown-inline.js
-// isTagName), and a %% that would open a comment.
+// isTagName), a %% that would open a comment, and a trailing ^name that would end its block as
+// the block's id (from-markdown.js BLOCK_ID).
 const escText = (s) =>
   escInline(s)
     .replace(/(^|\s)#([\p{L}\p{N}_-][\p{L}\p{N}_\-/]*)/gu, (m, space, name) => (isTagName(name.replace(/\/+$/, '')) ? `${space}\\#${name}` : m))
-    .replaceAll('%%', '\\%%');
+    .replaceAll('%%', '\\%%')
+    .replace(/(^|\s)\^([A-Za-z0-9-]+)$/, '$1\\^$2');
 
 // A "!" with an even run of backslashes before it is bare: before a [ it would open an image, and
 // before [[ an Obsidian embed, so it is escaped. Read back from the end only: a regex on all of the

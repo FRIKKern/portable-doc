@@ -67,3 +67,12 @@ test('round-trip Markdown reads back the same doc: tags, ^ids, wikilinks and tex
   // Readable Markdown writes the tags too, and reads back the same words.
   assert.ok(toMarkdown(blocks).includes('#project/alpha'));
 });
+
+test('a paragraph or heading with no id whose words end in " ^name" reads back with the same words and no id', () => {
+  const blocks = [para(t('Area in m ^2')), { type: 'heading', level: 2, content: [t('Step ^a1')] }];
+  const { markdown, lost } = toMarkdown({ blocks }, { mode: 'round-trip' });
+  assert.deepEqual(lost, []);
+  assert.deepEqual(fromMarkdown(markdown), blocks, markdown);
+  const readable = toMarkdown(blocks);
+  assert.deepEqual(fromMarkdown(readable), blocks, readable);
+});
