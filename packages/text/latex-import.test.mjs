@@ -148,3 +148,15 @@ test('a page full of unclosed { or \\( returns quickly: each group\'s end and ea
   const { doc } = fromLatex('\\textbf{a {b} c} \\(x\\) $y$ \\emph{\\{d\\}} \\href{https://e.example}{f}');
   assert.deepEqual(doc.blocks[0].content.map((n) => n.type), ['strong', 'text', 'code', 'text', 'code', 'text', 'em', 'text', 'link']);
 });
+
+test('balanced groups nested 100,000 deep, and \\textbf nested 22,000 deep, read with one index of the file: 200 kB in under 1 s and under 64 MB', () => {
+  for (const page of [`${'{'.repeat(100_000)}${'}'.repeat(100_000)}`, `${'\\textbf{'.repeat(22_000)}x${'}'.repeat(22_000)}`, `\\begin{itemize}\\item[${'{'.repeat(60_000)}a${'}'.repeat(60_000)}] b\\end{itemize}`]) {
+    global.gc?.();
+    const heap = process.memoryUsage().heapUsed;
+    const { doc } = underBudget(1000, () => fromLatex(page));
+    assert.ok(process.memoryUsage().heapUsed - heap < 64e6, `${Math.round((process.memoryUsage().heapUsed - heap) / 1e6)} MB`);
+    assert.equal(validate(doc).ok, true);
+  }
+  // Nested groups and marks still read as before, past MAX_DEPTH as their text.
+  assert.deepEqual(fromLatex('{{a}} \\textbf{\\emph{b}}').doc.blocks[0].content, [{ type: 'text', value: 'a ' }, { type: 'strong', children: [{ type: 'em', children: [{ type: 'text', value: 'b' }] }] }]);
+});

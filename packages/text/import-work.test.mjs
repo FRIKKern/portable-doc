@@ -254,7 +254,7 @@ test('one meter per import: every text importer takes the same limits and keeps 
   const rst = fromRst('Title\n=====\n\npara one\n\npara *two*\n\nthree', { budget: 20 });
   assert.deepEqual(rst.doc.blocks.at(-1), p('para *two* three'));
   assert.deepEqual(rst.notices, notice('/blocks/0', 4, 5));
-  const tex = fromLatex('\\section{A}\npara one\n\npara two\n\nthree', { budget: 20 });
+  const tex = fromLatex('\\section{A}\npara one\n\npara two\n\nthree', { budget: 60 });
   assert.deepEqual(tex.doc.blocks.at(-1), p('para two three'));
   assert.deepEqual(tex.notices, notice('/blocks/1', 2, 5));
   const wiki = fromWikitext('== A ==\npara one\n\npara two\n\nthree', { budget: 20 });
@@ -273,4 +273,9 @@ test('one meter per import: every text importer takes the same limits and keeps 
     assert.deepEqual(read(text, { budget: 1000 }), read(text));
   }
   assert.deepEqual(readHtml('<p>a</p>', { limits: planted }), readHtml('<p>a</p>'));
+});
+
+test('readHtml reads its options where it catches: a getter that throws counts as left out', () => {
+  const throwing = { get limits() { throw new Error('a planted throw'); }, get wholePage() { throw new Error('a planted throw'); } };
+  assert.deepEqual(readHtml('<p>a</p>', throwing), readHtml('<p>a</p>'));
 });

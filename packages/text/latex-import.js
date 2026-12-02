@@ -88,51 +88,92 @@ function firstAfter(list, from) {
 }
 
 /**
+ * The brace depth before each character of `s`, which characters a backslash escapes, each } and ]
+ * by the depth before it, and each \begin{name} and \end{name} by name: one pass each, built when
+ * first asked for.
+ */
+function indexOf$(s) {
+  let braces = null;
+  let envs = null;
+  return {
+    braces() {
+      if (braces) return braces;
+      const depth = new Int32Array(s.length + 1);
+      const escaped = new Uint8Array(s.length + 1);
+      const closes = new Map();
+      const brackets = new Map();
+      const push = (map, d, k) => (map.has(d) ? map.get(d).push(k) : map.set(d, [k]));
+      let d = 0;
+      for (let k = 0; k < s.length; k++) {
+        depth[k] = d;
+        const ch = s[k];
+        if (ch === '\\') {
+          depth[k + 1] = d;
+          escaped[k + 1] = 1;
+          k++;
+        } else if (ch === '{') d++;
+        else if (ch === '}') push(closes, d--, k);
+        else if (ch === ']') push(brackets, d, k);
+      }
+      return (braces = { depth, escaped, closes, brackets });
+    },
+    envs() {
+      if (envs) return envs;
+      envs = new Map();
+      for (const m of s.matchAll(ENV)) {
+        const key = `${m[1]} ${m[2]}`;
+        if (!envs.has(key)) envs.set(key, []);
+        envs.get(key).push(m.index);
+      }
+      return envs;
+    },
+  };
+}
+
+/**
  * The places of `s`, found once and kept, that answer the scans a reader would repeat at each
  * opener: group(s, i, open) for each { and [ (each }, ] and brace depth from one pass, so a page of
  * groups that never close is read once, not once per opener), the last $ and \) (an inline
- * equation whose closer never comes), and each \begin{name} and \end{name} by name.
+ * equation whose closer never comes), and each \begin{name} and \end{name} by name. `s` is most
+ * often a piece of the file at `base`: then the answers come from one index of the whole file,
+ * made once (c.index) and charged its length on the meter, not from one more index per piece, so
+ * text nested a hundred groups deep holds one index, not a hundred.
  */
-function places(s) {
-  let braces = null;
-  let envs = null;
+function places(s, base = null, c = null) {
   const last = new Map();
-  const index = () => {
-    const depth = new Int32Array(s.length + 1);
-    const escaped = new Uint8Array(s.length + 1);
-    const closes = new Map();
-    const brackets = new Map();
-    const push = (map, d, k) => (map.has(d) ? map.get(d).push(k) : map.set(d, [k]));
-    let d = 0;
-    for (let k = 0; k < s.length; k++) {
-      depth[k] = d;
-      const ch = s[k];
-      if (ch === '\\') {
-        depth[k + 1] = d;
-        escaped[k + 1] = 1;
-        k++;
-      } else if (ch === '{') d++;
-      else if (ch === '}') push(closes, d--, k);
-      else if (ch === ']') push(brackets, d, k);
+  let view = null;
+  const from$ = () => {
+    if (view) return view;
+    if (c && base !== null && c.src.startsWith(s, base)) {
+      if (!c.index) {
+        c.meter.spend(c.src.length);
+        c.index = indexOf$(c.src);
+      }
+      // The file's pass reads s as s's own would only where it starts afresh, not on an escaped character.
+      if (!c.index.braces().escaped[base]) return (view = { index: c.index, off: base });
     }
-    return { depth, escaped, closes, brackets };
+    return (view = { index: indexOf$(s), off: 0 });
   };
   return {
     /** group(s, i, open), answered from the one pass. */
     group(i, open = '{') {
       if (s[i] !== open) return null;
-      braces ??= index();
+      const { index, off } = from$();
+      const braces = index.braces();
+      const p = off + i;
+      const end = off + s.length;
       // A brace a backslash escapes in the pass is read as group reads it, from i.
-      if (braces.escaped[i]) return group(s, i, open);
-      const d = braces.depth[i];
+      if (braces.escaped[p]) return group(s, i, open);
+      const d = braces.depth[p];
+      const within = (k) => (k !== -1 && k < end ? k : -1);
       if (open === '{') {
-        const k = firstAfter(braces.closes.get(d + 1), i);
-        return k === -1 ? null : { value: s.slice(i + 1, k), end: k + 1 };
+        const k = within(firstAfter(braces.closes.get(d + 1), p));
+        return k === -1 ? null : { value: s.slice(i + 1, k - off), end: k - off + 1 };
       }
       // [ … ]: the first ] at its depth, unless a } closes a brace opened before it first.
-      const k = firstAfter(braces.brackets.get(d), i);
-      const out = firstAfter(braces.closes.get(d), i);
-      return k !== -1 && (out === -1 || k < out) ? { value: s.slice(i + 1, k), end: k + 1 } : null;
+      const k = within(firstAfter(braces.brackets.get(d), p));
+      const out = within(firstAfter(braces.closes.get(d), p));
+      return k !== -1 && (out === -1 || k < out) ? { value: s.slice(i + 1, k - off), end: k - off + 1 } : null;
     },
     /** s.indexOf(needle, from), -1 at once when the last `needle` in s is before `from`. */
     indexOf(needle, from) {
@@ -141,15 +182,9 @@ function places(s) {
     },
     /** s.indexOf(`\\${kind}{${name}}`, from), from the list of each by name. */
     env(kind, name, from) {
-      if (!envs) {
-        envs = new Map();
-        for (const m of s.matchAll(ENV)) {
-          const key = `${m[1]} ${m[2]}`;
-          if (!envs.has(key)) envs.set(key, []);
-          envs.get(key).push(m.index);
-        }
-      }
-      return firstAfter(envs.get(`${kind} ${name}`), from - 1);
+      const { index, off } = from$();
+      const k = firstAfter(index.envs().get(`${kind} ${name}`), off + from - 1);
+      return k !== -1 && k + kind.length + name.length + 3 <= off + s.length ? k - off : -1;
     },
   };
 }
@@ -289,7 +324,7 @@ function inline(s, base, c, depth) {
     for (const n of nodes) out.push(n);
   };
   const words = (k, cmd) => inline(cmd.args[k] ?? '', base + (cmd.at[k] ?? 0), c, depth + 1);
-  const at$ = places(s);
+  const at$ = places(s, base, c);
   for (let i = 0; i < s.length;) {
     const ch = s[i];
     if (ch === '$' || s.startsWith('\\(', i)) {
@@ -453,7 +488,7 @@ function paragraph(raw, base, c, depth) {
 function readBlocks(s, base, c, depth) {
   const blocks = [];
   const add = (b) => b && blocks.push(b);
-  const at$ = places(s);
+  const at$ = places(s, base, c);
   // Each block is charged the bytes it read; past the budget the rest is plain text. The block that
   // passed it kept the rest of its words as text, so the notice starts there.
   let last = null;
@@ -577,13 +612,14 @@ function environment(s, i, name, base, c, depth, at$) {
 function list(body, base, name, c, depth) {
   const items = pieces(body, cuts(body, (s, k) => (s.startsWith('\\item', k) && !/[A-Za-z]/.test(s[k + 5] ?? '') ? 5 : 0))).slice(1);
   const read = items.map(({ value, at }) => {
-    const label = group(value, sticky(GAP, value, 0) && GAP.lastIndex, '[');
+    const labelAt = sticky(GAP, value, 0) && GAP.lastIndex;
+    const label = group(value, labelAt, '[');
     const rest = label ? value.slice(label.end) : value;
     const inner = readBlocks(rest, base + at + (label?.end ?? 0), c, depth + 1);
     let content = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
     const box = /\\(boxtimes|square)\b/.exec(label?.value ?? '')?.[1];
     if (name === 'description' && label) {
-      const term = merge(inline(label.value, base + at, c, depth + 1));
+      const term = merge(inline(label.value, base + at + labelAt + 1, c, depth + 1));
       if (term.length) content = merge([{ type: 'strong', children: term }, text(' '), ...content]);
     }
     return { content, children: inner, checked: box === undefined ? undefined : box === 'boxtimes' };
@@ -663,13 +699,13 @@ function defaultLanguage(head) {
 export function fromLatex(latex, limits) {
   const src = uncomment((typeof latex === 'string' ? latex : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
   const end = src.endsWith('\n') ? src.length - 1 : src.length;
-  const c = { notices: [], seen: new Set(), notes: [], refs: [], labels: [], ids: new Set(), meta: {}, title: undefined, caption: undefined, top: 0, breaks: [], meter: meterFor(limits), cut: null, end };
+  const c = { notices: [], seen: new Set(), notes: [], refs: [], labels: [], ids: new Set(), meta: {}, title: undefined, caption: undefined, top: 0, breaks: [], meter: meterFor(limits), cut: null, end, src, index: null };
   for (let k = src.indexOf('\n'); k !== -1; k = src.indexOf('\n', k + 1)) c.breaks.push(k);
   const begin = src.indexOf('\\begin{document}');
   const from = begin === -1 ? 0 : begin + '\\begin{document}'.length;
   const stop = src.indexOf('\\end{document}', from);
   if (begin !== -1) {
-    const at$ = places(src);
+    const at$ = places(src, 0, c);
     for (const m of src.slice(0, begin).matchAll(/\\(?:title|author|date)(?![A-Za-z])/g)) readBlocks(src.slice(m.index, command(src, m.index, 1, at$).end), m.index, c, 0);
     // The language: babel's last option (its main one, or main=), else polyglossia's default.
     const head = src.slice(0, begin);
