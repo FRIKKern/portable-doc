@@ -324,8 +324,15 @@ before a wikilink.
 default: `readMarkdown(text, { lineBytes: 4096 })` sets the line limit and
 keeps the budget. Text that opens with front matter whose keys are each
 `key: plain text` (or a list of it, `true`, `false` or a plain number) gives `front: { lines, keys }` and those lines are not
-blocks; other front matter gives `keys: null` and reads as Markdown. A fence
-that is not JSON stays code:
+blocks; other front matter gives `keys: null` and reads as Markdown. Hugo's
+other two forms read the same way: TOML between `+++` lines (`key = value`
+with strings, numbers, `true`, `false`, dates kept as text, flat `[a, b]`
+lists, and `[table]` keys flattened to `table.key`), and one JSON object on the
+first lines, its nested keys flattened the same. A `+++` block with anything
+else gives `keys: null`; a first `{` that is not JSON is not front matter.
+Their keys also hold `$frontMatter: 'toml'` or `'json'`, which import keeps in
+`meta`; round-trip Markdown reads it to write the same form back, and nothing
+else does. A fence that is not JSON stays code:
 
 ```js
 import { readMarkdown } from '@portable-doc/text';

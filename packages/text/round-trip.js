@@ -9,6 +9,7 @@ import { FOOTNOTES } from './blocks-layout.js';
 import { currentNames } from './current-names.js';
 import { checkFence } from './from-markdown.js';
 import { frontLiteral } from './front-matter.js';
+import { FORM_KEY, formFrontMatter } from './front-matter-forms.js';
 import { fromMarkdown } from './heading-attrs.js';
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { isMap } from './util.js';
@@ -213,12 +214,16 @@ const pointer = (k) => k.replaceAll('~', '~0').replaceAll('/', '~1');
  * as is (draft: true, weight: 10). A title that is not a string, a meta value not one of those,
  * one that holds a line break, or one whose key import
  * cannot read back (a meta `title`, a key that is not a name) is left out and listed in `lost`
- * as { path, id: null, type: null, reason: 'front_matter' }.
+ * as { path, id: null, type: null, reason: 'front_matter' }. A meta '$frontMatter' of 'toml' or
+ * 'json' (as import sets it) writes +++ TOML or a JSON object instead (formFrontMatter).
  */
 export function frontMatterOf(doc) {
   const lines = [];
   const lost = [];
   if (!isMap(doc)) return { text: '', lost };
+  // A doc imported from +++ TOML or JSON front matter is written back in that form.
+  const form = isMap(doc.meta) ? doc.meta[FORM_KEY] : undefined;
+  if (form === 'toml' || form === 'json') return formFrontMatter(doc, form);
   const add = (key, value, path) => {
     if (typeof value === 'string' && !/[\r\n]/.test(value) && KEY.test(key)) lines.push(`${key}: ${frontValue(value)}`);
     else if (path.startsWith('/meta/') && KEY.test(key) && (listOk(value) || frontLiteral(value) !== undefined)) lines.push(`${key}: ${listOk(value) ? listValue(value) : frontLiteral(value)}`);
