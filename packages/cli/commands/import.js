@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHtml, readMarkdown } from '@portable-doc/text';
+import { fromOrg, readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { isEpub, runEpub } from '../epub-import.js';
@@ -42,6 +42,8 @@ An EPUB book (.epub) imports too, -o required: its spine's chapters in order, ea
 (the nav and a cover-only page left out), its dc:title the doc's title and dc:language, dc:creator and dc:date
 its meta lang, author and date; its images written beside the doc as <doc>-images/<file>, and a link to another
 chapter becomes its #anchor. A DRM-protected book (META-INF/encryption.xml) is refused, exit 2.
+An Org file (.org) imports too, as fromOrg reads it: #+TITLE the doc's title and #+AUTHOR, #+DATE, #+LANGUAGE
+and #+FILETAGS its meta; headings, lists and checkboxes, source blocks, tables, marks, links and footnotes.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -72,7 +74,7 @@ Each notice (text cut by the work budget or a line limit, the cut runs past the 
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
 stderr as file:line: code at path: fix. They do not change the exit.
-A folder imports each .md, .markdown, .ipynb, .html and .htm file under it (sorted; dot folders and node_modules skipped)
+A folder imports each .md, .markdown, .ipynb, .html, .htm and .org file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
@@ -81,7 +83,7 @@ Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is 
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--split': 'split' };
-const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
+const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isOrg(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
@@ -101,6 +103,14 @@ export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(fil
 export function convertHtml(text, ids = false, wholePage = false) {
   const { blocks, notices, title } = readHtml(text, { wholePage });
   const doc = { ...(title ? { title } : {}), blocks };
+  return ids ? withIds(doc, notices) : { doc, notices };
+}
+
+export const isOrg = (file) => typeof file === 'string' && /\.org$/i.test(file);
+
+/** An Org file's text as { doc, notices }: fromOrg; with `ids`, withIds. */
+export function convertOrg(text, ids = false) {
+  const { doc, notices } = fromOrg(text);
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
@@ -145,14 +155,14 @@ async function runFolder(folder, outFolder, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
-  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?)$/i, '.json'));
+  const notes = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org'], 'Markdown (.md or .markdown)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|ipynb|html?|org)$/i, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
   // A notebook's images are named for it (a.ipynb's as a-cell-3.png), so two notebooks in one folder do not share one.
   const relinked = (text, ids, note) => {
-    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : convert(text, ids);
+    const out = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)) }) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : isOrg(note) ? convertOrg(text, ids) : convert(text, ids);
     if (out.failure) return { doc: null, ...out };
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
@@ -209,7 +219,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : isOrg(files[0]) ? convertOrg(input.text, opts.ids) : convert(input.text, opts.ids));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
@@ -274,7 +284,7 @@ with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or wr
 \`error\` is \`{ kind, message }\`: \`kind\` is \`"read"\` for an input that cannot be
 read or \`"write"\` for an output that cannot be written.
 
-Given a folder, import converts each \`.md\`, \`.markdown\`, \`.html\` and \`.htm\` file under it,
+Given a folder, import converts each \`.md\`, \`.markdown\`, \`.html\`, \`.htm\` and \`.org\` file under it,
 sorted, skipping dot folders and \`node_modules\` as \`validate\` does, into a
 \`.json\` doc at the same relative path under the \`-o\` folder (\`notes/a/b.md\`
 becomes \`docs/a/b.json\`), front matter included. \`-o\` is then required; its
@@ -337,4 +347,10 @@ its \`#anchor\`. \`--split -o chapters/\` writes one doc per chapter instead,
 \`01-<slug of its title>.json\` as \`split\` names parts, with a link to another
 chapter as \`./02-tides.json#anchor\`. The zip is read with the same limits as
 any other (64 MB an entry, 256 MB in all), and a DRM-protected book (one with
-\`META-INF/encryption.xml\`) is refused, exit 2.`;
+\`META-INF/encryption.xml\`) is refused, exit 2.
+
+An Org file imports too, \`import notes.org -o notes.json\`, as
+[\`fromOrg\`](../text/README.md#from-org) reads it: \`#+TITLE\` is the doc's
+\`title\` and \`#+AUTHOR\`, \`#+DATE\`, \`#+LANGUAGE\` and \`#+FILETAGS\` its
+\`meta\` (\`author\`, \`date\`, \`lang\`, \`tags\`). A folder import renames a
+\`[[file:other.org][words]]\` link to another note of it as it renames a \`.md\` link.`;

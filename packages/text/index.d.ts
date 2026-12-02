@@ -244,6 +244,34 @@ export function fromMarkdown(markdown: string): Block[];
  */
 export function fromHtml(html: string, options?: ReadHtmlOptions): Block[];
 
+/**
+ * What fromOrg dropped or kept as text, each at its source `line` (from 1): a heading's TODO or DONE
+ * keyword, [#A] priority and :tags: (`words`), a drawer such as :PROPERTIES: (`name`, `lines`), an
+ * #+INCLUDE kept as a paragraph of its line, and any other #+KEYWORD (`name`).
+ */
+export interface OrgNotice {
+  code: 'org_heading_words_dropped' | 'org_drawer_dropped' | 'org_include_kept_as_text' | 'org_keyword_dropped';
+  path: string;
+  line: number;
+  lines?: number;
+  name?: string;
+  words?: string[];
+  fix: string;
+}
+
+/**
+ * An Org mode file as a doc that passes validate: #+TITLE its title, #+AUTHOR, #+DATE, #+LANGUAGE
+ * and #+FILETAGS its meta (`author`, `date`, `lang`, `tags`); * headings, paragraphs, - + 1. lists
+ * nested by indent ([ ] [X] [-] make a checklist), #+BEGIN_SRC and #+BEGIN_EXAMPLE as code,
+ * #+BEGIN_QUOTE a quote, #+BEGIN_NOTE, WARNING and TIP callouts, | tables | (a |---+---| rule
+ * under the head row), *bold* /italic/ _underline_ +strike+ =verbatim= ~code~, [[url][words]]
+ * links (file:x.org as ./x.org) and [fn:1] footnotes as one footnote block. Never throws.
+ */
+export function fromOrg(org: string): {
+  doc: { title?: string; meta?: Record<string, string | string[]>; blocks: Block[] };
+  notices: OrgNotice[];
+};
+
 /** `wholePage: true` reads the whole page; else only its article, the page's parts left out. */
 export interface ReadHtmlOptions {
   wholePage?: boolean;

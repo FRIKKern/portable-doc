@@ -697,6 +697,22 @@ The title is the article's first h1 when the `<title>` holds it and more
 (`Slow bread | Crumb blog`). `readHtml(html, { wholePage: true })` (and
 `fromHtml`'s) reads the whole page, as before.
 
+## From Org
+
+`fromOrg(text)` reads an Emacs Org file into `{ doc, notices }`, the doc passing
+`validate`: `#+TITLE` its `title`, `#+AUTHOR`, `#+DATE`, `#+LANGUAGE` and
+`#+FILETAGS` its `meta` (`author`, `date`, `lang`, `tags`); `*` headings by
+their stars; `-`, `+` and `1.` lists nested by indent, `[ ]` `[X]` `[-]` making
+a checklist; `#+BEGIN_SRC lang` and `#+BEGIN_EXAMPLE` code, `#+BEGIN_QUOTE` a
+quote, `#+BEGIN_NOTE`, `WARNING` and `TIP` callouts; `| tables |` with a
+`|---+---|` rule under the head row; `*bold*` `/italic/` `_underline_`
+`+strike+` `=verbatim=` `~code~`; `[[url][words]]` links (`file:other.org` as
+`./other.org`, so a folder import names its doc); `[fn:1]` footnotes as one
+footnote block. A heading's `TODO`, `[#A]` and `:tags:`, a drawer
+(`:PROPERTIES:` … `:END:`) and other `#+KEYWORD`s are dropped, and an
+`#+INCLUDE` kept as text, each with a notice (`org_heading_words_dropped`,
+`org_drawer_dropped`, `org_keyword_dropped`, `org_include_kept_as_text`).
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

@@ -844,7 +844,7 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 
-Given a folder, import converts each `.md`, `.markdown`, `.html` and `.htm` file under it,
+Given a folder, import converts each `.md`, `.markdown`, `.html`, `.htm` and `.org` file under it,
 sorted, skipping dot folders and `node_modules` as `validate` does, into a
 `.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`
 becomes `docs/a/b.json`), front matter included. `-o` is then required; its
@@ -908,6 +908,12 @@ its `#anchor`. `--split -o chapters/` writes one doc per chapter instead,
 chapter as `./02-tides.json#anchor`. The zip is read with the same limits as
 any other (64 MB an entry, 256 MB in all), and a DRM-protected book (one with
 `META-INF/encryption.xml`) is refused, exit 2.
+
+An Org file imports too, `import notes.org -o notes.json`, as
+[`fromOrg`](../text/README.md#from-org) reads it: `#+TITLE` is the doc's
+`title` and `#+AUTHOR`, `#+DATE`, `#+LANGUAGE` and `#+FILETAGS` its
+`meta` (`author`, `date`, `lang`, `tags`). A folder import renames a
+`[[file:other.org][words]]` link to another note of it as it renames a `.md` link.
 
 ## Outline
 
