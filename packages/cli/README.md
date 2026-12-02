@@ -34,7 +34,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`format [file...] [--write] [--check] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
-| [`render [file]`](#render) | print a doc as html, markdown, text, email or LaTeX, or write a Word file |
+| [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX or Confluence, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
@@ -340,6 +340,14 @@ $ cat notes.json | npx portable-doc render --format text
   escaped text with a notice. Build a doc you did not write with
   `pdflatex -no-shell-escape` and `openin_any=p`, so an image path cannot reach
   files outside its folder. `-o` and `--section` work as for html.
+- `--format confluence` prints the doc as Confluence storage format, the
+  XHTML a Confluence page body is saved as: headings h1 to h6, lists (a start
+  kept), checklists as Confluence tasks, tables with a header row, code as the
+  code macro in a language Confluence names (else none), equations as code in
+  latex, callouts as the info, tip, note (a warning) or warning (danger) macro
+  with their title, expandables as the expand macro, and images by address. A
+  block with no storage form is its plain text. Paste it in the storage format
+  editor or send it as a page body. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

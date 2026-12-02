@@ -156,6 +156,15 @@ export function toEmailHtml(doc: Doc | unknown): string;
  */
 export function toLatex(doc: Doc | unknown, options?: { body?: boolean }): string;
 
+/**
+ * The document as Confluence storage format, the XHTML a Confluence page body is saved as:
+ * headings h1 to h6, lists (a start kept) and task lists, tables with a th head row, code and
+ * equations as the code macro (in a language Confluence names, else none; the source in CDATA),
+ * callouts as the info, tip, note or warning macro with their title, expandables as the expand
+ * macro, and images as ac:image. A block with no storage form is its plain text. Text is escaped for XML.
+ */
+export function toConfluence(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 
