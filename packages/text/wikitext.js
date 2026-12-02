@@ -10,6 +10,7 @@ import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeUrl, str } from './util.js';
+import { calloutTone, toneLabel } from './callout-tones.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 const nowiki = (s) => `<nowiki>${s}</nowiki>`;
@@ -160,8 +161,8 @@ function list(b, c, ordered = b.ordered === true) {
 // A div with the tone's class, its label and title in bold, the content, then every block of the
 // body; with `calloutTemplate`, that template with type, title and the rest as 1 (a table keeps the div).
 function callout(b, c) {
-  const tone = str(b.tone).trim().replace(/[^\w-]/g, '') || 'note';
-  const label = [tone[0].toUpperCase() + tone.slice(1), oneLine(nonblank(b.title))].filter(Boolean).join(': ');
+  const tone = calloutTone(b.tone);
+  const label = [toneLabel(tone), oneLine(nonblank(b.title))].filter(Boolean).join(': ');
   const inner = join([para(inline(body(b), c)), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c)]);
   if (c.calloutTemplate && !/^[{|!]/m.test(inner)) return `{{${c.calloutTemplate}|type=${tone}|title=${esc(oneLine(nonblank(b.title)))}|1=\n${inner}\n}}`;
   return join([`<div class="pd-callout pd-callout-${tone}">`, join([font("'''", 'b', esc(label)), inner]), '</div>'], '\n');

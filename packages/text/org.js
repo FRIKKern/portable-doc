@@ -166,7 +166,7 @@ function list(b, c, ordered = b.ordered === true) {
 }
 
 // Org's own special blocks; another tone takes the nearest.
-const KINDS = { note: 'NOTE', info: 'NOTE', tip: 'TIP', success: 'TIP', hint: 'TIP', warning: 'WARNING', warn: 'WARNING', important: 'IMPORTANT', caution: 'CAUTION', danger: 'CAUTION', error: 'CAUTION' };
+const KINDS = { note: 'NOTE', info: 'NOTE', tip: 'TIP', success: 'TIP', hint: 'TIP', warning: 'WARNING', warn: 'WARNING', important: 'IMPORTANT', caution: 'CAUTION', danger: 'CAUTION', error: 'CAUTION', loss: 'CAUTION' };
 function callout(b, c) {
   const tone = str(b.tone).trim().toLowerCase();
   const kind = Object.hasOwn(KINDS, tone) ? KINDS[tone] : 'NOTE';

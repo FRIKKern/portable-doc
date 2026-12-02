@@ -3,7 +3,8 @@
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
 
-import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
+import { MAX_DEPTH, asList, isMap, nonblank, str } from './util.js';
+import { calloutLabel, calloutTone } from './callout-tones.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
@@ -145,8 +146,9 @@ function quote(b) {
 }
 
 function callout(b, depth) {
-  const tone = Object.hasOwn(TONES, str(b.tone)) ? str(b.tone) : 'info';
-  const label = escapeHtml(nonblank(b.title) || capitalize(tone));
+  const tone = calloutTone(b.tone);
+  // Its tone, then its title: Warning — Title (callout-tones.js).
+  const label = escapeHtml(calloutLabel(tone, nonblank(b.title)));
   const text = inline(body(b));
   const rest = blocks(isMap(b.slots) ? asList(b.slots.body) : [], depth + 1);
   const head = tag('div', S.calloutHead, `<span style="color:${TONES[tone]}">&#9679;</span>&nbsp; ${label}`);

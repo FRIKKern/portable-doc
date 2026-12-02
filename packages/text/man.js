@@ -10,6 +10,7 @@ import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { MAX_DEPTH, TOO_DEEP, asList, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
+import { toneLabel } from './callout-tones.js';
 import { cellContent, heldText, itemContent, listChildren, tableParts } from './confluence.js';
 
 const esc = (s) => str(s).replace(/[\\-]/g, (c) => (c === '\\' ? '\\[rs]' : '\\-'));
@@ -107,8 +108,7 @@ function list(b, c, ordered = b.ordered === true) {
 // Indented: the tone in bold (and the title), the content, then every block of the body. Written
 // even when both are empty, so each part's words are in the whole once.
 function callout(b, c) {
-  const tone = str(b.tone).trim();
-  const lead = [tone ? tone[0].toUpperCase() + tone.slice(1) : 'Note', oneLine(nonblank(b.title))].filter(Boolean).join(': ');
+  const lead = [toneLabel(b.tone), oneLine(nonblank(b.title))].filter(Boolean).join(': ');
   return join(['.RS', '.PP', font('B', esc(lead)), text(inline(body(b))), blocks(isMap(b.slots) ? asList(b.slots.body) : [], c), '.RE']);
 }
 

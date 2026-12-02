@@ -293,7 +293,7 @@ function list(b, c, ordered = b.ordered === true) {
 }
 
 // AsciiDoc's admonitions; another tone takes the nearest.
-const KINDS = { note: 'NOTE', info: 'NOTE', tip: 'TIP', success: 'TIP', hint: 'TIP', warning: 'WARNING', warn: 'WARNING', important: 'IMPORTANT', caution: 'CAUTION', danger: 'CAUTION', error: 'CAUTION' };
+const KINDS = { note: 'NOTE', info: 'NOTE', tip: 'TIP', success: 'TIP', hint: 'TIP', warning: 'WARNING', warn: 'WARNING', important: 'IMPORTANT', caution: 'CAUTION', danger: 'CAUTION', error: 'CAUTION', loss: 'CAUTION' };
 // NOTE: words; a [NOTE] ==== block when the callout has a title or a body (or nothing at all).
 function callout(b, c) {
   const tone = str(b.tone).trim().toLowerCase();

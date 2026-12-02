@@ -32,7 +32,7 @@ export interface TextOptions {
    * toMarkdown only: 'github' writes each callout as a GitHub alert, `> [!NOTE]`, `[!TIP]`,
    * `[!WARNING]` or `[!CAUTION]` alone on its first line (info, neutral, peace: NOTE; success: TIP;
    * warning: WARNING; danger, loss: CAUTION), its title in bold, then its text and body in the
-   * quote. 'label' (the default) writes `> **Warning:** text`. Any other value is a TypeError;
+   * quote. 'label' (the default) writes `> **Warning:** text`, `> **Warning — Title:** text` with a title. Any other value is a TypeError;
    * round-trip mode keeps its own `> [!tone]` form and refuses all but 'label'.
    * 'mkdocs' writes MkDocs Material admonitions, `!!! note "Title"` (`???` folded, `???+` open)
    * with the text and body four spaces in, and tabs and code tabs as `=== "Label"` content tabs;

@@ -4,7 +4,8 @@
 // one over every shared case in fixtures/, as the list test (packages/text/writers-keep-lists.test.mjs)
 // does over every list in them, the code test (packages/text/writers-keep-code.test.mjs) over every code block,
 // the equation test (packages/text/writers-keep-equations.test.mjs) over every equation, and the
-// title test (packages/text/writers-keep-title.test.mjs) over a doc's title and language. scripts/writer-registry.test.mjs fails when a package
+// title test (packages/text/writers-keep-title.test.mjs) over a doc's title and language, and the callout test
+// (packages/text/writers-keep-callouts.test.mjs) over each callout's tone and title. scripts/writer-registry.test.mjs fails when a package
 // exports a function that is neither a writer here nor named in NOT_A_WRITER, so a new writer
 // cannot go unseen by the word test. So does a method returning a string on an element a package
 // declares in its type declarations (`HTMLElementTagNameMap`), keyed `<package> <tag>.method`: a
