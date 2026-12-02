@@ -14,6 +14,7 @@ import { writeLlms } from './lib/docs-llms.mjs';
 import { oldNamesFor, writeOldNames } from './lib/docs-old-names.mjs';
 import { writeStarters } from './lib/docs-starters.mjs';
 import { writeExamples } from './lib/docs-examples.mjs';
+import { writeLintRules } from './lib/docs-lint-rules.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
 import { searchBox, searchCss, writeSearchIndex } from './docs-search.mjs';
 
@@ -141,7 +142,7 @@ function page(title, stamp, body, { base = '', htmlAttrs = '', head = '' } = {})
 </style>
 </head>
 <body>
-  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
+  <header><a href="${base}index.html">PortableDoc</a><nav><a href="${base}playground.html">Playground</a><a href="${base}spec.html">Spec</a><a href="${base}codes.html">Reason codes</a><a href="${base}lint-rules.html">Lint rules</a><a href="${base}cli.html">Command line</a><a href="${base}mcp.html">MCP server</a><a href="${base}old-names.html">Old names</a><a href="${base}starters.html">Starters</a><a href="${base}examples.html">Examples</a><a href="${base}index.html#blocks">Block types</a><a href="${base}index.html#fixtures">Golden pages</a><a href="${base}index.html#hosts">Host gallery</a></nav>${searchBox(base)}</header>
   <main>${body}</main>
 </body>
 </html>\n`;
@@ -487,6 +488,7 @@ export function generateDocsSite(output = defaultOutput) {
       oldNames: writeOldNames(staging, page, stamp),
       starters: writeStarters(staging, page, stamp),
       examples: writeExamples(staging, page, stamp),
+      lintRules: writeLintRules(staging, page, stamp),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
     // Last, so the index holds every page above.
