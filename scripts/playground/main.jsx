@@ -376,6 +376,13 @@ function App({ examples, initial }) {
     replaceRange(area, next.start, next.end, next.replacement);
     return {};
   };
+  // Lint's Fix: the whole doc replaced through the browser's own edit, true when its Undo takes it
+  // back; with no JSON editor shown (Edit as Markdown) typed in, false (no Undo), or null when it did not go in.
+  const replaceDoc = (next) => {
+    const area = editor.current;
+    if (area) return replaceRange(area, 0, area.value.length, next);
+    return take('typed', next) ? false : null;
+  };
   // Edit as Markdown: the doc as round-trip Markdown; a doc with blocks Markdown cannot keep asks first.
   const openMarkdown = (sure) => {
     const parsed = parseJson(text);
@@ -533,7 +540,7 @@ function App({ examples, initial }) {
             <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} downloadRef={download} headingPrefix={ID_PREFIX} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onReplace={replaceDoc} downloadRef={download} headingPrefix={ID_PREFIX} />
       </div>
     </>
   );

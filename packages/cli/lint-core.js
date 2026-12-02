@@ -51,8 +51,8 @@ export function hasHeadRow(b) {
 /** Is `b` a paragraph with no words and no link: what lint calls an empty paragraph. */
 export const isEmptyParagraph = (b) => b.type === 'paragraph' && toPlainText([b]).trim() === '' && !links([b]).length;
 
-// Every heading under `blocks`, nested ones too, as `portable-doc outline` lists them.
-function headings(blocks) {
+/** Every heading under `blocks`, nested ones too, as `portable-doc outline` lists them: { level, text, path, id }. */
+export function headings(blocks) {
   const out = [];
   eachBlock(blocks, (b, path) => {
     if (isHeading(b)) out.push({ level: levelOf(b), text: toPlainText([b]).trim(), path, id: typeof b.id === 'string' && b.id !== '' ? b.id : null });

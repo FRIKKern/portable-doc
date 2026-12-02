@@ -3,22 +3,25 @@ import { currentNames } from '@portable-doc/text';
 import { eachBlock } from '../../packages/cli/block-walk.js';
 import { parseJson } from './parse.js';
 
-// Replace the selection, keeping the browser's undo history where it can.
+// Replace the selection, keeping the browser's undo history where it can: true when it did.
 function insert(area, text) {
-  if (document.execCommand('insertText', false, text)) return;
+  if (document.execCommand('insertText', false, text)) return true;
   area.setRangeText(text, area.selectionStart, area.selectionEnd, 'end');
   area.dispatchEvent(new Event('input', { bubbles: true }));
+  return false;
 }
 
 // Puts `text` in place of start..end through the browser's own edit, so Undo takes it back, selects
-// it, and gives the focus back to where it was (a form field, say).
+// it, and gives the focus back to where it was (a form field, say). True when the browser's Undo
+// holds the change; false when the browser has no such edit and it went in without one.
 export function replaceRange(area, start, end, text) {
   const back = document.activeElement;
   area.focus({ preventScroll: true });
   area.setSelectionRange(start, end);
-  insert(area, text);
+  const undoable = insert(area, text);
   area.setSelectionRange(start, start + text.length);
   if (back && back !== area && typeof back.focus === 'function') back.focus({ preventScroll: true });
+  return undoable;
 }
 
 // Tab: two spaces at the caret, or indent every selected line. Shift+Tab: outdent.
@@ -68,7 +71,7 @@ const notParsed = ({ line, column, message }) => ({ error: `the JSON does not pa
 /** The indent `text` is laid out with: '' for one-line JSON, else its first indent ('  ' when none shows). */
 export const indentOf = (text) => (text.includes('\n') ? (/\n([ \t]+)\S/.exec(text)?.[1] ?? '  ') : '');
 // Laid out as `text` was: one line stays one line, an indent and a last newline are kept.
-const laidOutAs = (text, doc) => JSON.stringify(doc, null, indentOf(text)) + (/\n\s*$/.test(text) ? '\n' : '');
+export const laidOutAs = (text, doc) => JSON.stringify(doc, null, indentOf(text)) + (/\n\s*$/.test(text) ? '\n' : '');
 
 // The doc's text with `block` added at the end of its blocks, a bare array or { blocks } kept
 // as it is. One-line JSON stays on one line; laid-out JSON keeps its indent. A block id
