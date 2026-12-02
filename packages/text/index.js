@@ -12,6 +12,7 @@ import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
 import { sectionOf } from './section.js';
 import { TABS_IMPORT } from './callout-flavors.js';
 import { HUGO_NOTICES, hugoRef } from './hugo-flavor.js';
+import { linkedIdsOf, notesOf } from './obsidian-flavor.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -31,8 +32,10 @@ function makeCtx(md, options, depth, state, width = 0) {
   const bare = state.excerpt === true;
   // The baseUrl option: each relative address written full against it.
   const base = state.base ?? null;
-  // Round-trip Markdown writes a note embed as ![[target]] (inline.js).
-  const embeds = md && isMap(options) && options.mode === 'round-trip';
+  // Round-trip Markdown and flavor: 'obsidian' write a note embed as ![[target]] (inline.js).
+  const embeds = md && isMap(options) && (options.mode === 'round-trip' || options.flavor === 'obsidian');
+  // flavor: 'obsidian': links to .json docs as wikilinks, footnote markers as [^n] (obsidian-flavor.js).
+  const obsidian = md && isMap(options) && options.flavor === 'obsidian' ? state.obsidian ?? null : null;
   // The resolveWikilink option: a wikilink it gives an address is a Markdown link (inline.js).
   const wikilink = state.wikilink ?? null;
   // flavor: 'hugo': a link to a relative .json doc is {{< ref "x.md" >}} (hugo-flavor.js).
@@ -45,10 +48,10 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -193,15 +196,18 @@ function frontMatterFlagOf(options, hugo) {
   return v === undefined ? (hugo ? 'toml' : false) : v;
 }
 
-/** Markdown's `flavor` option and the options only it takes: absent or 'hugo', else a TypeError. */
+/** Markdown's `flavor` option and the options only it takes: absent, 'hugo' or 'obsidian', else a TypeError. */
 function flavorOf(options) {
-  const { flavor, callouts, hugoNotice, hugoHighlight } = isMap(options) ? options : {};
-  if (flavor !== undefined && flavor !== 'hugo') throw new TypeError("toMarkdown: flavor must be 'hugo'");
+  const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds } = isMap(options) ? options : {};
+  if (flavor !== undefined && flavor !== 'hugo' && flavor !== 'obsidian') throw new TypeError("toMarkdown: flavor must be 'hugo' or 'obsidian'");
   const hugo = flavor === 'hugo';
-  if (hugo && callouts !== undefined) throw new TypeError("toMarkdown: flavor 'hugo' writes its own callouts; give callouts or flavor, not both");
+  if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
+  const obsidian = flavor === 'obsidian';
+  if (blockIds !== undefined && (!obsidian || (blockIds !== 'linked' && blockIds !== 'all'))) throw new TypeError("toMarkdown: blockIds is for flavor 'obsidian', 'linked' or 'all'");
+  if (linkedIds !== undefined && (!obsidian || !Array.isArray(linkedIds) || !linkedIds.every((id) => typeof id === 'string'))) throw new TypeError("toMarkdown: linkedIds is for flavor 'obsidian', an array of strings");
   if (hugoNotice !== undefined && (!hugo || !HUGO_NOTICES.includes(hugoNotice))) throw new TypeError(`toMarkdown: hugoNotice is for flavor 'hugo', one of ${HUGO_NOTICES.map((n) => `'${n}'`).join(', ')}`);
   if (hugoHighlight !== undefined && (!hugo || typeof hugoHighlight !== 'boolean')) throw new TypeError("toMarkdown: hugoHighlight is for flavor 'hugo', true or false");
-  return hugo;
+  return flavor ?? null;
 }
 
 /** The `images` option: absent or 'inline' (the default), 'alt' or 'none', else a TypeError. */
@@ -242,7 +248,9 @@ function render(doc, md, options, width = 0, references = false) {
   // A section's headings keep the anchors the whole doc gives them: the blocks before it take theirs first, unwritten.
   if (anchors && from > 0) renderBlocks(all.slice(0, from), makeCtx(md, opts, 0, { open: [], expanded: 0, refs: null, anchors, omit }, width));
   const wikilink = md && typeof opts.resolveWikilink === 'function' ? opts.resolveWikilink : null;
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink };
+  // flavor: 'obsidian': the ids written as ^id (every one with blockIds 'all'), and how many footnotes the [^n] markers name.
+  const obsidian = md && opts.flavor === 'obsidian' ? { all: opts.blockIds === 'all', ids: linkedIdsOf(all, opts.linkedIds), notes: notesOf(all) } : undefined;
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, obsidian };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -330,6 +338,12 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * (`frontMatter: 'yaml'` for ---, false for none). fromMarkdown reads each back, a video as the
  * player's embed. It takes no `callouts`; round-trip mode refuses it. `frontMatter: 'toml'` or
  * 'yaml' picks the form without the flavor too.
+ * With `{ flavor: 'obsidian' }` the Markdown is an Obsidian note (obsidian-flavor.js), as import reads
+ * a vault: a callout `> [!tip]- Title` (- folded, + foldable), a link to a relative .json doc
+ * [[x]], [[x|words]] or [[x#a]], an image or video of the vault ![[name|300]], a note embed
+ * ![[Note]], an equation $$ … $$ or $tex$, footnotes [^n] and `[^n]: text`, and the id of a paragraph
+ * or list item a trailing ^id when a link in the doc names it, or `linkedIds` (ids other notes link
+ * to) does; `blockIds: 'all'` writes every one. It takes no `callouts`; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -337,7 +351,8 @@ export const toMarkdown = (doc, options) => {
   const width = widthOf(options, 'toMarkdown');
   const ids = headingIdsOf(options);
   const images = imagesOf(options, 'toMarkdown');
-  const hugo = flavorOf(options);
+  const flavor = flavorOf(options);
+  const hugo = flavor === 'hugo';
   const withFront = frontMatterFlagOf(options, hugo);
   const callouts = calloutsOf(options);
   omitTypesOf(options, 'toMarkdown');
@@ -349,7 +364,7 @@ export const toMarkdown = (doc, options) => {
     return withFront ? frontMatterOf(doc, withFront === true ? undefined : withFront).text + out : out;
   }
   // Import reads the shortcodes back, but not as every block (a video comes back an embed).
-  if (hugo) throw new TypeError("toMarkdown: round-trip mode cannot take flavor: 'hugo'");
+  if (flavor) throw new TypeError(`toMarkdown: round-trip mode cannot take flavor: '${flavor}'`);
   // Deeper headings would not read back as the same levels.
   if (offset) throw new TypeError('toMarkdown: round-trip mode cannot take a headingOffset');
   // Round-trip Markdown keeps its own link form.

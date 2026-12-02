@@ -7,6 +7,7 @@ import { flavorOf, flavoredCallout } from './callout-flavors.js';
 import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
 import { inlineText } from './inline.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
+import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
 import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
 
@@ -51,8 +52,9 @@ const headingAt = (level) => (b, ctx) => heading({ ...b, level }, ctx);
 
 function paragraph(b, ctx) {
   const t = ctx.wrap(ctx.inline(body(b)));
-  // Obsidian's block id, which import reads back as the paragraph's id.
-  return ctx.md && b[NAMED] === true && t !== '' ? `${t} ^${b.id}` : t;
+  // Obsidian's block id, which import reads back as the paragraph's id; flavor 'obsidian' writes a linked one.
+  if (t === '') return t;
+  return ctx.md && b[NAMED] === true ? `${t} ^${b.id}` : t + blockIdOf(ctx, b.id);
 }
 
 function pullquote(b, ctx) {
@@ -114,7 +116,9 @@ function list(b, ctx) {
   const start = ordered && !task && Number.isInteger(b.start) ? b.start : 1;
   const inner = ctx.narrow(listIndent(asList(b.items).length, { ordered, start }));
   const items = asList(b.items).map((item) => {
-    const head = ctx.inline(itemContent(item));
+    const words = ctx.inline(itemContent(item));
+    // flavor: 'obsidian': a linked item's id as its trailing ^id.
+    const head = words !== '' && isMap(item) ? words + blockIdOf(ctx, item.id) : words;
     const body = inner.blocks(listChildren(item));
     // Such a list after the item's words gets a blank line before it, so it stays a list.
     return { head, checked: isMap(item) && item.checked === true, body, loose: head.trim() !== '' && quietList(body) };
@@ -145,6 +149,8 @@ function callout(b, ctx) {
   // Markdown wraps inside the quote's `> `.
   const within = ctx.md ? ctx.narrow(2) : ctx;
   const rest = within.blocks(isMap(b.slots) ? asList(b.slots.body) : []);
+  // flavor: 'obsidian': `> [!tip]- Title`, its fold sign kept (obsidian-flavor.js).
+  if (obsidianOf(ctx)) return obsidianCallout(b, ctx, tone, within.wrap(content), rest);
   // A GitHub alert: its marker alone on the first line, the title in bold under it, then text and body.
   if (ctx.md && ctx.options.callouts === 'github') {
     const title = ctx.bold(ctx.text(nonblank(b.title), { oneLine: true }));
@@ -209,8 +215,8 @@ function image(b, ctx) {
   const images = ctx.options?.images;
   if (images === 'none') return '';
   if (images === 'alt') return ctx.md ? ctx.start(alt) : alt;
-  // Round-trip Markdown writes a vault image as an Obsidian embed, ![[name|300]], which keeps its name and size.
-  const embed = ctx.md && roundTripMode(ctx) ? embedImage(b) : null;
+  // Round-trip Markdown and flavor 'obsidian' write a vault image as an Obsidian embed, ![[name|300]], which keeps its name and size.
+  const embed = ctx.md && (roundTripMode(ctx) || obsidianOf(ctx)) ? embedImage(b) : null;
   if (embed) return embed;
   if (ctx.md) return url === null ? ctx.start(alt) : `![${alt}](${ctx.url(url)})`;
   // Like a link, an address already shown as the alt is not written twice.
@@ -243,7 +249,7 @@ function asciicast(b, ctx) {
 
 function video(b, ctx) {
   // Round-trip Markdown writes a vault video as ![[clip.mp4]], which import reads back as the block.
-  const embed = ctx.md && roundTripMode(ctx) ? embedVideo(b) : null;
+  const embed = ctx.md && (roundTripMode(ctx) || obsidianOf(ctx)) ? embedVideo(b) : null;
   if (embed) return embed;
   const player = hugoOf(ctx) ? hugoVideo(b.src) : null;
   if (player) return player;

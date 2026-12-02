@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // An inline equation as toMarkdown writes it (blocks-apps.js equation): a paragraph that is only
 // $`tex`$, which GitHub and GitLab show as math. A $`…`$ span among other words stays inline code;
-// a ```math fence is read in from-markdown.js beside the mermaid rule.
+// a ```math fence is read in from-markdown.js beside the mermaid rule. A paragraph that is only
+// $$ tex $$, as Obsidian and toMarkdown's flavor 'obsidian' write display maths, is one too.
 
 import { str } from './util.js';
 
@@ -13,4 +14,14 @@ export function loneMath(node) {
   if (runs.length !== 3 || !dollar(runs[0]) || runs[1].type !== 'code_inline' || !dollar(runs[2])) return null;
   const tex = str(runs[1].tok.content);
   return tex.trim() === '' ? null : [{ type: 'equation', tex }];
+}
+
+// $$, the TeX (no $ in it), $$: on one line or on lines of their own.
+const DISPLAY = /^\$\$([^$]+)\$\$$/;
+
+/** A paragraph node whose source is only $$ tex $$ as [display equation block], else null. */
+export function displayMath(node) {
+  const m = DISPLAY.exec(str(node.children[0]?.tok?.content).trim());
+  const tex = m ? m[1].trim() : '';
+  return tex === '' ? null : [{ type: 'equation', tex, display: true }];
 }
