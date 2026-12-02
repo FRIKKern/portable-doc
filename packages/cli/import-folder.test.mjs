@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // import given a folder writes one doc per Markdown note under it, at the same relative path
-// under the -o folder; without -o, with -o inside the input, or with no Markdown, it exits 2.
+// under the -o folder; without -o, with -o inside the input, or with no Markdown or HTML, it exits 2.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -56,5 +56,5 @@ test('import of a folder writes one doc per note', async () => {
   assert.equal(fs.existsSync(path.join(notes, 'docs')), false);
   const empty = await call(['import', path.join(tmp, 'notes', 'a', '..', '..', 'out'), '-o', path.join(tmp, 'elsewhere')]);
   assert.equal(empty.status, 2);
-  assert.match(empty.stderr, /no Markdown \(\.md or \.markdown\) file in /);
+  assert.match(empty.stderr, /no Markdown or HTML \(\.md, \.markdown, \.html or \.htm\) file in /);
 });

@@ -453,6 +453,33 @@ Where it differs from Barkpark, on purpose:
   the key it names was dropped, so it is not there, and the value that held it
   is.
 
+## From HTML
+
+```js
+import { fromHtml, readHtml } from '@portable-doc/text';
+
+fromHtml('<h2>Plan</h2><ul><li><input type="checkbox" checked> parse</li></ul>');
+// [{ type: 'heading', level: 2, content: [{ type: 'text', value: 'Plan' }] },
+//  { type: 'list', ordered: false, task: true, items: [
+//    { content: [{ type: 'text', value: 'parse' }], checked: true } ] }]
+```
+
+A page saved from a browser, a CMS export or a Google Docs HTML export reads
+as blocks that pass validate, with no DOM: `h1`–`h6` are headings, `p`
+paragraphs, `ul` and `ol` lists (nested, an `ol`'s `start` kept, an item with a
+checkbox making the list a checklist), `blockquote` a quote, `pre` code (its
+`lang` from a `language-x` class on it or its `code`), `hr` a divider, an `img`
+alone in its paragraph an image (in a `figure` with a `figcaption`, a figure
+with that caption), and `br` a line break. Inline, `b`/`strong`, `i`/`em`,
+`s`/`del`, `code` and `a href` are marks and links; a link keeps its address
+only when it is safe, as a Markdown one's, and an image among words is a link to
+it labelled by its alt. Spaces show as a browser shows them. Script, style,
+comments and the `head` are dropped; any other tag keeps its text, and a
+`div`, `section` or table row is a block of its own. Elements nested past
+`MAX_DEPTH` levels keep their words in the level above. `readHtml` gives
+`{ blocks, title }`, `title` the page's `<title>` text when it has one.
+`portable-doc import page.html` writes it as a doc.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

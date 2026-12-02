@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc import`: turn a Markdown file into a doc.
+// `portable-doc import`: turn a Markdown or HTML file into a doc.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { readMarkdown } from '@portable-doc/text';
+import { readHtml, readMarkdown } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
@@ -13,11 +13,12 @@ import { shown } from '../words.js';
 
 export const order = 6;
 export const synopsis = '[file]';
-export const summary = 'turn a Markdown file into a doc';
+export const summary = 'turn a Markdown or HTML file into a doc';
 export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links]
 
-Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
+Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate. A .html or .htm
+file reads as HTML (fromHtml), its <title> the doc's title.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -31,18 +32,29 @@ Each notice (text cut by the work budget or a line limit, the cut runs past the 
 a list item split after its nested list, a fence's old name dropped, a fence kept as code or text,
 nesting kept as text, or the whole text kept as one code block when the import fell back) goes to
 stderr as file:line: code at path: fix. They do not change the exit.
-A folder imports each .md and .markdown file under it (sorted; dot folders and node_modules skipped)
+A folder imports each .md, .markdown, .html and .htm file under it (sorted; dot folders and node_modules skipped)
 to a .json doc at the same relative path under the -o folder, which is created if missing and may
 not be inside the input. One line per file, file -> doc, on stdout; --json prints { ok, files: [...] }.
 A relative link to another note of the import (./b.md#use) is renamed to its doc (./b.json#use), one
 link_to_doc notice each; URLs and links to other files stay as written.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs,
-2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
+2 usage error (a folder with no Markdown or HTML too), unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks' };
 
-/** A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc; with `ids`, withIds. */
-export function convert(text, ids = false) {
+const NOTE_ENDINGS = ['.md', '.markdown', '.html', '.htm'];
+const isHtml = (file) => /\.html?$/i.test(file ?? '');
+
+/**
+ * A note's text as { doc, notices }: readMarkdown, its front matter's title and meta on the doc
+ * (with `html`, readHtml, its <title> the title); with `ids`, withIds.
+ */
+export function convert(text, ids = false, html = false) {
+  if (html) {
+    const { blocks, title } = readHtml(text);
+    const doc = { ...(title === undefined ? {} : { title }), blocks };
+    return ids ? withIds(doc, []) : { doc, notices: [] };
+  }
   const { blocks, notices, front } = readMarkdown(text);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
@@ -68,13 +80,13 @@ async function runFolder(folder, outFolder, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
-  const notes = filesUnder(folder, ['.md', '.markdown'], 'Markdown (.md or .markdown)');
-  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown)$/, '.json'));
+  const notes = filesUnder(folder, NOTE_ENDINGS, 'Markdown or HTML (.md, .markdown, .html or .htm)');
+  const target = (note) => path.join(outFolder, path.relative(folder, note).replace(/\.(?:md|markdown|html?)$/, '.json'));
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
   // convert, then each link to another note renamed to its doc (unless --keep-links).
   const relinked = (text, ids, note) => {
-    const out = convert(text, ids);
+    const out = convert(text, ids, isHtml(note));
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes);
     return out;
   };
@@ -118,7 +130,7 @@ export async function run(args, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
-  const { doc, notices } = convert(input.text, opts.ids);
+  const { doc, notices } = convert(input.text, opts.ids, isHtml(files[0]));
   if (output !== undefined) {
     const error = write(output, doc, false);
     if (error) return fail(shown(output), error, { output: shown(output) });
@@ -136,6 +148,7 @@ export const readme = `## Import
 \`\`\`console
 $ npx portable-doc import notes.md -o notes.json
 $ cat notes.md | npx portable-doc import > notes.json
+$ npx portable-doc import page.html -o page.json
 $ npx portable-doc import notes/ -o docs/
 \`\`\`
 
@@ -147,6 +160,9 @@ left out of the blocks: its \`title:\` becomes the doc's \`title\`, \`{ "title":
 as \`weight: 10\`); else it imports as before, with a \`front_matter_kept\`
 notice. Notice lines still count from the note's first line. The rules, and what each Markdown form becomes, are
 \`fromMarkdown\`'s in [\`@portable-doc/text\`](../text/README.md#from-markdown).
+A \`.html\` or \`.htm\` file reads as HTML, by \`fromHtml\`'s rules
+([From HTML](../text/README.md#from-html)), its \`<title>\` the doc's \`title\`;
+Markdown on stdin stays Markdown.
 Any Markdown imports; the exit is 2 only for a usage error, a file that cannot
 be read, or an output that cannot be written. \`-o\` works as in render.
 What the import keeps or changes is one notice each on stderr,
@@ -163,14 +179,14 @@ with \`-o\`, and \`{ ok: false, file, error }\` when a file cannot be read or wr
 \`error\` is \`{ kind, message }\`: \`kind\` is \`"read"\` for an input that cannot be
 read or \`"write"\` for an output that cannot be written.
 
-Given a folder, import converts each \`.md\` and \`.markdown\` file under it,
+Given a folder, import converts each \`.md\`, \`.markdown\`, \`.html\` and \`.htm\` file under it,
 sorted, skipping dot folders and \`node_modules\` as \`validate\` does, into a
 \`.json\` doc at the same relative path under the \`-o\` folder (\`notes/a/b.md\`
 becomes \`docs/a/b.json\`), front matter included. \`-o\` is then required; its
 folder is made when missing and cannot be inside the input. Each file gets one
 line, \`file -> doc\`, and its notices on stderr start with its own name.
 \`--json\` prints \`{ ok, files: [...] }\`, one entry per note as above. A folder
-with no Markdown file is a usage error, exit 2. A relative link from one note to
+with no Markdown or HTML file is a usage error, exit 2. A relative link from one note to
 another note of the same import, \`./setup.md\` or \`../guide/intro.markdown#start\`,
 is renamed to the doc import writes for it, \`./setup.json\` or
 \`../guide/intro.json#start\` (the \`#fragment\` and any \`?query\` kept), so

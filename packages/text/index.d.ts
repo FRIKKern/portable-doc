@@ -185,6 +185,18 @@ export function aliasTable(): { aliases: Readonly<Record<string, { to: string; r
 export function fromMarkdown(markdown: string): Block[];
 
 /**
+ * An HTML page as PortableDoc blocks: h1-h6 headings, paragraphs, lists (nested, an <ol>'s start
+ * kept, an item with a checkbox making a checklist), quotes, <pre> code (its language from a
+ * language-x class), <hr> dividers, images and figures with captions, <br> breaks, and <b>/<strong>,
+ * <i>/<em>, <s>/<del>, <code> and <a href> as marks and links. Script, style, comments and the head
+ * are dropped; any other tag keeps its text. No DOM. The result passes @portable-doc/validate. Never throws.
+ */
+export function fromHtml(html: string): Block[];
+
+/** fromHtml, with the page's <title> text as `title` when it has one. Never throws. */
+export function readHtml(html: string): { blocks: Block[]; title?: string };
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.
