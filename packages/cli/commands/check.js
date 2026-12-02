@@ -2,11 +2,13 @@
 // `portable-doc check`: the checks a docs folder needs in CI, in one run with one exit code:
 // validate (schema errors), lint (authoring problems) and links --check (relative links to missing files).
 
+import fs from 'node:fs';
 import { validate } from '@portable-doc/validate';
 import { fixFiles } from '../check-fix.js';
+import { sarifLog } from '../check-sarif.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { readConfig, withLint } from '../config.js';
-import { UsageError, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { ignored, lint, maxWords, only } from './lint.js';
 import { missingLinks } from './links.js';
@@ -14,7 +16,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint and links --check over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check).
@@ -24,6 +26,10 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            it cannot read or parse is a row with check read, rule read or json (and line, column)
   --github print each problem as a GitHub Actions annotation on its file (validate as
            ::error, lint and links as ::warning), then a ::notice with the counts
+  --sarif  print the problems as one SARIF 2.1.0 log for GitHub code scanning and other review
+           tools: a rule per validate code, lint rule and links check, and a result per problem
+           (validate and links as error, lint as warning) on its file, block pointer and line
+  -o, --output <file>   with --sarif, write the log to this file instead of stdout ("-" is stdout); never an input
   --skip   leave these checks out, comma-separated: validate, lint, links
   --ignore leave these lint rules out (and unfixed with --fix), as lint --ignore
   --max-words <n>   the most words a paragraph may hold, as lint --max-words (default 150)
@@ -31,9 +37,9 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            file it changed (file: fixed 3 (upgrade 1, lint 2)), then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
-Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file or bad JSON.`;
+Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON or an -o file it cannot write.`;
 
-const flags = { '--json': 'json', '--github': 'github', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig' };
+const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links'];
 
@@ -66,6 +72,8 @@ const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
+  if (opts.sarif && (opts.json || opts.github)) throw new UsageError(`--sarif cannot be used with ${opts.json ? '--json' : '--github'}`);
+  if (opts.output !== undefined && !opts.sarif) throw new UsageError('-o goes with --sarif');
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
@@ -74,17 +82,20 @@ export async function run(args, io) {
   if (!files.length || files.includes('-')) throw new UsageError('give a file or folder; check does not read stdin');
   const checks = CHECKS.filter((c) => !skip.has(c));
   const inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
+  if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   const docs = [];
-  const unread = []; // under --json, a file it cannot read or parse, as a row
-  // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list.
-  let failed = opts.fix ? await fixFiles(inputs, io, opts.json ? io.stderr : io.stdout, lintOptions.ignore) : false;
+  const sources = new Map(); // under --sarif, each shown name's file
+  const unread = []; // under --json or --sarif, a file it cannot read or parse, as a row
+  // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or SARIF log.
+  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || opts.sarif ? io.stderr : io.stdout, lintOptions.ignore) : false;
   for (const file of inputs) {
     const input = await load(file, io);
+    sources.set(input.name, file);
     if (input.failure) {
       failed = true;
       const f = input.failure;
       if (opts.github) io.stdout(`${githubError({ file: input.name, title: f.kind, line: f.line, col: f.column }, f.message)}\n`);
-      else if (opts.json) unread.push({ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
+      else if (opts.json || opts.sarif) unread.push({ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
       else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file, name: input.name, doc: input.doc });
   }
@@ -95,7 +106,18 @@ export async function run(args, io) {
     }
   }
   const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
-  if (opts.json) io.stdout(jsonText(problems));
+  if (opts.sarif) {
+    const log = jsonText(sarifLog(problems, checks, sources));
+    if (opts.output === undefined || opts.output === '-') io.stdout(log);
+    else {
+      try {
+        fs.writeFileSync(opts.output, log);
+      } catch (error) {
+        io.stderr(`${shown(opts.output)}: ${writeWords(error)}\n`);
+        return 2;
+      }
+    }
+  } else if (opts.json) io.stdout(jsonText(problems));
   else if (opts.github) io.stdout(problems.map(annotation).join('') + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
   else io.stdout(problems.map(line).join('') + counts.map((c) => `${c}\n`).join(''));
   return failed ? 2 : problems.length ? 1 : 0;
@@ -148,4 +170,24 @@ do, and names each file it changed with how many fixes of each, then runs the
 checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With \`--json\` the fixed files are named on stderr;
-with \`--github\` what is left is still annotated.`;
+with \`--github\` what is left is still annotated.
+
+\`\`\`yaml
+- run: npx portable-doc check content/ --sarif -o check.sarif
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: check.sarif
+\`\`\`
+
+\`--sarif\` prints one SARIF 2.1.0 log, the format GitHub code scanning, GitLab
+and most review tools read, so each problem stays listed on the pull request
+across runs and a team can dismiss one. Its tool is \`portable-doc\`, with a
+rule per validate reason code (\`validate/unknown_block_type\`), lint rule
+(\`lint/image-alt\`) and links check (\`links/missing\`), each with what it
+flags and the fix; each problem is a result on its file (a relative path) at its
+block's JSON pointer and the line and column the block starts on, validate and
+links as \`error\`, lint as \`warning\`. A file it cannot read or parse is a
+result too. \`-o check.sarif\` writes the log to a file instead of stdout; it
+cannot go with \`--json\` or \`--github\`, and \`--fix\` names fixed files on
+stderr.`;

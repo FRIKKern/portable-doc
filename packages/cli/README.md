@@ -1368,6 +1368,26 @@ key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With `--json` the fixed files are named on stderr;
 with `--github` what is left is still annotated.
 
+```yaml
+- run: npx portable-doc check content/ --sarif -o check.sarif
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: check.sarif
+```
+
+`--sarif` prints one SARIF 2.1.0 log, the format GitHub code scanning, GitLab
+and most review tools read, so each problem stays listed on the pull request
+across runs and a team can dismiss one. Its tool is `portable-doc`, with a
+rule per validate reason code (`validate/unknown_block_type`), lint rule
+(`lint/image-alt`) and links check (`links/missing`), each with what it
+flags and the fix; each problem is a result on its file (a relative path) at its
+block's JSON pointer and the line and column the block starts on, validate and
+links as `error`, lint as `warning`. A file it cannot read or parse is a
+result too. `-o check.sarif` writes the log to a file instead of stdout; it
+cannot go with `--json` or `--github`, and `--fix` names fixed files on
+stderr.
+
 ## Upgrade
 
 ```console
