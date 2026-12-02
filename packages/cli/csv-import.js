@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `import data.csv` (or .tsv): a spreadsheet's rows as a doc with one table block, its first row the
-// head; and the way back, a table or sheet block as CSV rows for `get --format csv`.
+// head; and the way back, a table or sheet block as CSV rows for `get --format csv`. No node: import,
+// so the playground bundles readCsv too; `import --ids` adds the ids in commands/import.js.
 
-import path from 'node:path';
 import { csvField } from './csv.js';
-import { withIds } from './import-ids.js';
 
 export const isCsv = (file) => typeof file === 'string' && /\.(?:csv|tsv)$/i.test(file);
 
@@ -71,9 +70,9 @@ const cell = (value) => (value === '' ? [] : [{ type: 'text', value }]);
  * A CSV or TSV file's `text` as { doc, notices }: `file`'s name (without its extension) the title, one
  * table block whose head is the first row and rows the rest, as written. A column whose every non-empty
  * cell is a plain number is typed num in `cols`. Short rows are padded with empty cells (one notice);
- * rows past MAX_ROWS or MAX_CELLS are left out (one notice). With `ids`, withIds.
+ * rows past MAX_ROWS or MAX_CELLS are left out (one notice).
  */
-export function readCsv(text, file, ids = false) {
+export function readCsv(text, file) {
   const { records, cut } = parseCsv(text, /\.tsv$/i.test(file) ? '\t' : ',');
   const notices = [];
   const width = records.reduce((n, r) => Math.max(n, r.fields.length), 0);
@@ -84,9 +83,9 @@ export function readCsv(text, file, ids = false) {
   const [head = [], ...rows] = grid;
   const num = Array.from({ length: width }, (_, j) => rows.some((r) => r[j] !== '') && rows.every((r) => r[j] === '' || NUMBER.test(r[j].trim())));
   const table = { type: 'table', head: head.map(cell), rows: rows.map((r) => r.map(cell)), ...(num.some(Boolean) ? { cols: num.map((n) => ({ type: n ? 'num' : 'text' })) } : {}) };
-  const title = path.basename(file, path.extname(file));
-  const doc = { ...(title ? { title } : {}), blocks: [table] };
-  return ids ? withIds(doc, notices) : { doc, notices };
+  // The file's name without its folder or extension, as path.basename(file, path.extname(file)) gives it.
+  const title = String(file).replace(/^.*[\\/]/, '').replace(/(.)\.[^.]*$/, '$1');
+  return { doc: { ...(title ? { title } : {}), blocks: [table] }, notices };
 }
 
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

@@ -5,7 +5,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { closestExample } from './near.js';
 import { tidyJson } from './parse.js';
-import { docFromMarkdown, docFromNotebook } from './outputs.js';
+import { fromLatex, fromOrg, readHtml } from '@portable-doc/text';
+import { readCsv } from '../../packages/cli/csv-import.js';
+import { docFromImport, docFromMarkdown, docFromMdx, docFromNotebook } from './outputs.js';
 import { docFromHtml } from './paste-html.js';
 import { decodeShare, MAX_DOC_BYTES, overCap } from './share.js';
 import { draftAge, pageStorage, readDraft, readDraftAt, replaced, saveDraft, saveReplaced } from './draft.js';
@@ -27,6 +29,46 @@ function imported(made, from) {
   return { text: made.text, status: `${said} ${count} ${count === 1 ? 'notice' : 'notices'}, the first ${first.code}${where}.` };
 }
 
+// An HTML file's { doc, notices } as `portable-doc import page.html` reads it: its <title> the doc's title.
+function htmlDoc(html) {
+  const { blocks, notices, title } = readHtml(html);
+  return { doc: { ...(title ? { title } : {}), blocks }, notices };
+}
+
+const html = { from: 'the HTML page', read: (text) => docFromImport(htmlDoc(text), 'The HTML page'), types: ['text/html'] };
+const markdown = { from: 'the Markdown', read: docFromMarkdown, types: ['text/markdown'] };
+const csv = { from: 'the table', read: (text, name) => docFromImport(readCsv(text, name), 'The table') };
+// EPUB and Word files are zip archives the command line unzips with node:zlib, which a page cannot bundle.
+const zipped = (what) => ({ cli: what });
+
+/**
+ * Every file ending Open file and a drop know, lowercase, each as the importer `portable-doc import` uses
+ * for it: { from, read(text, name) } giving { text, blocks, notices } or { error }, with `from` the words the
+ * status says it was made from and `types` its media types for the Open dialog; { cli } for a file only the
+ * command line can import, `cli` naming what it is; a .json file goes in as it is.
+ */
+export const FILE_TYPES = Object.freeze({
+  json: { types: ['application/json'] },
+  md: markdown,
+  markdown,
+  mdx: { from: 'the MDX', read: docFromMdx },
+  ipynb: { from: 'the notebook', read: docFromNotebook },
+  html,
+  htm: html,
+  org: { from: 'the Org file', read: (text) => docFromImport(fromOrg(text), 'The Org file') },
+  tex: { from: 'the LaTeX', read: (text) => docFromImport(fromLatex(text), 'The LaTeX') },
+  csv,
+  tsv: csv,
+  epub: zipped('an EPUB book'),
+  docx: zipped('a Word file'),
+});
+
+/** The Open dialog's accept list: each ending in FILE_TYPES the playground imports itself, then their media types. */
+export const OPEN_ACCEPT = (() => {
+  const opened = Object.entries(FILE_TYPES).filter(([, type]) => !type.cli);
+  return [...opened.map(([ending]) => `.${ending}`), ...new Set(opened.flatMap(([, type]) => type.types ?? []))].join(',');
+})();
+
 /**
  * Each way in takes its input and gives { text, status } for the editor, { error } when
  * it refuses the input, or {} when there is nothing to take (a page with no share link).
@@ -43,11 +85,18 @@ export const WAYS_IN = Object.freeze({
   html: (html) => imported(docFromHtml(html), 'the pasted page'),
   /**
    * A file picked with Open file or dropped on the editor (a File, or anything with name, size and
-   * text()). A .json file goes in as it is; a .md or .markdown file is imported as pasted Markdown;
-   * an .ipynb file is imported as `portable-doc import` reads a notebook, its images inline;
-   * any other name is JSON when its text starts with { or [, else Markdown.
+   * text()), read by its ending's row in FILE_TYPES: a .json file goes in as it is, any other the doc
+   * its importer makes, the import's notices in the status as the Markdown way says them; an ending only
+   * the command line imports says to run `portable-doc import`; any other name is JSON when its text
+   * starts with { or [, else Markdown.
    */
   file: async (file) => {
+    const ending = /\.([a-z0-9]+)$/i.exec(file.name)?.[1].toLowerCase();
+    const type = Object.hasOwn(FILE_TYPES, ending ?? '') ? FILE_TYPES[ending] : null;
+    if (type?.cli) {
+      const stem = file.name.slice(0, -ending.length - 1) || 'doc';
+      return { error: `${file.name} is ${type.cli}, which the playground cannot open; import it with portable-doc import ${file.name} -o ${stem}.json` };
+    }
     const refused = { error: `${file.name} is too big for the editor (over ${MB} MB)` };
     if (overCap(file.size ?? 0)) return refused;
     let text;
@@ -57,15 +106,10 @@ export const WAYS_IN = Object.freeze({
       return { error: `Could not read ${file.name}` };
     }
     if (overCap(text)) return refused;
-    const named = /\.(json|md|markdown|ipynb)$/i.exec(file.name)?.[1].toLowerCase();
-    if (named === 'ipynb') {
-      const made = imported(docFromNotebook(text), 'the notebook');
-      return made.error ? { error: `${file.name}: ${made.error}` } : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
-    }
-    const json = named ? named === 'json' : /^\uFEFF?\s*[[{]/.test(text);
+    const json = type ? !type.read : /^\uFEFF?\s*[[{]/.test(text);
     if (json) return { text, status: `Opened ${file.name} as JSON.` };
-    const made = WAYS_IN.markdown(text);
-    return made.error ? made : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
+    const made = imported((type ?? markdown).read(text, file.name), (type ?? markdown).from);
+    return made.error ? { error: `${file.name}: ${made.error}` } : { text: made.text, status: `Opened ${file.name}. ${made.status}` };
   },
   /** A share link in the page's hash, on load and on hashchange. */
   link: async (hash) => {

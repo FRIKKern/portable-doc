@@ -1,6 +1,6 @@
 // The playground's other views of a doc, and Markdown into a doc. Plain
 // functions, so the tests run them without a browser.
-import { readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
+import { readMarkdown, readMdx, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { readNotebook } from '../../packages/cli/notebook-read.js';
 import { headingsOf } from './outline.js';
 import { tidyJson } from './parse.js';
@@ -27,20 +27,33 @@ export const latexOf = (doc) => toLatex(doc);
 export const confluenceOf = (doc) => toConfluence(doc);
 
 /**
- * Markdown as a new doc for the editor (plain front matter as its title and meta, as
- * portable-doc import takes it), how many blocks it has, and readMarkdown's notices
- * (a fence kept as code, text cut by the budget, an old name dropped). Its JSON takes
- * the share links' path: laid out like the examples while that stays under `limit`
- * bytes, else as sent; a doc whose JSON alone passes `limit` is refused with { error }.
+ * An import's { doc, notices } as the editor takes it: { text, blocks, notices }, its JSON laid out
+ * like the examples while that stays under `limit` bytes, else as sent; a doc whose JSON alone passes
+ * `limit` is refused with { error } naming `what` ("The Markdown").
  */
-export function docFromMarkdown(markdown, limit = MAX_DOC_BYTES) {
-  const { blocks, notices, front } = readMarkdown(markdown);
+export function docFromImport({ doc, notices }, what, limit = MAX_DOC_BYTES) {
+  const compact = JSON.stringify(doc);
+  if (overCap(compact, limit)) return { error: `${what} makes a doc too big for the editor (over ${limit / 1_000_000} MB)`, blocks: doc.blocks.length, notices };
+  return { text: tidyJson(compact, limit), blocks: doc.blocks.length, notices };
+}
+
+// Markdown read by `read` (readMarkdown or readMdx) as { doc, notices }: plain front matter as its title and meta.
+function markdownDoc(markdown, read) {
+  const { blocks, notices, front } = read(markdown);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
-  const compact = JSON.stringify({ ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks });
-  if (overCap(compact, limit)) return { error: `The Markdown makes a doc too big for the editor (over ${limit / 1_000_000} MB)`, blocks: blocks.length, notices };
-  return { text: tidyJson(compact, limit), blocks: blocks.length, notices };
+  return { doc: { ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks }, notices };
 }
+
+/**
+ * Markdown as a new doc for the editor (plain front matter as its title and meta, as
+ * portable-doc import takes it), how many blocks it has, and readMarkdown's notices
+ * (a fence kept as code, text cut by the budget, an old name dropped), as docFromImport gives it.
+ */
+export const docFromMarkdown = (markdown, limit = MAX_DOC_BYTES) => docFromImport(markdownDoc(markdown, readMarkdown), 'The Markdown', limit);
+
+/** An MDX file as `portable-doc import` reads one (readMdx: import and export lines left out, components as blocks), as docFromImport gives it. */
+export const docFromMdx = (mdx, limit = MAX_DOC_BYTES) => docFromImport(markdownDoc(mdx, readMdx), 'The MDX', limit);
 
 /** The largest image output, in bytes, a notebook keeps inline in the editor's doc. */
 export const NOTEBOOK_IMAGE_BYTES = 500_000;
@@ -53,9 +66,7 @@ export const NOTEBOOK_IMAGE_BYTES = 500_000;
 export function docFromNotebook(notebook, limit = MAX_DOC_BYTES) {
   const read = readNotebook(notebook, { inline: NOTEBOOK_IMAGE_BYTES });
   if (read.failure) return { error: read.failure.message };
-  const compact = JSON.stringify(read.doc);
-  if (overCap(compact, limit)) return { error: `The notebook makes a doc too big for the editor (over ${limit / 1_000_000} MB)` };
-  return { text: tidyJson(compact, limit), blocks: read.doc.blocks.length, notices: read.notices };
+  return docFromImport(read, 'The notebook', limit);
 }
 
 const FILES = {
