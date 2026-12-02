@@ -4,6 +4,7 @@
 
 import { anchor } from './heading-anchors.js';
 import { inlineText } from './inline.js';
+import { imageEmbedSource, videoEmbedSource } from './obsidian-embed.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
 import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
 
@@ -181,6 +182,9 @@ function image(b, ctx) {
   const images = ctx.options?.images;
   if (images === 'none') return '';
   if (images === 'alt') return ctx.md ? ctx.start(alt) : alt;
+  // Round-trip Markdown keeps a picture's pixel size as Obsidian's ![[name|300]], which import reads back.
+  const embed = ctx.writeEmbeds ? imageEmbedSource(b) : null;
+  if (embed) return embed;
   if (ctx.md) return url === null ? ctx.start(alt) : `![${alt}](${ctx.url(url)})`;
   // Like a link, an address already shown as the alt is not written twice.
   const shown = url && ctx.url(url);
@@ -213,7 +217,9 @@ function asciicast(b, ctx) {
 function video(b, ctx) {
   // A blank or refused address (javascript:, //host) renders no video, so write none.
   const url = safeUrl(str(b.src).trim());
-  return url === null ? '' : ctx.link('Video', url);
+  // Round-trip Markdown writes a vault's ![[clip.mp4]] back as it was.
+  const embed = ctx.writeEmbeds && url !== null ? videoEmbedSource(b) : null;
+  return url === null ? '' : embed ?? ctx.link('Video', url);
 }
 
 const action = (b, ctx) => ctx.start(linked(ctx, ctx.text(str(b.label), { oneLine: true }), str(b.href)));

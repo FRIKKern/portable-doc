@@ -112,7 +112,7 @@ function flatten(nodes, marks, out, depth) {
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
-      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words) });
+      return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words), embed: n.embed === true });
     }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
     case 'tag': return leaf(`#${str(n.name)}`);
@@ -135,10 +135,18 @@ const wikiSource = (target, words) => {
 
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
+// Whether `out` ends with a "!" an even run of backslashes is before, which "![" after would open.
+function bareBang(out) {
+  if (!out.endsWith('!')) return false;
+  let k = out.length - 1;
+  while (k > 0 && out[k - 1] === '\\') k--;
+  return (out.length - 1 - k) % 2 === 0;
+}
+
 /** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL;
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base) {
+function emit(leaves, md, ref, bare, base, wikiEmbeds) {
   let out = '';
   let pending = '';
   const stack = [];
@@ -170,11 +178,7 @@ function emit(leaves, md, ref, bare, base) {
       if (m.url !== undefined) {
         // A "!" with an even run of backslashes before it is bare, and "![" opens an image.
         // Read back from the end only: a regex on all of `out` per link is quadratic in a long paragraph.
-        if (md && out.endsWith('!')) {
-          let k = out.length - 1;
-          while (k > 0 && out[k - 1] === '\\') k--;
-          if ((out.length - 1 - k) % 2 === 0) out = out.slice(0, -1) + '\\!';
-        }
+        if (md && bareBang(out)) out = out.slice(0, -1) + '\\!';
         if (md) out += '[';
         stack.push({ ...m, start: out.length });
       } else {
@@ -182,7 +186,11 @@ function emit(leaves, md, ref, bare, base) {
         stack.push(m);
       }
     }
-    out += !md ? core : leaf.wiki ? leaf.wiki : leaf.code ? codeSpan(core) : escInline(core);
+    // An embed wikilink (Obsidian's ![[Note]]) keeps its ! in round-trip Markdown (`wikiEmbeds`); any other
+    // escapes a bare ! before it, which import would read as an embed's.
+    const embedded = wikiEmbeds && leaf.embed;
+    if (md && leaf.wiki && !embedded && bareBang(out)) out = out.slice(0, -1) + '\\!';
+    out += !md ? core : leaf.wiki ? (embedded ? '!' : '') + leaf.wiki : leaf.code ? codeSpan(core) : escInline(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());
@@ -197,11 +205,12 @@ function emit(leaves, md, ref, bare, base) {
  * asks for the line-start escape; with `breaks` too, a break stays one "\n",
  * for a table cell to write as <br>. `ref` gives a URL its number: a reference link in Markdown, a note in plain text.
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
+ * With `wikiEmbeds` (round-trip Markdown), a wikilink flagged `embed` is written as ![[target]].
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, wikiEmbeds = false } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, wikiEmbeds).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;

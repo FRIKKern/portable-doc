@@ -29,18 +29,21 @@ function makeCtx(md, options, depth, state, width = 0) {
   const bare = state.excerpt === true;
   // The baseUrl option: each relative address written full against it.
   const base = state.base ?? null;
+  // Round-trip Markdown writes Obsidian embeds back as ![[…]] (obsidian-embed.js); readable Markdown as links.
+  const writeEmbeds = md && isMap(options) && options.mode === 'round-trip';
   const ctx = {
     md,
+    writeEmbeds,
     options,
     depth,
     state,
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, wikiEmbeds: writeEmbeds }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, wikiEmbeds: writeEmbeds }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, wikiEmbeds: writeEmbeds }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.

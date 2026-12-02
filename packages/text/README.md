@@ -274,6 +274,21 @@ Markdown modes write a wikilink back as `[[target]]`, or `[[target|words]]`
 when its words (its `alias`, else its children) differ; plain text and
 excerpts write its words.
 
+Obsidian embeds are read too. A paragraph that is only `![[name.png]]` (png,
+jpg, jpeg, gif, webp, svg or avif) is an `image` block: `src` is the file as
+`./name.png`, each space `%20` (import takes no bare relative address), `alt`
+the file name without its folder or extension unless the embed has `|words`,
+and `|300` or `|300x200` (after the words, if any) sets `width` and `height`:
+`![[diagram one.png|400]]` is
+`{ type: 'image', src: './diagram%20one.png', alt: 'diagram one', width: 400 }`.
+Among words it is an inline image, as `![alt](src)` is. `![[clip.mp4]]` (mp4,
+webm, ogv, mov or mkv) alone is a `video` block. `![[Note]]` and
+`![[Note#Heading]]` are a `wikilink` with `embed: true`; round-trip Markdown
+writes it back as `![[Note]]`, readable Markdown as `[[Note]]`, plain text as
+its words. Round-trip Markdown writes an image with a pixel `width` and a
+`./` picture `src`, and a video of only a `./` video `src`, back as `![[…]]`.
+In code, or after a backslash (`\![[Note]]`), the `!` stays text.
+
 `readMarkdown(markdown, limits?)` is the same import with what it noticed:
 `{ blocks, notices, work }`. `work` is the import's count from the text;
 `limits` is merged over `IMPORT_WORK`, so each limit left out keeps its
