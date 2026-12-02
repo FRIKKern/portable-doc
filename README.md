@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 66 changes · toMarkdown writes callouts and tabs for MkDocs or Docusaurus with callouts: mkdocs or docusaurus, and render --callouts takes them ([#836](https://github.com/FRIKKern/portable-doc/pull/836))
+- **Today** · 67 changes · strings export --format csv gives translators a spreadsheet of a doc's words, and strings import reads the filled-in CSV back ([#841](https://github.com/FRIKKern/portable-doc/pull/841))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
