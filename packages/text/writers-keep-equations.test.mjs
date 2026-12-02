@@ -134,12 +134,16 @@ const UNCHAT = {
   discord: (s) => s.replace(/\\([\\*_~`|[\]<>])/g, '$1'),
 };
 
+/** AsciiDoc: a [stem] block of the TeX, its own block; inline, stem:[TeX] with each ] as \\], inside another block's text too. */
+const asciidocHolds = (output, { tex, display }) => output.includes(`[stem]\n++++\n${tex}\n++++`) || (!display && output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`));
+
 const HOLDS = {
   markdown: markdownHolds,
   text: (output, { tex }) => ownLine(output, texText(tex)),
   latex: latexHolds,
   xml: xmlHolds,
   roff: roffHolds,
+  asciidoc: asciidocHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -154,7 +158,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, asciidoc: /stem:\[|^\[stem\]$/m, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

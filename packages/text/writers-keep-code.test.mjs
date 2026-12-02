@@ -29,9 +29,11 @@ const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its code is pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its code is pinned there first",
 };
-// The formats that write a code block's language as written; LaTeX's listings and Confluence's
-// code macro name only languages from their own closed lists, and plain text and roff have no place.
-const NAMES_LANGUAGE = ['markdown', 'html'];
+// The formats that write a code block's language as written (Markdown and AsciiDoc its first word);
+// LaTeX's listings and Confluence's code macro name only languages from their own closed lists, and
+// plain text and roff have no place.
+const NAMES_LANGUAGE = ['markdown', 'asciidoc', 'html'];
+const FIRST_WORD = ['markdown', 'asciidoc'];
 // Round-trip Markdown reads back each block it writes, which takes seconds on a block over KEEP_BYTES.
 const SLOW = ['round-trip Markdown'];
 
@@ -133,7 +135,10 @@ function readRoff(output) {
 /** Read-back blocks: each code, code-tabs and diff block's code, as unitOf reads it. */
 const readBlocks = (blocks) => codeIn(blocks).flatMap(([, b]) => unitOf(b)?.code ?? []);
 
-const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, roff: readRoff };
+/** AsciiDoc: each [source,lang] block's lines, between its two lines of dashes. */
+const readAsciiDoc = (output) => [...output.matchAll(/^\[source(?:,([^,\]\n]*))?[^\]\n]*\]\n(-{4,})\n([\s\S]*?)\n\2$/gm)].map(([, lang, , source]) => ({ source, lang: lang ?? null }));
+
+const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, roff: readRoff, asciidoc: readAsciiDoc };
 
 /** What a writer loses of a unit's code: a Set of 'source' and 'language'. */
 function losses(writer, unit) {
@@ -145,7 +150,7 @@ function losses(writer, unit) {
     const same = got.filter((g) => trimEnds(g.source) === source);
     if (!same.length) lost.add('source');
     else if (want.lang && fenceLang(want.lang) && (readBack || NAMES_LANGUAGE.includes(writer.writes))) {
-      const names = (g) => g.lang === want.lang || (writer.writes === 'markdown' && g.lang === fenceLang(want.lang));
+      const names = (g) => g.lang === want.lang || (FIRST_WORD.includes(writer.writes) && g.lang === fenceLang(want.lang));
       if (!same.some(names)) lost.add('language');
     }
   }

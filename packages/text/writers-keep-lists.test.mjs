@@ -18,7 +18,10 @@ import { asList, isMap } from './util.js';
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 // What a writer may lose of a list's shape, each with why: [writer, 'start' | 'nesting' |
 // 'checked', why]. This list only shrinks: each row must excuse a list in this run.
-const EXCUSED = HTML.map((w) => [w, 'checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"]);
+const EXCUSED = [
+  ...HTML.map((w) => [w, 'checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"]),
+  ['AsciiDoc', 'nesting', 'Asciidoctor reads list markers five deep (***** and .....): a list nested deeper is written with more marks, which it reads as its item\'s words; and two lists in a row under one item read as one'],
+];
 // Writers this test does not read yet, each with why.
 const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
@@ -227,7 +230,33 @@ function manRuns(shapes) {
   return out;
 }
 
-const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, latex: readLatex, roff: readMan };
+/** AsciiDoc: items marked by count, * to ***** and . to ....., [x] and [ ] boxes, [start=n] over a list, //- parting two lists. */
+function readAsciiDoc(output) {
+  const top = { lists: [] };
+  let open = []; // per level: { kind, parent, list }
+  let start = null;
+  for (const line of output.split('\n')) {
+    if (line === '//-') open = [];
+    else if (/^\[start=-?\d+\]$/.test(line)) start = Number(line.slice(7, -1));
+    else {
+      const m = /^(\*{1,5}|\.{1,5}) (?:\[([x ])\] )?/.exec(line);
+      const level = m?.[1].length;
+      const parent = !m ? null : level === 1 ? top : open[level - 2]?.list.items.at(-1);
+      if (!parent) continue;
+      let at = open[level - 1];
+      if (!at || at.kind !== m[1][0] || at.parent !== parent || start !== null) {
+        at = { kind: m[1][0], parent, list: reading(m[1][0] === '.' ? start ?? 1 : null) };
+        parent.lists.push(at.list);
+      }
+      open = [...open.slice(0, level - 1), at];
+      start = null;
+      at.list.items.push(readItem(null, m[2] === undefined ? null : m[2] === 'x'));
+    }
+  }
+  return top.lists.map(done);
+}
+
+const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, latex: readLatex, roff: readMan, asciidoc: readAsciiDoc };
 
 /** The shapes of the top-level lists a writer's output reads back as: from its read-back blocks, where it has them. */
 function writtenShapes(writer, blocks) {
@@ -320,7 +349,7 @@ test('an ordered list from 4 with a checklist of one checked and one open item r
   const want = [shapeOf(FROM_FOUR)];
   assert.deepEqual(want, [{ start: 4, checked: null, items: [[{ start: null, checked: [true, false], items: [[], []] }], []] }]);
   const by = (name) => writtenShapes(WRITERS.find((w) => w.name === name), [FROM_FOUR]);
-  for (const name of ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'round-trip Markdown']) assert.deepEqual(by(name), want, name);
+  for (const name of ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'AsciiDoc', 'round-trip Markdown']) assert.deepEqual(by(name), want, name);
   // The HTML keeps the start and nesting; its missing box is the excused row above.
   for (const name of HTML) assert.deepEqual(by(name), [{ ...want[0], items: [[{ ...want[0].items[0][0], checked: null }], []] }], name);
 });

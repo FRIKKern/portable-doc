@@ -151,12 +151,28 @@ function latexWords(tex) {
   return out;
 }
 
+/**
+ * AsciiDoc's words: its attribute, delimiter and + lines out; a heading's =, a title's ., a list
+ * mark and an admonition label off a line; an image's alt; macros and marks out; &#n; as its character.
+ */
+function asciidocWords(adoc) {
+  return adoc
+    .split('\n')
+    .filter((l) => !/^(?:\[.*\]|={4,}|-{4,}|_{4,}|\+{4,}|\|===|\+|\/\/-|''')$/.test(l))
+    .map((l) => l.replace(/^image::\S*?\["(.*)"(?:,[^\]]*)?\]$/, '$1').replace(/^(?:=+ |[*.]+ (?:\[[x ]\] )?|\.(?=\S)|(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION): )/, ''))
+    .join('\n')
+    .replace(/link:\S*?\[|<<[^,>\n]*,?|(?:footnote|stem):\[|\[\.line-through\]|\{empty\}/g, '')
+    .replace(/##|[[\]*_|+<>`]/g, '')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
+}
+
 const READERS = {
   markdown: (output, readBack) => blocksText(readBack ?? fromMarkdown(output)),
   text: (output) => output,
   latex: latexWords,
   xml: xmlWords,
   roff: roffWords,
+  asciidoc: asciidocWords,
   html: (output) => blocksText(fromHtml(output)),
 };
 

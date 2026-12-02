@@ -302,6 +302,17 @@ escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
 lists, `.EX` code (code tabs and diffs too) and tbl tables, every line escaped so man shows it as
 written. `portable-doc render --format man` prints it.
 
+## AsciiDoc
+
+`toAsciiDoc(doc)` writes the doc as AsciiDoc that Asciidoctor and Antora build:
+`= title` and `:lang:`; headings `==` to `======` with `[[id]]`; lists nested
+by marker count with `[start=N]`, checklists as `* [x]`; `[source,lang]` code;
+`|===` tables with a header row; `NOTE:`, `TIP:`, `WARNING:`, `CAUTION:` and
+`IMPORTANT:` callouts; `image::` with its caption; `footnote:[…]` at the
+markers; `stem` equations. A markup character in the text is a character
+reference (`&#42;`), so it shows as typed. `portable-doc render --format
+asciidoc` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

@@ -178,6 +178,15 @@ export function toConfluence(doc: Doc | unknown): string;
  */
 export function toMan(doc: Doc | unknown, options?: { name?: string; section?: string }): string;
 
+/**
+ * The document as AsciiDoc for Asciidoctor and Antora: `= title` and `:lang:` from the doc; headings
+ * as == to ====== with [[id]]; lists nested by marker count, [start=N], checklists as * [x];
+ * [source,lang] blocks; |=== tables; NOTE:, TIP:, WARNING:, CAUTION: and IMPORTANT: callouts;
+ * image:: with its caption; footnote:[…] at the markers; stem for equations. Markup characters in
+ * the words are written as character references. A block with no AsciiDoc form is its plain text.
+ */
+export function toAsciiDoc(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 
