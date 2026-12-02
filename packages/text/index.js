@@ -10,6 +10,7 @@ import { appHandlers } from './blocks-apps.js';
 import { frontMatterOf, roundTrip } from './round-trip.js';
 import { FENCE_TYPES as FENCE_TYPE_SET } from './from-markdown.js';
 import { sectionOf } from './section.js';
+import { chatMessages } from './chat.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -225,6 +226,10 @@ function render(doc, md, options, width = 0, references = false) {
 
 export { currentNames } from './current-names.js';
 export { toEmailHtml } from './email-html.js';
+export { CHAT_LIMITS } from './chat.js';
+
+/** The doc as chat messages, `{ flavor: 'slack' }` (mrkdwn, 4000 characters each) or 'discord' (Markdown, 2000), split between blocks (chat.js). */
+export const toChatMessages = (doc, options) => chatMessages(doc, options, { toMarkdown, toPlainText });
 export { aliasTable } from './read-aliases.js';
 export { FENCE_KEPT_AS_CODE, IMPORT_FELL_BACK, IMPORT_WORK, LINE_NOTICES_CAPPED, LIST_ITEM_SPLIT, MAX_LINE_NOTICES, NESTING_KEPT_AS_TEXT, OLD_NAME_DROPPED } from './from-markdown.js';
 export { fromMarkdown, readMarkdown } from './heading-attrs.js';

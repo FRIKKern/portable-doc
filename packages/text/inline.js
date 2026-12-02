@@ -121,6 +121,13 @@ function flatten(nodes, marks, out, depth) {
   }
 }
 
+/** Inline content as its leaves: { text, code, marks }, each mark { key } or a link's { key, url }. */
+export function inlineLeaves(nodes) {
+  const out = [];
+  flatten(nodes, [], out, 0);
+  return out;
+}
+
 const OPEN = { strong: '**', em: '*', strike: '~~' };
 
 /** Emit leaves. `md` writes delimiters, a link as [text][n] when `ref` numbers its URL;

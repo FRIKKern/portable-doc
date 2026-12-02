@@ -142,6 +142,20 @@ export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
  */
 export function toEmailHtml(doc: Doc | unknown): string;
 
+/** The longest message each chat takes, in characters: Slack 4000, Discord 2000. */
+export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
+
+/**
+ * The document as chat messages to post in order. 'slack' writes mrkdwn (*bold*, _italic_,
+ * ~strike~, <url|words>, & < > escaped); 'discord' writes Markdown. In both a heading is a bold
+ * line, a list keeps its bullets and numbers, code keeps its fence, a table (or a block that writes
+ * one) is aligned text in a code fence, and an image is its alt and address. The messages are split
+ * between blocks under CHAT_LIMITS; a block too long for one is cut between lines, and a cut inside
+ * a code fence closes it and opens it again. [] when the doc shows nothing. Throws a TypeError only
+ * when `flavor` is not 'slack' or 'discord'.
+ */
+export function toChatMessages(doc: Doc | unknown, options: { flavor: 'slack' | 'discord' }): string[];
+
 /**
  * The first `words` words of the document's readable text as one line, ending in "…" when it
  * cut: for a link preview, a search result or a page's meta description. With `chars`, the line,
