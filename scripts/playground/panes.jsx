@@ -276,12 +276,32 @@ export function MarkdownBox({ onDoc, onHtml, onClose }) {
 
 // The blocks holding some words, nested ones too, as MCP find lists them: type, id and a snippet;
 // one click selects the block in the JSON. Follows the last good render, as the Outline does.
-export function FindPane({ doc, onJump }) {
+// The Replace row under it hands the words, their replacement and its toggles to `onReplace`, which
+// gives the line to show; without `onReplace` (editing as Markdown) the row is not shown.
+export function FindPane({ doc, onJump, onReplace }) {
   const [words, setWords] = useState('');
+  const [to, setTo] = useState('');
+  const [opts, setOpts] = useState({ matchCase: false, word: false, regex: false });
+  const [said, setSaid] = useState('');
   const found = useMemo(() => findIn(doc ?? [], words), [doc, words]);
+  const toggle = (key) => (event) => setOpts({ ...opts, [key]: event.target.checked });
+  const run = (all) => setSaid(onReplace(words, to, { ...opts, all }));
   return (
     <>
       <input className="pg-find" type="search" value={words} placeholder="Words to find" aria-label="Words to find" onChange={(event) => setWords(event.target.value)} />
+      {onReplace ? (
+        <div className="pg-replace">
+          <input className="pg-find" type="text" value={to} placeholder="Replace with" aria-label="Replace with" onChange={(event) => setTo(event.target.value)} />
+          <label><input type="checkbox" checked={opts.matchCase} onChange={toggle('matchCase')} /> Match case</label>{' '}
+          <label><input type="checkbox" checked={opts.word} onChange={toggle('word')} /> Whole word</label>{' '}
+          <label><input type="checkbox" checked={opts.regex} onChange={toggle('regex')} /> Regex</label>
+          <div className="pg-replace-buttons">
+            <button type="button" disabled={words === ''} onClick={() => run(false)}>Replace</button>{' '}
+            <button type="button" disabled={words === ''} onClick={() => run(true)}>Replace all</button>
+          </div>
+          {said ? <p className="pg-hint" role="status" data-state="replaced">{said}</p> : null}
+        </div>
+      ) : null}
       {words.trim() !== '' && found.list.length === 0 ? <p className="pg-hint" data-state="no-finds">No block holds these words.</p> : null}
       <ul className="pg-outline pg-finds">
         {found.list.map((hit, index) => (

@@ -24,6 +24,7 @@ import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
 import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
+import { replaceIn, replaceWords } from './find.js';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
@@ -430,6 +431,17 @@ function App({ examples, initial }) {
     setStatus(`Fixed ${fixed.fixes.length} lint ${fixed.fixes.length === 1 ? 'problem' : 'problems'}.`);
     return { text: next, fixes: fixed.fixes };
   };
+  // The Find pane's Replace: replaceIn on the editor's doc, put in through the browser's own edit so
+  // Undo takes back a whole Replace all as one change. Gives the line to show under the buttons.
+  const replaceInEditor = (old, to, opts) => {
+    const area = editor.current;
+    if (!area) return 'The editor is not ready.';
+    const parsed = parseJson(area.value);
+    if (!parsed.ok) return 'The JSON in the editor does not parse, so nothing was replaced.';
+    const result = replaceIn(parsed.value, old, to, opts);
+    if (!result.error && result.count) replaceRange(area, 0, area.value.length, pretty(result.doc));
+    return replaceWords(result);
+  };
   // Edit as Markdown: the doc as round-trip Markdown; a doc with blocks Markdown cannot keep asks first.
   const openMarkdown = (sure) => {
     const parsed = parseJson(text);
@@ -581,7 +593,7 @@ function App({ examples, initial }) {
           </section>
           <section className="pg-pane pg-find-pane" aria-labelledby="pg-find">
             <h2 id="pg-find">Find</h2>
-            <FindPane doc={view.doc} onJump={jump} />
+            <FindPane doc={view.doc} onJump={jump} onReplace={editingMarkdown ? undefined : replaceInEditor} />
           </section>
           <section className="pg-pane pg-fields-pane" aria-labelledby="pg-fields">
             <h2 id="pg-fields">Fields</h2>
