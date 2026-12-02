@@ -49,15 +49,30 @@ function href(url, label) {
   return `\\href{${addr(url)}}{${label.trim() === '' ? esc(url) : label}}`;
 }
 
-// Plain words, each [n] that names a note of the doc's footnote block written as that footnote.
+// Plain words, each [n] that names a note of the doc's footnote block written as that footnote,
+// numbered n as the doc numbers it. A note already placed is marked again by its number alone,
+// its words written once; in a held block (c.held) the mark stands alone and holding writes the note.
 function words(s, c) {
   if (!c.notes) return esc(s);
   return s.split(/(\[\d+\])/).map((part, i) => {
-    const text = i % 2 ? c.notes[Number(part.slice(1, -1)) - 1] : undefined;
+    const n = i % 2 ? Number(part.slice(1, -1)) : 0;
+    const text = n > 0 ? c.notes[n - 1] : undefined;
     if (!text) return esc(part);
-    c.placed.add(Number(part.slice(1, -1)));
-    return `\\protect\\footnote{${oneLine(esc(text))}}`;
+    if (c.placed.has(n)) return `\\protect\\footnotemark[${n}]`;
+    c.placed.add(n);
+    if (!c.held) return `\\protect\\footnote[${n}]{${oneLine(esc(text))}}`;
+    c.held.push(n);
+    return `\\protect\\footnotemark[${n}]`;
   }).join('');
+}
+
+// A section title moves a \footnote into the table of contents and a tabular loses it, so in a
+// heading or a table each marker is a \footnotemark and its note a \footnotetext after the block.
+function holding(c, write) {
+  if (!c.notes) return write(c);
+  const held = [];
+  const out = write({ ...c, held });
+  return [out, ...held.map((n) => `\\footnotetext[${n}]{${oneLine(esc(c.notes[n - 1]))}}`)].filter(Boolean).join('\n');
 }
 
 function leaf(n, c, linked) {
@@ -280,10 +295,10 @@ function fallback(b, c) {
 }
 
 const HANDLERS = {
-  heading: (b, c) => heading(b, c),
-  h1: (b, c) => heading(b, c, 1),
-  h2: (b, c) => heading(b, c, 2),
-  h3: (b, c) => heading(b, c, 3),
+  heading: (b, c) => holding(c, (h) => heading(b, h)),
+  h1: (b, c) => holding(c, (h) => heading(b, h, 1)),
+  h2: (b, c) => holding(c, (h) => heading(b, h, 2)),
+  h3: (b, c) => holding(c, (h) => heading(b, h, 3)),
   paragraph: (b, c) => lines(inline(body(b), c)),
   ingress: (b, c) => lines(inline(body(b), c)),
   eyebrow: (b, c) => lines(inline(body(b), c)),
@@ -299,7 +314,7 @@ const HANDLERS = {
   equation,
   image,
   figure,
-  table,
+  table: (b, c) => holding(c, (h) => table(b, h)),
   footnote,
   divider: () => '\\par\\medskip\\hrule\\medskip',
 };

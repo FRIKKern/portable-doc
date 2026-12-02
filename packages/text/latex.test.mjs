@@ -19,7 +19,7 @@ const DOC = {
 
 const BODY = String.raw`\subsection{Costs \& \#1 plan}
 
-Read \href{https://example.com/a_b?x=1\#top}{50\% \& co} first\textasciitilde{}\protect\footnote{See \{ref\} \textbackslash{} here}
+Read \href{https://example.com/a_b?x=1\#top}{50\% \& co} first\textasciitilde{}\protect\footnote[1]{See \{ref\} \textbackslash{} here}
 
 \begin{itemize}
 \item one\_a
