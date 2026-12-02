@@ -52,6 +52,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
+| [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
@@ -1420,6 +1421,40 @@ type exits 2 and names the closest one. `--min 3` hides words seen fewer than th
 `--json` prints a list of `{ word, count, places }`, with up to five
 `{ file, path }` places per word. Exit 0 when listed, 1 when `--not-in`
 lists any word, 2 for an unreadable file, bad JSON or a file that is not a doc.
+
+## Terms
+
+```console
+$ npx portable-doc terms --suggest docs
+email (7 uses)
+  5  email  docs/visits.json:/blocks/2
+  2  e-mail  docs/harbour.json:/blocks/0
+GitHub (5 uses)
+  4  GitHub  docs/setup.json:/blocks/1
+  1  Github  docs/visits.json:/blocks/4
+```
+
+lint's terms rule holds a team to its spellings once they are in
+`lint.terms` (see [Lint](#lint)), but nobody knows which pairs to list until a
+reviewer spots one. `terms --suggest` reads the words of every doc, as the terms
+rule reads them (code, maths, terminal blocks and addresses left out), and groups
+those that differ only by case, a hyphen or a space: `email` and `e-mail`,
+`Github` and `GitHub`, `login` and `log in`. Each group with two spellings or
+more is listed, most used spelling first, with each spelling's count and the file
+and block path where it is first seen. A capital at a sentence start is not a
+spelling of its own: `Email` opening a sentence counts as `email` when the docs
+write `email` elsewhere. A folder stands for every `.json` doc and `.md` note
+under it; at most 10,000 docs are read, each at most 32 MiB, and at most 500
+groups listed.
+
+`--write` adds each group whose most used spelling has at least 3 uses and 70
+percent of them to `lint.terms` in `portable-doc.json` (the nearest one, else a
+new one in the working folder), mapping each other spelling to it, and prints what
+it added; a two-word spelling (`in to` is right beside `into` in its place),
+a spelling only its first capital apart and a word `lint.terms` names already
+are left out. `--json` prints a list of `{ uses, spellings, added }`.
+Exit 0 when listed, 2 for an unreadable file, bad JSON, a file that is not a doc
+or a `portable-doc.json` that cannot be written.
 
 ## Strings
 
