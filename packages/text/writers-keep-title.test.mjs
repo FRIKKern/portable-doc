@@ -70,6 +70,7 @@ const LANG = {
   Confluence: null,
   'man page': null,
   wikitext: null,
+  reStructuredText: null,
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -119,7 +120,7 @@ function epub(parts) {
   return { place: count(/<dc:title>([^<]*)</.exec(opf)?.[1] ?? ''), body: count(textOf(page.slice(page.indexOf('<body>')))), lang: langs[0] === langs[1] ? (langs[0] ?? null) : langs.join(' or ') };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {

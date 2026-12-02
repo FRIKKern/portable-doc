@@ -1,9 +1,9 @@
 // Every writer keeps every equation: as its TeX where the format has math or code (Markdown's
 // $`…`$ and ```math, LaTeX's $…$ and equation*, Confluence's latex code macro, a man page's
-// example), as the symbols plain text writes (E = mc², one path: tex-text.js) where it has neither
-// (plain text, email, chat), or as MathML whose text reads as those symbols (HTML). An inline
-// equation stays inline where the format has an inline form, and a display one is its own block
-// everywhere. Each equation of the goldens and of the hard cases below is written by each writer
+// example, reStructuredText's .. math:: and :math:), as the symbols plain text writes (E = mc²,
+// one path: tex-text.js) where it has neither (plain text, email, chat), or as MathML whose text
+// reads as those symbols (HTML). An inline equation stays inline where the format has an inline
+// form, and a display one is its own block everywhere. Each equation of the goldens and of the hard cases below is written by each writer
 // in the registry (scripts/lib/writers.mjs) and by the email and chat writers. An equation is a
 // block, so it sits at the top, in a list item or in a callout's body; the format has no inline
 // equation node, so a heading's or a table cell's words hold none.
@@ -124,6 +124,12 @@ const flat = (s) => [...s].map((c) => UNSCRIPT[c] ?? c).join('').replace(/[\s(){
 /** Wikitext: a <math> of the TeX as written, display="block" when displayed. */
 const wikitextHolds = (output, { tex, display }) => [...output.matchAll(/<math( display="block")?>([\s\S]*?)<\/math>/g)].some(([, block, inner]) => Boolean(block) === display && inner === tex);
 
+/** reStructuredText: a .. math:: directive of the TeX, its body indented, when displayed; :math:`TeX` inline. */
+function rstHolds(output, { tex, display }) {
+  if (!display) return [...output.matchAll(/:math:`([^`]*)`/g)].some(([, inner]) => inner === tex);
+  return [...output.matchAll(/^( *)\.\. math::\n\n((?:\1 {3}.*\n?|\n)+)/gm)].some(([, at, body]) => body.trimEnd().split('\n').map((l) => l.slice(at.length + 3)).join('\n') === tex);
+}
+
 /** HTML: a <math> whose text reads as the symbols, display="block" when displayed and inline when not. */
 function htmlHolds(output, { tex, display }) {
   return [...output.matchAll(/<math( display="block")?>([\s\S]*?)<\/math>/g)].some(([, block, inner]) => Boolean(block) === display && flat(textOf(inner)) === flat(texText(tex)));
@@ -144,6 +150,7 @@ const HOLDS = {
   xml: xmlHolds,
   roff: roffHolds,
   wikitext: wikitextHolds,
+  rst: rstHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -158,7 +165,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();
