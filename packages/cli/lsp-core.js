@@ -3,7 +3,7 @@
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
-// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
+// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
@@ -22,6 +22,7 @@ import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
 import { completion } from './lsp-complete.js';
+import { linkCompleter } from './lsp-complete-links.js';
 import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
@@ -165,6 +166,7 @@ export function server(send, version) {
   const docs = new Map();
   let shutdown = false;
   let roots = [];
+  const links = linkCompleter();
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
@@ -189,7 +191,7 @@ export function server(send, version) {
         workspace.start(roots, p.capabilities);
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -200,6 +202,7 @@ export function server(send, version) {
       case 'textDocument/diagnostic':
         return reply(m.id, workspace.document(p.textDocument?.uri));
       case 'workspace/didChangeWatchedFiles':
+        links.changed();
         return later(undefined, workspace.changed(p));
       case 'shutdown':
         shutdown = true;
@@ -208,11 +211,13 @@ export function server(send, version) {
         return finish(shutdown ? 0 : 1);
       case 'textDocument/didOpen':
         docs.set(p.textDocument.uri, p.textDocument.text);
+        links.changed();
         return check(p.textDocument.uri);
       case 'textDocument/didChange': {
         const last = p.contentChanges?.at(-1);
         if (typeof last?.text !== 'string') return;
         docs.set(p.textDocument.uri, last.text);
+        links.changed();
         return check(p.textDocument.uri);
       }
       case 'textDocument/didClose':
@@ -230,7 +235,8 @@ export function server(send, version) {
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : completion(text, p.position));
+        if (text === undefined) return reply(m.id, null);
+        return reply(m.id, completion(text, p.position) ?? links.complete(text, p.position, fileOf(p.textDocument.uri), roots));
       }
       case 'textDocument/documentSymbol': {
         const text = docs.get(p.textDocument?.uri);
@@ -277,6 +283,7 @@ export function server(send, version) {
         return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
       }
       case 'workspace/willRenameFiles': {
+        links.changed();
         const { edit, message: text } = willRenameFiles(p, roots, (uri) => docs.get(uri));
         if (text) message(text);
         return reply(m.id, edit);

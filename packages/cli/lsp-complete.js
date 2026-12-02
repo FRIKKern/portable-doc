@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Completion for `portable-doc lsp`: in a "type" value, every block type and alias with its tier;
 // at a key of a block, the fields its type has and it lacks, required first, as `portable-doc types <type>` lists them.
+// Link addresses in an "href" value are completed by lsp-complete-links.js.
 
 import { listTypes, typeDetail } from './commands/types.js';
 import { lineStarts, offsetAt, positionAt } from './lsp-text.js';
@@ -8,8 +9,8 @@ import { lineStarts, offsetAt, positionAt } from './lsp-text.js';
 const FIELD = 5;
 const ENUM_MEMBER = 20;
 
-// The containers open at `offset`, each its opening offset, and the string `offset` is in (its opening quote), or null.
-function scan(text, offset) {
+/** The containers open at `offset`, each its opening offset, and the string `offset` is in (its opening quote), or null. */
+export function scan(text, offset) {
   const open = [];
   let string = null;
   for (let i = 0; i < offset; i++) {
