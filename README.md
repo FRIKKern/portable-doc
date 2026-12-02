@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 115 changes · render --format ipynb writes a doc as a Jupyter notebook: prose as Markdown cells, code as code cells ([#996](https://github.com/FRIKKern/portable-doc/pull/996))
+- **Today** · 116 changes · Every writer keeps a code block's source byte for byte, held by a test with tabs, backticks and trailing spaces ([#998](https://github.com/FRIKKern/portable-doc/pull/998))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
