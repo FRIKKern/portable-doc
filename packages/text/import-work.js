@@ -111,6 +111,13 @@ export const isWorkMeter = (v) => v instanceof WorkMeter;
 export const workMeter = (given) => (isWorkMeter(given) ? given : new WorkMeter(importLimits(given)));
 
 /**
+ * The work a table cell costs an import, charged on its meter before a table is built: an importer
+ * makes each cell, empty or not, a cell of the doc (and the Markdown reader three tokens), about
+ * what 64 bytes of text cost. So a table of more cells than the budget holds is never built.
+ */
+export const CELL_WORK = 64;
+
+/**
  * workMeter for an importer that never throws: should reading the caller's limits throw, the
  * import runs under IMPORT_WORK as if none were given.
  */

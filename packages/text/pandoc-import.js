@@ -15,6 +15,7 @@
 // Nothing changes in a fence or in inline code.
 
 import { COLON_CLOSE, COLON_OPEN } from './admonition-import.js';
+import { CELL_WORK } from './import-work.js';
 import { codeSpans } from './liquid-import.js';
 import { codeSpan, escLineStart } from './util.js';
 
@@ -50,10 +51,6 @@ const CITE = /(?<![!\\\]])\[([^[\]\n]*)\](?![([:])/g;
 const KEY = /(?:^|[\s;])-?@([\p{L}\p{N}_](?:[\p{L}\p{N}_:.#$%&+?<>~/-]*[\p{L}\p{N}_])?)/gu;
 
 const blank = (s) => s.trim() === '';
-// The work a table cell costs the import, charged on its meter before a table is written: the
-// reader makes each cell, empty or not, three tokens and a cell of the doc, about what 64 bytes
-// of text cost. So a table of more cells than the budget holds ends in the budget notice.
-const CELL_WORK = 64;
 const pipe = (cells) => `| ${cells.map((c) => c.replace(/(?<!\\)\|/g, '\\|')).join(' | ')} |`;
 const delim = (aligns) => `| ${aligns.map((a) => (a === 'right' ? '---:' : a === 'center' ? ':---:' : '---')).join(' | ')} |`;
 

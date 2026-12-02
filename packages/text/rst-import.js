@@ -15,7 +15,7 @@
 
 import { toneOf } from './admonition-import.js';
 import { importMeta } from './import-meta.js';
-import { budgetNotice, meterFor } from './import-work.js';
+import { CELL_WORK, budgetNotice, meterFor } from './import-work.js';
 import { barePath, safeImageUrl, safeUrl } from './util.js';
 
 const ADORN = /^([!-/:-@[-`{-~])\1{2,}$/;
@@ -35,6 +35,132 @@ const blank = (l) => l === undefined || /^[ \t]*$/.test(l);
 const indent = (l) => /^[ \t]*/.exec(l)[0].length;
 const norm = (label) => label.replace(/^`|`$/g, '').trim().toLowerCase().replace(/\s+/g, '-');
 const unescape = (s) => s.replace(/\\(.)/g, '$1');
+
+// INLINE's alternatives, as they are tried at each place: ``literal``, **strong**, *em*, :role:`x`,
+// `words`_, a URL, name_ and |sub|. The ones with no lazy scan are sticky regexes; the others find
+// their closer from what one pass over the run lists.
+const ROLE = /:([\w.+-]+(?::[\w.+-]+)?):`([^`]+)`/y;
+const TICKS = /`([^`]+)`(__?)?/y;
+const URL = /(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?)'"])/y;
+const SUB = /\|([^|\s][^|]*)\|/y;
+const START = /[`*:|h]|\b[A-Za-z0-9]/g;
+const LINE_END = /[\n\r\u2028\u2029]/g;
+const NAME_CHAR = /[\w.-]/;
+
+/**
+ * The matches of INLINE in `s`, as INLINE.exec would give them from `from` on, each one's closer
+ * found without a scan to the end of the run: exec(from) is { m, end } (m as the regex's match,
+ * end its lastIndex) or null. `from` only grows from call to call.
+ */
+function inlineMatches(s) {
+  const lists = new Map();
+  const at = new Map();
+  // The first index at `from` or after in a list of indexes found once, a pointer that only moves on.
+  const firstIn = (key, make, from) => {
+    if (!lists.has(key)) {
+      lists.set(key, make());
+      at.set(key, 0);
+    }
+    const list = lists.get(key);
+    let k = at.get(key);
+    while (k < list.length && list[k] < from) k++;
+    at.set(key, k);
+    return k < list.length ? list[k] : -1;
+  };
+  const every = (needle) => () => {
+    const out = [];
+    for (let j = s.indexOf(needle); j !== -1; j = s.indexOf(needle, j + 1)) out.push(j);
+    return out;
+  };
+  // `.` reads up to a line end: the first at `from` or after.
+  const lineEnd = (from) => {
+    const j = firstIn('break', () => [...s.matchAll(LINE_END)].map((m) => m.index), from);
+    return j === -1 ? s.length : j;
+  };
+  // An em's closer: a * after a character that is no *, space or backslash.
+  const emClosers = () => every('*')().filter((j) => j > 0 && !/[*\s\\]/.test(s[j - 1]));
+  // name_: from each place in a run of word characters, dots and dashes, the last _ in it that no word character follows.
+  let lastUnderscore = null;
+  const nameEnd = (k) => {
+    if (!lastUnderscore) {
+      lastUnderscore = new Int32Array(s.length + 1).fill(-1);
+      for (let j = s.length - 1, last = -1; j >= 0; j--) {
+        if (!NAME_CHAR.test(s[j])) {
+          last = -1;
+          continue;
+        }
+        if (last === -1 && s[j] === '_' && !/\w/.test(s[j + 1] ?? '')) last = j;
+        lastUnderscore[j] = last;
+      }
+    }
+    return lastUnderscore[k];
+  };
+  const match = (index, text, group, values) => {
+    const m = [text, ...Array(10).fill(undefined)];
+    values.forEach((v, k) => {
+      m[group + k] = v;
+    });
+    m.index = index;
+    return { m, end: index + text.length };
+  };
+  const sticky = (re, i, group) => {
+    re.lastIndex = i;
+    const r = re.exec(s);
+    return r && match(i, r[0], group, r.slice(1));
+  };
+  // A pair like ``literal`` or **strong**: the first closer at least one character on, within the line.
+  const paired = (mark, i, group) => {
+    const j = firstIn(mark, every(mark), i + 3);
+    return j !== -1 && lineEnd(i + 2) >= j ? match(i, s.slice(i, j + 2), group, [s.slice(i + 2, j)]) : null;
+  };
+  const at1 = (i) => {
+    const c = s[i];
+    if (c === '`' && s[i + 1] === '`') {
+      const r = paired('``', i, 1);
+      if (r) return r;
+    }
+    if (c === '*' && s[i + 1] === '*') {
+      const r = paired('**', i, 2);
+      if (r) return r;
+    }
+    if (c === '*' && s[i + 1] !== undefined && !/[*\s]/.test(s[i + 1])) {
+      // *x…y*: the first closer from i + 3 within the line; else *x*.
+      const j = firstIn('em', emClosers, i + 3);
+      if (j !== -1 && lineEnd(i + 2) >= j - 1) return match(i, s.slice(i, j + 1), 3, [s.slice(i + 1, j)]);
+      if (s[i + 2] === '*') return match(i, s.slice(i, i + 3), 3, [s[i + 1]]);
+    }
+    if (c === ':') {
+      const r = sticky(ROLE, i, 4);
+      if (r) return r;
+    }
+    if (c === '`') {
+      const r = sticky(TICKS, i, 6);
+      if (r) return r;
+    }
+    if (c === 'h') {
+      const r = sticky(URL, i, 8);
+      if (r) return r;
+    }
+    if (/[A-Za-z0-9]/.test(c) && !/\w/.test(s[i - 1] ?? '')) {
+      const e = nameEnd(i);
+      if (e > i) return match(i, s.slice(i, e + 1), 9, [s.slice(i, e)]);
+    }
+    if (c === '|') return sticky(SUB, i, 10);
+    return null;
+  };
+  const start = new RegExp(START);
+  return {
+    exec(from) {
+      start.lastIndex = from;
+      for (let c = start.exec(s); c; c = start.exec(s)) {
+        const r = at1(c.index);
+        if (r) return r;
+        start.lastIndex = c.index + 1;
+      }
+      return null;
+    },
+  };
+}
 
 function merge(nodes) {
   const out = [];
@@ -76,13 +202,17 @@ export function fromRst(rst, limits) {
   const top = [];
   const meta = {};
   // Named targets and labels first: a link may come before its target, a :ref: before its section.
+  // A label's section is at the first line after it that is no blank or target line: each line's,
+  // found from the end in one pass.
+  const isTarget = all.map((l) => TARGET.exec(l.trim()));
+  const after = new Int32Array(all.length + 1).fill(all.length);
+  for (let k = all.length - 1; k >= 0; k--) after[k] = blank(all[k]) || isTarget[k] ? after[k + 1] : k;
   all.forEach((l, k) => {
-    const m = TARGET.exec(l.trim());
+    const m = isTarget[k];
     if (!m) return;
     if (m[2]) targets.set(norm(m[1]), m[2].trim());
     else {
-      let j = k + 1;
-      while (j < all.length && (blank(all[j]) || TARGET.exec(all[j].trim()))) j++;
+      const j = after[k + 1];
       const words = ADORN.test(all[j] ?? '') ? all[j + 1] : ADORN.test(all[j + 1] ?? '') ? all[j] : undefined;
       labels.set(norm(m[1]), words?.trim() ?? m[1]);
     }
@@ -96,21 +226,24 @@ export function fromRst(rst, limits) {
   const address = (t) => safeUrl(t) ?? (barePath(t) ? safeUrl(`./${t}`) : null);
   const named = (name) => (targets.has(norm(name)) ? address(targets.get(norm(name))) : labels.has(norm(name)) ? `#${norm(name)}` : null);
 
-  // `` ``c`` ``, **b**, *i*, :role:`x`, `x <url>`_, `x`_, a bare URL, name_, |sub|.
-  const INLINE = /``(.+?)``|\*\*(.+?)\*\*|\*([^*\s](?:.*?[^*\s\\])?)\*|:([\w.+-]+(?::[\w.+-]+)?):`([^`]+)`|`([^`]+)`(__?)?|(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?)'"])|\b([A-Za-z0-9][\w.-]*)_(?!\w)|\|([^|\s][^|]*)\|/g;
+  // `` ``c`` ``, **b**, *i*, :role:`x`, `x <url>`_, `x`_, a bare URL, name_, |sub|: the matches of
+  // /``(.+?)``|\*\*(.+?)\*\*|\*([^*\s](?:.*?[^*\s\\])?)\*|:([\w.+-]+(?::[\w.+-]+)?):`([^`]+)`|`([^`]+)`(__?)?|(https?:\/\/[^\s<>`]*[^\s<>`.,;:!?)'"])|\b([A-Za-z0-9][\w.-]*)_(?!\w)|\|([^|\s][^|]*)\|/g,
+  // found by inlineMatches without that regex's scans to the end of the run for a closer that never comes.
   function inline(s, line) {
     if (!meter.spend(s.length + 1)) return s ? [text(s)] : [];
     const out = [];
     let at = 0;
-    const re = new RegExp(INLINE);
-    for (let m; (m = re.exec(s));) {
+    const matches = inlineMatches(s);
+    for (let from = 0, r; (r = matches.exec(from));) {
+      const { m } = r;
       const prev = s[m.index - 1];
       if (m.index > 0 && !/[\s'"([{<\-/:]/.test(prev) && m[9] === undefined) {
-        re.lastIndex = m.index + 1;
+        from = m.index + 1;
         continue;
       }
       out.push(text(unescape(s.slice(at, m.index))));
-      at = re.lastIndex;
+      at = r.end;
+      from = r.end;
       const link = (href, words) => out.push(href === null ? text(words) : { type: 'link', href, children: inline(words, line) });
       if (m[1] !== undefined) out.push({ type: 'code', value: m[1] });
       else if (m[2] !== undefined) out.push({ type: 'strong', children: inline(m[2], line) });
@@ -219,7 +352,9 @@ export function fromRst(rst, limits) {
       if (GRID.test(l)) {
         let j = k;
         while (j < lines.length && /^[+|]/.test(lines[j])) j++;
-        own(grid(lines.slice(k, j), line));
+        const table = grid(lines.slice(k, j), line);
+        if (!table) continue;
+        own(table);
         k = j;
         continue;
       }
@@ -306,6 +441,8 @@ export function fromRst(rst, limits) {
   /** A grid table's lines as a table: the rows above a +===+ border its head. */
   function grid(rows, line) {
     const cuts = [...rows[0]].flatMap((c, n) => (c === '+' ? [n] : []));
+    // Its cells, rows times columns, are charged before it is built; past the budget it is not.
+    if (!meter.spend(rows.length * Math.max(1, cuts.length - 1) * CELL_WORK)) return null;
     const head = [];
     const body = [];
     let cur = null;
@@ -329,7 +466,8 @@ export function fromRst(rst, limits) {
   /** The simple table at lines[k] pushed through `own`; the index after it. */
   function simple(lines, k, line, own) {
     const cols = [...lines[k].matchAll(/=+/g)].map((m) => m.index);
-    const rowOf = (l) => cols.map((c, n) => l.slice(c, n + 1 < cols.length ? cols[n + 1] : undefined).trim());
+    // A row's cells: the columns past the line's end are empty, not sliced.
+    const rowOf = (l) => cols.map((c, n) => (c < l.length ? l.slice(c, n + 1 < cols.length ? cols[n + 1] : undefined).trim() : ''));
     const parts = [[]];
     let j = k + 1;
     for (; j < lines.length; j++) {
@@ -338,6 +476,8 @@ export function fromRst(rst, limits) {
         if (blank(lines[j + 1]) || parts.length === 2) break;
         parts.push([]);
       } else if (!blank(l)) {
+        // Each row is charged its cells before it is built; past the budget the table is not read.
+        if (!meter.spend(cols.length * CELL_WORK)) return k;
         const row = rowOf(l);
         if (row[0] === '' && parts.at(-1).length) parts.at(-1).at(-1).forEach((c, n) => (parts.at(-1).at(-1)[n] = `${c} ${row[n]}`.trim()));
         else parts.at(-1).push(row);

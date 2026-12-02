@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
 import { fromRst } from './index.js';
 
 const t = (value) => ({ type: 'text', value });
@@ -146,4 +147,32 @@ test('an overlined title, a literal block after ::, a named target, a simple tab
   );
   const r = validate(doc);
   assert.ok(r.ok, JSON.stringify(r.errors));
+});
+
+test('a wide simple or grid table is charged its cells before it is built: 16 kB and 64 kB of columns finish in under 1 s, with the budget notice', () => {
+  const n = 8000;
+  const simple = underBudget(1000, () => fromRst(`${'= '.repeat(n)}=\n${'a\n'.repeat(n)}`));
+  assert.deepEqual(simple.notices, [{ code: 'import_work_spent', rule: 'budget', path: '/blocks/0', line: 1, lines: n + 1 }]);
+  assert.equal(simple.doc.blocks.length, 1);
+  assert.equal(simple.doc.blocks[0].type, 'paragraph');
+  const g = 21_000;
+  const grid = underBudget(1000, () => fromRst(`+${'-+'.repeat(g)}\n${'|\n'.repeat(g)}`));
+  assert.deepEqual(grid.notices.map((x) => [x.code, x.line]), [['import_work_spent', 1]]);
+  // A table of ordinary size is read as before, its short rows padded.
+  const small = fromRst('=====  =====\nA      B\n=====  =====\n1\n3      4\n=====  =====\n');
+  assert.deepEqual(small.doc.blocks[0].rows, [[[t('1')], []], [[t('3')], [t('4')]]]);
+});
+
+test('label lines and stray * characters are read in one pass: 200 kB of either finishes in under 1 s', () => {
+  const labels = underBudget(1000, () => fromRst('.. _a:\n'.repeat(Math.ceil(200_000 / 7))));
+  assert.deepEqual(labels.doc.blocks, []);
+  for (const unit of ['*a ', '**a ', '``a ', 'a-', 'a.', '`a ', '|a ', ':a:`']) {
+    const { doc } = underBudget(1000, () => fromRst(unit.repeat(Math.ceil(200_000 / unit.length))));
+    assert.equal(validate(doc).ok, true, unit);
+  }
+  // A label still names the section after the labels and blank lines below it; marks still pair.
+  const page = fromRst('.. _one:\n\n.. _two:\n\nTitle\n=====\n\nSee :ref:`one` and *ab* **b** ``c`` d_ and a-b_.\n\n.. _d: https://d.example\n.. _a-b: https://ab.example\n');
+  const para = page.doc.blocks.at(-1).content;
+  assert.deepEqual(para.filter((x) => x.type !== 'text').map((x) => [x.type, x.href ?? x.value ?? x.children[0].value]), [['link', '#one'], ['em', 'ab'], ['strong', 'b'], ['code', 'c'], ['link', 'https://d.example'], ['link', 'https://ab.example']]);
+  assert.deepEqual(para.find((x) => x.href === '#one').children, [t('Title')]);
 });

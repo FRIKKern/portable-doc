@@ -660,8 +660,8 @@ inline code (`pandoc-import.js`), each line kept where it was:
   cell of several lines is one: a paragraph's lines a space apart, paragraphs
   and list items a hard break apart. A row is written with its own cells
   only, up to its last word, and the reader pads it. Each table is charged
-  64 work a cell (rows times columns) on the import's meter before it is
-  written, so a table of more cells than the budget holds is not built: the
+  `CELL_WORK` (64) a cell (rows times columns) on the import's meter before
+  it is written, so a table of more cells than the budget holds is not built: the
   import keeps it and the rest of the text as plain text with the budget
   notice.
 - A line block, lines that start with `| `, is a paragraph with a hard break
@@ -1057,7 +1057,11 @@ table with the rows above `+===+` (or between the first two borders) its head, `
 `.. figure::` an image (`:alt:`, `:width:`) or a figure with its caption. `**bold**`, `*italic*`
 and ` ``code`` ` are marks; `` `words <url>`_ `` and `name_` with a `.. _name: url` target links.
 Anything else keeps its words (another directive such as `toctree` its entries, a role its text),
-one `rst_kept_as_text` notice per kind.
+one `rst_kept_as_text` notice per kind. A grid or simple table is charged `CELL_WORK` (64) a cell,
+rows times columns, on the import's meter before it is built, so a table wider and longer than
+the budget holds is not built: it and the rest are plain text with the budget notice. Marks and
+links find their closers from lists made in one pass over each run of text, and label lines their
+section in one pass from the end, so neither walks the rest of the page.
 
 ## From MediaWiki
 
