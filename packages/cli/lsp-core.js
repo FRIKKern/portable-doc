@@ -5,6 +5,7 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
+// tidy on save as portable-doc.json's lsp.onSave asks (lsp-save.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) each live in their own module;
@@ -27,6 +28,7 @@ import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
 import { fileOperations, willRenameFiles, workspaceRoots } from './lsp-rename-file.js';
+import { onSaveFor, onSaveIn, saveEdits } from './lsp-save.js';
 import { selectionRanges } from './lsp-select.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { workspaceDiagnostics } from './lsp-workspace.js';
@@ -177,6 +179,17 @@ export function server(send, version) {
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
   const workspace = workspaceDiagnostics({ check: docDiagnostics, isOpen: (uri) => docs.has(uri), publish, message });
   let watch = false;
+  // willSaveWaitUntil is asked for only when a workspace's portable-doc.json lists lsp.onSave; a client that
+  // registers dynamically gets it registered and dropped as that file changes, others at initialize.
+  let saveDynamic = false;
+  let saving = false;
+  const savingNow = () => roots.some((root) => onSaveIn(root).length > 0);
+  const SAVE = { id: 'portable-doc-save', method: 'textDocument/willSaveWaitUntil' };
+  const registerSave = (on) => {
+    saving = on;
+    if (on) send(frame({ jsonrpc: '2.0', id: 'portable-doc-save-on', method: 'client/registerCapability', params: { registrations: [{ ...SAVE, registerOptions: { documentSelector: [{ pattern: '**/*.json' }] } }] } }));
+    else send(frame({ jsonrpc: '2.0', id: 'portable-doc-save-off', method: 'client/unregisterCapability', params: { unregisterations: [SAVE] } }));
+  };
   // An async answer: its result, or its failure as an internal error.
   const later = (id, work) => work.then((result) => id !== undefined && reply(id, result), (error) => id !== undefined && send(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: String(error?.message ?? error) } })));
   const handle = (m) => {
@@ -186,11 +199,14 @@ export function server(send, version) {
         roots = workspaceRoots(p);
         workspace.start(roots, p.capabilities);
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
+        saveDynamic = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
+        saving = savingNow();
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: saving && !saveDynamic ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
+        if (saveDynamic && saving) registerSave(true);
         if (watch) send(frame({ jsonrpc: '2.0', id: 'portable-doc-watch', method: 'client/registerCapability', params: { registrations: [{ id: 'portable-doc-watch', method: 'workspace/didChangeWatchedFiles', registerOptions: { watchers: [{ globPattern: '**/*.json' }] } }] } }));
         return later(undefined, workspace.initialized());
       case 'workspace/diagnostic':
@@ -198,6 +214,7 @@ export function server(send, version) {
       case 'textDocument/diagnostic':
         return reply(m.id, workspace.document(p.textDocument?.uri));
       case 'workspace/didChangeWatchedFiles':
+        if (saveDynamic && (p.changes ?? []).some((c) => /(^|\/)portable-doc\.json$/.test(c?.uri ?? '')) && savingNow() !== saving) registerSave(!saving);
         return later(undefined, workspace.changed(p));
       case 'shutdown':
         shutdown = true;
@@ -252,6 +269,11 @@ export function server(send, version) {
       case 'textDocument/formatting': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : formatting(text, canonicalFor(fileOf(p.textDocument.uri)), unitFor(p.options)));
+      }
+      case 'textDocument/willSaveWaitUntil': {
+        const text = docs.get(p.textDocument?.uri);
+        const file = fileOf(p.textDocument?.uri ?? '');
+        return reply(m.id, text === undefined ? [] : saveEdits(text, onSaveFor(file), lintOptions(file), canonicalFor(file)));
       }
       case 'textDocument/rangeFormatting': {
         const text = docs.get(p.textDocument?.uri);

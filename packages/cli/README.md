@@ -2746,7 +2746,9 @@ named on the command line is still read. A flag wins over the file: `--ignore`
 or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` their numbers, and
 `--no-config` on `lint`, `check` or `validate` leaves the file out.
 `"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`
-does. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
+does. `"lsp": { "onSave": ["format", "toc", "fix"] }`, any of the three, makes
+`lsp` tidy each doc as the editor saves it: the lint fixes `lint --fix` makes,
+a fresh toc in a doc with a toc block, then the layout `format` writes. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
 limits `check` holds each doc and top-level section to, with `paths` for a
 folder's own; see Check above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
