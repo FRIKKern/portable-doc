@@ -84,6 +84,7 @@
     "strings": { "tool": "strings", "flags": { "--to": "to", "--format": "format", "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "tasks": { "tool": "tasks", "flags": {
       "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" } } },
+    "terms": { "tool": "terms", "flags": { "--suggest": { "none": "format" }, "--write": { "none": "file" }, "--json": { "none": "format" } } },
     "toc": { "tool": "toc", "flags": {
       "--depth": "depth", "--numbered": "numbered", "--check": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
