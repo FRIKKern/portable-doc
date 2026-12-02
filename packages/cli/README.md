@@ -2255,7 +2255,12 @@ folder, `http` and `https` as they are. Each `#anchor` that names no heading
 or block id, and each relative `.json` path that is not there, gets a Warning
 with code `dead-link`, looked up as `links --check` does; web addresses are
 never fetched. A doc over 32 MiB gets no link work, and at most 5,000 links are
-checked per change. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+checked per change. Renaming or moving a doc, or a folder of them, in the editor's
+explorer rewrites the links to it first, as `portable-doc rename` does: in every doc
+under the workspace folder, each relative link to it (its `#anchor` kept, the path
+relative to the linking doc) and each `[[wikilink]]` that names it by file name. It
+reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
+than 1,000 files gets no edit, and the editor shows a message. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
