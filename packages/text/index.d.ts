@@ -141,9 +141,10 @@ export function toPlainText(doc: Doc | unknown, options?: TextOptions): string;
 /**
  * The document as the HTML body of an email: one 600px column, every element styled inline (no
  * stylesheet or class), with the style strings of goldens/email.html. Headings, paragraphs, lists,
- * quotes, callouts, code, dividers, images, tables, links and inline marks; another block reads
- * as a paragraph of its words. Text is escaped; a link keeps only an http, https or mailto address,
- * an image only http or https. Never throws.
+ * quotes, callouts, code, dividers, images, tables, links and inline marks; any other block, and
+ * a block whose own form would leave out a word its plain text writes, is its plain text as
+ * paragraphs, so the email keeps every word toPlainText keeps. Text is escaped; a link keeps
+ * only an http, https or mailto address, an image only http or https. Never throws.
  */
 export function toEmailHtml(doc: Doc | unknown): string;
 
@@ -162,7 +163,9 @@ export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 /**
  * The document as chat messages: Slack mrkdwn (*bold*, _italic_, ~strike~, <url|words>) or
  * Discord Markdown. Headings become bold lines, lists keep their bullets and numbers, code keeps
- * its fence, a table becomes aligned text in a code fence, an image its alt and address. The
+ * its fence, a table becomes aligned text in a code fence, an image its alt and address. Any
+ * other block, and a block whose own form would leave out a word its plain text writes, is its
+ * plain text escaped for the platform, so a post keeps every word toPlainText keeps. The
  * text is split between blocks into messages under the platform's limit; a fence is never cut,
  * a long one is closed and opened again. [] when the doc has nothing to say. Throws a TypeError
  * when flavor is not 'slack' or 'discord'.

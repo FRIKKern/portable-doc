@@ -87,3 +87,25 @@ test('render --format email prints the column, with --section and -o as for html
   assert.ok(fs.readFileSync(file, 'utf8').includes('Open the harbour map.'));
   fs.rmSync(dir, { recursive: true });
 });
+
+// A doc of blocks the email has no form for: each is its plain text, every word kept.
+const NO_FORM = [
+  { type: 'tabs', tabs: [{ label: 'macOS', blocks: [{ type: 'paragraph', text: 'brew install harbour' }] }, { label: 'Linux', blocks: [{ type: 'paragraph', text: 'apt install harbour' }] }] },
+  { type: 'steps', steps: [{ title: 'Claim the berth', blocks: [{ type: 'paragraph', text: 'Radio the harbour master.' }] }, { title: 'Moor alongside' }] },
+  { type: 'footnote', notes: [{ id: 'fn1', text: 'Tides turn twice daily.' }, { id: 'fn2', text: 'Fenders go out first.' }] },
+];
+const NO_FORM_WORDS = ['macOS', 'brew', 'Linux', 'apt', 'install', 'harbour', 'Claim', 'berth', 'Radio', 'master', 'Moor', 'alongside', 'Tides', 'turn', 'twice', 'daily', 'Fenders', 'first'];
+
+test('tabs, steps and a footnote keep every word, as styled paragraphs', () => {
+  const out = toEmailHtml(NO_FORM);
+  const words = new Set(out.replace(/<[^>]*>/g, ' ').match(/\p{L}[\p{L}\p{N}]*/gu));
+  assert.deepEqual(NO_FORM_WORDS.filter((w) => !words.has(w)), []);
+  assert.equal(styleOf(out, 'p'), styleOf(golden, 'p'));
+  assert.doesNotMatch(out, /\sclass=/);
+});
+
+test('an image whose address the email drops keeps its alt as words', () => {
+  const out = toEmailHtml([{ type: 'image', src: 'javascript:alert(1)', alt: 'Harbour chart' }]);
+  assert.doesNotMatch(out, /<img/);
+  assert.ok(out.includes('Harbour chart'), out);
+});

@@ -101,3 +101,18 @@ test('an empty doc gives no message; a flavor other than slack or discord is a T
   assert.deepEqual(toChatMessages({ blocks: [p(t(''))] }, { flavor: 'discord' }), []);
   for (const options of [undefined, {}, { flavor: 'teams' }]) assert.throws(() => toChatMessages(DOC, options), TypeError);
 });
+
+// A doc of blocks chat has no form for: each is its plain text, every word kept.
+const NO_FORM = [
+  { type: 'tabs', tabs: [{ label: 'macOS', blocks: [{ type: 'paragraph', text: 'brew install harbour' }] }, { label: 'Linux', blocks: [{ type: 'paragraph', text: 'apt install harbour' }] }] },
+  { type: 'steps', steps: [{ title: 'Claim the berth', blocks: [{ type: 'paragraph', text: 'Radio the harbour master.' }] }, { title: 'Moor alongside' }] },
+  { type: 'footnote', notes: [{ id: 'fn1', text: 'Tides turn twice daily.' }, { id: 'fn2', text: 'Fenders go out first.' }] },
+];
+const NO_FORM_WORDS = ['macOS', 'brew', 'Linux', 'apt', 'install', 'harbour', 'Claim', 'berth', 'Radio', 'master', 'Moor', 'alongside', 'Tides', 'turn', 'twice', 'daily', 'Fenders', 'first'];
+
+test('tabs, steps and a footnote keep every word in Slack and in Discord', () => {
+  for (const flavor of ['slack', 'discord']) {
+    const words = new Set(toChatMessages(NO_FORM, { flavor }).join('\n\n').match(/\p{L}[\p{L}\p{N}]*/gu));
+    assert.deepEqual(NO_FORM_WORDS.filter((w) => !words.has(w)), [], flavor);
+  }
+});

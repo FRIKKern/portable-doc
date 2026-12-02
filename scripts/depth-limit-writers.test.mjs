@@ -10,7 +10,8 @@ import { MAX_DEPTH, MAX_VALUE_DEPTH, validate, walkDepth } from '@portable-doc/v
 import { TOO_DEEP } from '../packages/text/util.js';
 import { WRITERS } from './lib/writers.mjs';
 
-const OURS = WRITERS.filter((w) => !w.package.includes('editor'));
+// The email and chat writers are held to their words by the word test, not to the notice.
+const OURS = WRITERS.filter((w) => !w.package.includes('editor') && !w.message);
 const t = (value) => [{ type: 'text', value }];
 const chains = {
   lists: (n) => Array.from({ length: n - 1 }).reduce((b, _, i) => ({ type: 'list', ordered: false, items: [{ content: t(`w${n - 1 - i}`), children: [b] }] }), { type: 'list', ordered: false, items: [t(`w${n}`)] }),

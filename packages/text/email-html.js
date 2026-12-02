@@ -2,10 +2,13 @@
 // toEmailHtml: a PortableDoc document as HTML a mail app shows as written. Every element carries
 // its style inline (no stylesheet, no class), in a 600px column, with the style strings Barkpark's
 // email reader writes (goldens/email.html). A link or image only keeps an http, https or mailto address.
+// Any other block is its plain text, as paragraphs, and so is a block whose own form would leave
+// out a word of its plain text (plain-words.js): the email keeps every word the plain text keeps.
 
 import { MAX_DEPTH, asList, capitalize, isMap, nonblank, str } from './util.js';
 import { body, bodyOf, codeSource, LIST_TYPES } from './blocks-prose.js';
 import { fieldOf } from './read-aliases.js';
+import { keepsAll, owedWords, plainOf, wordsIn } from './plain-words.js';
 
 const FONT = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
 const INK = '#15211d';
@@ -38,6 +41,8 @@ const TONES = { info: '#2d5e8f', success: '#1e6b52', warning: '#8a6420', danger:
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (s) => str(s).replace(/[&<>"']/g, (c) => ESC[c]);
+const UNESC = Object.fromEntries(Object.entries(ESC).map(([c, e]) => [e, c]));
+const unescapeHtml = (s) => s.replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => UNESC[e]);
 
 /** `href` cleaned when it is an http, https or mailto address, else null (its words are kept, unlinked). */
 export function emailHref(href, schemes = /^(?:https?|mailto):/i) {
@@ -178,6 +183,10 @@ function table(b) {
   return tag('table', S.table, thead + tbody, ' role="presentation"');
 }
 
+/** Plain text as paragraphs: a blank line parts two, a line break is a <br>. */
+const plainParagraphs = (text) =>
+  text.split(/\n[ \t]*\n\s*/).map((p) => p.trim()).filter(Boolean).map((p) => tag('p', S.p, escapeHtml(p).replace(/\n/g, '<br>'))).join('');
+
 const HEADINGS = { h1: 1, h2: 2, h3: 3 };
 
 function block(b, depth) {
@@ -194,15 +203,35 @@ function block(b, depth) {
     case 'image': return image(b);
     case 'figure': return block(b.child, depth + 1) + (str(b.caption) ? tag('p', S.p, escapeHtml(b.caption)) : '');
     case 'table': return table(b);
-    // A paragraph, and any other block with words of its own, reads as a paragraph.
-    default: return paragraph(b);
+    case 'paragraph': case 'ingress': case 'eyebrow': return paragraph(b);
+    // A block with no form here (tabs, steps, columns, cards, a footnote, a stat) is its plain text.
+    default: return plainParagraphs(plainOf(b));
   }
 }
 
 const blocks = (list, depth) => asList(list).map((b) => block(b, depth)).join('');
 
+/** The words an email shows: its text, and its alt, src and href attributes. */
+function emailWords(html) {
+  const words = new Set(wordsIn(unescapeHtml(html.replace(/<[^>]*>/g, ' '))));
+  for (const [, value] of html.matchAll(/\s(?:alt|src|href)="([^"]*)"/g)) for (const w of wordsIn(unescapeHtml(value))) words.add(w);
+  return words;
+}
+
+/**
+ * A top-level block in its own form, or as its plain text when that form leaves out a word of
+ * the block that its plain text writes. An address is owed only as an attribute: a link or image
+ * whose address the email drops keeps its words without it.
+ */
+function topBlock(b) {
+  const own = block(b, 0);
+  if (!isMap(b)) return own;
+  const plain = plainOf(b);
+  return keepsAll(owedWords(b, plain, ['href', 'src']), emailWords(own)) ? own : plainParagraphs(plain);
+}
+
 /** A doc (an array of blocks, or `{ blocks }`) as one inline-styled HTML column for an email body. */
 export function toEmailHtml(doc) {
   const list = Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [];
-  return `<div style="${S.column}">${blocks(list, 0)}</div>`;
+  return `<div style="${S.column}">${list.map(topBlock).join('')}</div>`;
 }

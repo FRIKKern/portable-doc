@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writer registry. Every function a package exports that turns a document into Markdown, text,
-// LaTeX or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
+// LaTeX, HTML or chat messages is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/. scripts/writer-registry.test.mjs fails when a package
 // exports a function that is neither a writer here nor named in NOT_A_WRITER, so a new writer
 // cannot go unseen by the word test. So does a method returning a string on an element a package
@@ -11,7 +11,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toLatex, toMarkdown, toPlainText } from '../../packages/text/index.js';
+import { fromMarkdown, toChatMessages, toEmailHtml, toLatex, toMarkdown, toPlainText } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -19,12 +19,24 @@ import { fromMarkdown, toLatex, toMarkdown, toPlainText } from '../../packages/t
  * `{ output, lost?, readBack? }`. `output` is the string written, of the kind `writes` names.
  * `lost` lists the paths the writer says it did not write. `readBack` is the blocks the output
  * reads back as, where the writer carries blocks it cannot say as data inside its Markdown.
+ * `message`: a writer of a message to send (an email body, chat posts), held to its words here
+ * and to its layout by its own tests, not by the callout and depth-limit rules.
  */
 export const WRITERS = [
   { name: 'readable Markdown', package: '@portable-doc/text', export: 'toMarkdown', writes: 'markdown', write: (blocks) => ({ output: toMarkdown(blocks) }) },
   { name: 'plain text', package: '@portable-doc/text', export: 'toPlainText', writes: 'text', write: (blocks) => ({ output: toPlainText(blocks) }) },
   // The body of the article render --format latex prints; the preamble around it holds no words of the doc.
   { name: 'LaTeX', package: '@portable-doc/text', export: 'toLatex', writes: 'latex', write: (blocks) => ({ output: toLatex(blocks, { body: true }) }) },
+  // The email body render --format email prints; the chat posts as one string, each message after a blank line.
+  { name: 'email HTML', package: '@portable-doc/text', export: 'toEmailHtml', writes: 'html', message: true, write: (blocks) => ({ output: toEmailHtml(blocks) }) },
+  ...['slack', 'discord'].map((flavor) => ({
+    name: `${flavor === 'slack' ? 'Slack' : 'Discord'} messages`,
+    package: '@portable-doc/text',
+    export: 'toChatMessages',
+    writes: 'chat',
+    message: true,
+    write: (blocks) => ({ output: toChatMessages(blocks, { flavor }).join('\n\n') }),
+  })),
   {
     name: 'round-trip Markdown',
     package: '@portable-doc/text',
@@ -108,8 +120,6 @@ export const NOT_A_WRITER = {
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
   '@portable-doc/text readHtml': 'reads an HTML page into blocks and notices',
   '@portable-doc/text readMarkdown': 'reads Markdown into blocks and notices',
-  '@portable-doc/text toChatMessages': "writes chat messages, a list of strings under a platform's limit, not one document string; a block it has no form for reads as its words",
-  '@portable-doc/text toEmailHtml': "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all",
   '@portable-doc/text toExcerpt': 'writes the first words of a document as a one-line preview; leaving the rest out is its job',
   '@portable-doc/validate compile': 'compiles a schema',
   '@portable-doc/validate validate': 'validates a document',

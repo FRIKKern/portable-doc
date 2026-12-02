@@ -209,10 +209,12 @@ toExcerpt(doc, { chars: 20 }); // 'Release notes Read…'
 column, every element styled inline, with the style strings of
 [`goldens/email.html`](../../goldens/email.html), so a mail app with no
 stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
-code, dividers, images, tables, links and inline marks; another block reads as
-a paragraph of its words. Text is escaped; a link keeps only an http, https or
-mailto address, an image only http or https. `portable-doc render --format
-email` prints it.
+code, dividers, images, tables, links and inline marks; any other block (tabs,
+steps, columns, cards, a footnote, a stat) is its plain text as paragraphs, and
+so is a block whose own form would leave out a word its plain text writes, so
+the email keeps every word `toPlainText` keeps. Text is escaped; a link keeps
+only an http, https or mailto address, an image only http or https.
+`portable-doc render --format email` prints it.
 
 ## LaTeX
 
@@ -238,9 +240,11 @@ $ % & _ { } ~ ^ \`) is escaped outside math and verbatim. `portable-doc render
 messages: Slack's mrkdwn (`*bold*`, `_italic_`, `~strike~`, `<url|words>`) or
 Discord's Markdown. Headings become bold lines, lists keep their bullets and
 numbers, code keeps its fence, a table becomes aligned text in a code fence and
-an image its alt and address. The messages are split between blocks under the
-platform's limit (`CHAT_LIMITS`: Slack 4000, Discord 2000); a code fence is
-never cut, a long one is closed and opened again.
+an image its alt and address. Any other block is its plain text, escaped for
+the platform, and so is a block whose own form would leave out a word its plain
+text writes, so a post keeps every word `toPlainText` keeps. The messages are
+split between blocks under the platform's limit (`CHAT_LIMITS`: Slack 4000,
+Discord 2000); a code fence is never cut, a long one is closed and opened again.
 
 ## From Markdown
 

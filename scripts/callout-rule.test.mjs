@@ -90,7 +90,8 @@ test("in every shared case, a callout's content is never its body's first block"
 // is, with its content only, with its body only, and with neither. A writer that shows content,
 // then every block of the body, once each, shows each word of the callout as often in the whole
 // as in the content alone and the body alone, less what the callout shows with neither.
-const READERS = WRITERS.filter((w) => w.package !== '@portable-doc/editor');
+// The email and chat writers are held to their words by the word test, not to this rule.
+const READERS = WRITERS.filter((w) => w.package !== '@portable-doc/editor' && !w.message);
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 const textOf = (writer, blocks) => {
   const { output } = writer.write(blocks);
