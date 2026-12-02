@@ -638,6 +638,20 @@ Where it differs from Barkpark, on purpose:
   the key it names was dropped, so it is not there, and the value that held it
   is.
 
+## MDX
+
+`readMdx(mdx, limits?)` reads MDX, Markdown with JSX as Docusaurus, Nextra and
+Astro sites keep docs, as `readMarkdown` reads Markdown. Top-level `import` and
+`export` statements are left out (one `mdx_esm_dropped` notice);
+`<Tabs>` with `<TabItem value label>` children is a `tabs` block, each item's
+Markdown its blocks; `<Admonition type title>` (and `<Callout>`, `<Aside>`) is a
+callout, as Docusaurus' `:::tip` is; `{/* comments */}` are left out; any other
+component's tags are left out and its children kept, one
+`mdx_component_kept_as_text` notice naming it; an `{expression}` among words
+keeps its source as inline code (one `mdx_expression_kept_as_code` notice).
+Lowercase HTML (`<details>`) reads as in Markdown, and nothing changes in a
+code fence or inline code.
+
 ## From HTML
 
 ```js
