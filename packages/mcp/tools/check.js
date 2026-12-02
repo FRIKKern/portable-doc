@@ -12,7 +12,7 @@ import { closest } from '../../cli/shared.js';
 import { shown } from '../../cli/words.js';
 import { missingWikilinks, wikiPages } from '../../cli/wikilinks.js';
 import { links } from '../../cli/link-list.js';
-import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintProblems } from '../lint-options.js';
+import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 280;
@@ -87,6 +87,8 @@ export function handler(args, size) {
   const fix = fixing(args);
   const lintArgs = { ...args };
   delete lintArgs.skip;
+  // lint's options are refused when wrong even if lint does not run, as on a doc that does not validate.
+  lintOptions(lintArgs);
   // With fix, lint fix's copy is what the checks see; its problems are those left in it.
   const fixedBy = fix ? lintFix(lintArgs) : null;
   const doc = fixedBy ? fixedBy.doc : args.doc;
