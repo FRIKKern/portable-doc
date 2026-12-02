@@ -42,6 +42,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
   '@portable-doc/text fromOrg': 'reads an Org file into blocks and notices',
   '@portable-doc/text fromRst': 'reads a reStructuredText file into blocks and notices',
+  '@portable-doc/text fromWikitext': "reads a MediaWiki page's wikitext into blocks and notices",
   '@portable-doc/text readHtml': 'reads an HTML page into blocks and notices',
   '@portable-doc/text readMarkdown': 'reads Markdown into blocks and notices',
   '@portable-doc/text readMdx': 'reads MDX, Markdown with JSX, into blocks and notices',

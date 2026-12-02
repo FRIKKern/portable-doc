@@ -255,6 +255,7 @@ export { fromLatex } from './latex-import.js';
 export { fromConfluence } from './confluence-import.js';
 export { fromAsciiDoc } from './asciidoc-import.js';
 export { fromRst } from './rst-import.js';
+export { fromWikitext } from './wikitext-import.js';
 export { LIQUID_TAG_KEPT_AS_TEXT } from './liquid-import.js';
 export { MDX_COMPONENT_KEPT_AS_TEXT, MDX_ESM_DROPPED, MDX_EXPRESSION_KEPT_AS_CODE, readMdx } from './mdx-import.js';
 export { PAGE_PARTS_LEFT_OUT } from './from-html-content.js';
