@@ -145,9 +145,11 @@ function list(b, c, ordered = b.ordered === true) {
   const task = b.task === true;
   const numbered = ordered && !task;
   const inner = numbered ? { ...c, enums: c.enums + 1 } : c;
-  const start = numbered && Number.isInteger(b.start) && b.start !== 1 && c.enums < 4 ? `\\setcounter{${COUNTERS[c.enums]}}{${b.start - 1}}\n` : '';
-  const out = items.map((item) => {
-    const box = task ? (isMap(item) && item.checked === true ? '[$\\boxtimes$]' : '[$\\square$]') : '';
+  const starts = numbered && Number.isInteger(b.start) && b.start !== 1;
+  const start = starts && c.enums < 4 ? `\\setcounter{${COUNTERS[c.enums]}}{${b.start - 1}}\n` : '';
+  // Past the four counters LaTeX has, each item is labelled with its number, so the start is kept.
+  const out = items.map((item, i) => {
+    const box = task ? (isMap(item) && item.checked === true ? '[$\\boxtimes$]' : '[$\\square$]') : starts && c.enums >= 4 ? `[${b.start + i}.]` : '';
     return paras(`\\item${box} ${guard(lines(inline(itemContent(item), inner)))}`.trimEnd(), blocks(listChildren(item), inner));
   });
   return env(numbered ? 'enumerate' : 'itemize', start + out.join('\n'));
