@@ -20,7 +20,7 @@ import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
 import { completion } from './lsp-complete.js';
 import { foldingRanges } from './lsp-fold.js';
-import { canonicalFor, formatting, rangeFormatting } from './lsp-format.js';
+import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
 import { selectionRanges } from './lsp-select.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
@@ -209,11 +209,11 @@ export function server(send, version) {
       }
       case 'textDocument/formatting': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : formatting(text, canonicalFor(fileOf(p.textDocument.uri))));
+        return reply(m.id, text === undefined ? null : formatting(text, canonicalFor(fileOf(p.textDocument.uri)), unitFor(p.options)));
       }
       case 'textDocument/rangeFormatting': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : rangeFormatting(text, p.range, canonicalFor(fileOf(p.textDocument.uri))));
+        return reply(m.id, text === undefined ? null : rangeFormatting(text, p.range, canonicalFor(fileOf(p.textDocument.uri)), unitFor(p.options)));
       }
       case 'textDocument/foldingRange': {
         const text = docs.get(p.textDocument?.uri);
