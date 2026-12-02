@@ -94,7 +94,7 @@ export function addressRefusal(address) {
  * may not be fetched without looking it up, or null: localhost and *.localhost, and an address that is not public.
  */
 export function hostRefusal(hostname) {
-  const host = hostname.replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '').toLowerCase();
+  const host = hostname.replace(/^\[(.*)\]$/, '$1').replace(/\.+$/, '').toLowerCase();
   if (host === 'localhost' || host.endsWith('.localhost')) return 'localhost';
   return net.isIP(host) ? addressRefusal(host) : null;
 }

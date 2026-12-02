@@ -139,7 +139,7 @@ test('hostRefusal reads every spelling URL accepts for a loopback or metadata ad
   for (const href of [
     'http://127.0.0.1/', 'http://127.1/', 'http://2130706433/', 'http://0177.0.0.1/', 'http://0x7f.1/', 'http://0x7f000001/', 'http://017700000001/',
     'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://[0:0:0:0:0:ffff:7f00:1]/', 'http://[fe80::1]/', 'http://[fc00::1]/', 'http://169.254.169.254/latest/meta-data/',
-    'http://0.0.0.0/', 'http://0/', 'http://localhost/', 'http://LOCALHOST./', 'http://a.b.localhost:8080/', 'http://100.64.0.1/', 'http://[::]/',
+    'http://0.0.0.0/', 'http://0/', 'http://localhost/', 'http://LOCALHOST./', 'http://localhost../', 'http://a.localhost.../', 'http://a.b.localhost:8080/', 'http://100.64.0.1/', 'http://[::]/',
   ]) {
     assert.ok(hostRefusal(new URL(href).hostname), href);
   }

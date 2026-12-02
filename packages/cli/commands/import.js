@@ -393,7 +393,8 @@ written (\`127.1\`, \`2130706433\`, \`0x7f.1\`, \`[::ffff:127.0.0.1]\`), are
 refused, exit 2. A host name is looked up once and refused when any address
 it has is one of those; the connection then goes only to the addresses that
 were checked, so a name cannot pass the check with one address and connect to
-another. Only \`http\` and \`https\` are fetched.
+another. Only \`http\` and \`https\` are fetched. The check is by address
+range, so the machine's own public address, or its router's, still passes.
 
 Reads GFM Markdown and writes a doc, \`{ "blocks": [...] }\`, as pretty JSON
 that \`validate\` accepts. An HTML page, \`import page.html -o page.json\` (\`.html\`
