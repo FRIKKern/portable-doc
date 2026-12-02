@@ -433,7 +433,10 @@ const metaText = (v) => oneLine(Array.isArray(v) ? v.map((x) => (isMap(x) ? str(
 // Asciidoctor reads include::, ifdef::, ifndef::, ifeval:: and endif:: lines before any block, so
 // inside ---- and ++++ too, as its IncludeDirectiveRx and ConditionalDirectiveRx match them once
 // a line's end space is cut (Ruby's rstrip). A backslash first escapes one; Asciidoctor drops it.
-const DIRECTIVE = /^(?:include::[^\s[](?:[^[]*[^\s[])?|(?:ifdef|ifndef|ifeval|endif)::\S*)\[.*\]$/;
+// Ruby's classes written out: . is [^\n], \s is [ \t\n\v\f\r] only (no U+00A0), so a \r or U+2028
+// inside the line is matched as Ruby matches it, and a line Ruby would not match keeps no backslash.
+const RS = ' \\t\\n\\v\\f\\r';
+const DIRECTIVE = new RegExp(`^(?:include::[^${RS}[](?:[^[]*[^${RS}[])?|(?:ifdef|ifndef|ifeval|endif)::[^${RS}]*)\\[[^\\n]*\\]$`);
 const directive = (l) => (DIRECTIVE.test(l.replace(/[ \t\r\v\f\0]+$/, '')) ? `\\${l}` : l);
 
 /**

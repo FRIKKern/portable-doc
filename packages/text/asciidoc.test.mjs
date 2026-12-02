@@ -119,3 +119,18 @@ test('a code block or an equation holding include::, ifdef::, ifndef::, ifeval::
   const plain = toAsciiDoc([{ type: 'code', value: ' include::x[]\ninclude::x\ninclude::[]\nincludes::x[]' }]);
   assert.match(plain, /^ include::x\[\]\ninclude::x\ninclude::\[\]\nincludes::x\[\]$/m);
 });
+
+test('a directive line holding \\r, U+2028, U+2029, U+0085, U+00A0 or U+3000 is escaped too, as Asciidoctor\'s Ruby patterns read it (the review\'s cases, checked with Asciidoctor 2.0.26)', () => {
+  const S = 'include::/tmp/rv1179/secret.txt';
+  const lines = [`${S}[\r]`, `${S}[\u2028]`, `${S}[\u2029]`, `${S}[\u0085]`, 'ifndef::a\u00a0b[]', 'ifdef::x\u3000y[]', `${S}\u00a0[]`];
+  for (const line of lines) {
+    for (const block of [{ type: 'code', lang: 'sh', value: `cr\n${line}` }, { type: 'equation', display: true, tex: `cr\n${line}` }]) {
+      const out = toAsciiDoc({ title: 'T', blocks: [block] });
+      assert.ok(out.split('\n').includes(`\\${line}`), JSON.stringify(out));
+    }
+  }
+  // Ruby's \s is ASCII only and its rstrip cuts no U+00A0: these are no directives, so they keep no backslash.
+  for (const line of ['include:: x[]', `${S}[] y`, `${S}[]\u00a0`, 'include::\u00a0[]x', 'ifdef::a b[]']) {
+    assert.ok(toAsciiDoc([{ type: 'code', value: `x\n${line}` }]).split('\n').includes(line), JSON.stringify(line));
+  }
+});
