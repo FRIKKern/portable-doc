@@ -5,11 +5,11 @@
 // links whose words say nothing (click here), tables with no head row, alt text that runs long
 // and words the team's terms list (portable-doc.json lint.terms) replaces.
 
-import { isFolder, jsonFiles } from '../check.js';
+import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
 import { readConfig, withLint } from '../config.js';
 import { MAX_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
-import { UsageError, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export { RULES };
@@ -27,7 +27,8 @@ a link whose words say nothing of where it goes (click here, read more, les mer)
 of more than one row with no head row, alt text of more than 150 characters, a word
 portable-doc.json's lint.terms replaces (e-mail for email), outside code and maths.
 One line each: file: rule at /block/path: fix.
-A folder stands for every .json file under it.
+A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
+A note is read as import reads it, so block paths in the output are its imported doc's.
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
@@ -83,7 +84,10 @@ export async function run(args, io) {
   const o = withLint(opts, config);
   const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
   const max = maxWords(o.maxWords);
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f, config) : [f])) : ['-'];
+  const note = opts.fix && files.find(isNote);
+  if (note) throw new UsageError(`lint --fix cannot rewrite the Markdown note ${shown(note)}; run portable-doc import on it first, then fix the doc`);
+  // --fix rewrites docs, so its folder walk leaves the notes out.
+  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? (opts.fix ? jsonFiles : docsAndNotes)(f, config) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
@@ -93,7 +97,7 @@ export async function run(args, io) {
   const docs = [];
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms) : await load(file, io);
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;

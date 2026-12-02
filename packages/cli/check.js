@@ -47,6 +47,12 @@ export function jsonFiles(folder, config = readConfig()) {
   return filesUnder(folder, ['.json'], '.json', (file) => path.basename(file) === CONFIG_FILE || excluded(file));
 }
 
+/** As jsonFiles, with each .md and .markdown note beside the docs, for the commands that read a note through import. */
+export function docsAndNotes(folder, config = readConfig()) {
+  const excluded = excluder(config);
+  return filesUnder(folder, ['.json', '.md', '.markdown'], '.json', (file) => path.basename(file) === CONFIG_FILE || excluded(file));
+}
+
 // GitHub workflow command escapes: % CR LF in the message, and also : and , in a property.
 // Other control characters are then shown as \uXXXX, as in the terminal.
 const ghData = (s) => shown(String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'));

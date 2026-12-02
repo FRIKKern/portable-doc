@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc stats`: how big a doc is: its blocks by type, words, headings, links, images and reading time.
 
-import { isFolder, jsonFiles } from '../check.js';
+import { docsAndNotes, isFolder } from '../check.js';
 import { csvRow } from '../csv.js';
 import { byName, minutes, stats } from '../doc-stats.js';
 import { readability } from '../readability.js';
@@ -20,7 +20,8 @@ export const usage = `Usage: portable-doc stats [file...] [--sections] [--readab
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
-A folder stands for every .json file under it; more than one doc adds a total line.
+A folder stands for every .json doc and .md or .markdown note under it; more than one doc adds a total line.
+A note is read as import reads it, so block paths in the output are its imported doc's.
   --sections   after each doc's line, one line per top-level section: words, minutes, blocks
   --readability  add the prose's sentences, words a sentence on average, the longest sentence
                (its words and block path) and a reading ease score: Flesch for English (meta.lang
@@ -82,14 +83,14 @@ export async function run(args, io) {
   if (opts.markdown && (opts.json || opts.csv)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--csv'}`);
   if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
   if (opts.top !== undefined && !/^[1-9][0-9]*$/.test(opts.top)) throw new UsageError(`--top takes a whole number from 1, not ${shown(opts.top)}`);
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
+  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
   const docs = [];
   let failed = false;
   for (const file of inputs) {
-    const input = await load(file, io);
+    const input = await load(file, io, { markdown: true });
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);

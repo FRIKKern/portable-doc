@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc search`: the heading sections of a folder of docs that best answer a few words, ranked by BM25.
 
-import { isFolder, jsonFiles } from '../check.js';
+import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { createIndex, queryWords } from '../search-index.js';
 import { UsageError, jsonText, parseArgs } from '../shared.js';
@@ -17,7 +17,8 @@ in the heading counts three times, case and accents fold (cafe finds Café, ø r
 and common English and Norwegian words such as "how", "the" and "og" are left out.
 Prints the best sections first, one line each: file#anchor, score, heading and a snippet
 with the matched words as **word**. Blocks before a doc's first heading make a section of
-their own, shown as the file alone. A folder stands for every .json file under it.
+their own, shown as the file alone. A folder stands for every .json doc and .md or .markdown note under it.
+A note is read as import reads it, so block paths in the output are its imported doc's.
   --limit N  print at most N sections (default 10)
   --json     print a JSON list of { file, anchor, heading, path, score, snippet, blocks }:
              path the heading's block path, blocks the paths of the blocks that hold a word
@@ -43,8 +44,8 @@ export async function run(args, io) {
   }
   const index = createIndex();
   let failed = false;
-  for (const file of files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f]))) {
-    const input = await loadDoc(file, io);
+  for (const file of files.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]))) {
+    const input = await loadDoc(file, io, { markdown: true });
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);

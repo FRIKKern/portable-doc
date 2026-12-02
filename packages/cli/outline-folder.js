@@ -2,7 +2,7 @@
 // `portable-doc outline <folder>`: each doc's headings under its file, or one linked contents list for the folder.
 
 import path from 'node:path';
-import { jsonFiles } from './check.js';
+import { docsAndNotes } from './check.js';
 import { line, linkText, outline, pick, toc } from './commands/outline.js';
 import { loadDoc } from './load-doc.js';
 import { jsonText } from './shared.js';
@@ -11,10 +11,10 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
 // A doc's page address: its file with .json swapped for `ext`, / between folders, each part percent-encoded.
-const pageOf = (file, ext) => (file.split(path.sep).join('/').replace(/\.json$/i, '') + ext).split('/').map(encodeURIComponent).join('/');
+const pageOf = (file, ext) => (file.split(path.sep).join('/').replace(/\.(?:json|md|markdown)$/i, '') + ext).split('/').map(encodeURIComponent).join('/');
 
 // The doc's own title, else its file name without .json.
-const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.json$/i, '');
+const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.(?:json|md|markdown)$/i, '');
 
 /**
  * One contents list for a set of docs, [{ file, doc }] with each file relative to the folder: each doc a link
@@ -37,8 +37,8 @@ const listed = (d) => (d.headings.length ? `${d.file}:\n${d.headings.map((h) => 
 export async function runFolder(folder, opts, io) {
   const docs = [];
   let failed = false;
-  for (const file of jsonFiles(folder)) {
-    const input = await loadDoc(file, io);
+  for (const file of docsAndNotes(folder)) {
+    const input = await loadDoc(file, io, { markdown: true });
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);

@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { isFolder, jsonFiles } from '../check.js';
+import { docsAndNotes, isFolder } from '../check.js';
 import { anchorsOf } from '../doc-anchors.js';
 import { links } from '../link-list.js';
 import { checkJson, missingRows } from '../links-check-json.js';
@@ -22,7 +22,8 @@ Each address in a doc, nested blocks too: inline links (link marks and link node
 and the href, src, poster and url of blocks such as image, video and a card's action.
 A wikilink node is listed as [[target]]; in --json it also has kind 'wikilink' and its target.
 One line each: the address, its words and the block path it sits in.
-A folder stands for every .json file under it; each doc's links are listed under its name.
+A folder stands for every .json doc and .md or .markdown note under it; each doc's links are listed under its name.
+A note is read as import reads it, so block paths in the output are its imported doc's.
   --json   print the links as a JSON list of { href, text, path }; more than one doc as a list of { file, links }
   --csv    print a header row, then one RFC 4180 row per link: file, href, text, path; a cell starting with
            =, +, - or @ gets a leading ' so a spreadsheet does not run it. Not with --json or --check.
@@ -160,7 +161,7 @@ function folderPages(file, cache) {
 async function check(inputs, io, json, root, external) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
   const [cache, rows, errors, web, loaded, folders] = [new Map(), [], [], [], [], new Map()];
-  for (const file of inputs) loaded.push({ file, input: await load(file, io) });
+  for (const file of inputs) loaded.push({ file, input: await load(file, io, { markdown: true }) });
   const pages = wikiPages(loaded.filter((l) => !l.input.failure).map((l) => ({ file: l.file, doc: l.input.doc })));
   let wiki = 0;
   for (const { file, input } of loaded) {
@@ -227,7 +228,7 @@ export async function run(args, io) {
   const timeout = opts.timeout === undefined ? 10 : Number(opts.timeout);
   if (!(timeout > 0) || !Number.isFinite(timeout)) throw new UsageError(`--timeout ${shown(opts.timeout)} is not a number of seconds above 0`);
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
+  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined);
@@ -235,7 +236,7 @@ export async function run(args, io) {
   const docs = [];
   let failed = false;
   for (const file of inputs) {
-    const input = await load(file, io);
+    const input = await load(file, io, { markdown: true });
     if (input.failure) {
       failed = true;
       io.stderr(`${input.name}: ${input.failure.message}\n`);

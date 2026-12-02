@@ -133,11 +133,22 @@ export async function read(file, io) {
   }
 }
 
-/** Read and parse one input: { name, doc } or { name, failure: { kind, message, line?, column? } }. */
-export async function load(file, io) {
+/** True for a .md or .markdown file: a Markdown note, which a command that only reads may import first. */
+export const isNote = (file) => file !== '-' && /\.(?:md|markdown)$/i.test(file);
+
+/**
+ * Read and parse one input: { name, doc } or { name, failure: { kind, message, line?, column? } }.
+ * With `markdown` (for commands that only read), a note is imported as import does, its name still
+ * the .md path; its notices come back as `notices`, not printed.
+ */
+export async function load(file, io, { markdown = false } = {}) {
   const input = await read(file, io);
   if (input.failure) return input;
-  return parseDoc(input.name, input.text);
+  if (!markdown || !isNote(file)) return parseDoc(input.name, input.text);
+  // Loaded here, as import.js reads this file.
+  const { convert } = await import('./commands/import.js');
+  const { doc, notices } = convert(input.text);
+  return { name: input.name, doc, notices };
 }
 
 /** Parse a doc's text: { name, doc } or { name, failure: { kind: 'json', message, line?, column? } }. */
