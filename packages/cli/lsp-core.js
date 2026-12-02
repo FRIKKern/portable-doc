@@ -6,7 +6,7 @@
 // Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
-// warnings (lsp-links.js) and link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
+// warnings (lsp-links.js), size-budget warnings (lsp-budget.js) and link rewrites when a doc is renamed in the editor (lsp-rename-file.js)
 // each live in their own module;
 // the server only routes to them.
 
@@ -20,6 +20,7 @@ import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
+import { budgetDiagnostics, configChanged } from './lsp-budget.js';
 import { completion } from './lsp-complete.js';
 import { foldingRanges } from './lsp-fold.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -84,7 +85,7 @@ const fileOf = (uri) => {
   }
 };
 
-/** The diagnostics of a doc's text: bad JSON, validate errors and lint warnings. A file that is not a doc gets none. */
+/** The diagnostics of a doc's text: bad JSON, validate errors, lint warnings and budget warnings. A file that is not a doc gets none. */
 export function diagnostics(text, file) {
   const starts = lineStarts(text);
   const body = text.replace(/^﻿/, '');
@@ -112,7 +113,7 @@ export function diagnostics(text, file) {
   const warnings = lint(Array.isArray(doc) ? doc : doc.blocks, o)
     .filter((p) => !o.ignore.has(p.rule))
     .map((p) => ({ range: place(p.path), severity: WARNING, source: 'portable-doc', code: p.rule, message: p.message }));
-  return [...errors, ...warnings];
+  return [...errors, ...warnings, ...budgetDiagnostics(text, doc, file, place)];
 }
 
 /** The hover for `position` in `text`: a type's fields when it is on the value of a "type" key, else null. */
@@ -144,6 +145,7 @@ export function server(send, version) {
   const docs = new Map();
   let shutdown = false;
   let roots = [];
+  let watch = false;
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
@@ -161,10 +163,15 @@ export function server(send, version) {
     switch (m.method) {
       case 'initialize':
         roots = workspaceRoots(p);
+        watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         return reply(m.id, {
           capabilities: { textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
+      case 'initialized':
+        // Ask a client that can to report portable-doc.json changes, for the budget and lint choices.
+        if (watch) send(frame({ jsonrpc: '2.0', id: 'watch-config', method: 'client/registerCapability', params: { registrations: [{ id: 'portable-doc-config', method: 'workspace/didChangeWatchedFiles', registerOptions: { watchers: [{ globPattern: '**/portable-doc.json' }] } }] } }));
+        return;
       case 'shutdown':
         shutdown = true;
         return reply(m.id, null);
@@ -179,6 +186,10 @@ export function server(send, version) {
         docs.set(p.textDocument.uri, last.text);
         return check(p.textDocument.uri);
       }
+      case 'workspace/didChangeWatchedFiles':
+        // portable-doc.json changed: its lint choices and budget may differ, so each open doc is checked again.
+        if (configChanged(p)) for (const uri of docs.keys()) check(uri);
+        return;
       case 'textDocument/didClose':
         docs.delete(p.textDocument.uri);
         return publish(p.textDocument.uri, []);
