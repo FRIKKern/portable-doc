@@ -9,7 +9,7 @@ import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { UsageError, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
-import { ignored, maxWords, only } from './lint.js';
+import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
 
 export const order = 8.85;
 export const synopsis = '[folder]';
@@ -48,7 +48,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
-  const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), terms: o.terms };
+  const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms };
   const checks = CHECKS.filter((c) => !skip.has(c));
   const excluded = excluder(config);
 

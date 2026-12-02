@@ -2,7 +2,7 @@
 // `portable-doc lint --fix`: the lint problems fixable without guessing words. A heading
 // that jumps a level becomes the level after the one before it, and the headings under it
 // move with it; an empty paragraph is removed from the list that holds it; a word the team's
-// terms list replaces gets the team's word.
+// terms list replaces gets the team's word; a word said twice in a row loses one copy.
 
 import fs from 'node:fs';
 import { anchors } from './anchors.js';
@@ -10,6 +10,7 @@ import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { outline } from './commands/outline.js';
 import { lossyAt } from './json.js';
 import { isEmptyParagraph } from './lint-core.js';
+import { fixRepeats } from './lint-repeat.js';
 import { fixTerms } from './lint-terms.js';
 import { UsageError, isRenderable, jsonText, parseDoc, read, sameFile, writeWords } from './shared.js';
 import { shown } from './words.js';
@@ -31,7 +32,7 @@ function at(blocks, pointer) {
   return node;
 }
 
-// A heading the terms fix renamed keeps the anchor links reach it by: one with no id of its own
+// A heading the terms or repeated-word fix renamed keeps the anchor links reach it by: one with no id of its own
 // whose anchor moved gets its old anchor as its id; again until none moves, as one can shift a repeat's -2.
 function keepAnchors(blocks, before) {
   const heads = [];
@@ -52,9 +53,10 @@ function keepAnchors(blocks, before) {
 export function fixDoc(blocks, skip = new Set(), terms = undefined) {
   const fixes = [];
   // Before empty paragraphs go, so each path is the doc's as given.
-  const before = skip.has('terms') ? [] : anchors(outline(blocks));
+  const before = skip.has('terms') && skip.has('repeated-word') ? [] : anchors(outline(blocks));
   const words = skip.has('terms') ? [] : fixTerms(blocks, terms);
-  if (words.length) keepAnchors(blocks, before);
+  const twice = skip.has('repeated-word') ? [] : fixRepeats(blocks);
+  if (words.length || twice.length) keepAnchors(blocks, before);
   const headings = [];
   const empty = [];
   eachBlock(blocks, (b, path) => {
@@ -93,6 +95,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined) {
     for (const fix of removed.reverse()) fixes.push(fix);
   }
   for (const fix of words) fixes.push(fix);
+  for (const fix of twice) fixes.push(fix);
   return { blocks, fixes };
 }
 

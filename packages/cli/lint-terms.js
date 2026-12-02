@@ -13,7 +13,8 @@ const CODE = new Set(['code', 'inlineCode', 'math', 'inlineMath', 'equation']);
 // The string fields a reader sees as words; addresses (href, src) never.
 const FIELDS = ['text', 'title', 'caption', 'alt', 'label'];
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? m.type : undefined);
-const isCode = (n) => CODE.has(n.type) || (Array.isArray(n.marks) && n.marks.some((m) => CODE.has(markName(m))));
+/** Is inline node `n` code or maths, by its type or a mark on it. */
+export const isCode = (n) => CODE.has(n.type) || (Array.isArray(n.marks) && n.marks.some((m) => CODE.has(markName(m))));
 // One JSON Pointer step: ~ and / escaped, as eachBlock writes block paths.
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 // A word character in any script: a term matches only with none next to it.

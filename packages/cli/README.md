@@ -1505,6 +1505,8 @@ notes.json: link-vague at /blocks/13: the link to https://example.com/tides says
 notes.json: table-head at /blocks/14: the table has 4 rows and no head row, so screen readers name no columns; give it a head
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
+notes.json: long-sentence at /blocks/17: the sentence "When the tide turns and the …" has 41 words, more than 35; split it
+notes.json: repeated-word at /blocks/18: "the the" says a word twice; take one out
 ```
 
 What a doc can do that the schema accepts but readers suffer from, nested
@@ -1526,7 +1528,13 @@ terms list replaces. The list is `lint.terms` in `portable-doc.json`, such as
 `{ "e-mail": "email", "Github": "GitHub" }`, or the path of a JSON file
 holding it; each key is matched as a whole word, case and all, in a block's
 words and alt text, never in code, terminal, diff and equation blocks, inline
-code or maths, or a link's address. One line
+code or maths, or a link's address. A sentence of more than 35 words (`--max-sentence-words 45`
+sets the most, a whole number from 5), cut at . ! ? or … and at each line break
+as `stats --readability` cuts them, in prose only: headings, code, terminal,
+tables and equations are left out; the message quotes its first words. A word said
+twice in a row, any case, in one text or across a mark (`the **the**`), letters and
+digits only: numbers and pairs that are right twice (`that that`, `had had`) are
+left alone. One line
 each: `file: rule at /path: fix`. A doc's first heading may be any level.
 `--ignore bare-url,duplicate-anchor` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. `--only image-alt,alt-filename`
@@ -1543,7 +1551,8 @@ one file too.
 jumps becomes the level after the one before it (h2 then h4 gives h3), and
 the headings under it move up as much, until one at or above its old level;
 an empty paragraph is removed, nested ones too; a word the terms list
-replaces gets the team's word, and the marks on it (bold, a link) stay. Each fix is named on stderr,
+replaces gets the team's word, and the marks on it (bold, a link) stay; of
+a word said twice the first copy goes, so the second keeps its marks. Each fix is named on stderr,
 `notes.json: fixed heading-jump at /blocks/3: h4 -> h3`. The fixed doc is
 printed (the problems left then go to stderr), written with `-o file`, or
 with `--write` each file that had a fix is rewritten. Then the fixed doc is
@@ -1940,14 +1949,16 @@ The nearest `portable-doc.json` counts, from the working folder up to the git
 root (outside git, up to the file system's root). `lint` and `check` take its
 lint choices; its `exclude` holds for every command that walks a folder.
 `lint.ignore` and `lint.only` take rule names, as `--ignore` and `--only` do,
-one or the other; `lint.maxWords` is `--max-words`. `lint.terms` is the team's
+one or the other; `lint.maxWords` is `--max-words` and `lint.maxSentenceWords`
+`--max-sentence-words`. `lint.terms` is the team's
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
 the team's word in. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. A flag wins over the file: `--ignore`
-or `--only` replaces both rule lists, `--max-words` the number, and
+or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words`
+their numbers, and
 `--no-config` on `lint`, `check` or `validate` leaves the file out. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 

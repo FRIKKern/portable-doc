@@ -34,6 +34,21 @@ export function syllables(word) {
 /** Is `lang` English: absent (as most docs are), or a tag starting `en`. */
 export const isEnglish = (lang) => typeof lang !== 'string' || /^en(?:-|$)/i.test(lang);
 
+/** Each sentence of the prose under `blocks`, code, terminal, tables, equations and headings left out: { sentence, path }, path its block's. */
+export function proseSentences(blocks) {
+  const visited = [];
+  eachBlock(blocks, (b, path) => visited.push({ b, path }));
+  const left = [];
+  const out = [];
+  visited.forEach(({ b, path }, i) => {
+    if (NOT_PROSE.includes(b.type) || left.some((p) => path.startsWith(`${p}/`))) return void left.push(path);
+    // A block holding blocks is read through them, so no sentence counts twice.
+    if (visited[i + 1]?.path.startsWith(`${path}/`) || isHeading(b)) return;
+    for (const sentence of sentencesOf(toPlainText([b]))) out.push({ sentence, path });
+  });
+  return out;
+}
+
 /**
  * The readability of the prose under `blocks` (code, terminal, tables and equations left out, and
  * headings, which are not sentences): { sentences, averageWords, longestWords, longestPath, measure,
@@ -42,17 +57,10 @@ export const isEnglish = (lang) => typeof lang !== 'string' || /^en(?:-|$)/i.tes
  * holding the longest sentence, its top index moved by `offset`; it and score are null with no sentence.
  */
 export function readability(blocks, lang, offset = 0) {
-  const visited = [];
-  eachBlock(blocks, (b, path) => visited.push({ b, path }));
-  const left = [];
-  const list = [];
-  visited.forEach(({ b, path }, i) => {
-    if (NOT_PROSE.includes(b.type) || left.some((p) => path.startsWith(`${p}/`))) return void left.push(path);
-    // A block holding blocks is read through them, so no sentence counts twice.
-    if (visited[i + 1]?.path.startsWith(`${path}/`) || isHeading(b)) return;
-    const at = path.replace(/^\/blocks\/(\d+)/, (_, n) => `/blocks/${Number(n) + offset}`);
-    for (const s of sentencesOf(toPlainText([b]))) list.push({ words: wordsOf(s), at });
-  });
+  const list = proseSentences(blocks).map(({ sentence, path }) => ({
+    words: wordsOf(sentence),
+    at: path.replace(/^\/blocks\/(\d+)/, (_, n) => `/blocks/${Number(n) + offset}`),
+  }));
   const english = isEnglish(lang);
   const measure = english ? 'Flesch' : 'LIX';
   if (!list.length) return { sentences: 0, averageWords: 0, longestWords: 0, longestPath: null, measure, score: null };

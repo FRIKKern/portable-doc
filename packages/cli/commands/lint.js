@@ -2,12 +2,12 @@
 // `portable-doc lint`: what the schema accepts but readers suffer from: heading jumps,
 // images without alt text, links without words, empty paragraphs, headings sharing an anchor,
 // links whose words are their address, long paragraphs, alt text that is a file name,
-// links whose words say nothing (click here), tables with no head row, alt text that runs long
-// and words the team's terms list (portable-doc.json lint.terms) replaces.
+// links whose words say nothing (click here), tables with no head row, alt text that runs long,
+// words the team's terms list (portable-doc.json lint.terms) replaces, long sentences and a word said twice.
 
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
 import { readConfig, withLint } from '../config.js';
-import { MAX_WORDS, RULES, lint as rules } from '../lint-core.js';
+import { MAX_SENTENCE_WORDS, MAX_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
 import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -17,7 +17,7 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--fix [-o file | --write]] [--no-config]
+export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write]] [--no-config]
 
 Each authoring problem the schema accepts, nested blocks too: a heading level that
 skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
@@ -25,19 +25,22 @@ two headings with the same anchor, a link whose words are its address, a paragra
 of more than --max-words words, alt text that is a file name (IMG_1234.jpg, ./img/hero.png),
 a link whose words say nothing of where it goes (click here, read more, les mer), a table
 of more than one row with no head row, alt text of more than 150 characters, a word
-portable-doc.json's lint.terms replaces (e-mail for email), outside code and maths.
+portable-doc.json's lint.terms replaces (e-mail for email), outside code and maths,
+a sentence of prose of more than --max-sentence-words words, and a word said twice
+in a row (the the).
 One line each: file: rule at /block/path: fix.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
 A note is read as import reads it, so block paths in the output are its imported doc's.
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
-             link-vague, table-head, alt-long, terms
+             link-vague, table-head, alt-long, terms, long-sentence, repeated-word
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
+  --max-sentence-words <n>   the most words a sentence may hold, a whole number from 5 (default 35)
   --fix      first fix heading jumps (the heading and those under it move up), remove empty
-             paragraphs and put in the team's terms, naming each fix on stderr; print the
-             fixed doc (problems go to stderr)
+             paragraphs, put in the team's terms and take out a word said twice, naming
+             each fix on stderr; print the fixed doc (problems go to stderr)
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
@@ -46,15 +49,22 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig' };
+const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig' };
 
-/** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.terms` as lint.terms. */
+/** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
 
 /** --max-words as a number: a whole number from 20; anything else is a usage error. */
 export function maxWords(value) {
   if (value === undefined) return MAX_WORDS;
   if (!/^[0-9]+$/.test(value) || Number(value) < 20) throw new UsageError(`--max-words takes a whole number from 20, not ${shown(value)}`);
+  return Number(value);
+}
+
+/** --max-sentence-words as a number: a whole number from 5; anything else is a usage error. */
+export function maxSentenceWords(value) {
+  if (value === undefined) return MAX_SENTENCE_WORDS;
+  if (!/^[0-9]+$/.test(value) || Number(value) < 5) throw new UsageError(`--max-sentence-words takes a whole number from 5, not ${shown(value)}`);
   return Number(value);
 }
 
@@ -84,6 +94,7 @@ export async function run(args, io) {
   const o = withLint(opts, config);
   const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
   const max = maxWords(o.maxWords);
+  const sentence = maxSentenceWords(o.maxSentenceWords);
   const note = opts.fix && files.find(isNote);
   if (note) throw new UsageError(`lint --fix cannot rewrite the Markdown note ${shown(note)}; run portable-doc import on it first, then fix the doc`);
   // --fix rewrites docs, so its folder walk leaves the notes out.
@@ -106,7 +117,7 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, terms: o.terms }).filter((p) => !ignore.has(p.rule)) });
+    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms }).filter((p) => !ignore.has(p.rule)) });
   }
   const found = docs.some((d) => d.problems?.length);
   // One doc that failed: its error row under --json, so stdout is always JSON; else stderr said it.
@@ -132,6 +143,8 @@ notes.json: link-vague at /blocks/13: the link to https://example.com/tides says
 notes.json: table-head at /blocks/14: the table has 4 rows and no head row, so screen readers name no columns; give it a head
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
+notes.json: long-sentence at /blocks/17: the sentence "When the tide turns and the …" has 41 words, more than 35; split it
+notes.json: repeated-word at /blocks/18: "the the" says a word twice; take one out
 \`\`\`
 
 What a doc can do that the schema accepts but readers suffer from, nested
@@ -153,7 +166,13 @@ terms list replaces. The list is \`lint.terms\` in \`portable-doc.json\`, such a
 \`{ "e-mail": "email", "Github": "GitHub" }\`, or the path of a JSON file
 holding it; each key is matched as a whole word, case and all, in a block's
 words and alt text, never in code, terminal, diff and equation blocks, inline
-code or maths, or a link's address. One line
+code or maths, or a link's address. A sentence of more than 35 words (\`--max-sentence-words 45\`
+sets the most, a whole number from 5), cut at . ! ? or … and at each line break
+as \`stats --readability\` cuts them, in prose only: headings, code, terminal,
+tables and equations are left out; the message quotes its first words. A word said
+twice in a row, any case, in one text or across a mark (\`the **the**\`), letters and
+digits only: numbers and pairs that are right twice (\`that that\`, \`had had\`) are
+left alone. One line
 each: \`file: rule at /path: fix\`. A doc's first heading may be any level.
 \`--ignore bare-url,duplicate-anchor\` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. \`--only image-alt,alt-filename\`
@@ -170,7 +189,8 @@ one file too.
 jumps becomes the level after the one before it (h2 then h4 gives h3), and
 the headings under it move up as much, until one at or above its old level;
 an empty paragraph is removed, nested ones too; a word the terms list
-replaces gets the team's word, and the marks on it (bold, a link) stay. Each fix is named on stderr,
+replaces gets the team's word, and the marks on it (bold, a link) stay; of
+a word said twice the first copy goes, so the second keeps its marks. Each fix is named on stderr,
 \`notes.json: fixed heading-jump at /blocks/3: h4 -> h3\`. The fixed doc is
 printed (the problems left then go to stderr), written with \`-o file\`, or
 with \`--write\` each file that had a fix is rewritten. Then the fixed doc is
