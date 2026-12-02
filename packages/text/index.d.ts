@@ -226,6 +226,28 @@ export function fromHtml(html: string): Block[];
  */
 export function readHtml(html: string): { blocks: Block[]; notices: NestingKeptAsTextNotice[]; title?: string };
 
+export const RST_KEPT_AS_TEXT: 'rst_kept_as_text';
+
+/** A directive, role or substitution fromRst does not read: its words kept as text, one notice per kind. */
+export interface RstKeptAsTextNotice {
+  code: 'rst_kept_as_text';
+  kind: string;
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * reStructuredText (a Sphinx page) as a doc that passes validate: sections, paragraphs, lists,
+ * literal and code-block code, simple and grid tables, admonitions as callouts, images and
+ * figures, links and :ref: links to labelled sections. `title` is a lone first section title,
+ * `meta` a field list at the top. Never throws.
+ */
+export function fromRst(rst: string): {
+  doc: { title?: string; meta?: Record<string, string>; blocks: Block[] };
+  notices: RstKeptAsTextNotice[];
+};
+
 /**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
