@@ -455,6 +455,7 @@ $ cat notes.json | npx portable-doc render --format text
 ```console
 $ npx portable-doc book guide.json -o guide.epub
 $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
+$ npx portable-doc book docs/ -o handbook.epub --cover cover.png --author "Ada Writer" --lang en-GB
 ```
 
 - Writes an EPUB 3 e-book that reads offline on a phone or an e-reader: one
@@ -464,7 +465,14 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - A folder stands for every `.json` doc under it, in file-name order.
 - The book's title is `--title`, else the doc's `title` (for a folder, the
   folder's name); each chapter's is its doc's `title`, else its file name. The
-  language is the first doc's `meta.lang`, else `en`.
+  language is `--lang`, else the first doc's `meta.lang`, else `en`; the
+  nav and cover take the first doc's `meta.dir`, and `rtl` turns the pages.
+- `--author` (once per writer) gives each a `dc:creator`, `--date` a
+  `dc:date`, and `--cover` a png or jpeg as the cover image and a cover page
+  first in the book. Without them the first doc's `meta.author` or
+  `meta.authors`, `meta.date` and `meta.cover` (from the doc's folder) are
+  used, so a folder of docs with front matter needs no flags. No author is
+  fine; a cover that is not a readable png or jpeg is a usage error.
 - A `[[Target]]` wikilink that names one of the book's docs, as `links
   --check` matches it (its title or file name, `[[Target#heading]]` a
   heading or block id in it), links to that doc's chapter, its words kept, so

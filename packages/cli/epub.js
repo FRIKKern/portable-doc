@@ -66,13 +66,23 @@ export function chapterPages(chapters) {
 /**
  * The book's zip entries, in order, [{ name, data, store }]: the mimetype first and stored, as EPUB needs,
  * then container, package.opf, nav, style.css, the chapterPages `pages` and the `images` [{ name, data, media }].
- * `uuid` names the book; `modified` is its time as an ISO string.
+ * `uuid` names the book; `modified` is its time as an ISO string. `authors` each give a dc:creator, `date` a dc:date,
+ * `dir` the nav's and cover's direction (rtl also turns the spine). `cover` { name, data, media, width, height } is the
+ * cover-image item and a cover page first in the spine.
  */
-export function epubEntries({ title, lang = 'en', uuid, modified, css = '', pages, images = [] }) {
-  const nav = page({ title, lang, body: `<nav epub:type="toc" id="toc">\n<h1>${esc(title)}</h1>\n<ol>${pages.map((c) => `<li>${c.toc}</li>`).join('')}</ol>\n</nav>\n` });
+export function epubEntries({ title, lang = 'en', uuid, modified, css = '', pages, images = [], authors = [], date, dir, cover }) {
+  const nav = page({ title, lang, dir, body: `<nav epub:type="toc" id="toc">\n<h1>${esc(title)}</h1>\n<ol>${pages.map((c) => `<li>${c.toc}</li>`).join('')}</ol>\n</nav>\n` });
+  const coverPage = cover && page({
+    title,
+    lang,
+    dir,
+    head: '<style type="text/css">html, body { margin: 0; padding: 0; height: 100%; } svg { display: block; }</style>\n',
+    body: `<section epub:type="cover" style="height: 100%;"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="100%" height="100%" viewBox="0 0 ${cover.width} ${cover.height}" preserveAspectRatio="xMidYMid meet"><title>${esc(title)}</title><image width="${cover.width}" height="${cover.height}" xlink:href="${esc(cover.name)}"/></svg></section>\n`,
+  });
   const items = [
     '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
     '<item id="style" href="style.css" media-type="text/css"/>',
+    ...(cover ? [`<item id="cover-image" href="${esc(cover.name)}" media-type="${cover.media}" properties="cover-image"/>`, '<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml" properties="svg"/>'] : []),
     ...pages.map((c, i) => `<item id="chapter-${i + 1}" href="${c.name}" media-type="application/xhtml+xml"${c.svg ? ' properties="svg"' : ''}/>`),
     ...images.map((p, i) => `<item id="image-${i + 1}" href="${p.name}" media-type="${p.media}"/>`),
   ];
@@ -82,13 +92,13 @@ export function epubEntries({ title, lang = 'en', uuid, modified, css = '', page
 <dc:identifier id="book-id">urn:uuid:${uuid}</dc:identifier>
 <dc:title>${esc(title)}</dc:title>
 <dc:language>${esc(lang)}</dc:language>
-<meta property="dcterms:modified">${modified.replace(/\.\d+Z$/, 'Z')}</meta>
-</metadata>
+${authors.map((a, i) => `<dc:creator id="creator-${i + 1}">${esc(a)}</dc:creator>\n`).join('')}${date ? `<dc:date>${esc(date)}</dc:date>\n` : ''}<meta property="dcterms:modified">${modified.replace(/\.\d+Z$/, 'Z')}</meta>
+${cover ? '<meta name="cover" content="cover-image"/>\n' : ''}</metadata>
 <manifest>
 ${items.join('\n')}
 </manifest>
-<spine>
-${pages.map((_, i) => `<itemref idref="chapter-${i + 1}"/>`).join('\n')}
+<spine${dir === 'rtl' ? ' page-progression-direction="rtl"' : ''}>
+${cover ? '<itemref idref="cover" linear="yes"/>\n' : ''}${pages.map((_, i) => `<itemref idref="chapter-${i + 1}"/>`).join('\n')}
 </spine>
 </package>
 `;
@@ -98,6 +108,7 @@ ${pages.map((_, i) => `<itemref idref="chapter-${i + 1}"/>`).join('\n')}
     { name: 'EPUB/package.opf', data: opf },
     { name: 'EPUB/nav.xhtml', data: nav },
     { name: 'EPUB/style.css', data: css },
+    ...(cover ? [{ name: 'EPUB/cover.xhtml', data: coverPage }, { name: `EPUB/${cover.name}`, data: cover.data }] : []),
     ...pages.map((c) => ({ name: `EPUB/${c.name}`, data: c.data })),
     ...images.map((p) => ({ name: `EPUB/${p.name}`, data: p.data })),
   ];
