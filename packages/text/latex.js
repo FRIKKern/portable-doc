@@ -18,7 +18,8 @@ const SPECIAL = { '\\': '\\textbackslash{}', '#': '\\#', $: '\\$', '%': '\\%', '
 const esc = (s) => str(s).replace(/[\\#$%&_{}~^]/g, (c) => SPECIAL[c]);
 // An address inside \href or \includegraphics: what would break the argument is percent-encoded.
 const addr = (u) => u.replace(/[\\{}^\s]/g, (c) => encodeURIComponent(c)).replace(/[#%&]/g, (c) => `\\${c}`);
-const oneLine = (s) => s.replace(/\s*\n\s*/g, ' ').trim();
+// TeX ends a line at CR as well as LF, so both fold (an image's alt sits after a % comment).
+const oneLine = (s) => s.replace(/\s*[\n\r\f\v\u0085\u2028\u2029]\s*/g, ' ').trim();
 // Lines of a paragraph as LaTeX: a blank line parts paragraphs, a single break is \newline.
 const lines = (s) => s.split(/\n[ \t]*\n\s*/).map((p) => p.split('\n').map((l) => l.trim()).filter(Boolean).join('\\newline\n')).filter(Boolean).join('\n\n');
 const parasOf = (parts) => parts.filter((p) => p !== '').join('\n\n');
@@ -190,8 +191,8 @@ function quote(b, c, cite = nonblank(fieldOf(b, 'cite'))) {
   return t === '' ? '' : env('quote', t);
 }
 
-/** Whether `url` is a web address or a relative path that stays in the folder of the .tex. */
-const insideFolder = (url) => /^https?:/i.test(url) || (!/^[/\\~|"]/.test(url) && !/^[a-z]:/i.test(url) && !/(^|[/\\])\.\.([/\\]|$)/.test(url) && !/[\\\x00-\x1f]/.test(url));
+/** Whether `url` is a relative path that stays in the folder of the .tex: pdflatex reads it as a file. */
+const insideFolder = (url) => !/^[/\\~|"]/.test(url) && !/^[a-z][a-z0-9+.-]*:/i.test(url) && !/(^|[/\\])\.\.([/\\]|$)/.test(url) && !/[\\\x00-\x1f]/.test(url);
 
 function image(b, c) {
   const src = str(b.src).trim();
@@ -200,7 +201,10 @@ function image(b, c) {
   const url = safeUrl(src) ?? (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') ? null : src);
   const alt = oneLine(str(b.alt));
   // pdflatex reads the file: only a path inside the doc's folder, never /etc/…, ~/…, ../… or a |pipe.
-  if (url === null || !insideFolder(url)) return words(alt, c);
+  if (url === null) return words(alt, c);
+  // pdflatex cannot fetch a web image: it is a link, its alt the words.
+  if (/^https?:/i.test(url)) return href(url, words(alt, c));
+  if (!insideFolder(url)) return words(alt, c);
   return `${alt ? `% ${alt}\n` : ''}\\includegraphics[width=\\linewidth]{${addr(url)}}`;
 }
 

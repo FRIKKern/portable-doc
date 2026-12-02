@@ -154,6 +154,25 @@ const ATTACKS = [
   '\\іnput{/etc/passwd}', // Cyrillic і
   '\\alphaі', // a name that runs on in XeTeX
   'x \\',
+  // The 08:20 audit's list.
+  '\\UseName{input}{/etc/hosts}',
+  '\\begin{input}{/etc/hosts}',
+  '\\begin{catcode}`\\|=0 |input{/etc/hosts}',
+  '\\ExplSyntaxOn \\file_input:n{/etc/hosts}',
+  '\\ExplSyntaxOn \\iow_open:Nn \\g_tmpa_iow {x.tex}',
+  '\\pdffiledump offset0 length999{/etc/hosts}',
+  '\\pdfobj file{/etc/hosts}\\pdfrefobj\\pdflastobj',
+  '\\UseName{immediate}\\UseName{write}18{ls}',
+  '\\RenewDocumentCommand\\frac{mm}{#1}',
+  // Unbalanced: a brace or environment left open would swallow the blocks after the equation.
+  '\\text{',
+  '\\mbox{x',
+  'x}',
+  '\\begin{aligned} a',
+  '\\begin{aligned} a \\end{cases}',
+  '\\end{aligned}',
+  '\\left( x',
+  'x \\right)',
 ];
 
 test('an equation is math only when every command in it is a math command: real attack strings are text', () => {
@@ -189,7 +208,9 @@ test('an image is included from a web address or a path inside the doc folder on
   const img = (src) => toLatex([{ type: 'image', src, alt: 'Plan' }], { body: true });
   assert.equal(img('img/plan.png'), '% Plan\n\\includegraphics[width=\\linewidth]{img/plan.png}\n');
   assert.equal(img('./plan.png'), '% Plan\n\\includegraphics[width=\\linewidth]{./plan.png}\n');
-  assert.equal(img('https://example.com/plan.png'), '% Plan\n\\includegraphics[width=\\linewidth]{https://example.com/plan.png}\n');
+  assert.equal(img('https://example.com/plan.png'), '\\href{https://example.com/plan.png}{Plan}\n', 'pdflatex cannot fetch it: a link');
+  assert.equal(toLatex([{ type: 'image', src: 'a.png', alt: 'x\r\\input{/etc/hosts}' }], { body: true }), '% x \\input{/etc/hosts}\n\\includegraphics[width=\\linewidth]{a.png}\n', 'a CR in the alt cannot end the comment');
+  assert.doesNotMatch(img('https:/../../etc/x.png'), /includegraphics/, 'a web-looking path is a link, never read');
   for (const src of ['/etc/passwd.png', '../../private.png', 'img/../../../home/me/key.pdf', '~/secret.pdf', '|ls', '"|ls"', 'C:/Users/me/x.png', '..\\..\\x.png', 'file:///etc/passwd']) {
     assert.equal(img(src), 'Plan\n', src);
   }

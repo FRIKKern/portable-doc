@@ -12,7 +12,7 @@ const words = (s) => s.trim().split(/\s+/);
 
 // amsmath and amssymb math, as the preamble loads them, and the core math of LaTeX.
 const COMMANDS = new Set(words(`
-  alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa varkappa lambda mu nu xi omicron pi varpi rho varrho
+  alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa varkappa lambda mu nu xi pi varpi rho varrho
   sigma varsigma tau upsilon phi varphi chi psi omega digamma
   Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega varGamma varDelta varTheta varLambda varXi varPi varSigma varUpsilon varPhi varPsi varOmega
   aleph beth gimel daleth hbar hslash ell wp Re Im imath jmath partial nabla infty forall exists nexists emptyset varnothing neg lnot
@@ -23,7 +23,7 @@ const COMMANDS = new Set(words(`
   pm mp times div setminus smallsetminus cup cap sqcup sqcap uplus vee wedge lor land oplus ominus otimes oslash odot bigcirc
   dotplus divideontimes ltimes rtimes leftthreetimes rightthreetimes curlyvee curlywedge barwedge veebar doublebarwedge
   boxplus boxminus boxtimes boxdot circledast circledcirc circleddash intercal amalg wr Cap Cup doublecap doublecup
-  lhd rhd unlhd unrhd triangleleft triangleright
+  triangleleft triangleright
   leq le geq ge neq ne equiv approx approxeq sim simeq cong propto ll gg lll ggg asymp doteq doteqdot bumpeq Bumpeq
   leqq geqq leqslant geqslant lesssim gtrsim lessapprox gtrapprox lessgtr gtrless lesseqgtr gtreqless eqslantless eqslantgtr
   nless ngtr nleq ngeq nleqq ngeqq nleqslant ngeqslant lneq gneq lneqq gneqq lnsim gnsim lnapprox gnapprox nsim ncong
@@ -53,20 +53,28 @@ const COMMANDS = new Set(words(`
   textup emph mbox operatorname displaystyle textstyle scriptstyle scriptscriptstyle limits nolimits substack
   quad qquad enspace thinspace medspace thickspace negthinspace negmedspace negthickspace hspace mspace hfill
   phantom hphantom vphantom smash mathstrut strut boxed not tag notag nonumber hline cline
+  mathop mathbin mathrel mathord mathopen mathclose mathpunct sideset hdots intertext
   rm bf it sf tt cal
 `));
 
 // The environments an equation may open: amsmath's inner ones, never one that ends the math.
-const ENVIRONMENTS = new Set(words('aligned alignedat gathered split cases dcases matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix array subarray'));
+const ENVIRONMENTS = new Set(words('aligned alignedat gathered split cases matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix array subarray'));
 
 // What may follow a backslash besides a letter: spacing, a line break, and escaped specials.
-const SYMBOLS = new Set([',', ';', ':', '!', ' ', '\\', '{', '}', '|', '#', '%', '&', '_', '$']);
+const SYMBOLS = new Set([',', ';', ':', '!', '>', '/', ' ', '\\', '{', '}', '|', '#', '%', '&', '_', '$']);
 
 /** Why `tex` is not written as math, or null when every command in it is a math command named here. */
 export function unsafeMath(tex) {
   if (/[$%#]/.test(tex.replace(/\\./gs, ''))) return 'it holds $, % or #, which end the math, hide TeX or define';
   if (tex.includes('^^')) return 'it holds ^^, which writes a character by its code';
+  // Braces and environments must close inside the equation, or what follows it in the doc
+  // (a code block's text, say) would be read as an argument of a command opened here.
+  let depth = 0;
+  const open = [];
+  let lefts = 0;
   for (let i = 0; i < tex.length; i++) {
+    if (tex[i] === '{') depth += 1;
+    if (tex[i] === '}' && --depth < 0) return 'it closes a brace it did not open';
     if (tex[i] !== '\\') continue;
     const next = tex[i + 1];
     if (next === undefined) return 'it ends with a backslash';
@@ -79,10 +87,18 @@ export function unsafeMath(tex) {
     // In XeTeX and LuaTeX a letter that is not ASCII joins the name, which is then not the one read here.
     if (/^[^\x00-\x7f]/.test(tex.slice(i + 1 + name.length))) return `\\${name} runs into a character that is not ASCII`;
     if (name === 'begin' || name === 'end') {
-      const env = /^\s*\{([A-Za-z]+\*?)\}/.exec(tex.slice(i + 1 + name.length));
+      const env = /^[ \t]*\{([A-Za-z]+\*?)\}/.exec(tex.slice(i + 1 + name.length));
       if (!env || !ENVIRONMENTS.has(env[1])) return `\\${name}${env ? `{${env[1]}}` : ''} is not a math environment`;
+      if (name === 'begin') open.push(env[1]);
+      else if (open.pop() !== env[1]) return `\\end{${env[1]}} does not close the environment open there`;
+      i += env[0].length; // the braces of the name are balanced; skip them
     } else if (!COMMANDS.has(name)) return `\\${name} is not a math command`;
+    if (name === 'left') lefts += 1;
+    if (name === 'right' && --lefts < 0) return 'it has a \\right with no \\left';
     i += name.length;
   }
+  if (depth !== 0) return 'it leaves a brace open';
+  if (open.length) return `it leaves \\begin{${open.at(-1)}} open`;
+  if (lefts !== 0) return 'it has a \\left with no \\right';
   return null;
 }
