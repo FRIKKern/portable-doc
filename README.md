@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 54 changes · graph --mermaid draws the links between docs as a Mermaid flowchart, and graph --doc writes a map doc with it, the link table and the orphans ([#802](https://github.com/FRIKKern/portable-doc/pull/802))
+- **Today** · 55 changes · Markdown import reads raw &lt;figure>, &lt;video> and YouTube or Vimeo &lt;iframe> HTML as figure, video and embed blocks ([#804](https://github.com/FRIKKern/portable-doc/pull/804))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
