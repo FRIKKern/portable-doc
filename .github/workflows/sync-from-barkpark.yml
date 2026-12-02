@@ -1,11 +1,22 @@
+# Copies Barkpark's pack (api/priv/portable_doc) and paper editor (api/assets/paper-editor) here, then opens or
+# updates the sync PR and merges it. Why and how: docs/decisions/0003-pull-sync.md, 0011, 0012.
+#
+# No code from this repo runs while a token can write. Three jobs:
+# - sync (contents: read) runs check-pack and the sync script, and uploads the change as one binary patch,
+#   built before anything is installed.
+# - check (contents: read) applies that patch to the same commit and runs npm ci and npm run check, the
+#   suite, builder code included. It hands nothing on: it passes or fails.
+# - merge (contents: write, pull-requests: write) runs no node and no npm. It applies the patch, refuses it
+#   unless every path is a regular file under the synced paths and every file is the same blob Barkpark holds
+#   at the synced commit (SOURCE.json checked too), writes the title and body itself, and pushes and merges
+#   with git and gh. The token is passed per command and never stored in .git/config.
+# scripts/workflow-write-jobs.test.mjs holds this shape in place.
 name: sync-from-barkpark
 on:
   schedule:
     - cron: '41 * * * *'
   workflow_dispatch:
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 concurrency:
   group: sync-from-barkpark
   cancel-in-progress: false
@@ -13,11 +24,17 @@ jobs:
   sync:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
-      merged: ${{ steps.pr.outputs.merged }}
+      base: ${{ steps.base.outputs.base }}
+      barkpark: ${{ steps.base.outputs.barkpark }}
+      same: ${{ steps.fresh.outputs.same }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: FRIKKern/barkpark
           ref: main
@@ -26,32 +43,203 @@ jobs:
             api/priv/portable_doc
             api/assets/paper-editor
           persist-credentials: false
-      - uses: actions/setup-node@v5
+      # The two commits, read before any repo code runs: check and merge work from exactly these.
+      - id: base
+        run: |
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "barkpark=$(git -C .barkpark rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22 }
       - name: Same as Barkpark?
         id: fresh
         run: |
           if node scripts/check-pack.mjs --against .barkpark; then echo same=true >> "$GITHUB_OUTPUT"; else echo same=false >> "$GITHUB_OUTPUT"; fi
-      - name: Install workspace dependencies
+      - name: Copy from Barkpark and write the patch
         if: steps.fresh.outputs.same == 'false'
-        run: npm ci
-      - name: Open or update the sync PR, and merge it
-        id: pr
-        if: steps.fresh.outputs.same == 'false'
+        run: |
+          set -euo pipefail
+          node scripts/sync-from-barkpark.mjs .barkpark
+          git add -A -- spec goldens conformance packages/editor SOURCE.json
+          mkdir -p "$RUNNER_TEMP/sync"
+          git diff --cached --binary --no-renames > "$RUNNER_TEMP/sync/sync.patch"
+          test -s "$RUNNER_TEMP/sync/sync.patch"
+      - if: steps.fresh.outputs.same == 'false'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sync-patch
+          path: ${{ runner.temp }}/sync/sync.patch
+          if-no-files-found: error
+          retention-days: 1
+
+  check:
+    needs: sync
+    if: needs.sync.outputs.same == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.sync.outputs.base }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sync-patch
+          path: ${{ runner.temp }}/sync
+      - run: git apply --index "$RUNNER_TEMP/sync/sync.patch"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+
+  merge:
+    needs: [sync, check]
+    if: needs.sync.outputs.same == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.sync.outputs.base }}
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: FRIKKern/barkpark
+          ref: ${{ needs.sync.outputs.barkpark }}
+          path: .barkpark
+          sparse-checkout: |
+            api/priv/portable_doc
+            api/assets/paper-editor
+          persist-credentials: false
+      # Outside the checkout, so nothing in the artifact lands in the tree before it is checked.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sync-patch
+          path: ${{ runner.temp }}/sync
+      - name: Check the patch against Barkpark, then push and merge the sync PR
+        id: merge
         env:
+          ART: ${{ runner.temp }}/sync
+          BASE: ${{ needs.sync.outputs.base }}
+          BARKPARK: ${{ needs.sync.outputs.barkpark }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          BRANCH=sync/barkpark
+          PACK=api/priv/portable_doc
+          EDITOR=api/assets/paper-editor
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BARKPARK" =~ ^[0-9a-f]{40}$ ]] || fail "sync gave no commit shas"
+          [ "$(git rev-parse HEAD)" = "$BASE" ] || fail "the checkout is not $BASE"
+          [ "$(git -C .barkpark rev-parse HEAD)" = "$BARKPARK" ] || fail "the Barkpark checkout is not $BARKPARK"
+          # Both commits are on their repo's main, so a forged output cannot name a fork's commit.
+          for pair in "$GITHUB_REPOSITORY $BASE" "FRIKKern/barkpark $BARKPARK"; do
+            set -- $pair
+            st=$(gh api "repos/$1/compare/$2...main" --jq .status)
+            [ "$st" = ahead ] || [ "$st" = identical ] || fail "$2 is not on $1 main ($st)"
+          done
+
+          # The artifact is one regular file, sync.patch.
+          [ "$(cd "$ART" && find . -mindepth 1)" = './sync.patch' ] && [ -f "$ART/sync.patch" ] && [ ! -L "$ART/sync.patch" ] \
+            || fail "the artifact holds more or other than sync.patch"
+          git apply --index -- "$ART/sync.patch"
+
+          # Every changed path sits under the synced paths, and every file there is a regular file.
+          bad=$(git diff --cached --no-renames --name-only | grep -vE '^(spec|goldens|conformance|packages/editor)/[^"]+$|^SOURCE\.json$' || true)
+          [ -z "$bad" ] || fail "the patch changes paths outside the synced ones: $bad"
+          bad=$(git ls-files -s -- spec goldens conformance packages/editor SOURCE.json | awk '$1 != "100644" && $1 != "100755"')
+          [ -z "$bad" ] || fail "the synced paths hold something other than regular files: $bad"
+
+          # Every synced file is the blob, with the mode, Barkpark holds at $BARKPARK, and nothing else is there.
+          blobs() { sed -E 's/^([0-7]+) ([0-9a-f]+) [0-9]\t/\1 \2 /' | LC_ALL=C sort; }
+          for d in spec goldens conformance; do
+            diff <(git ls-files -s -- "$d" | blobs | sed "s# $d/# #") \
+                 <(git -C .barkpark ls-files -s -- "$PACK/$d" | blobs | sed "s# $PACK/$d/# #") > /dev/null \
+              || fail "$d is not Barkpark's $PACK/$d at $BARKPARK"
+          done
+          # The editor: what Barkpark tracks there, minus what its own .gitignore files match (lib/editor.mjs).
+          git -C .barkpark ls-files --cached --ignored --exclude-per-directory=.gitignore -- "$EDITOR" > "$RUNNER_TEMP/ignored.txt"
+          diff <(git ls-files -s -- packages/editor | blobs | sed 's# packages/editor/# #') \
+               <(git -C .barkpark ls-files -s -- "$EDITOR" | blobs \
+                 | awk 'FILENAME == ARGV[1] { ig[$0] = 1; next } { p = $0; sub(/^[^ ]+ [^ ]+ /, "", p) } !(p in ig)' "$RUNNER_TEMP/ignored.txt" - \
+                 | sed "s# $EDITOR/# #") > /dev/null \
+            || fail "packages/editor is not Barkpark's $EDITOR at $BARKPARK"
+
+          # SOURCE.json names that commit and holds the sha256 of exactly the files written, in the one
+          # form the sync writes it (2-space JSON, so no duplicate key or stray byte), as a plain file.
+          sums() { xargs -0 -r sha256sum | jq -R 'split("  ") | {(.[1]): .[0]}' | jq -s 'add // {}'; }
+          git ls-files -z -- spec goldens conformance | sums > "$RUNNER_TEMP/files.json"
+          (cd packages/editor && git ls-files -z | sums) > "$RUNNER_TEMP/editor.json"
+          [ "$(git ls-files -s -- SOURCE.json | cut -d' ' -f1)" = 100644 ] || fail "SOURCE.json is not a plain 100644 file"
+          cmp -s SOURCE.json <(jq --indent 2 . SOURCE.json) || fail "SOURCE.json is not in the form the sync writes"
+          jq -e --arg c "$BARKPARK" --slurpfile f "$RUNNER_TEMP/files.json" --slurpfile e "$RUNNER_TEMP/editor.json" \
+            '(keys == ["commit","editor","files","path","repo"]) and .repo == "FRIKKern/barkpark" and .commit == $c
+             and .path == "api/priv/portable_doc" and .files == $f[0]
+             and (.editor | keys == ["files","path"]) and .editor.path == "api/assets/paper-editor" and .editor.files == $e[0]' \
+            SOURCE.json > /dev/null || fail "SOURCE.json does not match the files and Barkpark commit"
+
+          # Title and body, from the checked tree only.
+          if git cat-file -e HEAD:goldens/stamp.json 2>/dev/null; then old=$(git show HEAD:goldens/stamp.json | sha256sum | cut -c1-12); else old=none; fi
+          new=$(sha256sum goldens/stamp.json | cut -c1-12)
+          title="Sync from Barkpark ${BARKPARK:0:12}: stamp $old → $new"
+          list() { git diff --cached --no-renames --name-status --diff-filter="$1" | cut -f2- | sed 's/.*/- `&`/'; }
+          added=$(list A); changed=$(list M); removed=$(list D)
+          {
+            echo '| | |'
+            echo '|---|---|'
+            echo "| Barkpark commit | [\`${BARKPARK:0:12}\`](https://github.com/FRIKKern/barkpark/commit/$BARKPARK) |"
+            echo "| Old stamp | \`$old\` |"
+            echo "| New stamp | \`$new\` |"
+            echo "| Files | $(grep -c . <<< "$added" || true) added, $(grep -c . <<< "$changed" || true) changed, $(grep -c . <<< "$removed" || true) removed |"
+            echo
+            echo "Copied from \`$PACK\` and \`$EDITOR\` by the sync workflow, and checked blob for blob against Barkpark. Barkpark is the source (Z9): fix it there, never here."
+            echo; echo '### Added'; echo "${added:-- none}"
+            echo; echo '### Changed'; echo "${changed:-- none}"
+            echo; echo '### Removed'; echo "${removed:-- none}"
+          } > "$RUNNER_TEMP/body.md"
+
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          node scripts/sync-from-barkpark.mjs .barkpark --pr-body "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/title.txt"
-          npm run check
-          node scripts/sync-pr.mjs --merge "$RUNNER_TEMP/title.txt" "$RUNNER_TEMP/body.md"
-          echo merged=true >> "$GITHUB_OUTPUT"
+          git switch -q -C "$BRANCH"
+          git commit -q -m "$title"
+          head=$(git rev-parse HEAD)
+          # The token goes to this one push through the environment; .git/config never holds it.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            git push -q --force origin "HEAD:refs/heads/$BRANCH"
+
+          # Open PRs from this repo only: a fork can open a PR from a branch of the same name (decision 0011).
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .number')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/body.md" > /dev/null
+            n=$open
+          else
+            url=$(gh pr create --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --title "$title" --body-file "$RUNNER_TEMP/body.md")
+            n=${url##*/}
+          fi
+          [[ "$n" =~ ^[0-9]+$ ]] || fail "no PR number"
+          echo "PR #$n at $head: $title"
+          # By number at the head pushed, then asked again: gh can exit 0 on a PR that stayed open.
+          for try in 1 2 3 4 5; do
+            gh pr merge "$n" --repo "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$head" || true
+            if [ "$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json state --jq .state)" = MERGED ]; then
+              echo "merged #$n at $head"
+              echo merged=true >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            [ "$try" = 5 ] || sleep $((try * 5))
+          done
+          fail "#$n is not merged after 5 tries"
   # A merge made with GITHUB_TOKEN fires no push event, so housekeeping has to be asked.
-  # Its own job, so npm ci and the check above never hold actions: write.
+  # Its own job, so nothing else holds actions: write.
   housekeeping:
-    needs: sync
-    if: needs.sync.outputs.merged == 'true'
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: write

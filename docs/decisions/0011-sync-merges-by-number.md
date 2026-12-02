@@ -18,3 +18,5 @@ Before the first real merge, one review and one reading of the docs turned up fo
 | GitHub may refuse a merge while it works out mergeability, and scheduled runs arrive hours apart | Five tries, five to twenty seconds apart |
 
 **To hold the sync back, disable the workflow.** Closing the PR no longer holds it: the next run opens another and merges it.
+
+**Update, 2026-12-02.** The merge step no longer runs `scripts/sync-pr.mjs`: it ran in the job that held the write token, next to `npm ci` and the whole check. Its steps (open PRs from this repo only, always push, merge by number at the pushed head, five tries, then `MERGED` or fail) now run as plain git and gh in the workflow's merge job, which runs no repo code and takes the change as a patch it checks blob for blob against Barkpark. `sync-pr.mjs` stays for local runs.
