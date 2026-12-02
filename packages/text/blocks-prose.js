@@ -6,7 +6,7 @@ import { anchor } from './heading-anchors.js';
 import { flavorOf, flavoredCallout } from './callout-flavors.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
-import { inlineText } from './inline.js';
+import { inlineText, spaced, unknownPieces } from './inline.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
@@ -261,11 +261,12 @@ function video(b, ctx) {
 
 const action = (b, ctx) => ctx.start(linked(ctx, ctx.text(str(b.label), { oneLine: true }), str(b.href)));
 
-/** A one-line paragraph of an unknown block's text, or nothing. */
-export function unknown(b, ctx) {
-  if (Array.isArray(b.content) && b.content.length) return ctx.inline(b.content);
-  return ctx.text(typeof b.text === 'string' ? b.text : '');
-}
+/**
+ * An unknown block, as a doc from a newer app carries: one paragraph of its words, its title, text,
+ * content, items and children in that order (unknownPieces), or nothing. Every other text writer
+ * writes such a block as this plain text, so none drops its words or dumps it as data.
+ */
+export const unknown = (b, ctx) => ctx.inline(spaced(unknownPieces(b)));
 
 const preGateBadge = (b, ctx) => ctx.line(str(b.label));
 

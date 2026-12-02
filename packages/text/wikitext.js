@@ -6,7 +6,7 @@
 // * # : ; = or ----) gets <nowiki> around the smallest run; & is written &amp;.
 
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
-import { codeValue, inlineText, leafValue, objectText } from './inline.js';
+import { codeValue, inlineText, leafValue, objectText, unknownRun } from './inline.js';
 import { LIST_TYPES, body, codeSource } from './blocks-prose.js';
 import { toneLabel } from './callout-tone.js';
 import { fieldOf, itemOf } from './read-aliases.js';
@@ -119,7 +119,11 @@ function inline(nodes, c, depth = 0, linked = false) {
     case 'tag': return esc(`#${str(n.name)}`);
     case 'chip': return esc([str(n.text), str(n.note)].filter(Boolean).join(' — '));
     case 'valueref': return esc(typeof n.resolved === 'string' && n.resolved !== '' ? n.resolved : str(n.fallback));
-    default: return asList(n.children).length || 'content' in n ? kids() : esc(objectText(n));
+    default: {
+      // A node of a type no writer knows: every word it holds, read as the plain-text writer reads it.
+      const run = unknownRun(n);
+      return run ? inline(run, c, depth + 1, linked) : esc(objectText(n));
+    }
   }
 }
 

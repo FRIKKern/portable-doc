@@ -199,10 +199,15 @@ its target instead.
   data" line the renderer does, except a route: the renderer shows "no data"
   for a route without a track, while its text keeps its caption and stats and
   shows "no data" only when those are blank too.
-- **Unknown block types** never throw. A block of an unknown type shows its
-  `content` (inline) or `text` field as a paragraph when it has one, and
-  nothing otherwise. Blocks nested deeper than 100 levels show "Nested too
-  deep to show".
+- **Unknown block types** never throw. A block of an unknown type, as a doc
+  from a newer app carries, shows the words of its `title`, `text`, `content`,
+  `items` and `children`, in that order, as one paragraph, and nothing when
+  it has none; an unknown inline node shows the same words inline. Every text
+  writer (LaTeX, Confluence, man, wikitext, reStructuredText, Org, AsciiDoc)
+  writes them so, wherever the block sits, and round-trip Markdown keeps the
+  block whole in a `portabledoc` fence, listed as lost since import cannot
+  splice that type back. Blocks nested deeper than 100 levels show "Nested
+  too deep to show".
 
 ## Excerpt
 
