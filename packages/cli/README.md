@@ -55,6 +55,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
+| [`graph <folder or file...>`](#graph) | map which docs link to which, with backlinks and orphans |
 | [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
@@ -1212,6 +1213,33 @@ resolve (`dns`), so a page that is gone fails the run too; `403` and `429` print
 instead, `near` the did-you-mean address or `null`, so a script or a bot can post
 each dead link where it is; a file that cannot be read adds `errors: [{ file,
 message }]` and exits 2.
+
+## Graph
+
+```console
+$ npx portable-doc graph docs/
+docs/guide.json  1 out  1 in
+docs/index.json  2 out  0 in
+docs/tides.json  0 out  2 in
+$ npx portable-doc graph docs/ --to tides.json
+docs/guide.json  /blocks/3  the tide tables
+docs/index.json  /blocks/1  Tides
+$ npx portable-doc graph docs/ --orphans --root-doc index.json
+no orphans
+```
+
+`graph` shows how a folder of docs hangs together. It reads every doc once and
+collects an edge for each link from one doc to another among them: a relative
+address (`./guide.json`, `../tides.json#install`, the `#name` ignored) and a
+`[[wikilink]]` naming a doc by its title or file name without `.json`, case
+ignored, as `links --check` resolves them. A link from a doc to itself is no
+edge. It lists each doc with its outgoing and incoming counts. `--to tides.json`
+lists that doc's backlinks: the linking doc, the block path and the link's words.
+`--orphans` lists the docs no other doc links to and exits 1 when there are any;
+`--root-doc index.json` exempts the index or README every reader starts from.
+`--dot` writes Graphviz (`graph docs/ --dot | dot -Tsvg > docs.svg`) and
+`--json` prints `{ nodes, edges }`. Exit 2 for a file that is not a doc or a `--to`
+doc not in the graph.
 
 ## Images
 

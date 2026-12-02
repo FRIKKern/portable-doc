@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc graph <folder>`: which docs link to which, each doc's backlinks, and the docs no
+// doc links to. Relative links are resolved as links --check does, [[wikilinks]] as wikilinks.js does.
+
+import path from 'node:path';
+import { isFolder, jsonFiles } from '../check.js';
+import { loadDoc } from '../load-doc.js';
+import { UsageError, closest, jsonText, parseArgs } from '../shared.js';
+import { allLinks, wikiPages } from '../wikilinks.js';
+import { shown } from '../words.js';
+import { isRelative, target } from './links.js';
+
+export const order = 8.52;
+export const synopsis = '<folder or file...>';
+export const summary = 'map which docs link to which, with backlinks and orphans';
+export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | --orphans [--root-doc <doc>]] [--dot | --json]
+
+Reads every doc once and collects an edge for each link from one doc to another among them: a relative
+address (./guide.json, ../a.json#install; the #name is ignored) and a [[wikilink]] naming a doc by its title
+or file name without .json, case ignored. A link from a doc to itself is no edge. Lists each doc with its
+outgoing and incoming counts.
+  --to <doc>        the backlinks of one doc: each linking doc, the block path and the link's words
+  --orphans         the docs no other doc links to; exit 1 when there are any
+  --root-doc <doc>  with --orphans, a doc (an index or README) that is no orphan without links to it
+  --dot             write the graph as Graphviz dot
+  --json            print { nodes: [{ file, out, in }], edges: [{ from, to, href, path, text }] }
+                    (with --to the backlinks, with --orphans the orphan files)
+Exit: 0 listed, 1 --orphans found one, 2 usage error, a file that is not a doc, or a --to doc not in the graph.`;
+
+const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--json': 'json' };
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
+
+/** The edges among `docs` ([{ file, doc }], file as given): { from, to, href, path, text }, in doc and block order. */
+export function edges(docs) {
+  const byPath = new Map(docs.map((d) => [path.resolve(d.file), d.file]));
+  const pages = wikiPages(docs);
+  const out = [];
+  for (const { file, doc } of docs) {
+    for (const l of allLinks(blocksOf(doc))) {
+      let to;
+      if (l.kind === 'wikilink') {
+        const cut = l.target.indexOf('#');
+        const key = (cut < 0 ? l.target : l.target.slice(0, cut)).trim().toLowerCase();
+        if (key !== '') to = pages.find((p) => p.keys.has(key))?.file;
+      } else if (isRelative(l.href) && target(l.href) !== '') to = byPath.get(path.resolve(path.dirname(file), target(l.href)));
+      if (to !== undefined && to !== file) out.push({ from: file, to, href: l.href, path: l.path, text: l.text });
+    }
+  }
+  return out;
+}
+
+// The doc a --to or --root-doc names: its path, else the one doc whose path ends in it.
+function named(files, wanted, flag) {
+  const exact = files.find((f) => path.resolve(f) === path.resolve(wanted));
+  if (exact !== undefined) return exact;
+  const tail = files.filter((f) => f.split(path.sep).join('/').endsWith(`/${wanted.split(path.sep).join('/')}`));
+  if (tail.length === 1) return tail[0];
+  const near = closest(path.basename(wanted), files.map((f) => path.basename(f)));
+  throw new UsageError(`${flag} ${shown(wanted)} is ${tail.length ? 'more than one doc in the graph; give its path' : `not a doc in the graph${near === undefined ? '' : `; did you mean ${shown(near)}?`}`}`);
+}
+
+const dotId = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
+
+export function dot(files, list) {
+  const pairs = [...new Set(list.map((e) => `${dotId(e.from)} -> ${dotId(e.to)};`))];
+  return `digraph docs {\n${files.map((f) => `  ${dotId(f)};\n`).join('')}${pairs.map((p) => `  ${p}\n`).join('')}}\n`;
+}
+
+export async function run(args, io) {
+  const { files: given, opts } = parseArgs(flags, args);
+  if (!given.length) throw new UsageError('give a folder or files');
+  if (given.includes('-')) throw new UsageError('graph reads files, not stdin: links between docs need their names');
+  if (opts.dot && opts.json) throw new UsageError('--dot and --json cannot be used together');
+  if (opts.to !== undefined && opts.orphans) throw new UsageError('--to and --orphans cannot be used together');
+  if (opts.dot && (opts.to !== undefined || opts.orphans)) throw new UsageError(`--dot cannot be used with ${opts.orphans ? '--orphans' : '--to'}`);
+  if (opts.rootDoc !== undefined && !opts.orphans) throw new UsageError('--root-doc works only with --orphans');
+  const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f])))];
+  const docs = [];
+  let failed = false;
+  for (const file of inputs) {
+    const input = await loadDoc(file, io);
+    if (input.failure) {
+      failed = true;
+      io.stderr(`${input.name}: ${input.failure.message}\n`);
+    } else docs.push({ file, doc: input.doc });
+  }
+  const files = docs.map((d) => d.file);
+  const list = edges(docs);
+  if (opts.to !== undefined) {
+    const to = named(files, opts.to, '--to');
+    const back = list.filter((e) => e.to === to).map(({ from, href, path: at, text }) => ({ from, href, path: at, text }));
+    if (opts.json) io.stdout(jsonText(back));
+    else io.stdout(back.length ? back.map((b) => `${shown(b.from)}  ${shown(b.path)}  ${b.text === '' ? '(no text)' : shown(b.text)}\n`).join('') : `${shown(to)}: no backlinks\n`);
+    return failed ? 2 : 0;
+  }
+  if (opts.orphans) {
+    const root = opts.rootDoc === undefined ? undefined : named(files, opts.rootDoc, '--root-doc');
+    const linked = new Set(list.map((e) => e.to));
+    const orphans = files.filter((f) => f !== root && !linked.has(f));
+    if (opts.json) io.stdout(jsonText(orphans));
+    else io.stdout(orphans.length ? orphans.map((f) => `${shown(f)}\n`).join('') : 'no orphans\n');
+    return failed ? 2 : orphans.length ? 1 : 0;
+  }
+  if (opts.dot) {
+    io.stdout(dot(files, list));
+    return failed ? 2 : 0;
+  }
+  const nodes = files.map((file) => ({ file, out: list.filter((e) => e.from === file).length, in: list.filter((e) => e.to === file).length }));
+  if (opts.json) io.stdout(jsonText({ nodes, edges: list }));
+  else io.stdout(nodes.map((n) => `${shown(n.file)}  ${n.out} out  ${n.in} in\n`).join(''));
+  return failed ? 2 : 0;
+}
+
+export const readme = `## Graph
+
+\`\`\`console
+$ npx portable-doc graph docs/
+docs/guide.json  1 out  1 in
+docs/index.json  2 out  0 in
+docs/tides.json  0 out  2 in
+$ npx portable-doc graph docs/ --to tides.json
+docs/guide.json  /blocks/3  the tide tables
+docs/index.json  /blocks/1  Tides
+$ npx portable-doc graph docs/ --orphans --root-doc index.json
+no orphans
+\`\`\`
+
+\`graph\` shows how a folder of docs hangs together. It reads every doc once and
+collects an edge for each link from one doc to another among them: a relative
+address (\`./guide.json\`, \`../tides.json#install\`, the \`#name\` ignored) and a
+\`[[wikilink]]\` naming a doc by its title or file name without \`.json\`, case
+ignored, as \`links --check\` resolves them. A link from a doc to itself is no
+edge. It lists each doc with its outgoing and incoming counts. \`--to tides.json\`
+lists that doc's backlinks: the linking doc, the block path and the link's words.
+\`--orphans\` lists the docs no other doc links to and exits 1 when there are any;
+\`--root-doc index.json\` exempts the index or README every reader starts from.
+\`--dot\` writes Graphviz (\`graph docs/ --dot | dot -Tsvg > docs.svg\`) and
+\`--json\` prints \`{ nodes, edges }\`. Exit 2 for a file that is not a doc or a \`--to\`
+doc not in the graph.`;
