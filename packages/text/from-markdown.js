@@ -19,6 +19,7 @@ import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.j
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
+import { liquidToMarkdown } from './liquid-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
@@ -432,14 +433,16 @@ function fence(source, node, state) {
 
 function code(node, state) {
   const source = str(node.tok.content).replace(/\n+$/, '');
-  const lang = langOf(node);
+  // A fence's title="a.js" (Docusaurus, MkDocs, a GitBook {% code title %}) is its block's filename.
+  const title = /(?:^|\s)title="([^"]*)"/.exec(str(node.tok.info))?.[1].trim();
+  const lang = langOf(node).startsWith('title=') ? '' : langOf(node);
   if (lang === 'mermaid') return [{ type: 'diagram', source }];
   // The display equation toMarkdown writes; a blank one stays an empty code block.
   if (lang === 'math' && source.trim() !== '') return [{ type: 'equation', tex: source, display: true }];
   if (lang === 'portabledoc') return fence(source, node, state);
   // A Hugo {{< highlight >}} read as a fence names the options it drops (shortcode-import.js).
   for (const n of highlightNotices(node.tok)) state.splits.push({ code: n.code, ...whereOf(node, state), ...n });
-  return [codeBlock(source, lang)];
+  return [title ? { ...codeBlock(source, lang), filename: title } : codeBlock(source, lang)];
 }
 
 // ── blocks ──────────────────────────────────────────────────────────────
@@ -672,7 +675,8 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, 
  * (table-import.js), and an <iframe> kept as before, not embedded, one { code: IFRAME_NOT_EMBEDDED, path, line, lines, host }
  * (media-import.js), and a paragraph of one Hugo shortcode kept as written one { code: SHORTCODE_KEPT_AS_TEXT, path, line, lines, name }
  * and one read without some arguments one { code: SHORTCODE_OPTIONS_DROPPED, path, line, lines, name, options } (shortcode-import.js),
- * in source order with the splits. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
+ * in source order with the splits. Liquid tags (liquid-import.js) are read first: each tag name kept
+ * as written adds one { code: LIQUID_TAG_KEPT_AS_TEXT, path, line, lines, name }, before every other notice. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
  * notice and no other. Text that opens with front matter (`---` lines, or Hugo's +++ TOML or JSON) also gives
@@ -689,7 +693,29 @@ export function readMarkdown(markdown, given) {
   return { ...read, notices: read.notices.map((n) => ({ ...n, line: n.line + front.lines })), front: { lines: front.lines, keys: front.keys } };
 }
 
+// Liquid tags and kramdown callout attributes first (liquid-import.js): its notices, then the
+// import's, each line a line of `md`. One that falls back reads `md` as it is.
 function readBody(md, given) {
+  let pass = null;
+  try {
+    pass = liquidToMarkdown(md);
+  } catch {
+    // read `md` as it is
+  }
+  if (!pass) return readText(md, given);
+  const read = readText(pass.markdown, given);
+  if (read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return readText(md, given);
+  const { from } = pass;
+  const back = (n) => {
+    if (typeof n.line !== 'number' || !from[n.line - 1]) return n;
+    const line = from[n.line - 1];
+    const last = typeof n.lines === 'number' ? from[Math.min(n.line + n.lines - 2, from.length - 1)] : undefined;
+    return last >= line ? { ...n, line, lines: last - line + 1 } : { ...n, line };
+  };
+  return { ...read, notices: [...pass.notices, ...read.notices.map(back)] };
+}
+
+function readText(md, given) {
   let plan = { work: 0, parts: [], notices: [] };
   try {
     // What the caller leaves out comes from IMPORT_WORK: a missing budget would never cut, and a missing notice code would name nothing.
