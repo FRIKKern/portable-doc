@@ -68,3 +68,14 @@ test('an option for the wrong format, mode or value is InvalidParams naming it',
     await refuses({ format: 'markdown', heading_offset }, /heading_offset must be a whole number from 0 to 5$/);
   }
 });
+
+test("callouts 'mkdocs' is toMarkdown's MkDocs admonitions; another format, round-trip or value is InvalidParams", async () => {
+  const doc = { blocks: [{ type: 'callout', tone: 'warning', title: 'Careful', content: [{ type: 'text', value: 'Back up first.' }] }] };
+  const reply = await callTool({}, 'render', { doc, format: 'markdown', callouts: 'mkdocs' });
+  assert.equal(reply.structuredContent.markdown, toMarkdown(doc, { callouts: 'mkdocs' }));
+  assert.match(reply.structuredContent.markdown, /^!!! warning "Careful"$/m);
+  const refuses = (args, pattern) => assert.rejects(callTool({}, 'render', { doc, ...args }), invalid(pattern));
+  await refuses({ format: 'text', callouts: 'mkdocs' }, /callouts applies only to format markdown, not text$/);
+  await refuses({ format: 'markdown', mode: 'round-trip', callouts: 'docusaurus' }, /callouts applies only to mode readable, not round-trip$/);
+  await refuses({ format: 'markdown', callouts: 'hugo' }, /callouts must be 'label', 'github', 'mkdocs', 'docusaurus'$/);
+});

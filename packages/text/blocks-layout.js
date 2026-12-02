@@ -3,8 +3,8 @@
 // notes, pipelines, tables of contents, file trees, diffs, embeds.
 
 import { stringOf } from './number-text.js';
-import { asList, codeSpan, fence, isMap, listIndent, maxOf, nonblank, paras, parasOf, str, tableOut } from './util.js';
-import { body, bodyOf, linked } from './blocks-prose.js';
+import { asList, codeSpan, fence, indent, isMap, listIndent, maxOf, nonblank, paras, parasOf, str, tableOut } from './util.js';
+import { body, bodyOf, linked, quoted } from './blocks-prose.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
 
@@ -26,20 +26,38 @@ function terminal(b, ctx) {
   return paras(title && ctx.bold(title), ctx.blocks(asList(fieldOf(b, 'children'))), ctx.text(str(b.footer)));
 }
 
-const tabs = (b, ctx) =>
-  parasOf(asList(b.tabs).filter(isMap).map((t) => paras(titled(ctx, str(t.label)), ctx.blocks(asList(t.blocks)))));
+const attr = (s) => nonblank(s).replace(/\s+/g, ' ').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-function codeTabs(b, ctx) {
-  return parasOf(
-    asList(b.tabs)
-      .filter(isMap)
-      .map((t) => {
-        const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
-        const src = source.trim() === '' ? '' : ctx.md ? fence(source, str(t.language)) : source.replace(/\n+$/, '');
-        return paras(titled(ctx, str(t.label)), src);
-      }),
-  );
+/**
+ * A tabs or code-tabs block's tabs, each body written by `write(tab, ctx)`: a bold label over its body;
+ * with callouts 'mkdocs', `=== "Label"` with the body indented four spaces (MkDocs Material's content
+ * tabs); with 'docusaurus', `<Tabs>` of `<TabItem value label>` (the page imports both), a blank
+ * line around each body so it reads as Markdown.
+ */
+function tabbed(b, ctx, write) {
+  const list = asList(b.tabs).filter(isMap);
+  const flavor = ctx.md ? ctx.options.callouts : undefined;
+  if (flavor === 'mkdocs') return parasOf(list.map((t) => paras(`=== ${quoted(str(t.label))}`, indent(write(t, ctx.narrow(4)), 4))));
+  if (flavor !== 'docusaurus') return parasOf(list.map((t) => paras(titled(ctx, str(t.label)), write(t, ctx))));
+  const seen = new Set();
+  const items = list.map((t, i) => {
+    const base = slug(nonblank(t.label)) || `tab-${i + 1}`;
+    let value = base;
+    for (let n = 2; seen.has(value); n++) value = `${base}-${n}`;
+    seen.add(value);
+    const inner = write(t, ctx);
+    return `<TabItem value="${attr(value)}" label="${attr(t.label)}">\n\n${inner === '' ? '' : `${inner}\n\n`}</TabItem>`;
+  });
+  return list.length ? ['<Tabs>', ...items, '</Tabs>'].join('\n') : '';
 }
+
+const tabs = (b, ctx) => tabbed(b, ctx, (t, c) => c.blocks(asList(t.blocks)));
+
+const codeTabs = (b, ctx) =>
+  tabbed(b, ctx, (t, c) => {
+    const source = str(itemOf(t, 'code-tabs.tabs[]', 'value'));
+    return source.trim() === '' ? '' : c.md ? fence(source, str(t.language)) : source.replace(/\n+$/, '');
+  });
 
 function apiEndpoint(b, ctx) {
   const head = [str(b.method).toUpperCase(), str(b.path)].filter(Boolean).join(' ');

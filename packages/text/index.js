@@ -195,10 +195,11 @@ function baseUrlOf(options, name) {
   return u.href;
 }
 
-/** Markdown's `callouts` option: absent or 'label' (the default), or 'github', else a TypeError. */
+const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
+/** Markdown's `callouts` option: absent or 'label' (the default), 'github', 'mkdocs' or 'docusaurus', else a TypeError. */
 function calloutsOf(options) {
   const v = isMap(options) ? options.callouts : undefined;
-  if (v !== undefined && v !== 'label' && v !== 'github') throw new TypeError("toMarkdown: callouts must be 'label' or 'github'");
+  if (v !== undefined && !CALLOUTS.includes(v)) throw new TypeError("toMarkdown: callouts must be 'label', 'github', 'mkdocs' or 'docusaurus'");
   return v ?? 'label';
 }
 
@@ -255,7 +256,12 @@ export { fromMarkdown, readMarkdown } from './heading-attrs.js';
  * blocks under it, up to the next heading of its level or higher, are written; '' when none has it.
  * With `{ callouts: 'github' }` each callout is a GitHub alert: `> [!NOTE]`, `[!TIP]`, `[!WARNING]`
  * or `[!CAUTION]` alone on its first line, its title in bold, then its text and body in the quote.
- * 'label' (the default) writes `> **Warning:** text`; round-trip mode refuses 'github'.
+ * With `{ callouts: 'mkdocs' }` each callout is a MkDocs Material admonition, `!!! warning "Title"`
+ * (`???` folded, `???+` foldable and open) with its text and body indented four spaces, and a tabs
+ * or code-tabs block is `=== "Label"` content tabs; with 'docusaurus', `:::warning[Title]` up to a
+ * `:::` line (more colons around a nested one) and `<Tabs>` of `<TabItem value label>`. Tones are
+ * each site's types: info note, success tip, warning warning, danger danger.
+ * 'label' (the default) writes `> **Warning:** text`; round-trip mode refuses the others.
  * With `{ omitTypes: ['chat-thinking'] }` blocks of those types are left out wherever they sit (a
  * section, a callout's body, a tab), as the React renderer's omitTypes does; toPlainText takes it
  * too. Not an array of strings is a TypeError; round-trip mode refuses it.
@@ -289,7 +295,7 @@ export const toMarkdown = (doc, options) => {
   // An image written as its alt, or not at all, would not read back as the image.
   if (images !== 'inline') throw new TypeError(`toMarkdown: round-trip mode cannot take images: '${images}'`);
   // Round-trip Markdown keeps its own > [!tone] callouts, which import reads back.
-  if (callouts !== 'label') throw new TypeError("toMarkdown: round-trip mode cannot take callouts: 'github'");
+  if (callouts !== 'label') throw new TypeError(`toMarkdown: round-trip mode cannot take callouts: '${callouts}'`);
   // Part of the doc would not read back as the doc.
   if (options.section !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take a section');
   if (options.omitTypes !== undefined) throw new TypeError('toMarkdown: round-trip mode cannot take omitTypes');

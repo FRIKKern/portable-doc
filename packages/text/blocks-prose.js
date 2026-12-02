@@ -5,7 +5,7 @@
 import { anchor } from './heading-anchors.js';
 import { inlineText } from './inline.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
+import { asList, capitalize, fence, indent, isMap, listIndent, maxOf, nonblank, paras, quote, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -114,10 +114,35 @@ export const QUOTED = Symbol('a callout written as a > [!tone] quote');
 const CALLOUT_TONES = ['success', 'warning', 'danger', 'neutral', 'loss', 'peace'];
 // toMarkdown's callouts: 'github': each tone's GitHub alert; info, neutral and peace are NOTE.
 const ALERTS = { success: 'TIP', warning: 'WARNING', danger: 'CAUTION', loss: 'CAUTION' };
+// callouts: 'mkdocs' and 'docusaurus': each tone's admonition type; info, neutral and peace are note.
+const ADMONITIONS = { success: 'tip', warning: 'warning', danger: 'danger', loss: 'danger' };
+
+/** A title or tab label as one plain line inside `"…"`, as MkDocs reads it. */
+export const quoted = (s) => `"${nonblank(s).replace(/\s+/g, ' ').replace(/"/g, "'")}"`;
+
+/** `inner` between Docusaurus `:::` lines: one colon more than any colon line in it, so nesting holds. */
+export function colonFence(open, inner) {
+  const k = Math.max(3, maxOf((inner.match(/^[ \t]*:{3,}/gm) ?? []).map((r) => r.trim().length + 1), 0));
+  return paras(`${':'.repeat(k)}${open}`, inner, ':'.repeat(k));
+}
+
+// An admonition: MkDocs `!!! type "Title"` (`???` folded, `???+` foldable and open) with the text
+// and body indented four spaces, or Docusaurus `:::type[Title]` with them between colon lines.
+function admonition(b, ctx, tone, flavor) {
+  const type = ADMONITIONS[tone] ?? 'note';
+  const within = flavor === 'mkdocs' ? ctx.narrow(4) : ctx;
+  const inner = paras(within.wrap(ctx.inline(body(b))), within.blocks(isMap(b.slots) ? asList(b.slots.body) : []));
+  const title = nonblank(b.title);
+  if (flavor === 'docusaurus') return colonFence(`${type}${title && `[${ctx.text(title, { oneLine: true })}]`}`, inner);
+  const marker = b.collapsed === true ? '???' : b.collapsible === true ? '???+' : '!!!';
+  return paras(`${marker} ${type}${title && ` ${quoted(title)}`}`, indent(inner, 4));
+}
 
 function callout(b, ctx) {
   if (ctx.md && b[QUOTED] === true) return marked(b, ctx);
   const tone = CALLOUT_TONES.includes(str(b.tone)) ? str(b.tone) : 'info';
+  const flavor = ctx.md ? ctx.options.callouts : undefined;
+  if (flavor === 'mkdocs' || flavor === 'docusaurus') return admonition(b, ctx, tone, flavor);
   const label = ctx.text(nonblank(b.title) || capitalize(tone), { oneLine: true });
   const content = ctx.inline(body(b));
   // Markdown wraps inside the quote's `> `.
