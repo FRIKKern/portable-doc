@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // parity.json maps each flag of each CLI command that has a matching MCP tool to the tool's
-// argument, or to none with a reason. This holds it to the commands' usage texts and the tools'
-// schemas, so a new flag, a renamed argument or a removed flag turns it red until a row says so.
+// argument, to { tool, argument } when another tool takes it, or to none with a reason. This
+// holds it to the commands' usage texts and the tools' schemas, so a new flag, a renamed
+// argument or a removed flag turns it red until a row says so.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
@@ -42,6 +43,8 @@ export function problems(table, usages, schemas) {
       if (!flags.includes(flag)) out.push(`${command} ${flag}: the usage text names no such flag`);
       else if (typeof to === 'string') {
         if (!Object.hasOwn(schema.properties ?? {}, to)) out.push(`${command} ${flag}: ${row.tool} takes no argument ${to}`);
+      } else if (typeof to?.argument === 'string') {
+        if (!Object.hasOwn(schemas[to.tool]?.properties ?? {}, to.argument)) out.push(`${command} ${flag}: ${to.tool} takes no argument ${to.argument}`);
       } else if (!Object.hasOwn(table.reasons, to?.none)) out.push(`${command} ${flag}: neither an argument nor { none: <one of ${Object.keys(table.reasons).join(', ')}> }`);
     }
   }
@@ -62,7 +65,7 @@ test('every command with a tool of its name is in parity.json, paired with that 
   for (const name of names.filter((n) => Object.hasOwn(schemas, n))) assert.equal(TABLE.commands[name]?.tool, name, `${name} has a tool of its name but no row in parity.json`);
 });
 
-test('a flag with no row, a mapped argument the schema lacks, a row for a gone flag and an unknown reason each fail', () => {
+test('a flag with no row, a mapped argument the schema lacks (its own tool or another), a row for a gone flag and an unknown reason each fail', () => {
   const table = { reasons: { file: 'files' }, commands: { find: { tool: 'find', flags: { '--type': 'type', '--json': { none: 'file' } } } } };
   const usage = 'Usage: portable-doc find <words> [--type <type>] [--json]\n\n  --type   only this type\n  --json   print JSON';
   const schema = { find: { properties: { doc: {}, type: {} } } };
@@ -72,5 +75,9 @@ test('a flag with no row, a mapped argument the schema lacks, a row for a gone f
   assert.deepEqual(problems(table, { find: 'Usage: portable-doc find <words> [--json]\n\n  --json   print JSON' }, schema), ['find --type: the usage text names no such flag']);
   const why = { ...table, commands: { find: { tool: 'find', flags: { '--type': 'type', '--json': { none: 'shrug' } } } } };
   assert.match(problems(why, { find: usage }, schema)[0], /^find --json: neither an argument nor/);
+  const other = { ...table, commands: { find: { tool: 'find', flags: { '--type': 'type', '--json': { tool: 'search', argument: 'format' } } } } };
+  assert.deepEqual(problems(other, { find: usage }, { ...schema, search: { properties: { format: {} } } }), []);
+  assert.deepEqual(problems(other, { find: usage }, { ...schema, search: { properties: {} } }), ['find --json: search takes no argument format']);
+  assert.deepEqual(problems(other, { find: usage }, schema), ['find --json: search takes no argument format']);
   assert.deepEqual(flagsOf('Usage: x [-o out] [--a | --b-c]\n\nWords about --not-this.\n  -o, --output <f>  out\n  --d N    d'), ['--a', '--b-c', '--d', '--output', '-o']);
 });
