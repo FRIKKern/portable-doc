@@ -1,0 +1,196 @@
+{
+  "about": "Each CLI command with a matching MCP tool, and each flag its usage text names: the tool argument that does the same, or null with a reason. parity.test.mjs holds it to packages/cli/commands/<command>.js and packages/mcp/tools/<tool>.js.",
+  "reasons": {
+    "file": "reads or writes files or folders, or runs over several; a tool takes values and replies with values",
+    "git": "reads a git commit or the staged files",
+    "network": "reaches the network",
+    "output": "prints what the JSON reply already holds, in another form",
+    "caller": "the caller does it with the reply, or with another tool",
+    "gap": "the tool does not take it yet"
+  },
+  "commands": {
+    "apply": { "tool": "apply_ops", "flags": {
+      "--dry-run": { "arg": null, "reason": "file" },
+      "--json": { "arg": null, "reason": "output" },
+      "--ops": { "arg": "ops" },
+      "--output": { "arg": null, "reason": "file" },
+      "--write": { "arg": null, "reason": "file" }
+    } },
+    "diff": { "tool": "diff", "flags": {
+      "--color": { "arg": null, "reason": "output" },
+      "--git": { "arg": null, "reason": "git" },
+      "--html": { "arg": "view" },
+      "--ignore-ids": { "arg": "ignore_ids" },
+      "--json": { "arg": null, "reason": "output" },
+      "--markdown": { "arg": "view" },
+      "--output": { "arg": null, "reason": "file" },
+      "--rev": { "arg": null, "reason": "git" },
+      "--stat": { "arg": null, "reason": "output" },
+      "--text": { "arg": "view" }
+    } },
+    "explain": { "tool": "explain", "flags": {
+      "--github": { "arg": null, "reason": "output" },
+      "--json": { "arg": null, "reason": "output" },
+      "--markdown": { "arg": null, "reason": "output" },
+      "--max-errors": { "arg": null, "reason": "caller" },
+      "--quiet": { "arg": null, "reason": "file" },
+      "--summary": { "arg": null, "reason": "file" }
+    } },
+    "find": { "tool": "find", "flags": {
+      "--files": { "arg": null, "reason": "file" },
+      "--json": { "arg": null, "reason": "output" },
+      "--regex": { "arg": "regex" },
+      "--type": { "arg": "type" }
+    } },
+    "get": { "tool": "get", "flags": {
+      "--format": { "arg": null, "reason": "caller" },
+      "--path": { "arg": null, "reason": "output" }
+    } },
+    "graph": { "tool": "graph", "flags": {
+      "--doc": { "arg": null, "reason": "output" },
+      "--dot": { "arg": null, "reason": "output" },
+      "--json": { "arg": null, "reason": "output" },
+      "--mermaid": { "arg": null, "reason": "output" },
+      "--orphans": { "arg": "orphans" },
+      "--output": { "arg": null, "reason": "file" },
+      "--root-doc": { "arg": "root" },
+      "--to": { "arg": "to" }
+    } },
+    "ids": { "tool": "ids", "flags": {
+      "--check": { "arg": null, "reason": "caller" },
+      "--dedupe": { "arg": null, "reason": "gap" },
+      "--output": { "arg": null, "reason": "file" },
+      "--rename": { "arg": null, "reason": "gap" },
+      "--write": { "arg": null, "reason": "file" }
+    } },
+    "images": { "tool": "images", "flags": {
+      "--check": { "arg": null, "reason": "file" },
+      "--json": { "arg": null, "reason": "output" },
+      "--root": { "arg": null, "reason": "file" },
+      "--sizes": { "arg": null, "reason": "file" },
+      "--write": { "arg": null, "reason": "file" }
+    } },
+    "import": { "tool": "import_markdown", "flags": {
+      "--allow-svg": { "arg": null, "reason": "file" },
+      "--check": { "arg": null, "reason": "file" },
+      "--ids": { "arg": "ids" },
+      "--json": { "arg": null, "reason": "output" },
+      "--keep-data-images": { "arg": null, "reason": "file" },
+      "--keep-links": { "arg": null, "reason": "file" },
+      "--output": { "arg": null, "reason": "file" },
+      "--report": { "arg": null, "reason": "gap" },
+      "--strict": { "arg": null, "reason": "gap" },
+      "--verbose": { "arg": null, "reason": "file" }
+    } },
+    "links": { "tool": "links", "flags": {
+      "--by-address": { "arg": "by_address" },
+      "--check": { "arg": null, "reason": "file" },
+      "--csv": { "arg": null, "reason": "output" },
+      "--dry-run": { "arg": null, "reason": "file" },
+      "--external": { "arg": null, "reason": "network" },
+      "--fix": { "arg": null, "reason": "file" },
+      "--json": { "arg": null, "reason": "output" },
+      "--root": { "arg": null, "reason": "file" },
+      "--timeout": { "arg": null, "reason": "network" }
+    } },
+    "lint": { "tool": "lint", "flags": {
+      "--fix": { "arg": "fix" },
+      "--ignore": { "arg": "ignore" },
+      "--json": { "arg": null, "reason": "output" },
+      "--max-sentence-words": { "arg": "max_sentence_words" },
+      "--max-words": { "arg": "max_words" },
+      "--no-config": { "arg": null, "reason": "file" },
+      "--only": { "arg": "only" },
+      "--output": { "arg": null, "reason": "file" },
+      "--write": { "arg": null, "reason": "file" }
+    } },
+    "outline": { "tool": "outline", "flags": {
+      "--anchors": { "arg": "anchors" },
+      "--depth": { "arg": null, "reason": "caller" },
+      "--json": { "arg": null, "reason": "output" },
+      "--markdown": { "arg": null, "reason": "output" },
+      "--numbered": { "arg": null, "reason": "gap" }
+    } },
+    "relink": { "tool": "relink", "flags": {
+      "--json": { "arg": null, "reason": "output" },
+      "--map": { "arg": null, "reason": "file" },
+      "--prefix": { "arg": "prefix" },
+      "--write": { "arg": null, "reason": "file" }
+    } },
+    "render": { "tool": "render", "flags": {
+      "--base-url": { "arg": null, "reason": "gap" },
+      "--callouts": { "arg": "callouts" },
+      "--force": { "arg": null, "reason": "gap" },
+      "--format": { "arg": "format" },
+      "--front-matter": { "arg": null, "reason": "gap" },
+      "--heading-ids": { "arg": null, "reason": "gap" },
+      "--images": { "arg": null, "reason": "gap" },
+      "--links": { "arg": "links" },
+      "--man-section": { "arg": null, "reason": "gap" },
+      "--name": { "arg": null, "reason": "gap" },
+      "--output": { "arg": null, "reason": "file" },
+      "--round-trip": { "arg": "mode" },
+      "--section": { "arg": "section" },
+      "--social": { "arg": null, "reason": "gap" },
+      "--standalone": { "arg": "standalone" },
+      "--template": { "arg": null, "reason": "file" },
+      "--width": { "arg": "width" }
+    } },
+    "search": { "tool": "search", "flags": {
+      "--json": { "arg": null, "reason": "output" },
+      "--limit": { "arg": "limit" }
+    } },
+    "section": { "tool": "section", "flags": {
+      "--format": { "arg": null, "reason": "caller" },
+      "--list": { "arg": null, "reason": "caller" },
+      "--output": { "arg": null, "reason": "file" },
+      "--replace": { "arg": null, "reason": "caller" },
+      "--write": { "arg": null, "reason": "file" }
+    } },
+    "split": { "tool": "split", "flags": {
+      "--dry-run": { "arg": null, "reason": "file" },
+      "--force": { "arg": null, "reason": "file" },
+      "--index": { "arg": "index" },
+      "--json": { "arg": null, "reason": "output" },
+      "--keep-links": { "arg": "keep_links" },
+      "--level": { "arg": "level" },
+      "--output": { "arg": null, "reason": "file" }
+    } },
+    "stats": { "tool": "stats", "flags": {
+      "--csv": { "arg": null, "reason": "output" },
+      "--json": { "arg": null, "reason": "output" },
+      "--markdown": { "arg": null, "reason": "output" },
+      "--readability": { "arg": "readability" },
+      "--sections": { "arg": "sections" },
+      "--top": { "arg": null, "reason": "file" }
+    } },
+    "strings": { "tool": "strings", "flags": {
+      "--format": { "arg": "format" },
+      "--to": { "arg": "to" }
+    } },
+    "toc": { "tool": "toc", "flags": {
+      "--check": { "arg": null, "reason": "caller" },
+      "--depth": { "arg": "depth" },
+      "--numbered": { "arg": "numbered" },
+      "--output": { "arg": null, "reason": "file" },
+      "--write": { "arg": null, "reason": "file" }
+    } },
+    "upgrade": { "tool": "upgrade", "flags": {
+      "--check": { "arg": null, "reason": "caller" },
+      "--json": { "arg": null, "reason": "output" },
+      "--names": { "arg": null, "reason": "gap" },
+      "--output": { "arg": null, "reason": "file" },
+      "--write": { "arg": null, "reason": "file" }
+    } },
+    "validate": { "tool": "validate", "flags": {
+      "--github": { "arg": null, "reason": "output" },
+      "--json": { "arg": null, "reason": "output" },
+      "--max-errors": { "arg": null, "reason": "gap" },
+      "--no-config": { "arg": null, "reason": "file" },
+      "--quiet": { "arg": null, "reason": "file" },
+      "--since": { "arg": null, "reason": "git" },
+      "--staged": { "arg": null, "reason": "git" },
+      "--summary": { "arg": null, "reason": "file" }
+    } }
+  }
+}

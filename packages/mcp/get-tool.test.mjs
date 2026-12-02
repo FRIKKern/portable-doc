@@ -23,8 +23,8 @@ test('get is listed after section, local, read-only and idempotent, and takes do
   assert.equal(TOOLS[TOOLS.findIndex((t) => t.name === 'section') + 1]?.name, 'get');
   const tool = TOOLS.find((t) => t.name === 'get');
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['doc', 'key']);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'key']);
+  assert.deepEqual(tool.inputSchema.required, ['doc']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'key', 'keys']);
 });
 
 test('a JSON pointer gives the nested block there and its path', async () => {
@@ -54,4 +54,14 @@ test('a doc that is not a doc, or a key that is not a string, is InvalidParams',
   await assert.rejects(callTool({}, 'get', { doc: 'x', key: 'intro' }), invalid(/doc must be an object with a blocks array/));
   await assert.rejects(callTool({}, 'get', { doc, key: 3 }), invalid(/key must be/));
   await assert.rejects(callTool({}, 'get', { doc }), invalid(/get needs key/));
+});
+
+test('keys reads several blocks in key order, as portable-doc get <file> <key>...', async () => {
+  const reply = await callTool({}, 'get', { doc, keys: ['tide', '/blocks/0'] });
+  assert.equal(reply.isError, undefined);
+  assert.deepEqual(reply.structuredContent, { blocks: [{ block: doc.blocks[1].slots.body[1], path: '/blocks/1/slots/body/1' }, { block: doc.blocks[0], path: '/blocks/0' }] });
+  await assert.rejects(callTool({}, 'get', { doc, key: 'intro', keys: ['tide'] }), invalid(/give key or keys, not both/));
+  await assert.rejects(callTool({}, 'get', { doc, keys: [] }), invalid(/keys must be a list of 1 to/));
+  await assert.rejects(callTool({}, 'get', { doc, keys: ['intro', 3] }), invalid(/each of keys must be/));
+  await assert.rejects(callTool({}, 'get', { doc, keys: ['intro', 'tid'] }), invalid(/no block with id "tid"; Did you mean "tide"\?/));
 });

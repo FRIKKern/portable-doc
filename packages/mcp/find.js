@@ -63,28 +63,35 @@ function snippetOf(text, at, length) {
  * section the top-level heading above the hit's top-level block, as headingsAbove gives it (null before the first),
  * at most MAX_MATCHES, more counting the rest. `words` must hold more than whitespace.
  * With no match, near holds the doc's words closest to `words` (nearWords), left out when none is close.
+ * With `word`, the words match only as whole words. With `regex` (a RegExp), a block counts when its own
+ * text, not folded, matches it instead. With `type`, only blocks of that type count; with no words or regex
+ * too, every block of that type is listed.
  */
-export function find(blocks, words) {
-  const needle = fold(oneLine(words)).folded;
-  if (!needle) return { matches: [] };
+export function find(blocks, words, { regex, word = false, type } = {}) {
+  const needle = words === undefined ? '' : fold(oneLine(words)).folded;
+  if (!needle && !regex && type === undefined) return { matches: [] };
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(escaped, 'iu');
+  const pattern = regex ?? new RegExp(word ? `(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])` : escaped, 'iu');
   const matches = [];
   let more = 0;
   const texts = [];
   const above = headingsAbove(blocks);
   eachBlock(blocks, (b, path) => {
+    if (type !== undefined && b?.type !== type) return;
     const text = oneLine(toPlainText([b]));
-    const { folded, from, to } = fold(text);
+    // A regex reads the text as it is, so a hit's index is already the original's.
+    const { folded, from, to } = regex ? { folded: text } : fold(text);
     const hit = pattern.exec(folded);
     if (!hit) return void (matches.length || texts.push(folded));
     if (matches.length === MAX_MATCHES) return void more++;
     const id = typeof b.id === 'string' && b.id !== '' ? b.id : null;
-    const at = from[hit.index];
+    // A type alone matches empty text: the snippet is then the start of the block's text.
+    const at = hit[0] === '' ? 0 : from ? from[hit.index] : hit.index;
+    const end = hit[0] === '' ? 0 : from ? to[hit.index + hit[0].length - 1] : hit.index + hit[0].length;
     const section = above[Number(/^\/blocks\/(\d+)/.exec(path)[1])];
-    matches.push({ id, type: b.type, path, snippet: snippetOf(text, at, to[hit.index + hit[0].length - 1] - at), section });
+    matches.push({ id, type: b.type, path, snippet: snippetOf(text, at, end - at), section });
   });
   if (more) return { matches, more };
-  const near = matches.length ? [] : nearWords(texts, needle);
+  const near = matches.length || !needle || regex ? [] : nearWords(texts, needle);
   return near.length ? { matches, near } : { matches };
 }

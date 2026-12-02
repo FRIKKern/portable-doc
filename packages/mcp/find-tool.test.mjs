@@ -15,12 +15,12 @@ const doc = {
   ],
 };
 
-test('find is listed, local, read-only and idempotent, and takes doc and text', () => {
+test('find is listed, local, read-only and idempotent, and takes doc and text, word, regex or type', () => {
   const tool = TOOLS.find((t) => t.name === 'find');
   assert.ok(tool);
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['doc', 'text']);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'text']);
+  assert.deepEqual(tool.inputSchema.required, ['doc']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'text', 'word', 'regex', 'type']);
 });
 
 test('finds a nested list item block by a word', async () => {
@@ -63,4 +63,27 @@ test('an empty text is InvalidParams', async () => {
   await assert.rejects(callTool({}, 'find', { doc, text: 5 }), (e) => e.code === ErrorCode.InvalidParams && /text must be a string/.test(e.message));
   await assert.rejects(callTool({}, 'find', { doc }), (e) => e.code === ErrorCode.InvalidParams && /find needs text/.test(e.message));
   await assert.rejects(callTool({}, 'find', { doc: {}, text: 'x' }), (e) => e.code === ErrorCode.InvalidParams && /doc must be/.test(e.message));
+});
+
+test('regex finds a phone number, word matches whole words only, type keeps one type, as portable-doc find', async () => {
+  const notes = { blocks: [para('Call 555-0123 for the harbourmaster.'), para('The harbour is calm.'), { type: 'heading', level: 2, text: 'Tide' }] };
+  const paths = async (args) => (await callTool({}, 'find', { doc: notes, ...args })).structuredContent.matches.map((m) => m.path);
+  const phone = (await callTool({}, 'find', { doc: notes, regex: '[0-9]{3}-[0-9]{4}' })).structuredContent.matches;
+  assert.deepEqual(phone.map((m) => [m.path, m.snippet]), [['/blocks/0', 'Call 555-0123 for the harbourmaster.']]);
+  assert.deepEqual(await paths({ text: 'harbour' }), ['/blocks/0', '/blocks/1']);
+  assert.deepEqual(await paths({ text: 'harbour', word: true }), ['/blocks/1']);
+  assert.deepEqual(await paths({ type: 'heading' }), ['/blocks/2']);
+  assert.deepEqual(await paths({ type: 'paragraph', text: 'calm' }), ['/blocks/1']);
+  assert.deepEqual(await paths({ type: 'heading', regex: 'call' }), []);
+});
+
+test('find refuses text with regex, word with regex, a regex that does not compile or matches empty text, and an unknown type', async () => {
+  const refused = (args, pattern) => assert.rejects(callTool({}, 'find', { doc, ...args }), (e) => e.code === ErrorCode.InvalidParams && pattern.test(e.message));
+  await refused({ text: 'tide', regex: 'tide' }, /give text or regex, not both/);
+  await refused({ regex: 'tide', word: true }, /word is for text/);
+  await refused({ type: 'heading', word: true }, /word needs text/);
+  await refused({ regex: '(' }, /regex does not compile/);
+  await refused({ regex: 'a*' }, /matches empty text/);
+  await refused({ type: 'paragrap' }, /unknown block type "paragrap"; Did you mean paragraph\?/);
+  await refused({ text: 'tide', word: 'yes' }, /word must be true or false/);
 });

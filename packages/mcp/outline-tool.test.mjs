@@ -49,3 +49,13 @@ test('a doc without headings gives headings: []', async () => {
   const reply = await callTool({}, 'outline', { doc: { blocks: [doc.blocks[1]] } });
   assert.deepEqual(reply.structuredContent, { headings: [] });
 });
+
+test("anchors: true adds each heading's anchor, as outline --anchors --json, and get reads it as #anchor", async () => {
+  const guide = { blocks: [{ id: 'guide', type: 'heading', level: 1, text: 'Harbour guide' }, { type: 'heading', level: 2, text: 'Install' }, { type: 'heading', level: 2, text: 'Install' }] };
+  const { headings } = (await callTool({}, 'outline', { doc: guide, anchors: true })).structuredContent;
+  assert.deepEqual(headings.map((h) => h.anchor), ['guide', 'install', 'install-2']);
+  assert.equal(headings[1].path, '/blocks/1');
+  assert.deepEqual((await callTool({}, 'get', { doc: guide, key: `#${headings[2].anchor}` })).structuredContent.path, '/blocks/2');
+  assert.equal((await callTool({}, 'outline', { doc: guide })).structuredContent.headings[0].anchor, undefined);
+  await assert.rejects(callTool({}, 'outline', { doc: guide, anchors: 'yes' }), invalid(/anchors must be true or false/));
+});
