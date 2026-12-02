@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 73 changes · lint flags long sentences and words twice in a row, and lint --fix takes the doubled word out, in the CLI, check, MCP and the playground ([#859](https://github.com/FRIKKern/portable-doc/pull/859))
+- **Today** · 74 changes · apply_ops and portable-doc apply take insert-markdown and replace-section: Markdown imported into blocks in place, with fresh ids and the import notices ([#866](https://github.com/FRIKKern/portable-doc/pull/866))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
