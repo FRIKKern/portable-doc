@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, htmlMeta, importMeta, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, fromWikitext, htmlMeta, importMeta, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -68,6 +68,8 @@ A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, list
 figures and footnotes; other commands keep their words and \\input is not followed, each noticed.
 A Confluence page in storage format (.xml or .confluence holding ac: or ri: elements) imports too: panels as
 callouts, code, expand, toc, task lists, tables, images and page links; other macros keep their words, noticed.
+A MediaWiki page (.wiki or .mediawiki) imports too: headings, marks, [[wikilinks]], files, tables, lists, <ref> notes
+and code; categories as meta.tags; each template keeps its name and plain arguments as text, noticed.
 A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
 a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
@@ -149,7 +151,7 @@ export function convertHtml(text, ids = false, wholePage = false) {
 }
 
 /** The endings of the text formats importText tells by a file's name (any other file imports as Markdown). */
-export const TEXT_ENDINGS = ['.md', '.markdown', '.mdx', '.ipynb', '.html', '.htm', '.org', '.tex', '.csv', '.tsv', '.adoc', '.asciidoc', '.rst'];
+export const TEXT_ENDINGS = ['.md', '.markdown', '.mdx', '.ipynb', '.html', '.htm', '.org', '.tex', '.csv', '.tsv', '.adoc', '.asciidoc', '.rst', '.wiki', '.mediawiki'];
 /** True for a file of one of those formats. */
 export const importsText = (file) => typeof file === 'string' && TEXT_ENDINGS.some((end) => file.toLowerCase().endsWith(end));
 
@@ -167,6 +169,7 @@ export function importText(file, text, { ids = false, wholePage = false, allCell
   if (isConfluence(file, text)) return convertOrg(text, ids, fromConfluence);
   if (/\.(?:adoc|asciidoc)$/i.test(file ?? '')) return convertOrg(text, ids, fromAsciiDoc);
   if (/\.rst$/i.test(file ?? '')) return convertOrg(text, ids, fromRst);
+  if (/\.(?:wiki|mediawiki)$/i.test(file ?? '')) return convertOrg(text, ids, fromWikitext);
   return convert(text, ids, isMdx(file));
 }
 

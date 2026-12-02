@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { validate } from '@portable-doc/validate';
+import { fromWikitext } from './index.js';
+
+const t = (value) => ({ type: 'text', value });
+
+test('a MediaWiki page reads as a valid doc: a title, nested headings, marks, a wikilink, a framed file, a table, a nested list, refs, code, an infobox noticed and a category as a tag', () => {
+  const wiki = [
+    '= Field Guide =',
+    '{{Infobox',
+    '| name = Beds',
+    '| rows = 4',
+    '}}',
+    "'''Gardens''' grow ''slowly'' and '''''well'''''.<ref>First note.</ref>",
+    '',
+    '== Planting ==',
+    'See [[Soil care|the soil page]] and [[Compost]].',
+    '',
+    '[[File:Beds.png|thumb|left|Raised beds in spring]]',
+    '',
+    '=== Rows ===',
+    '{| class="wikitable"',
+    '! Name !! Rows',
+    '|-',
+    '| Bean || 4',
+    '|-',
+    '| Pea || 2',
+    '|}',
+    '',
+    '* Dig',
+    '*# Turn',
+    '*# Rake',
+    '* Plant',
+    '',
+    '<syntaxhighlight lang="python">',
+    'def bed():',
+    '    return 4',
+    '</syntaxhighlight>',
+    '',
+    'Water daily.<ref name="w">Twice in summer.</ref>',
+    '',
+    '== Notes ==',
+    '<references/>',
+    '',
+    '[[Category:Docs]]',
+  ].join('\n');
+  const { doc, notices } = fromWikitext(wiki);
+  assert.deepEqual(doc, {
+    title: 'Field Guide',
+    meta: { tags: ['Docs'] },
+    blocks: [
+      { type: 'paragraph', content: [t('Infobox')] },
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'strong', children: [t('Gardens')] },
+          t(' grow '),
+          { type: 'em', children: [t('slowly')] },
+          t(' and '),
+          { type: 'strong', children: [{ type: 'em', children: [t('well')] }] },
+          t('.[1]'),
+        ],
+      },
+      { type: 'heading', level: 2, content: [t('Planting')] },
+      {
+        type: 'paragraph',
+        content: [
+          t('See '),
+          { type: 'wikilink', target: 'Soil care', children: [t('the soil page')] },
+          t(' and '),
+          { type: 'wikilink', target: 'Compost', children: [t('Compost')] },
+          t('.'),
+        ],
+      },
+      { type: 'figure', child: { type: 'image', src: 'Beds.png', alt: 'Raised beds in spring' }, caption: 'Raised beds in spring' },
+      { type: 'heading', level: 3, content: [t('Rows')] },
+      {
+        type: 'table',
+        head: [[t('Name')], [t('Rows')]],
+        rows: [
+          [[t('Bean')], [t('4')]],
+          [[t('Pea')], [t('2')]],
+        ],
+      },
+      {
+        type: 'list',
+        ordered: false,
+        items: [{ content: [t('Dig')], children: [{ type: 'list', ordered: true, items: [[t('Turn')], [t('Rake')]] }] }, [t('Plant')]],
+      },
+      { type: 'code', value: 'def bed():\n    return 4', lang: 'python' },
+      { type: 'paragraph', content: [t('Water daily.[2]')] },
+      { type: 'heading', level: 2, content: [t('Notes')] },
+      { type: 'footnote', notes: [{ text: 'First note.' }, { text: 'Twice in summer.' }] },
+    ],
+  });
+  assert.deepEqual(
+    notices.map(({ code, name, path, line }) => ({ code, name, path, line })),
+    [{ code: 'wikitext_template_kept', name: 'Infobox', path: '/blocks/0', line: 2 }],
+  );
+  const r = validate(doc);
+  assert.ok(r.ok, JSON.stringify(r.errors));
+});
+
+test('a toc, definitions, nowiki, external and bare links, a divider, space-led and <pre> code, and a named ref used twice with its notes at the end', () => {
+  const wiki = [
+    '__TOC__',
+    '; Term : Its meaning',
+    '; Other',
+    ': Second meaning',
+    "<nowiki>''not italic''</nowiki> and [https://example.com the site] or https://example.org/a.",
+    '----',
+    ' indented code',
+    ' second line',
+    '<pre>raw &amp; text</pre>',
+    'Again.<ref name="a">Once.</ref> More.<ref name="a" />',
+  ].join('\n');
+  const { doc, notices } = fromWikitext(wiki);
+  assert.deepEqual(doc, {
+    blocks: [
+      { type: 'toc' },
+      {
+        type: 'list',
+        ordered: false,
+        items: [
+          [{ type: 'strong', children: [t('Term')] }, t(': Its meaning')],
+          [{ type: 'strong', children: [t('Other')] }, t(': Second meaning')],
+        ],
+      },
+      {
+        type: 'paragraph',
+        content: [
+          t("''not italic'' and "),
+          { type: 'link', href: 'https://example.com', children: [t('the site')] },
+          t(' or '),
+          { type: 'link', href: 'https://example.org/a', children: [t('https://example.org/a')] },
+          t('.'),
+        ],
+      },
+      { type: 'divider' },
+      { type: 'code', value: 'indented code\nsecond line' },
+      { type: 'code', value: 'raw & text' },
+      { type: 'paragraph', content: [t('Again.[1] More.[1]')] },
+      { type: 'footnote', notes: [{ text: 'Once.' }] },
+    ],
+  });
+  assert.deepEqual(notices, []);
+  assert.ok(validate(doc).ok);
+});
+
+test('each template name is noticed once, its plain arguments kept as words; a page with no = heading has no title', () => {
+  const { doc, notices } = fromWikitext('== Words ==\nSay {{lang|fr|bonjour}} and {{lang|de|hallo}}.\n');
+  assert.deepEqual(doc, {
+    blocks: [
+      { type: 'heading', level: 2, content: [t('Words')] },
+      { type: 'paragraph', content: [t('Say lang: fr, bonjour and lang: de, hallo.')] },
+    ],
+  });
+  assert.deepEqual(
+    notices.map(({ name, path, line }) => ({ name, path, line })),
+    [{ name: 'lang', path: '/blocks/1', line: 2 }],
+  );
+});
+
+test('anything at all reads without throwing', () => {
+  for (const s of [undefined, '', '{{', '[[', '{|', "'''", '<ref>', '=', '*#;:'.repeat(50), '{{a|{{b|{{c}}}}}}', '[[File:]]']) {
+    const { doc } = fromWikitext(s);
+    assert.ok(validate(doc).ok, String(s));
+  }
+});
