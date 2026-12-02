@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 193 changes · An agent renames one of the docs it holds over MCP: rename_doc moves it and rewrites every relative link and file-name wikilink to it ([#1192](https://github.com/FRIKKern/portable-doc/pull/1192))
+- **Today** · 194 changes · LSP document links answer in linear time on many #anchor links ([#1191](https://github.com/FRIKKern/portable-doc/pull/1191))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
