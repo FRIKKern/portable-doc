@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 196 changes · The language server's quick-fix code actions answer in one fix pass per rule, so a range over 4,000 empty paragraphs answers within a second ([#1197](https://github.com/FRIKKern/portable-doc/pull/1197))
+- **Today** · 198 changes · The text writers are held to keep every link's address: Markdown, plain text, LaTeX, AsciiDoc, rst, Org, wikitext, Confluence and man ([#1174](https://github.com/FRIKKern/portable-doc/pull/1174))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
