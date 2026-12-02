@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+// `portable-doc convert`: import a file, then render the doc, in one step; the formats come from the endings.
+// It runs import's and render's own run() through a doc in a temporary folder, so it is no third path.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { filesUnder, isFolder } from '../check.js';
+import { UsageError, parseArgs, sameFile } from '../shared.js';
+import { shown } from '../words.js';
+import * as importCommand from './import.js';
+import * as renderCommand from './render.js';
+
+// The formats each side takes, and the endings that name them.
+const FROM = { markdown: ['.md', '.markdown'], html: ['.html', '.htm'], ipynb: ['.ipynb'], csv: ['.csv', '.tsv'], epub: ['.epub'], json: ['.json'] };
+const TO = { markdown: ['.md', '.markdown'], text: ['.txt'], html: ['.html', '.htm'], email: [], latex: ['.tex'], confluence: ['.xml'], man: ['.1', '.2', '.3', '.4', '.5', '.6', '.7', '.8', '.9'], docx: ['.docx'], ipynb: ['.ipynb'], json: ['.json'] };
+
+// Each option convert passes on: its flag, the side that takes it, whether it takes a value, and the formats it is for (all when none).
+const PASSED = [
+  ['--ids', 'import'], ['--allow-svg', 'import'], ['--keep-data-images', 'import'], ['--whole-page', 'import', false, ['html']], ['--all-cells', 'import', false, ['ipynb']],
+  ['--standalone', 'render', false, ['html']], ['--template', 'render', true, ['html']], ['--social', 'render', false, ['html']], ['--base-url', 'render', true, ['html']],
+  ['--heading-ids', 'render', false, ['html']], ['--width', 'render', true, ['text']], ['--links', 'render', true, ['markdown', 'text']], ['--images', 'render', true, ['markdown', 'text']],
+  ['--front-matter', 'render', false, ['markdown']], ['--callouts', 'render', true, ['markdown']], ['--round-trip', 'render', false, ['markdown']], ['--section', 'render', true],
+  ['--wikilinks', 'render', true, ['html', 'markdown']], ['--man-section', 'render', true, ['man']], ['--name', 'render', true, ['man']], ['--language', 'render', true, ['ipynb']], ['--force', 'render'],
+];
+const flags = { '--from': 'from=', '--to': 'to=', ...Object.fromEntries(PASSED.map(([flag, , value]) => [flag, `${flag}${value ? '=' : ''}`])) };
+
+export const order = 6.5;
+export const synopsis = '<input> <output>';
+export const summary = 'import a file and render it in another format, by the file endings';
+export const usage = `Usage: portable-doc convert <input> <output> [--from markdown|html|ipynb|csv|epub|json] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [import and render options]
+       portable-doc convert <folder> <folder> --to <format> [import and render options]
+
+Imports the input as import does, then renders the doc as render does, into the output: convert notes.md notes.tex.
+The formats come from the endings: .md and .markdown, .html and .htm, .ipynb, .csv and .tsv, .epub and .json (a doc,
+not imported) on the way in; .md, .txt, .html, .tex, .xml (Confluence), .1 to .9 (a man page in that section),
+.docx, .ipynb and .json (the doc, not rendered) on the way out. --from and --to name them instead.
+  --from <f>            the input's format, whatever its ending
+  --to <f>              the output's format, whatever its ending; needed for a folder or "-" (stdout)
+Import options: --ids, --allow-svg, --keep-data-images, --whole-page (html), --all-cells (ipynb).
+Render options: --standalone, --template, --social, --base-url and --heading-ids (html), --width (text), --links and
+--images (markdown, text), --front-matter, --callouts and --round-trip (markdown), --wikilinks (html, markdown),
+--man-section and --name (man), --language (ipynb), --section and --force; each as render's --help says. An option
+the chosen format does not take is a usage error.
+Import's notices and render's losses go to stderr. Images import writes beside its doc (a notebook's plots, a pasted
+data: image, a book's pictures) are written beside the output, packed into it for docx. The output may never be the input.
+A folder converts each file under it with an ending --from reads (dot folders and node_modules skipped) to the same
+relative path under the output folder, its ending the --to format's; one line per file, file -> output, on stdout.
+Exit: 0 converted, 1 the doc is invalid (without --force), 2 usage error, unreadable input or an output that cannot be
+written, 3 converted with --round-trip but some blocks not kept.`;
+
+const endings = (table) => Object.entries(table).flatMap(([f, ends]) => ends.map((e) => `${e} (${f})`)).join(', ');
+const formatOf = (table, file) => Object.keys(table).find((f) => table[f].includes(path.extname(file).toLowerCase()));
+
+/** The format of `file` on `side` ('from' or 'to'): `given`, else its ending's; a usage error naming the formats when neither. */
+function pick(side, given, file) {
+  const table = side === 'from' ? FROM : TO;
+  if (given !== undefined) {
+    if (!Object.hasOwn(table, given)) throw new UsageError(`--${side} must be ${Object.keys(table).join(', ')}, not "${shown(given)}"`);
+    return given;
+  }
+  const found = formatOf(table, file);
+  if (found === undefined) throw new UsageError(`cannot tell the ${side === 'from' ? 'input' : 'output'} format of "${shown(file)}" from its ending; the endings are ${endings(table)}, or give --${side}`);
+  return found;
+}
+
+// Each passed option as the argument words its command takes, refusing one the chosen format does not take.
+function passed(opts, from, to) {
+  const out = { import: [], render: [] };
+  for (const [flag, side, value, formats] of PASSED) {
+    if (opts[flag] === undefined) continue;
+    const format = side === 'import' ? from : to;
+    if (format === 'json') throw new UsageError(`${flag} is a ${side} option, and ${side === 'import' ? 'a .json input is not imported' : 'a .json output is not rendered'}`);
+    if (formats && !formats.includes(format)) throw new UsageError(`${flag} is for --${side === 'import' ? 'from' : 'to'} ${formats.join(' or ')}, not ${format}`);
+    out[side].push(value ? `${flag}=${opts[flag]}` : flag);
+  }
+  return out;
+}
+
+/** Convert one file: import into a doc in a temporary folder (with --from, the input seen under an ending import reads), render that doc. */
+async function one(input, output, from, to, args, io) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-convert-'));
+  try {
+    const stem = path.basename(output === '-' ? input : output, path.extname(output === '-' ? input : output)) || 'doc';
+    let doc = input;
+    if (from !== 'json') {
+      let source = input;
+      if (formatOf(FROM, input) !== from) fs.symlinkSync(path.resolve(input), (source = path.join(tmp, `${path.basename(input, path.extname(input))}${FROM[from][0]}`)));
+      doc = path.join(tmp, `${stem}.json`);
+      // Names under the temporary folder are said as the input, so each line on stderr names the file given.
+      const named = { ...io, stderr: (t) => io.stderr(t.split(shown(source)).join(shown(input))) };
+      const code = await importCommand.run([...args.import, '-o', to === 'json' ? output : doc, '--', source], named);
+      if (code !== 0 || to === 'json') return code;
+    }
+    const named = { ...io, stderr: (t) => io.stderr(t.split(shown(doc)).join(shown(input))) };
+    const code = await renderCommand.run([...args.render, '--format', to, ...(to === 'man' && !args.render.some((a) => a.startsWith('--man-section')) && formatOf(TO, output) === 'man' ? ['--man-section', path.extname(output).slice(1)] : []), '-o', output, '--', doc], named);
+    // The images import wrote beside the doc go beside the output, as import then render in one folder leaves them.
+    if ((code === 0 || code === 3) && from !== 'json' && output !== '-' && to !== 'docx') {
+      for (const entry of fs.readdirSync(tmp)) {
+        if (entry === path.basename(doc) || fs.lstatSync(path.join(tmp, entry)).isSymbolicLink()) continue;
+        fs.cpSync(path.join(tmp, entry), path.join(path.dirname(output), entry), { recursive: true });
+      }
+    }
+    return code;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** Every file under `folder` that --from reads (each ending's own format), to the same relative path under `outFolder` as --to. */
+async function folder(input, outFolder, opts, io) {
+  if (opts.to === undefined) throw new UsageError('converting a folder needs --to naming the format to write');
+  const to = pick('to', opts.to);
+  const inside = path.relative(path.resolve(input), path.resolve(outFolder));
+  if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('the output folder cannot be inside the input folder');
+  if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('the output must be a folder when converting a folder');
+  const kinds = opts.from === undefined ? Object.keys(FROM).filter((f) => f !== 'json' && f !== 'epub') : [pick('from', opts.from)];
+  if (kinds[0] === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
+  const files = filesUnder(input, kinds.flatMap((f) => FROM[f]), kinds.join(', '));
+  const ending = TO[to][0] ?? '.html';
+  const target = (file) => path.join(outFolder, path.relative(input, file).replace(/\.[^./\\]+$/, '') + ending);
+  const twice = files.find((f, i) => files.findIndex((g) => target(g) === target(f)) !== i);
+  if (twice) throw new UsageError(`${shown(twice)} and another file would both write ${shown(target(twice))}`);
+  let worst = 0;
+  for (const file of files) {
+    const from = formatOf(FROM, file);
+    const args = passed(opts, from, to);
+    fs.mkdirSync(path.dirname(target(file)), { recursive: true });
+    const code = await one(file, target(file), from, to, args, io);
+    if (code === 0 || code === 3) io.stdout(`${shown(file)} -> ${shown(target(file))}\n`);
+    // Worst first: a file not converted (2), an invalid doc (1), blocks not kept (3), converted (0).
+    if ([0, 3, 1, 2].indexOf(code) > [0, 3, 1, 2].indexOf(worst)) worst = code;
+  }
+  return worst;
+}
+
+export async function run(args, io) {
+  const { files, opts } = parseArgs(flags, args);
+  if (files.length !== 2) throw new UsageError('convert takes an input and an output');
+  const [input, output] = files;
+  if (input === '-') throw new UsageError('convert reads a file, not stdin');
+  if (output !== '-' && sameFile(input, output)) throw new UsageError('the output would overwrite the input');
+  if (fs.existsSync(input) && isFolder(input)) return folder(input, output, opts, io);
+  if (output === '-' && opts.to === undefined) throw new UsageError('writing to stdout needs --to naming the format');
+  const from = pick('from', opts.from, input);
+  const to = pick('to', opts.to, output);
+  if (from === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
+  return one(input, output, from, to, passed(opts, from, to), io);
+}
+
+export const readme = `## Convert
+
+\`\`\`console
+$ npx portable-doc convert notes.md notes.tex
+$ npx portable-doc convert page.html page.md --callouts github
+$ npx portable-doc convert analysis.ipynb analysis.html --standalone
+$ npx portable-doc convert notes/ site/ --to html
+\`\`\`
+
+Goes from one format to another in one step: it imports the input as
+[\`import\`](#import) does and renders the doc as [\`render\`](#render) does,
+through the same code, so \`convert a.md a.tex\` writes what \`import a.md -o
+a.json\` and then \`render a.json --format latex -o a.tex\` would. The formats
+come from the endings: \`.md\` and \`.markdown\`, \`.html\` and \`.htm\`,
+\`.ipynb\`, \`.csv\` and \`.tsv\`, \`.epub\` and \`.json\` (a doc, rendered as
+it is) on the way in; \`.md\`, \`.txt\`, \`.html\`, \`.tex\`, \`.xml\`
+(Confluence storage format), \`.1\` to \`.9\` (a man page in that section),
+\`.docx\`, \`.ipynb\` and \`.json\` (the doc, not rendered) on the way out.
+\`--from\` and \`--to\` name a format instead; an ending neither knows is a
+usage error that lists them all.
+
+Import's options (\`--ids\`, \`--allow-svg\`, \`--keep-data-images\`,
+\`--whole-page\`, \`--all-cells\`) and render's (\`--standalone\`,
+\`--heading-ids\`, \`--width\`, \`--links\`, \`--callouts\`, \`--section\`,
+\`--man-section\` and the rest) pass through; one the chosen format does not
+take, such as \`--width\` with \`--to latex\`, is a usage error (exit 2).
+Import's notices and render's losses go to stderr, naming the input. Images
+import would write beside its doc (a notebook's plots, a pasted \`data:\`
+image, a book's pictures) are written beside the output, or packed into a
+\`.docx\`. The output is never the input, by any path or link.
+
+Given a folder, convert writes each file under it with an ending it reads
+(\`.json\` and \`.epub\` only with \`--from\`) to the same relative path under
+the output folder with the \`--to\` format's ending, \`notes/a/b.ipynb\` as
+\`site/a/b.html\`, one line each, \`file -> output\`. \`--to\` is then
+required, and the output folder cannot be inside the input. The exit is the
+worst of the files': 2 a usage error or a file that cannot be read or written,
+else 1 an invalid doc (without \`--force\`), else 3 converted with
+\`--round-trip\` but some blocks not kept, else 0.`;

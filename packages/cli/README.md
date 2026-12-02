@@ -42,6 +42,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`blame <file>`](#blame) | name the last git commit that changed each block of a doc |
 | [`preview <file or folder>`](#preview) | serve a doc on 127.0.0.1 and reload it as the file changes |
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
+| [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
 | [`toc <file...>`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
@@ -918,6 +919,46 @@ written. Rows shorter than the widest are padded with empty cells, with one
 `csv_rows_padded` notice; past 10000 rows or 100000 cells the import stops there,
 keeping what it read, with one `csv_rows_left_out` notice. `get <doc> <table>
 --format csv` writes the table back out.
+
+## Convert
+
+```console
+$ npx portable-doc convert notes.md notes.tex
+$ npx portable-doc convert page.html page.md --callouts github
+$ npx portable-doc convert analysis.ipynb analysis.html --standalone
+$ npx portable-doc convert notes/ site/ --to html
+```
+
+Goes from one format to another in one step: it imports the input as
+[`import`](#import) does and renders the doc as [`render`](#render) does,
+through the same code, so `convert a.md a.tex` writes what `import a.md -o
+a.json` and then `render a.json --format latex -o a.tex` would. The formats
+come from the endings: `.md` and `.markdown`, `.html` and `.htm`,
+`.ipynb`, `.csv` and `.tsv`, `.epub` and `.json` (a doc, rendered as
+it is) on the way in; `.md`, `.txt`, `.html`, `.tex`, `.xml`
+(Confluence storage format), `.1` to `.9` (a man page in that section),
+`.docx`, `.ipynb` and `.json` (the doc, not rendered) on the way out.
+`--from` and `--to` name a format instead; an ending neither knows is a
+usage error that lists them all.
+
+Import's options (`--ids`, `--allow-svg`, `--keep-data-images`,
+`--whole-page`, `--all-cells`) and render's (`--standalone`,
+`--heading-ids`, `--width`, `--links`, `--callouts`, `--section`,
+`--man-section` and the rest) pass through; one the chosen format does not
+take, such as `--width` with `--to latex`, is a usage error (exit 2).
+Import's notices and render's losses go to stderr, naming the input. Images
+import would write beside its doc (a notebook's plots, a pasted `data:`
+image, a book's pictures) are written beside the output, or packed into a
+`.docx`. The output is never the input, by any path or link.
+
+Given a folder, convert writes each file under it with an ending it reads
+(`.json` and `.epub` only with `--from`) to the same relative path under
+the output folder with the `--to` format's ending, `notes/a/b.ipynb` as
+`site/a/b.html`, one line each, `file -> output`. `--to` is then
+required, and the output folder cannot be inside the input. The exit is the
+worst of the files': 2 a usage error or a file that cannot be read or written,
+else 1 an invalid doc (without `--force`), else 3 converted with
+`--round-trip` but some blocks not kept, else 0.
 
 ## Outline
 
