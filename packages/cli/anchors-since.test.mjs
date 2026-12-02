@@ -94,3 +94,23 @@ test('--since outside a git repository or with an unknown ref, and --check alone
   assert.match(r.stderr, /no such commit/);
   assert.equal((await call(['anchors', dir, '--check'])).status, 2);
 });
+
+test('--since names every anchor lost from a doc of 3,000 renamed 400-character headings in under 2 seconds', async () => {
+  const { dir, git } = repo();
+  const long = (word, i) => `${word} ${i} ${'tide '.repeat(80)}`.slice(0, 400);
+  put(dir, 'reference.json', { title: 'Reference', blocks: Array.from({ length: 3000 }, (_, i) => heading(long('Section', i))) });
+  git('add', '.');
+  git('commit', '-q', '-m', 'Add the reference');
+  // Every heading renamed and moved, so no new heading stands where an old one stood.
+  const blank = Array.from({ length: 3000 }, () => ({ type: 'paragraph', text: 'Note.' }));
+  put(dir, 'reference.json', { title: 'Reference', blocks: [...blank, ...Array.from({ length: 3000 }, (_, i) => heading(long('Part', i)))] });
+  const started = Date.now();
+  const r = await call(['anchors', path.join(dir, 'reference.json'), '--since', 'HEAD', '--json']);
+  const took = Date.now() - started;
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(took < 2000, `took ${took} ms`);
+  const [doc] = JSON.parse(r.stdout);
+  assert.equal(doc.removed.length, 3000);
+  assert.ok(doc.removed.every((d, i) => d.anchor.startsWith(`section-${i}-tide`) && d.was === long('Section', i).trim()));
+  assert.equal(doc.removed.at(-1).closest, null);
+});
