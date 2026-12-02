@@ -20,6 +20,7 @@ import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './t
 import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
+import { pandocToMarkdown } from './pandoc-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
@@ -676,7 +677,9 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, 
  * (media-import.js), and a paragraph of one Hugo shortcode kept as written one { code: SHORTCODE_KEPT_AS_TEXT, path, line, lines, name }
  * and one read without some arguments one { code: SHORTCODE_OPTIONS_DROPPED, path, line, lines, name, options } (shortcode-import.js),
  * in source order with the splits. Liquid tags (liquid-import.js) are read first: each tag name kept
- * as written adds one { code: LIQUID_TAG_KEPT_AS_TEXT, path, line, lines, name }, before every other notice. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
+ * as written adds one { code: LIQUID_TAG_KEPT_AS_TEXT, path, line, lines, name }, before every other notice
+ * but Pandoc's (pandoc-import.js), read before them: one { code: PANDOC_DIV_UNWRAPPED, path, line, lines, classes }
+ * per fenced div of no tone class, then one { code: PANDOC_CITATIONS_KEPT, path, line, lines, keys }. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
  * whole text is kept as one code block with one { code: IMPORT_FELL_BACK, path, line, lines }
  * notice and no other. Text that opens with front matter (`---` lines, or Hugo's +++ TOML or JSON) also gives
@@ -693,9 +696,25 @@ export function readMarkdown(markdown, given) {
   return { ...read, notices: read.notices.map((n) => ({ ...n, line: n.line + front.lines })), front: { lines: front.lines, keys: front.keys } };
 }
 
-// Liquid tags and kramdown callout attributes first (liquid-import.js): its notices, then the
-// import's, each line a line of `md`. One that falls back reads `md` as it is.
+// Pandoc's extras first (pandoc-import.js), line for line: its notices, then the rest's. One that
+// falls back reads `md` as it is.
 function readBody(md, given) {
+  let pandoc = null;
+  try {
+    pandoc = pandocToMarkdown(md);
+  } catch {
+    // read `md` as it is
+  }
+  if (pandoc) {
+    const read = readLiquid(pandoc.markdown, given);
+    if (!read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return { ...read, notices: [...pandoc.notices, ...read.notices] };
+  }
+  return readLiquid(md, given);
+}
+
+// Liquid tags and kramdown callout attributes next (liquid-import.js): its notices, then the
+// import's, each line a line of `md`. One that falls back reads `md` as it is.
+function readLiquid(md, given) {
   let pass = null;
   try {
     pass = liquidToMarkdown(md);

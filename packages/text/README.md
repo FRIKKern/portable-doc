@@ -590,6 +590,33 @@ after or before it is a callout of that tone. `{% raw %}` and `{% endraw %}`
 go and the words between stay as written; any other tag stays as written,
 with one `{ code: 'liquid_tag_kept_as_text', path, line, lines, name }`
 (`LIQUID_TAG_KEPT_AS_TEXT`) per tag name.
+Pandoc and Quarto Markdown's extras are read before that, outside fences, line
+for line, so notices keep their lines:
+
+- A fenced div whose class names a tone, `::: {.note}` (`tip`, `warning`,
+  `important`, `caution`) or Quarto's `::: {.callout-tip title="Fast"}`, is a
+  callout of that tone, as `:::tip` is: its title from `title=`, else from a
+  heading that opens it. Divs pair as Pandoc pairs them (a line of colons
+  closes the innermost), so a div holds another with as many colons. A div of
+  other classes, `::: {.aside}`, is its content, with one
+  `{ code: 'pandoc_div_unwrapped', path, line, lines, classes }`
+  (`PANDOC_DIV_UNWRAPPED`).
+- A definition list, a term line then `: definition` lines (a blank line
+  between allowed, the definition's indented lines in it), is a `list` whose
+  items are the term in bold, then the definition's words.
+- A simple table, a head line over a rule of one dash run per column and rows
+  up to a blank line, and a grid table, `+---+` borders with `+===+` under its
+  head row, are `table` blocks. A grid cell's lines are one run, its
+  paragraphs and list items a `<br>` apart. Each column's align, from where
+  the head sits on the rule or from a grid rule's colons, is written into the
+  GFM rule the table is read from (`---:`, `:---:`); a `table` block keeps no
+  align, as with a GFM table.
+- A line block, two or more `| ` lines, is one paragraph with hard breaks, its
+  leading spaces kept as no-break spaces.
+- A citation, `[@smith2020, p. 4]` or `[-@doe2021]`, stays as written as
+  inline code, and one `{ code: 'pandoc_citations_kept_as_code', path, line,
+  lines, keys }` (`PANDOC_CITATIONS_KEPT`) names every key once, in order.
+
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Three fences do more:
