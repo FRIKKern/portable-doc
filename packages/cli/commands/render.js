@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format or a man page, or write it as a Word file.
+// `portable-doc render`: print a doc as html, markdown, text, email, LaTeX, Confluence storage format or a man page, or write it as a Word file or a slide deck.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { toConfluence, toEmailHtml, toLatex, toMan, toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, closest, errorLine, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
+import { UsageError, closest, errorLine, htmlMissing, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf, outline } from './outline.js';
@@ -22,14 +22,15 @@ import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilin
 
 export const order = 3;
 export const synopsis = '[file]';
-export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence or a man page, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|docx] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [-o out] [--force]
+export const summary = 'print a doc as html, markdown, text, email, LaTeX, Confluence or a man page, or write a Word file or slides';
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|latex|confluence|man|docx|slides] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--round-trip] [--section name] [--wikilinks folder] [--man-section n] [--name tool] [--heading-level n] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail),
                         latex (a LaTeX article; build a doc you did not write with
                         pdflatex -no-shell-escape, openin_any=p and openout_any=p,
                         in an empty folder, never lualatex), confluence (Confluence
-                        storage format), man (a roff man page) or docx (a Word file; needs -o)
+                        storage format), man (a roff man page), docx (a Word file; needs -o)
+                        or slides (one offline HTML deck, a slide per top-level section)
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
@@ -54,6 +55,8 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
                         an unmatched one stays as written and is listed on stderr
   --man-section <n>     with --format man: the page's section, 1 (the default) to 9, as 1 or 3p
   --name <tool>         with --format man: the name in the page's header, else the doc's title
+  --heading-level <n>   with --format slides: headings of level n or higher start a slide, 1 to 6
+                        (the default is the doc's top heading level)
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -61,14 +64,14 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
-const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'docx'];
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--name': 'name=', '--heading-level': 'headingLevel=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const FORMATS = ['html', 'markdown', 'text', 'email', 'latex', 'confluence', 'man', 'docx', 'slides'];
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('render takes one file');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man or docx, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be html, markdown, text, email, latex, confluence, man, docx or slides, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
@@ -84,6 +87,8 @@ export async function run(args, io) {
   if (opts.wikilinks !== undefined && !isFolder(opts.wikilinks)) throw new UsageError(`--wikilinks takes a folder of docs, not "${shown(opts.wikilinks)}"`);
   if ((opts.manSection !== undefined || opts.name !== undefined) && format !== 'man') throw new UsageError(`${opts.name === undefined ? '--man-section' : '--name'} is for --format man`);
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
+  if (opts.headingLevel !== undefined && format !== 'slides') throw new UsageError('--heading-level is for --format slides');
+  if (opts.headingLevel !== undefined && !/^[1-6]$/.test(opts.headingLevel)) throw new UsageError(`--heading-level must be 1 to 6, not "${shown(opts.headingLevel)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -157,7 +162,18 @@ export async function run(args, io) {
   else if (format === 'latex') out = toLatex(doc);
   else if (format === 'confluence') out = toConfluence(doc);
   else if (format === 'man') out = toMan(doc, { name: opts.name, section: opts.manSection });
-  else if (format === 'docx') {
+  else if (format === 'slides') {
+    const missing = htmlMissing();
+    const css = missing ? null : stylesheet();
+    if (missing || css === null) return io.stderr(`portable-doc render: ${missing ?? 'html needs @portable-doc/react built; run "npm run react:build" in the repo'}\n`), 2;
+    const [{ deck, overflowLine }, fields, embeds] = await Promise.all([import('../slides.js'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
+    const made = deck(isRenderable(doc) ? doc : [], { css, headingLevel: opts.headingLevel === undefined ? undefined : Number(opts.headingLevel), blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() }, title: titleOf(doc, files[0]) });
+    made.slides.forEach((s, i) => {
+      const line = overflowLine(input.name, s, i);
+      if (line) io.stderr(line);
+    });
+    out = made.html;
+  } else if (format === 'docx') {
     const docx = toDocx(doc, { base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     for (const note of docx.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
     out = docx.data;
@@ -290,6 +306,17 @@ $ cat notes.json | npx portable-doc render --format text
   and height. A web image is its alt text linked to it. A block with no Word
   form of its own is written as its plain text. \`-o\` is needed (exit 2
   without it), and \`--section\` works as for html.
+- \`--format slides -o talk.html\` writes the doc as one offline HTML deck:
+  each top-level heading starts a slide holding it and the blocks under it,
+  and blocks before the first heading make a title slide under the doc's
+  title. \`--heading-level 3\` starts a slide at every heading of level 3 or
+  higher instead. \`paper-surface.css\` and one small script are inline, and a
+  Content-Security-Policy lets only that script run, by its hash. Arrow keys,
+  space and Page Up/Down move, Home and End jump, and the slide number is the
+  URL hash (\`talk.html#3\`), so a link opens that slide. Printing gives one
+  slide per page. A slide over 150 words is kept whole and named on stderr
+  with its word count. \`lang\` and \`dir\` come from meta as for
+  \`--standalone\`; \`--section\` works as for html.
 - \`--format html --standalone\` writes one whole page instead: a doctype, a
   \`<title>\` from the doc's \`title\` or else its file name, and
   \`paper-surface.css\` inline, light or dark as the reader's system asks. The

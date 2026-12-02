@@ -52,3 +52,11 @@ test('a doc with no headings is one title slide; an empty doc is none', () => {
   assert.deepEqual(deck(para, { css: '' }).slides.map((s) => s.anchor), [null]);
   assert.equal(deck({ blocks: [] }, { css: '' }).slides.length, 0);
 });
+
+test('headingLevel 3 starts a slide at the level 3 heading too, and the title slide opens with the doc title', () => {
+  const { slides, html } = deck(talk, { css: '', headingLevel: 3 });
+  assert.deepEqual(slides.map((s) => s.anchor), [null, 'why', 'how', 'smaller-headings-stay-inside', 'keys']);
+  assert.doesNotMatch(slides[2].html, /Smaller headings stay inside/, 'the level 3 heading left the slide above');
+  assert.equal(count(html, '<section class="slide">'), 5);
+  assert.match(html, /<section class="slide"><div class="bp-paper-surface"><h1>Notes that present themselves<\/h1>/);
+});
