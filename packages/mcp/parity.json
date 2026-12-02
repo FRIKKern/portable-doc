@@ -18,6 +18,7 @@
       "--ignore-ids": "ignore_ids", "--markdown": "view", "--text": "view", "--html": "view",
       "--json": { "none": "format" }, "--stat": { "none": "format" }, "--color": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--rev": { "none": "git" }, "--git": { "none": "git" } } },
+    "excerpt": { "tool": "excerpt", "flags": { "--words": "words", "--chars": "chars", "--section": "section", "--json": { "none": "format" } } },
     "explain": { "tool": "explain", "flags": {
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--markdown": { "none": "format" }, "--summary": { "none": "format" }, "--quiet": { "none": "format" },
       "--max-errors": { "none": "gap" } } },
@@ -75,6 +76,7 @@
       "--names": { "none": "gap" } } },
     "validate": { "tool": "validate", "flags": {
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--summary": { "none": "format" }, "--quiet": { "none": "format" }, "--max-errors": { "none": "format" },
-      "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" } } }
+      "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" } } },
+    "words": { "tool": "words", "flags": { "--not-in": "known", "--skip-type": "skip_types", "--min": "min", "--json": { "none": "format" } } }
   }
 }

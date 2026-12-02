@@ -111,7 +111,7 @@ function allowed(file) {
 }
 
 /** The block types `--skip-type` names (comma-separated), each with its aliases; an alias stands for its type. */
-function skipTypes(value) {
+export function skipTypes(value) {
   const { blocks, aliases } = listTypes();
   const known = [...blocks.map((t) => t.type), ...aliases.map((t) => t.type)];
   const out = new Set();
