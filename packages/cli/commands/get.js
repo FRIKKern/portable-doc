@@ -6,23 +6,26 @@ import { getText } from '../get-many.js';
 import { shown } from '../words.js';
 import { eachBlock } from './outline.js';
 import { anchorKeys, byAnchor } from '../anchor-key.js';
+import { blockCsv } from '../csv-import.js';
 
 export const order = 7.7;
 export const synopsis = '<file> <path-or-id>';
 export const summary = 'print one block, by its block path or id, as JSON, Markdown, text or HTML';
-export const usage = `Usage: portable-doc get <file> <path-or-id>... [--format json|markdown|text|html | --path]
+export const usage = `Usage: portable-doc get <file> <path-or-id>... [--format json|markdown|text|html|csv | --path]
 
 Prints the block at a block path, such as /blocks/3/blocks/1 as outline, links and diff print
 them, or else the block whose id is the argument, or else the heading whose page anchor it is
 (#install, as render --heading-ids links it). Nested blocks count. "-" reads stdin. Several keys print each
 block in key order: JSON as a list, --path a line each, other formats apart by a blank line.
-  --format <f>   json (the default), markdown, text or html (as render --format html writes it)
+  --format <f>   json (the default), markdown, text or html (as render --format html writes it), or csv:
+                 a table or sheet block's rows, head first, as RFC 4180 CSV (a formula lead guarded with ');
+                 any other block is a usage error
   --path         print only the block's path, such as /blocks/3/body/0, for a script to pass on
 Exit: 0 printed, 1 a key names no block (the rest still print; names the nearest path, id or anchor),
 2 usage error, unreadable file, bad JSON, not a doc, or html asked for before @portable-doc/react is built.`;
 
 const flags = { '--format': 'format=', '--path': 'path' };
-const FORMATS = ['json', 'markdown', 'text', 'html'];
+const FORMATS = ['json', 'markdown', 'text', 'html', 'csv'];
 
 /** The block in `blocks` at block path `key`, else the first whose id is `key`: { block } or { near }, the closest path or id. */
 export function getBlock(blocks, key) {
@@ -49,7 +52,7 @@ export async function run(args, io) {
   if (keys.includes('')) throw new UsageError('give a block path or id');
   if (opts.path && opts.format !== undefined) throw new UsageError('--path prints a path, so it takes no --format');
   const format = opts.format ?? 'json';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be json, markdown, text or html, not "${shown(format)}"`);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be json, markdown, text or html (or csv for a table), not "${shown(format)}"`);
   if (file === '-' && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const input = await load(file, io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
@@ -63,6 +66,12 @@ export async function run(args, io) {
     io.stderr(`${input.name}: ${what} ${shown(key)}${hit.near === undefined ? '' : `\nDid you mean ${shown(hit.near)}?`}\n`);
   }
   if (found.length === 0) return 1;
+  if (format === 'csv') {
+    const bad = found.find((f) => blockCsv(f.block) === null);
+    if (bad) throw new UsageError(`--format csv writes a table or sheet block, not ${shown(String(bad.block?.type))}`);
+    io.stdout(found.map((f) => blockCsv(f.block)).join('\r\n'));
+    return found.length === keys.length ? 0 : 1;
+  }
   const out = await getText(found, { format, asPath: opts.path, several: keys.length > 1 });
   if (out.missing) return io.stderr(`portable-doc get: ${out.missing}\n`), 2;
   io.stdout(out.text);

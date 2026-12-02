@@ -10,6 +10,7 @@ import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
+import { isCsv, readCsv } from '../csv-import.js';
 import { relinkDoc } from '../import-links.js';
 import { dotRelative, fetchText, fullAddresses } from '../import-url.js';
 import { isWeb } from '../links-external.js';
@@ -29,6 +30,8 @@ the kernel's language, stream, text and error outputs as terminal blocks without
 outputs written beside the -o doc as image blocks named for it (-o out/a.json gives a-cell-N.png; left out
 on stdout, one notice); HTML outputs are left out with a notice. Its title is the notebook's metadata title,
 else the first # heading.
+A CSV or TSV file (.csv or .tsv, RFC 4180) imports as one table, its first row the head and its name the title;
+a column of only numbers is typed num. Short rows are padded, one notice; past 10000 rows or 100000 cells it stops, one notice.
 An HTML page (.html or .htm) imports too: headings, paragraphs, lists, quotes, code, dividers, images,
 figures, tables, <details> as expandables and alert boxes as callouts, with their marks and links, as fromHtml
 reads them; its <title> is the doc's title. Only the page's article is read: navigation, header, footer,
@@ -73,7 +76,7 @@ Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is 
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage' };
-const isMarkdown = (file) => !isNotebook(file) && !isHtml(file);
+const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
@@ -199,7 +202,7 @@ export async function run(args, io) {
   if (input.failure) return fail(input.name, input.failure);
   const notebook = isNotebook(files[0]) ? readNotebook(input.text, { ids: opts.ids, images: output === undefined ? undefined : path.basename(output, path.extname(output)) }) : undefined;
   if (notebook?.failure) return fail(input.name, notebook.failure);
-  const { doc, notices } = notebook ?? (isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
+  const { doc, notices } = notebook ?? (isCsv(files[0]) ? readCsv(input.text, files[0], opts.ids) : isHtml(files[0]) ? convertHtml(input.text, opts.ids, opts.wholePage) : convert(input.text, opts.ids));
   const pictures = outImages(doc, notices, output, opts);
   if (output !== undefined) {
     const error = write(output, doc, false) ?? writeImages(notebook?.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
