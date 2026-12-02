@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 47 changes · Folder preview shows each doc's title, link counts and an orphan badge, and each doc page ends with its backlinks ([#777](https://github.com/FRIKKern/portable-doc/pull/777))
+- **Today** · 48 changes · portable-doc lsp is a language server that shows validate and lint problems in any editor as a doc is typed, at the block's line ([#782](https://github.com/FRIKKern/portable-doc/pull/782))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
