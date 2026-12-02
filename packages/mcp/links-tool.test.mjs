@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { links } from '../cli/commands/links.js';
+import { allLinks } from '../cli/wikilinks.js';
 import { TOOLS, callTool } from './tools.js';
 
 const doc = {
@@ -57,4 +58,13 @@ test('a doc that is not a doc, or a missing doc, is InvalidParams', async () => 
   await assert.rejects(callTool({}, 'links', { doc: 'x' }), invalid(/doc must be an object with a blocks array, or a blocks array, got "x"$/));
   await assert.rejects(callTool({}, 'links', {}), invalid(/links needs doc/));
   await assert.rejects(callTool({}, 'links', { doc, extra: 1 }), invalid(/links takes no argument "extra"; it takes doc/));
+});
+
+test('a wikilink is listed as portable-doc links --json lists it, with kind and target', async () => {
+  const wiki = { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Read ' }, { type: 'wikilink', target: 'Guide', children: [{ type: 'text', value: 'the guide' }] }] }] };
+  const out = (await callTool({}, 'links', { doc: wiki })).structuredContent;
+  assert.deepEqual(out, { links: [{ href: '[[Guide]]', text: 'the guide', path: '/blocks/0', kind: 'wikilink', target: 'Guide' }] });
+  assert.deepEqual(out.links, allLinks(wiki.blocks));
+  const grouped = (await callTool({}, 'links', { doc: wiki, by_address: true })).structuredContent;
+  assert.deepEqual(grouped, { addresses: [{ href: '[[Guide]]', count: 1, paths: ['/blocks/0'] }] });
 });
