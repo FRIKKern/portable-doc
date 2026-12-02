@@ -463,6 +463,47 @@ Where it differs from Barkpark, on purpose:
   the key it names was dropped, so it is not there, and the value that held it
   is.
 
+## From HTML
+
+```js
+import { fromHtml, readHtml } from '@portable-doc/text';
+
+fromHtml('<h2>Plan</h2><p>Read <b>this</b> in <a href="https://example.com">the docs</a>.</p>');
+// [{ type: 'heading', level: 2, content: [{ type: 'text', value: 'Plan' }] },
+//  { type: 'paragraph', content: [{ type: 'text', value: 'Read ' },
+//    { type: 'strong', children: [{ type: 'text', value: 'this' }] }, { type: 'text', value: ' in ' },
+//    { type: 'link', href: 'https://example.com', children: [{ type: 'text', value: 'the docs' }] },
+//    { type: 'text', value: '.' }] }]
+
+readHtml('<title>Guide</title><p>Hi</p>');
+// { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Hi' }] }], title: 'Guide' }
+```
+
+An HTML page, saved from a browser, a CMS export or a Google Docs HTML export,
+reads as the blocks its Markdown forms give, with no DOM: a small tokenizer
+builds the tree, closing an open `<p>` or `<li>` where a browser would.
+
+- `<h1>` to `<h6>` are headings; `<p>` a paragraph, or an image block when it
+  holds one `<img>` alone. Words outside any block tag are a paragraph.
+- `<ul>` and `<ol>` are lists, nested ones as an item's `children`, an `<ol
+  start>` kept; a `<li>` with an `<input type="checkbox">` makes a bullet list
+  a checklist, `checked` when the box is.
+- `<blockquote>` is a quote of its words; `<pre>` a code block of its text as
+  written, its `lang` from a `language-x` (or `lang-x`) class on its `<code>`
+  or itself; `<hr>` a divider.
+- `<img>` is an image with its `src`, `alt`, `width` and `height`; a
+  `<figure>` of one with a `<figcaption>` is a `figure` with that `caption`.
+  An image among words is a link to it labelled by its alt, as in Markdown.
+- `<b>`/`<strong>`, `<i>`/`<em>`, `<s>`/`<del>`/`<strike>` are marks, `<code>`
+  (and `<kbd>`, `<samp>`) code, `<a href>` a link, `<br>` a line break. An
+  address is kept only when safe, as a Markdown link's.
+- Script, style and template contents and comments are left out; every other
+  tag keeps its text. White space collapses as a browser shows it.
+
+`readHtml` gives `{ blocks, title }`, `title` the `<title>`'s words when there
+are any. Nesting past 120 tags keeps the deeper tags' text only, so the doc
+always passes `validate`. Neither throws.
+
 ## Round trip
 
 In readable mode, heading, paragraph, list, code, table,

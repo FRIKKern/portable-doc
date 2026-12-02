@@ -56,5 +56,5 @@ test('import of a folder writes one doc per note', async () => {
   assert.equal(fs.existsSync(path.join(notes, 'docs')), false);
   const empty = await call(['import', path.join(tmp, 'notes', 'a', '..', '..', 'out'), '-o', path.join(tmp, 'elsewhere')]);
   assert.equal(empty.status, 2);
-  assert.match(empty.stderr, /no Markdown \(\.md or \.markdown\) file in /);
+  assert.match(empty.stderr, /no Markdown or HTML \(\.md, \.markdown, \.html or \.htm\) file in /);
 });
