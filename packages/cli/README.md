@@ -37,6 +37,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`render [file]`](#render) | print a doc as html, markdown, text, email or LaTeX, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
+| [`feed <folder> --base-url <url>`](#feed) | write an Atom or JSON Feed of a folder of dated docs, newest first, drafts left out |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
 | [`blame <file>`](#blame) | name the last git commit that changed each block of a doc |
@@ -456,6 +457,33 @@ the message sent once more; any other failure stops the run with exit 1,
 naming the message that did not go and how many went before it.
 `--section install` posts only that top-level section, found as `render
 --section` finds it. An invalid doc posts nothing and exits 1.
+
+## Feed
+
+```console
+$ npx portable-doc feed blog --base-url https://example.org/blog -o feed.xml
+blog/notes.json: no meta.date or meta.published, left out of the feed
+feed.xml: 12 entries from 14 docs
+$ npx portable-doc feed blog --base-url https://example.org/blog --format json -o feed.json
+```
+
+A blog or changelog kept as a folder of docs gets a feed readers can follow,
+with no script of its own. Each `.json` doc under the folder with a
+`meta.date` or `meta.published` (an ISO date such as `2026-12-01` or
+`2026-12-01T09:30:00Z`) is one entry, newest first, then by path; a doc with
+neither is left out with one stderr line naming it, and a doc with
+`meta.draft: true` is left out. An entry's title is the doc's `title`, else
+its first heading, else its file name; `meta.updated` is its updated time
+when given; its summary is a 160-character `toExcerpt`; its link is
+`--base-url` plus the doc's path with `.json` replaced by `--ext`
+(default `.html`, `--ext /` for folder-style addresses); and its id is a
+`tag:` URI built from the host and that path alone, so it stays the same when
+the title or date changes. `--format atom` (default) writes Atom 1.0 with
+every text XML-escaped; `--format json` writes JSON Feed 1.1. `--title` names
+the feed (default the folder's name), `--limit 20` keeps the newest 20, and
+`--content` adds each doc's rendered HTML as its content (it loads the built
+renderer, so run `npm run react:build` once first). `--base-url` must be http
+or https. `-o` writes the file; without it the feed is printed.
 
 ## Diff
 
