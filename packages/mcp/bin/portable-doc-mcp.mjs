@@ -29,6 +29,7 @@ Tools:
   images           list every image with its alt, size and what a reader would miss
   toc              write or refresh the toc block from the headings
   relink           move one address to another across the doc
+  split            cut a doc into one doc per top-level heading, links pointed at their part
 
 Environment:
   BARKPARK_URL         send html renders to this Barkpark reader (unset: render locally)
