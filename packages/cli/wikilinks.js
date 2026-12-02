@@ -59,32 +59,40 @@ export function wikiPages(docs) {
 }
 
 /**
- * One doc's wikilinks resolved against `pages` (wikiPages), case ignored: [[Guide]] is a doc whose title or
+ * Where one [[target]] in `file` lands among `pages` (wikiPages), case ignored: [[Guide]] is a doc whose title or
  * file name is Guide, [[Guide#install]] a heading anchor or block id in it, [[#install]] one in this doc.
  * When no given doc matches, `nearby()` (wikiPages of the .json docs in this doc's folder) is asked: file name, then title.
- * { missing: [{ href, path, near }], checked }, near the nearest real [[title]] or [[title#anchor]] within 2 edits.
+ * { page, anchor } (anchor '' for the whole doc, else as the doc spells it), or { near }, the nearest real
+ * [[title]] or [[title#anchor]] within 2 edits, undefined when none is.
+ */
+export function matchWikilink(target, file, pages, nearby = () => []) {
+  const cut = target.indexOf('#');
+  const page = (cut < 0 ? target : target.slice(0, cut)).trim();
+  const heading = cut < 0 ? '' : target.slice(cut + 1).trim();
+  const key = page.toLowerCase();
+  const local = () => nearby().find((p) => p.base === key) ?? nearby().find((p) => p.keys.has(key));
+  const hit = page === '' ? pages.find((p) => p.file === file) : (pages.find((p) => p.keys.has(key)) ?? local());
+  if (hit === undefined) {
+    const found = page === '' ? undefined : closest(page, [...pages, ...nearby()].flatMap((p) => p.names));
+    return { near: found === undefined ? undefined : `[[${found}${cut < 0 ? '' : `#${heading}`}]]` };
+  }
+  if (heading === '') return { page: hit, anchor: '' };
+  const anchor = hit.anchors.find((a) => a.toLowerCase() === heading.toLowerCase()) ?? hit.anchors.find((a) => a.toLowerCase() === slug(heading));
+  if (anchor !== undefined) return { page: hit, anchor };
+  const found = closest(heading, hit.anchors);
+  return { near: found === undefined ? undefined : `[[${page}#${found}]]` };
+}
+
+/**
+ * One doc's wikilinks resolved against `pages` as matchWikilink resolves each.
+ * { missing: [{ href, path, near }], checked }.
  */
 export function missingWikilinks(file, doc, pages, nearby = () => []) {
   const list = wikilinks(blocksOf(doc));
   const missing = [];
   for (const l of list) {
-    const cut = l.target.indexOf('#');
-    const page = (cut < 0 ? l.target : l.target.slice(0, cut)).trim();
-    const heading = cut < 0 ? '' : l.target.slice(cut + 1).trim();
-    const key = page.toLowerCase();
-    const local = () => nearby().find((p) => p.base === key) ?? nearby().find((p) => p.keys.has(key));
-    const hit = page === '' ? pages.find((p) => p.file === file) : (pages.find((p) => p.keys.has(key)) ?? local());
-    let near;
-    if (hit === undefined) {
-      const found = page === '' ? undefined : closest(page, [...pages, ...nearby()].flatMap((p) => p.names));
-      near = found === undefined ? undefined : `[[${found}${cut < 0 ? '' : `#${heading}`}]]`;
-    } else if (heading !== '') {
-      const lower = hit.anchors.map((a) => a.toLowerCase());
-      if (lower.includes(heading.toLowerCase()) || lower.includes(slug(heading))) continue;
-      const found = closest(heading, hit.anchors);
-      near = found === undefined ? undefined : `[[${page}#${found}]]`;
-    } else continue;
-    missing.push({ href: l.href, path: l.path, near });
+    const m = matchWikilink(l.target, file, pages, nearby);
+    if (m.page === undefined) missing.push({ href: l.href, path: l.path, near: m.near });
   }
   return { missing, checked: list.length };
 }

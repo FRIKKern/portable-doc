@@ -377,6 +377,11 @@ $ cat notes.json | npx portable-doc render --format text
   after it up to the next heading of its level or higher, in any format and
   with `-o` or `--round-trip`. A name no heading has exits 2 and names the
   closest section and every section there is.
+- `--wikilinks notes/` (html or markdown) turns each `[[Target]]` that names a
+  doc in that folder, by its title, its file name or `Target#heading`, as
+  `links --check` matches them, into a link to that doc's page beside this one:
+  `guide.html#install` or `guide.md#install`, its words kept. One that names
+  no doc stays as written and is listed on stderr, with did-you-mean.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
@@ -394,6 +399,10 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
   --heading-ids` and styled with `paper-surface.css`, and a contents list
   from the headings, each linked to its place in its chapter.
 - A folder stands for every `.json` doc under it, in file-name order.
+- A `[[Target]]` wikilink that names one of the book's docs, by its title, its
+  file name or `Target#heading`, as `links --check` matches them, links to
+  that doc's chapter, at the heading; one that names none stays as written and
+  is listed on stderr, with did-you-mean.
 - The book's title is `--title`, else the doc's `title` (for a folder, the
   folder's name); each chapter's is its doc's `title`, else its file name. The
   language is the first doc's `meta.lang`, else `en`.

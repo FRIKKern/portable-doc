@@ -15,6 +15,9 @@ const link = (href) => {
   const url = safeUrl(href);
   return url === null ? null : { key: `link:${url}`, url };
 };
+// The resolveWikilink option's address for a wikilink: a plain relative path (guide.md#install, no scheme) as
+// given, else as safeUrl takes it; null links nowhere.
+const wikiLink = (href) => (typeof href === 'string' && /^[^:/?#\s][^:\s]*$/.test(href) ? { key: `link:${href}`, url: href } : typeof href === 'string' ? link(href) : null);
 
 /** A text leaf's payload: `value`, else its old name `text`, through the alias table. Any node flattened as text reads so. */
 export const leafValue = (n) => str(itemOf(n, 'inline:text', 'value'));
@@ -91,16 +94,16 @@ const unwrap = (nodes) => nodes.flatMap((n) => (isMap(n) && Array.isArray(n.cont
  * for each list and each node against validate's MAX_VALUE_DEPTH, so no valid doc reaches the cap.
  * Past it, the words above are kept and the too-deep notice is written once, in place of the rest.
  */
-function flatten(nodes, marks, out, depth) {
+function flatten(nodes, marks, out, depth, wiki) {
   if (depth >= MAX_VALUE_DEPTH) return void out.push({ text: TOO_DEEP, marks, code: false });
   if (typeof nodes === 'string' || typeof nodes === 'number') return void out.push({ text: str(nodes), marks, code: false });
   if (Array.isArray(nodes)) {
-    for (const n of unwrap(nodes)) flatten(n, marks, out, depth + 1);
+    for (const n of unwrap(nodes)) flatten(n, marks, out, depth + 1, wiki);
     return;
   }
   if (!isMap(nodes)) return;
   const n = nodes;
-  const kids = (extra) => flatten(asList(n.children), extra ? [...marks, extra] : marks, out, depth + 1);
+  const kids = (extra) => flatten(asList(n.children), extra ? [...marks, extra] : marks, out, depth + 1, wiki);
   const leaf = (text, code = false) => out.push({ text, marks, code });
   switch (str(n.type)) {
     case 'text': return void out.push(leafMarks(n, marks));
@@ -112,6 +115,9 @@ function flatten(nodes, marks, out, depth) {
     case 'link': return kids(hasLink(marks) ? null : link(str(n.href)));
     case 'wikilink': {
       const words = (str(n.alias) || inlineText(n.children) || str(n.target)).trim();
+      // With resolveWikilink, one that names a doc is a plain link to it, its words kept.
+      const to = wiki && !hasLink(marks) ? wikiLink(wiki(str(n.target).trim())) : null;
+      if (to) return void out.push({ text: words, marks: [...marks, to], code: false });
       return void out.push({ text: words, marks, code: false, wiki: wikiSource(str(n.target).trim(), words) });
     }
     case 'blockref': return leaf(`^${str(n.anchor)}`);
@@ -197,10 +203,11 @@ function emit(leaves, md, ref, bare, base) {
  * asks for the line-start escape; with `breaks` too, a break stays one "\n",
  * for a table cell to write as <br>. `ref` gives a URL its number: a reference link in Markdown, a note in plain text.
  * With `bare`, plain text writes a link as its text alone; with `base`, a relative link is written full.
+ * `wiki` (the resolveWikilink option) gives a wikilink's target its address, or null to keep it as written.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, wiki = null } = {}) {
   const leaves = [];
-  flatten(nodes, [], leaves, 0);
+  flatten(nodes, [], leaves, 0, wiki);
   const s = emit(leaves, md, ref, bare, base).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');

@@ -16,6 +16,8 @@ import { chapterPages, epubEntries } from '../epub.js';
 import { images } from './images.js';
 import { isRelative, target } from './links.js';
 import { outline } from './outline.js';
+import { wikiPages } from '../wikilinks.js';
+import { wikiHtml, wikiMisses, wikiResolver } from '../wiki-resolve.js';
 
 export const order = 3.2;
 export const synopsis = '<file or folder> -o <out.epub>';
@@ -26,7 +28,8 @@ A folder stands for every .json doc under it, in file-name order, one chapter ea
   -o, --output <file>   the EPUB to write; never the input file
   --title <text>        the book's title; else the doc's title, or for a folder its name
   --force               make the book even when a doc fails validation
-Local images are packed in; web images stay links.
+Local images are packed in; web images stay links. A [[Target]] wikilink naming one of the docs links
+to its chapter; one naming none stays as written and is listed on stderr.
 Exit: 0 written, 1 a doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
 html asked for before @portable-doc/react is built, or an output that cannot be written.`;
 
@@ -93,8 +96,13 @@ export async function run(args, io) {
   if (css === null) return io.stderr('portable-doc book: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
   const packed = new Map();
   const chapters = [];
+  // Each [[Target]] naming one of the docs, as links --check matches it, links to that doc's chapter page.
+  const pages = wikiPages(docs);
+  const chapter = (f) => `chapter-${docs.findIndex((d) => d.file === f) + 1}.xhtml`;
   for (const { file, doc } of docs) {
-    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true });
+    io.stderr(wikiMisses(shown(file), file, doc, pages));
+    const wikilink = wikiHtml(wikiResolver(file, pages, chapter));
+    const r = await renderHtml(blocksOf(packImages(doc, file, packed, io)), { headingIds: true, wikilink });
     if (r.missing) return io.stderr(`portable-doc book: ${r.missing}\n`), 2;
     const heads = outline(blocksOf(doc));
     const ids = anchors(heads);
@@ -128,6 +136,10 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
   --heading-ids\` and styled with \`paper-surface.css\`, and a contents list
   from the headings, each linked to its place in its chapter.
 - A folder stands for every \`.json\` doc under it, in file-name order.
+- A \`[[Target]]\` wikilink that names one of the book's docs, by its title, its
+  file name or \`Target#heading\`, as \`links --check\` matches them, links to
+  that doc's chapter, at the heading; one that names none stays as written and
+  is listed on stderr, with did-you-mean.
 - The book's title is \`--title\`, else the doc's \`title\` (for a folder, the
   folder's name); each chapter's is its doc's \`title\`, else its file name. The
   language is the first doc's \`meta.lang\`, else \`en\`.

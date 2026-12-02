@@ -14,11 +14,15 @@ import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
 import { fillTemplate, templateNames, unknownNames } from '../render-template.js';
 import { toDocx } from '../docx.js';
+import { isFolder, jsonFiles } from '../check.js';
+import { loadDoc } from '../load-doc.js';
+import { wikiPages } from '../wikilinks.js';
+import { wikiHtml, wikiMisses, wikiResolver } from '../wiki-resolve.js';
 
 export const order = 3;
 export const synopsis = '[file]';
 export const summary = 'print a doc as html, markdown, text or email, or write a Word file';
-export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format html|markdown|text|email|docx] [--standalone | --template page.html] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--round-trip] [--section name] [--wikilinks folder] [-o out] [--force]
 
   --format <f>          html, markdown (the default), text, email (html styled inline for mail)
                         or docx (a Word file; needs -o)
@@ -35,6 +39,9 @@ export const usage = `Usage: portable-doc render [file] [--format html|markdown|
                         and says how many it kept
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
                         --heading-ids writes it), and the blocks after it up to the next as high
+  --wikilinks <folder>  with --format html or markdown: each [[Target]] naming a doc in the folder (by
+                        title, file name, Target#heading) links to its page, guide.html#install or
+                        guide.md#install; one naming none stays as written and is listed on stderr
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -42,7 +49,7 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 const FORMATS = ['html', 'markdown', 'text', 'email', 'docx'];
 
 export async function run(args, io) {
@@ -58,6 +65,9 @@ export async function run(args, io) {
   const width = opts.width === undefined ? undefined : Number(opts.width);
   if (width !== undefined && (!/^\d+$/.test(opts.width) || width < 20 || width > 1000)) throw new UsageError(`--width must be a whole number from 20 to 1000, not "${shown(opts.width)}"`);
   if (opts.roundTrip && format !== 'markdown') throw new UsageError('--round-trip is for --format markdown');
+  if (opts.wikilinks !== undefined && format !== 'html' && format !== 'markdown') throw new UsageError('--wikilinks is for --format html or markdown');
+  if (opts.wikilinks !== undefined && opts.roundTrip) throw new UsageError('--wikilinks and --round-trip: round-trip keeps each [[Target]] as written');
+  if (opts.wikilinks !== undefined && !isFolder(opts.wikilinks)) throw new UsageError(`--wikilinks takes a folder of docs, not "${shown(opts.wikilinks)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -86,6 +96,24 @@ export async function run(args, io) {
     if (cut.missing) return io.stderr(`${input.name}: ${cut.missing}\n`), 2;
     doc = cut.doc;
   }
+  // --wikilinks: the docs of its folder, this one first under its own name, and each [[Target]] to the page of the doc it names.
+  let resolve;
+  if (opts.wikilinks !== undefined) {
+    const file = files[0] ?? '-';
+    const docs = [{ file, doc: input.doc }];
+    for (const f of jsonFiles(opts.wikilinks)) {
+      if (sameFile(file, f)) continue;
+      const other = await loadDoc(f, io);
+      if (other.failure) return io.stderr(`${other.name}: ${other.failure.message}\n`), 2;
+      docs.push({ file: f, doc: other.doc });
+    }
+    const pages = wikiPages(docs);
+    const from = file === '-' ? '.' : path.dirname(file);
+    const ext = format === 'html' ? '.html' : '.md';
+    const address = (f) => path.relative(from, f).replace(/\.json$/i, ext).split(path.sep).map(encodeURIComponent).join('/');
+    resolve = wikiResolver(file, pages, address);
+    io.stderr(wikiMisses(input.name, file, doc, pages));
+  }
   let out;
   let lost = null;
   if (format === 'html') {
@@ -97,7 +125,7 @@ export async function run(args, io) {
         return io.stderr(`${shown(opts.template)}: no value for ${unknown.map((n) => `{{${shown(n)}}}`).join(', ')}${near === undefined ? '' : `, did you mean {{${shown(near)}}}?`}; names: ${names.map(shown).join(', ')}\n`), 2;
       }
     }
-    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined });
+    const r = await renderHtml(isRenderable(doc) ? doc : [], { headingIds: Boolean(opts.headingIds) || template !== undefined, wikilink: resolve && wikiHtml(resolve) });
     if (r.missing) return io.stderr(`portable-doc render: ${r.missing}\n`), 2;
     out = r.html;
     if (opts.standalone) {
@@ -112,7 +140,7 @@ export async function run(args, io) {
     out = docx.data;
   }
   else if (opts.roundTrip) ({ markdown: out, lost } = toMarkdown(doc, { mode: 'round-trip' }));
-  else out = format === 'markdown' ? toMarkdown(doc, options) : toPlainText(doc, width === undefined ? options : { ...options, width });
+  else out = format === 'markdown' ? toMarkdown(doc, resolve ? { ...options, resolveWikilink: resolve } : options) : toPlainText(doc, width === undefined ? options : { ...options, width });
   // Round-trip mode always reports: each block it could not keep, then how many it kept; the exit says so too.
   const done = () => (lost === null ? 0 : (io.stderr(`${lost.map((l) => `${lostLine(input.name, l)}\n`).join('')}${keptLine(input.name, doc, lost)}\n`), lost.length ? 3 : 0));
   if (output === undefined) return io.stdout(out), done();
@@ -250,6 +278,11 @@ $ cat notes.json | npx portable-doc render --format text
   after it up to the next heading of its level or higher, in any format and
   with \`-o\` or \`--round-trip\`. A name no heading has exits 2 and names the
   closest section and every section there is.
+- \`--wikilinks notes/\` (html or markdown) turns each \`[[Target]]\` that names a
+  doc in that folder, by its title, its file name or \`Target#heading\`, as
+  \`links --check\` matches them, into a link to that doc's page beside this one:
+  \`guide.html#install\` or \`guide.md#install\`, its words kept. One that names
+  no doc stays as written and is listed on stderr, with did-you-mean.
 - \`-o -\` writes to stdout. \`-o\` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
