@@ -7,12 +7,12 @@ import { toPlainText } from '@portable-doc/text';
 import { isFolder } from '../check.js';
 import { stats } from '../doc-stats.js';
 import { lossyAt } from '../json.js';
+import { parts } from '../section-stats.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { indexDoc } from '../split-index.js';
 import { relinkParts } from '../split-links.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
-import { isHeading, levelOf } from './outline.js';
 
 export const order = 9.7;
 export const synopsis = '[file] -o <folder> [--level n]';
@@ -40,18 +40,8 @@ written).`;
 
 const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force', '--index': 'index', '--keep-links': 'keepLinks', '--dry-run': 'dryRun', '--json': 'json' };
 
-const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** The doc's top-level blocks in parts: [{ heading, blocks }], heading null for the intro. */
-export function parts(blocks, level) {
-  const out = [];
-  for (const b of blocks) {
-    if (isMap(b) && typeof b.type === 'string' && isHeading(b) && levelOf(b) === level) out.push({ heading: b, blocks: [b] });
-    else if (out.length) out.at(-1).blocks.push(b);
-    else out.push({ heading: null, blocks: [b] });
-  }
-  return out;
-}
+// The cut lives in section-stats.js, with no file access, so the playground bundles the same code.
+export { parts };
 
 /**
  * The files a split of `doc` ({ title?, ...rest, blocks }) at `level` writes into `folder`, in order:
