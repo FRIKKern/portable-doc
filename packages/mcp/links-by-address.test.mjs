@@ -18,7 +18,7 @@ const doc = {
 test('links takes an optional boolean by_address', () => {
   const tool = TOOLS.find((t) => t.name === 'links');
   assert.equal(tool.inputSchema.properties.by_address.type, 'boolean');
-  assert.deepEqual(tool.inputSchema.required, ['doc']);
+  assert.deepEqual(tool.inputSchema.required, []); // doc, or docs with check: the handler asks for one
 });
 
 test('by_address: true lists each address once, most used first, with its count and pointers', async () => {
