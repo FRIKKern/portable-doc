@@ -18,11 +18,14 @@ bp task (one milestone step) ─► branch + PR here or in the app repo ─► c
 
 ## Before you push
 
+Before you push, run `npm run fences`; it runs the repo-wide scans CI runs. It takes seconds and builds nothing; each red scan prints a `Fix:` line.
+
 ```sh
+npm run fences
 npm run check
 ```
 
-GitHub runs the same command on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)). A red run on `main` is fixed before anything else lands.
+GitHub runs `npm run check` on every push to `main` and every pull request ([check workflow](.github/workflows/check.yml)). A red run on `main` is fixed before anything else lands.
 
 ## Run it
 
@@ -35,6 +38,7 @@ npm run sync -- ../barkpark   # copy spec/, goldens/, conformance/ and packages/
 npm run test         # build React, run the root tests
 npm run react:build  # build @portable-doc/react
 npm run react:test   # run @portable-doc/react's vitest
+npm run fences       # the repo-wide scans alone, in seconds, no React build: links, doc rules, source fences
 npm run check        # links (no symlinks), doc rules, pack stamp, SOURCE.json and editor; build React, root tests, React typecheck and vitest
 npm run docs:site    # build dist/docs-site (or --out <dir>); open playground.html to try the format
 ```

@@ -50,7 +50,7 @@ test('no test outside packages/editor reads the wall clock, except to stop a wai
   const files = testFiles().filter((file) => file !== path.join('scripts', 'wall-clock.test.mjs'));
   assert.ok(files.includes(path.join('packages', 'mcp', 'server.test.mjs')) && files.includes(path.join('packages', 'react', 'tests', 'PortableDoc.test.tsx')), 'the walk reaches the test files');
   const found = files.flatMap((file) => unmarkedClockReads(fs.readFileSync(path.join(root, file), 'utf8')).map((line) => `${file}:${line}`));
-  assert.deepEqual(found, [], 'time with underBudget from scripts/lib/cpu-budget.mjs; mark a wait that only stops a hang with "hang deadline"');
+  assert.deepEqual(found, [], `Fix: time with underBudget from scripts/lib/cpu-budget.mjs; mark a wait that only stops a hang with a "hang deadline" comment\n${found.join('\n')}`);
 });
 
 test('withinBudget fails exactly at the budget, not on time that rounds up to it', () => {

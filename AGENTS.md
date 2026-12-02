@@ -19,7 +19,8 @@ the format    ─► SPEC.md; until R4.2 the source is Barkpark api/lib/barkpark
 2. Work in a git worktree; the main checkout stays on `main`.
 3. One step per branch, named in the commit: `R1.3: …`.
 4. `npm run check` before every commit. The [check workflow](.github/workflows/check.yml) runs it again on every push to `main` and every PR; a red `main` is fixed first.
-5. Close with evidence: what ran, where to see it, screenshots for anything visible.
+5. Before you push, run `npm run fences`; it runs the repo-wide scans CI runs.
+6. Close with evidence: what ran, where to see it, screenshots for anything visible.
 
 ## Rules
 

@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 test('each README that states the alias rule carries it as scripts/write-readme.mjs writes it from the table', () => {
   for (const readme of READMES) {
     const text = fs.readFileSync(`${root}/${readme}`, 'utf8');
-    assert.equal(text, withRule(text), `${readme}: run node scripts/write-readme.mjs`);
+    assert.equal(text, withRule(text), `Fix: run node scripts/write-readme.mjs, which writes ${readme}'s alias rule from the table`);
   }
 });
 
@@ -28,7 +28,7 @@ test('every copy of the alias rule in the repo is byte-equal to the sentence in 
     const text = fs.readFileSync(`${root}/${file}`, 'utf8');
     for (const { index } of text.matchAll(head)) {
       copies.push(file);
-      assert.equal(text.slice(index, index + sentence.length), sentence, `${file}: a copy of the alias rule that differs from alias-table.js's`);
+      assert.equal(text.slice(index, index + sentence.length), sentence, `Fix: copy the alias rule into ${file} byte for byte from packages/text/alias-table.js, or run node scripts/write-readme.mjs for a README`);
     }
   }
   assert.deepEqual(copies.sort(), ['fixtures/aliases/README.md', 'packages/text/README.md', 'packages/text/read-aliases-rule.test.mjs']);

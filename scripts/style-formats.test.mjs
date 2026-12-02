@@ -65,8 +65,11 @@ test('every styleOf call in React writes a listed format with listed texts: thre
   const { calls } = check(files);
   assert.ok(found > 0, 'the plain search finds no styleOf call');
   assert.equal(calls.length, found, 'calls the type checker sees, and the plain search');
-  assert.deepEqual(calls.filter((c) => !c.format).map((c) => c.at), [], 'a format not on the list');
-  assert.deepEqual(calls.filter((c) => !c.texts).map((c) => c.at), [], 'a text not on the lists');
+  const fix = 'Fix: give styleOf a format from STYLE_FORMATS and texts from STYLE_BEFORE and STYLE_AFTER (packages/text/number-text.js), or add the new one there';
+  const noFormat = calls.filter((c) => !c.format).map((c) => c.at);
+  const noTexts = calls.filter((c) => !c.texts).map((c) => c.at);
+  assert.deepEqual(noFormat, [], `${fix}\na format not on the list:\n${noFormat.join('\n')}`);
+  assert.deepEqual(noTexts, [], `${fix}\na text not on the lists:\n${noTexts.join('\n')}`);
   assert.deepEqual([found, calls.filter((c) => c.format).length, calls.filter((c) => c.texts).length], [found, found, found]);
 });
 
