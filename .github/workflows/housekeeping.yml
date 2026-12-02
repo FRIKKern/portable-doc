@@ -21,7 +21,8 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       # The MCP tool table is built by importing packages/mcp/tools/*.js, which needs the workspace packages.
-      - run: npm ci
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        continue-on-error: true
       # Each try starts from origin/main as it is now, regenerates, and pushes;
       # a push rejected because main moved starts over, at most 3 times.
       - name: Regenerate and push

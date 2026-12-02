@@ -4,7 +4,8 @@
 // are all built from that folder, so a tool exists by its file alone and adding one touches
 // no shared line. A tool file is a plain `name.js`, the name in lowercase letters, digits
 // and underscores; anything else there (an editor's lock or backup file, .DS_Store) is skipped.
-// The order is each file's `order`, then its name, the same on every machine.
+// The order is each file's `order`, then its name, the same on every machine. A tool file
+// imports what it shares from tool-kit.js, never from tools.js, which is still loading it.
 
 import fs from 'node:fs';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
@@ -31,7 +32,10 @@ export const TOOLS_DIR = new URL('./tools/', import.meta.url);
 /** The tools in `dir`, in order: [{ name, order, help, flow, readme, schema, handler }]. Throws, naming the file, for a tool file that does not load or has the wrong shape. */
 export async function loadTools(dir = TOOLS_DIR) {
   const list = [];
-  for (const file of fs.readdirSync(dir).filter((f) => TOOL_FILE.test(f)).sort()) {
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js') && !f.startsWith('.'));
+  const misnamed = files.find((f) => !TOOL_FILE.test(f));
+  if (misnamed) throw new Error(`tools/${misnamed}: a tool file is named in lowercase letters, digits and underscores, such as set_link.js`);
+  for (const file of files.sort()) {
     const name = file.slice(0, -'.js'.length);
     let tool;
     try {
