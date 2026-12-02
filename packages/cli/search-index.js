@@ -58,6 +58,9 @@ export function sectionsOf(blocks) {
     if (isHeading(b)) heads.push({ text: collapse(toPlainText([b])), path, id: typeof b.id === 'string' && b.id !== '' ? b.id : null });
   });
   const names = anchors(heads);
+  // Each path a heading sits under, so a block holding one is known without a scan of every heading.
+  const holding = new Set();
+  for (const { path } of heads) for (let i = path.indexOf('/', 1); i !== -1; i = path.indexOf('/', i + 1)) holding.add(path.slice(0, i));
   const sections = [{ heading: null, anchor: null, path: null, blocks: [] }];
   let covered = null;
   let h = 0;
@@ -68,7 +71,7 @@ export function sectionsOf(blocks) {
       h++;
       return;
     }
-    if (heads.some((x) => x.path.startsWith(`${path}/`))) return;
+    if (holding.has(path)) return;
     covered = path;
     const text = collapse(toPlainText([b]));
     if (text !== '') sections.at(-1).blocks.push({ path, text });
