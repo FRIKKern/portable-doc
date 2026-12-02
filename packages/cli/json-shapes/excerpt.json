@@ -1,0 +1,7 @@
+{
+  "description": "excerpt <folder> --json: each doc's excerpt", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file", "excerpt"],
+    "properties": {"file": {"type": "string"}, "excerpt": {"type": "string"}}
+  }
+}

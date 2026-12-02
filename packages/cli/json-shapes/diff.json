@@ -1,0 +1,32 @@
+{
+  "description": "diff <a> <b> --json: whether the docs are equal, counts and each change; {errors} when a side cannot be read",
+  "type": "object", "additionalProperties": false, "required": ["from", "to"],
+  "properties": {
+    "equal": {"type": "boolean"}, "from": {"type": "string"}, "to": {"type": "string"},
+    "summary": {
+      "type": "object", "required": ["added", "removed", "moved", "changed", "doc"],
+      "properties": {
+        "added": {"type": "number"}, "removed": {"type": "number"}, "moved": {"type": "number"},
+        "changed": {"type": "number"}, "doc": {"type": "boolean"}
+      }
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["kind", "type", "id", "from", "to", "fields"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["doc", "added", "removed", "moved", "changed"]},
+          "type": {"type": ["string", "null"]}, "id": {"type": ["string", "null"]}, "from": {"type": ["number", "null"]},
+          "to": {"type": ["number", "null"]}, "fields": {"type": "array"}
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "message"],
+        "properties": {"file": {"type": "string"}, "message": {"type": "string"}}
+      }
+    }
+  }
+}

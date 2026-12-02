@@ -1,0 +1,10 @@
+{
+  "description": "tree <file> --json: each block, nested ones too", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["type", "id", "path", "depth", "text"],
+    "properties": {
+      "type": {"type": "string"}, "id": {"type": ["string", "null"]}, "path": {"type": "string"},
+      "depth": {"type": "number"}, "text": {"type": "string"}, "ancestor": {"type": "boolean"}
+    }
+  }
+}

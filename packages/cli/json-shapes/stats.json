@@ -1,0 +1,25 @@
+{
+  "description": "stats <folder> --json: each doc's counts and the total", "type": "object",
+  "additionalProperties": false, "required": ["docs", "total"],
+  "properties": {
+    "docs": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file"],
+        "properties": {
+          "file": {"type": "string"}, "blocks": {"type": "number"}, "types": {"type": "object"},
+          "words": {"type": "number"}, "headings": {"type": "number"}, "links": {"type": "number"},
+          "images": {"type": "number"}, "minutes": {"type": "number"}
+        }
+      }
+    },
+    "total": {
+      "type": "object", "required": ["docs", "blocks", "types", "words", "headings", "links", "images", "minutes"],
+      "properties": {
+        "docs": {"type": "number"}, "blocks": {"type": "number"}, "types": {"type": "object"},
+        "words": {"type": "number"}, "headings": {"type": "number"}, "links": {"type": "number"},
+        "images": {"type": "number"}, "minutes": {"type": "number"}
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "description": "upgrade --check <folder> --json: each doc's renamed fields, and files it could not read",
+  "type": "object", "additionalProperties": false, "required": ["ok", "files", "errors"],
+  "properties": {
+    "ok": {"type": "boolean"},
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["file", "changes"],
+        "properties": {
+          "file": {"type": "string"},
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object", "required": ["path", "from", "to"],
+              "properties": {
+                "path": {"type": "string"}, "from": {"type": "array", "items": {"type": "string"}},
+                "to": {"type": "array", "items": {"type": "string"}}
+              }
+            }
+          },
+          "dropped": {"type": "array"}
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "message"],
+        "properties": {"file": {"type": "string"}, "message": {"type": "string"}}
+      }
+    }
+  }
+}

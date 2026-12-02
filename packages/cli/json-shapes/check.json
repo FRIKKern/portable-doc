@@ -1,0 +1,11 @@
+{
+  "description": "check <folder> --json: one row per problem, from every check", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file", "check", "rule", "path", "message"],
+    "properties": {
+      "file": {"type": "string"}, "check": {"type": "string", "enum": ["read", "validate", "lint", "links"]},
+      "rule": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "number"},
+      "column": {"type": "number"}
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "description": "find <words> <folder> --json: each matching block", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["file", "path", "type", "snippet", "under"],
+    "properties": {
+      "file": {"type": "string"}, "path": {"type": "string"}, "type": {"type": "string"}, "snippet": {"type": "string"},
+      "under": {"type": ["string", "null"]}
+    }
+  }
+}
