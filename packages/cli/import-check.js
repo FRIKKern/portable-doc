@@ -3,7 +3,8 @@
 
 import fs from 'node:fs';
 import { firstDiff } from './format-diff.js';
-import { jsonText, read } from './shared.js';
+import { readNote as read } from './docx-import.js';
+import { jsonText } from './shared.js';
 import { shown } from './words.js';
 
 /** One row per note: { ok, file, output, state } with state 'same', 'missing' or 'differs' (and the first differing

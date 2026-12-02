@@ -750,7 +750,17 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 
-Given a folder, import converts each `.md` and `.markdown` file under it,
+A Word file, `import report.docx -o report.json`, reads its document with
+its styles, numbering and links: the Title paragraph is the doc's `title`,
+Heading 1 to 6 (or an outline level) a heading, numbered and bulleted
+paragraphs nested lists with their start kept, a table a table (its first row
+the `head` when Word marks it a header row), hyperlinks links, and bold,
+italic, strike and monospace runs marks. Pictures are written beside the doc,
+`report-image-1.png`, as image blocks with the picture's description as
+`alt`; on stdout they are left out with one `docx_images_left_out` notice.
+Anything else keeps its text, and each thing left out is one `docx_` notice.
+
+Given a folder, import converts each `.md`, `.markdown`, `.ipynb` and `.docx` file under it,
 sorted, skipping dot folders and `node_modules` as `validate` does, into a
 `.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`
 becomes `docs/a/b.json`), front matter included. `-o` is then required; its
