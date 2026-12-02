@@ -1076,7 +1076,8 @@ https://example.com/fuel  Fuel dock  /blocks/3/slots/body/0
 Every address a doc holds, nested blocks too (in a section, a callout's body,
 a card), so you can check them before publishing: inline links, as a link
 mark or a link node, and the `href`, `src`, `poster` and `url` of blocks
-such as an image, a video or a card's action. Each line is the address, its
+such as an image, a video or a card's action, and each wikilink as `[[target]]`
+(`--json` adds `kind: "wikilink"` and its `target`). Each line is the address, its
 words (the link text, or an image's alt, an action's label) and the block path
 it sits in. `--json` prints a list of `{ href, text, path }`. Give a folder,
 or more than one file, and each doc's links are listed under its name (`--json`:
@@ -1113,7 +1114,11 @@ docs/guide.json: missing #instal at /blocks/6; did you mean #install?
 links silently. A `#name` link must be a heading anchor of the same doc (as
 `render --heading-ids` writes it) or a block id in it, and `./guide.json#install`
 must name one in `guide.json`, so a renamed heading does not break its links
-either. Each one that is not there prints `<file>: missing <address> at <block
+either. A wikilink (`[[Guide]]`, `[[Guide#install]]`), as Barkdown writes it, must
+name a doc given to the run, folder or files, by its title or its file name without
+`.json`, and a `#heading` one of that doc's anchors or block ids, case ignored; a
+`[[Gide]]` that names none is missing, with `did you mean [[Guide]]?`.
+Each one that is not there prints `<file>: missing <address> at <block
 path>` and the run exits 1; when a heading anchor, block id or file in the
 target's folder is within two edits of it, the line ends in `; did you mean
 <address>?`, as most dead links are a typo or a renamed heading. URLs, `/`
