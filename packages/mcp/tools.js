@@ -29,6 +29,8 @@ import { relinkReply, relinkTool } from './relink.js';
 import { splitReply, splitTool } from './split.js';
 import { searchReply, searchTool } from './search.js';
 import { stringsReply, stringsTool } from './strings.js';
+import { newReply, newTool } from './new-doc.js';
+import { setDocReply, setDocTool } from './set-doc.js';
 
 export const MAX_OPS = 100;
 
@@ -332,6 +334,8 @@ export const TOOLS = [
   splitTool(DOC, LOCAL),
   searchTool(DOC, LOCAL),
   stringsTool(DOC, LOCAL),
+  newTool(LOCAL),
+  setDocTool(DOC, LOCAL),
 ];
 
 const catalog = loadCatalog();
@@ -550,6 +554,15 @@ export function handlers(config) {
       checkDoc(args.doc, size);
       const reply = stringsReply(args);
       return result(reply.value, !reply.ok, 'strings');
+    },
+    new(args, size) {
+      const reply = newReply(args, (doc, name) => checkDoc(doc, size, name));
+      return result(reply.value, !reply.ok, 'new');
+    },
+    set_doc(args, size) {
+      checkDoc(args.doc, size);
+      const reply = setDocReply(args);
+      return result(reply.value, !reply.ok, 'set_doc');
     },
   };
 }

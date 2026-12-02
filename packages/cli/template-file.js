@@ -10,7 +10,7 @@ import { shown } from './words.js';
 /** Today as YYYY-MM-DD, in local time. */
 export const today = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-const filled = (value, words) => {
+export const filled = (value, words) => {
   if (typeof value === 'string') return value.replace(/\{\{(title|date)\}\}/g, (_, word) => words[word]);
   if (Array.isArray(value)) return value.map((item) => filled(item, words));
   if (typeof value !== 'object' || value === null) return value;
