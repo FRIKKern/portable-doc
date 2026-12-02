@@ -936,6 +936,14 @@ is renamed to the doc import writes for it, `./setup.json` or
 notice, `{ code, path, href, to }`. URLs and links to files that are not among
 the notes stay as written, and `--keep-links` leaves every address as written.
 
+A Notion export folder imports cleanly: when a name under it ends in Notion's
+32-digit hex id (`--notion` for any folder, `--no-notion` for none), each doc
+is a slug of its page's name without the id, `-2` for a clash (`Guide <id>/Child
+<id>.md` as `guide/child.json`, one `notion_renamed` notice each), links between
+pages point at those docs, titles lose the id, a database's `.csv` is a table and
+an empty property table under the title is dropped (`notion_properties_dropped`).
+An `<aside>` is a callout in any Markdown import, its first emoji the tone (else info).
+
 A Logseq or Roam page imports as its outline, not as one deep list: a note led
 by `key:: value` lines, or one of bullets with `key::` lines, `((refs))`,
 `#` heading bullets or `TODO`/`DONE` (`--outliner` for any note), reads
