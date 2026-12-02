@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import { firstDiff } from './format-diff.js';
+import { readInput } from './docx-import.js';
 import { jsonText, read } from './shared.js';
 import { shown } from './words.js';
 
@@ -12,7 +13,7 @@ import { shown } from './words.js';
 export async function checkFolder(notes, target, convert, ids, io) {
   const rows = [];
   for (const note of notes) {
-    const input = await read(note, io);
+    const input = await readInput(note, io);
     const output = shown(target(note));
     if (input.failure) {
       rows.push({ ok: false, file: input.name, error: input.failure });

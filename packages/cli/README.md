@@ -736,7 +736,13 @@ that `validate` accepts. An HTML page, `import page.html -o page.json` (`.html`
 or `.htm`), reads as [`fromHtml`](../text/README.md#from-html) reads it:
 headings, paragraphs, lists and checklists, quotes, code, dividers, images and
 figures, with bold, italic, strikethrough, code and links; its `<title>` is
-the doc's `title`. A note's front matter (`---` lines at the top) is
+the doc's `title`. A Word file, `import report.docx -o report.json`, keeps its
+Title and Heading 1 to 6 paragraphs (or outline levels) as the title and headings,
+numbered and bulleted paragraphs as nested lists with their start numbers, tables
+(a row Word marks as a header row is the head), links, bold, italic, strike and
+monospace runs; each picture is written beside the doc, `report-image-1.png`, as
+an image block with its description as `alt`, and other content keeps its words.
+A footnote, comment or picture left out is one `docx_*` notice each. A note's front matter (`---` lines at the top) is
 left out of the blocks: its `title:` becomes the doc's `title`, `{ "title":
 "...", "blocks": [...] }`, and its other keys go under `meta`, when each is
 `key: plain text` (or a list of it, `true`, `false` or a plain number such
@@ -759,7 +765,7 @@ with `-o`, and `{ ok: false, file, error }` when a file cannot be read or writte
 `error` is `{ kind, message }`: `kind` is `"read"` for an input that cannot be
 read or `"write"` for an output that cannot be written.
 
-Given a folder, import converts each `.md`, `.markdown`, `.html` and `.htm` file under it,
+Given a folder, import converts each `.md`, `.markdown`, `.html`, `.htm` and `.docx` file under it,
 sorted, skipping dot folders and `node_modules` as `validate` does, into a
 `.json` doc at the same relative path under the `-o` folder (`notes/a/b.md`
 becomes `docs/a/b.json`), front matter included. `-o` is then required; its
