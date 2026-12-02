@@ -36,6 +36,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text or email |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
+| [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
 | [`blame <file>`](#blame) | name the last git commit that changed each block of a doc |
@@ -391,6 +392,33 @@ $ npx portable-doc book docs/ -o handbook.epub --title "Handbook"
 - An invalid doc writes no book: its errors go to stderr and the exit is 1;
   `--force` makes it anyway. It loads the built renderer, so run `npm run
   react:build` once first; without it the command exits 2 and says what to run.
+
+## Post
+
+```console
+$ npx portable-doc post notes.json --to discord
+**Release 2.4**
+
+Faster imports and a new tree command.
+--- 2/2 ---
+...
+$ PORTABLE_DOC_WEBHOOK=https://... npx portable-doc post notes.json --to discord
+notes.json: posted 2 messages to discord
+```
+
+Writes the doc as chat messages, as `toChatMessages` does: `--to slack`
+gives Slack mrkdwn, `--to discord` Discord Markdown, split between blocks under
+each platform's limit (4000 and 2000), never inside a code fence. With no
+webhook it is a dry run: the messages are printed, a `--- n/total ---` line
+between each two. `--webhook <url>`, or the `PORTABLE_DOC_WEBHOOK`
+environment variable when the flag is not given, posts them one by one, in
+order, as JSON (`{ text }` for Slack, `{ content }` for Discord); the
+address must be https and is never printed, so a release job can keep it in a
+secret. A 429 is waited out for its `Retry-After` (at most 60 seconds) and
+the message sent once more; any other failure stops the run with exit 1,
+naming the message that did not go and how many went before it.
+`--section install` posts only that top-level section, found as `render
+--section` finds it. An invalid doc posts nothing and exits 1.
 
 ## Diff
 

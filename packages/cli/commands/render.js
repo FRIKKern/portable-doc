@@ -118,7 +118,7 @@ export async function run(args, io) {
 
 // The doc cut to the first top-level heading whose id, slug or --heading-ids anchor (whole doc, -2 on a repeat) is
 // `name`, # dropped, and the blocks after it up to the next as high; title and meta kept. { missing } names the closest.
-function section(doc, wanted) {
+export function section(doc, wanted) {
   const name = wanted.replace(/^#/, '');
   const blocks = Array.isArray(doc) ? doc : doc !== null && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : [];
   const heading = (b) => b !== null && typeof b === 'object' && !Array.isArray(b) && typeof b.type === 'string' && isHeading(b);
