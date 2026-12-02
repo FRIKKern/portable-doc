@@ -910,6 +910,20 @@ is the address. A body that is not text (`text/plain` and `text/markdown`
 are; an image or an HTML page is not) is refused, and a failed fetch exits 2
 naming the status or error.
 
+Only public addresses are fetched, the first one and each one a redirect
+names, so a doc or a README cannot point import at the machine's own network:
+`localhost` and `*.localhost`, and an address in a range that is not the
+public internet (loopback `127.0.0.0/8` and `::1`, private `10/8`,
+`172.16/12`, `192.168/16` and `fc00::/7`, link-local `169.254/16`,
+cloud metadata `169.254.169.254` among them, and `fe80::/10`, `0/8`, shared
+`100.64/10`, `192.0.0/24`, documentation and benchmarking ranges, multicast
+and reserved `224/4` and `240/4`, and IPv6 outside `2000::/3`), however it is
+written (`127.1`, `2130706433`, `0x7f.1`, `[::ffff:127.0.0.1]`), are
+refused, exit 2. A host name is looked up once and refused when any address
+it has is one of those; the connection then goes only to the addresses that
+were checked, so a name cannot pass the check with one address and connect to
+another. Only `http` and `https` are fetched.
+
 Reads GFM Markdown and writes a doc, `{ "blocks": [...] }`, as pretty JSON
 that `validate` accepts. An HTML page, `import page.html -o page.json` (`.html`
 or `.htm`), reads as [`fromHtml`](../text/README.md#from-html) reads it:
