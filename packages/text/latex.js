@@ -10,7 +10,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { codeValue, inlineText, leafValue, objectText } from './inline.js';
 import { LIST_TYPES, body, bodyOf, codeSource } from './blocks-prose.js';
 import { fieldOf, itemOf, readField } from './read-aliases.js';
-import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeUrl, str } from './util.js';
+import { MAX_DEPTH, TOO_DEEP, asList, capitalize, isMap, nonblank, safeImageUrl, safeUrl, str } from './util.js';
 import { toPlainText } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { barChart, chart, stat, stats } from './latex-data.js';
@@ -219,14 +219,16 @@ function image(b, c) {
   const src = str(b.src).trim();
   if (src === '') return '';
   // A file path with no scheme is what LaTeX includes; a scheme only as a link would allow it.
-  const url = safeUrl(src) ?? (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') ? null : src);
+  const url = safeImageUrl(src);
   const alt = oneLine(str(b.alt));
   // pdflatex reads the file: only a path inside the doc's folder, never /etc/…, ~/…, ../… or a |pipe.
   if (url === null) return words(alt, c);
   // pdflatex cannot fetch a web image: it is a link, its alt the words.
   if (/^https?:/i.test(url)) return href(url, words(alt, c));
   if (!insideFolder(url)) return words(alt, c);
-  return `${alt ? `% ${alt}\n` : ''}\\includegraphics[width=\\linewidth]{${addr(url)}}`;
+  // A width in pixels the image keeps, as px; else the line's width.
+  const width = /^\d+(?:\.\d+)?$/.test(str(b.width).trim()) && Number(str(b.width)) > 0 ? `${str(b.width).trim()}px` : '\\linewidth';
+  return `${alt ? `% ${alt}\n` : ''}\\includegraphics[width=${width}]{${addr(url)}}`;
 }
 
 function figure(b, c) {

@@ -81,6 +81,16 @@ export function safeUrl(raw: unknown): string {
   return '#'
 }
 
+/** An image's address: safeUrl's, or a path with no scheme ('my pic.png', 'img/a.png'), read
+ * beside the page as ./path, so a resolveUrl sees it as it sees every relative address. The text
+ * writers keep the same paths (barePath and safeImageUrl in packages/text/util.js); javascript:,
+ * data: (an svg too) and //host are still '#'. */
+export function safeImageSrc(raw: unknown): string {
+  const t = str(raw).trim()
+  const bare = t !== '' && !/[\x00-\x1f\x7f]/.test(t) && !/^[/\\.?#]/.test(t) && !/^[a-z][a-z0-9+.-]*:/i.test(t)
+  return safeUrl(bare ? `./${t}` : str(raw))
+}
+
 /* ── scalar coercion (mirrors Compose.stringish / Inline.coerce_text_value) ───── */
 
 export function str(v: unknown): string {

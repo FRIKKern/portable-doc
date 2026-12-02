@@ -7,7 +7,7 @@ import { flavorOf, flavoredCallout } from './callout-flavors.js';
 import { inlineText } from './inline.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
-import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeUrl, str } from './util.js';
+import { asList, capitalize, fence, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
 
 /**
  * The inline body of a block or an item of `owner` whose `text` is an old name for `content`,
@@ -197,7 +197,8 @@ const roundTripMode = (ctx) => isMap(ctx.options) && ctx.options.mode === 'round
 function image(b, ctx) {
   const src = str(b.src).trim();
   if (src === '') return '';
-  const url = safeUrl(src);
+  // A path with no scheme ('my pic.png') is kept, as every writer keeps it; javascript:, data: and //host are refused.
+  const url = safeImageUrl(src);
   const alt = ctx.text(str(b.alt), { oneLine: true });
   // images 'alt': the words alone, for a prompt or a text email; 'none': nothing.
   const images = ctx.options?.images;

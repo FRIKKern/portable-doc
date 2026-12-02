@@ -216,7 +216,8 @@ column, every element styled inline, with the style strings of
 stylesheet shows it as written. Headings, paragraphs, lists, quotes, callouts,
 code, dividers, images, tables, links and inline marks; another block reads as
 a paragraph of its words. Text is escaped; a link keeps only an http, https or
-mailto address, an image only http or https. `portable-doc render --format
+mailto address, an image only http or https (any other is its alt as a
+paragraph). `portable-doc render --format
 email` prints it.
 
 ## LaTeX
@@ -233,7 +234,7 @@ tables tabular with booktabs rules and each column's align; code lstlisting in
 a language listings knows, else verbatim, as terminal blocks' code is, code
 tabs and diffs too, a source holding one form's `\end` written in the other; an
 equation `equation*` (display) or `$…$` with its TeX as written; links
-`\href`; images `\includegraphics` with the alt as a comment; figure captions
+`\href`; images `\includegraphics` with the alt as a comment and a pixel width as `px`; figure captions
 `\caption`; a callout a framed quote led by its label in bold; and each `[n]`
 marker the note of the doc's footnote block as `\footnote`. The composed blocks
 each have a form of their own too, and read their fields as plain text does, so
@@ -291,7 +292,7 @@ across two sections, a code tab's or diff's under its label or file; an equation
 `info` (info, neutral), `tip` (success), `note` (warning, Confluence's yellow
 panel) or `warning` (danger, loss, its red one) macro with its title and its
 content and body as rich text; an expandable the `expand` macro with its summary
-as title; images `ac:image` with `ri:url`; dividers `<hr />`. Any other block is
+as title; images `ac:image` with `ri:url` and a pixel `ac:width` and `ac:height`; dividers `<hr />`. Any other block is
 its plain text, an equation in it kept as its TeX in a code span. Text is
 escaped for XML, and a character XML cannot hold is U+FFFD. `portable-doc render
 --format confluence` prints it.
