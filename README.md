@@ -45,7 +45,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 21 changes · links lists wikilinks, and links --check names a [[target]] that matches no doc title, file name or heading ([#733](https://github.com/FRIKKern/portable-doc/pull/733))
+- **Today** · 24 changes · portable-doc watch reruns check on a folder each time a doc is saved and prints only what changed ([#740](https://github.com/FRIKKern/portable-doc/pull/740))
 - **Yesterday** · 343 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **This week** · 377 changes · A test holds a share link with no doc being refused as holding no doc ([#171](https://github.com/FRIKKern/portable-doc/pull/171))
 - **Last week** · 1 change
