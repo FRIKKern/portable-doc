@@ -15,7 +15,7 @@ import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortcutOf } from './editing.js';
 import { blockPathOf, setBlock, setField } from './block-form.js';
 import { outputsOf } from './outputs.js';
-import { headingsOf } from './outline.js';
+import { headingsOf, moveSection } from './outline.js';
 import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
 import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
@@ -129,10 +129,37 @@ function Size({ view }) {
 
 // The doc's headings, indented by level; one click selects a heading's block in the JSON.
 // Follows the last good parse, so it stays put while the JSON is broken. Copy contents copies
-// them as a linked Markdown list, as `portable-doc outline --markdown` prints it.
-function Outline({ headings, onJump }) {
+// them as a linked Markdown list, as `portable-doc outline --markdown` prints it. A heading dragged
+// onto another of its level, or moved by Move up, Move down, Alt+Up or Alt+Down, takes its whole
+// section with it; `onMove(path, to)` gives the heading's new path, or null when it did not move.
+function Outline({ headings, onJump, onMove }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [over, setOver] = useState(null);
+  const dragged = useRef(null);
+  const list = useRef(null);
+  // Until the outline catches up with a move, its rows still hold the old paths: keys act on `selected`.
+  const pending = useRef(false);
+  const refocus = useRef(false);
+  useEffect(() => {
+    pending.current = false;
+    if (!refocus.current) return;
+    refocus.current = false;
+    [...(list.current?.querySelectorAll('.pg-jump') ?? [])].find((b) => b.dataset.path === selected)?.focus();
+  }, [headings]);
+  const move = (path, to, keys) => {
+    const next = onMove?.(path, to);
+    if (!next) return;
+    setSelected(next);
+    pending.current = true;
+    refocus.current = keys;
+  };
+  const onKey = (event, path) => {
+    if (!onMove || !event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    event.preventDefault();
+    move(pending.current ? selected : path, event.key === 'ArrowUp' ? 'up' : 'down', true);
+  };
   if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
   const copy = async () => {
     const n = headings.length;
@@ -145,13 +172,60 @@ function Outline({ headings, onJump }) {
         <label title="Number each heading 1, 1.1, 1.2 as outline --numbered does"><input type="checkbox" data-state="outline-numbered" checked={numbered} onChange={(e) => setNumbered(e.target.checked)} /> Numbered</label>{' '}
         <span role="status" data-state="contents-copied">{copied}</span>
       </p>
-      <ul className="pg-outline">
+      <ul className="pg-outline" ref={list}>
         {headings.map((heading, index) => (
-          <li key={`${index}:${heading.path}`} style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}>
-            <button type="button" className="pg-jump" title="Select it in the JSON" onClick={() => onJump(heading.path)}>
+          <li
+            key={`${index}:${heading.path}`}
+            style={{ paddingLeft: `${(heading.level - 1) * 16}px` }}
+            className={over === heading.path ? 'pg-drop' : undefined}
+            draggable={onMove ? true : undefined}
+            onDragStart={(event) => {
+              dragged.current = heading.path;
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('application/x-portable-doc-heading', heading.path);
+            }}
+            onDragOver={(event) => {
+              if (!dragged.current || dragged.current === heading.path) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+              setOver(heading.path);
+            }}
+            onDragLeave={() => setOver((at) => (at === heading.path ? null : at))}
+            onDrop={(event) => {
+              const from = dragged.current;
+              if (!from) return;
+              event.preventDefault();
+              event.stopPropagation();
+              dragged.current = null;
+              setOver(null);
+              move(from, heading.path, false);
+            }}
+            onDragEnd={() => {
+              dragged.current = null;
+              setOver(null);
+            }}
+          >
+            <button
+              type="button"
+              className="pg-jump"
+              data-path={heading.path}
+              aria-current={selected === heading.path ? 'true' : undefined}
+              title={onMove ? 'Select it in the JSON; drag it, or Alt+Up and Alt+Down, to move its section' : 'Select it in the JSON'}
+              onClick={() => {
+                setSelected(heading.path);
+                onJump(heading.path);
+              }}
+              onKeyDown={(event) => onKey(event, heading.path)}
+            >
               {numbered ? `${heading.number} ` : null}
               {heading.text === '' ? <em>(no text)</em> : heading.text}
             </button>
+            {onMove && selected === heading.path ? (
+              <span className="pg-move">
+                <button type="button" title="Move this heading and its section above the one before it (Alt+Up)" onClick={() => move(selected, 'up', false)}>Move up</button>{' '}
+                <button type="button" title="Move this heading and its section below the one after it (Alt+Down)" onClick={() => move(selected, 'down', false)}>Move down</button>
+              </span>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -334,9 +408,9 @@ function App({ examples, initial }) {
     event.preventDefault();
     shiftLines(event.currentTarget, event.shiftKey);
   };
-  // Puts the editor's selection at start..end and scrolls its line into view.
-  const selectIn = (area, start, end) => {
-    area.focus();
+  // Puts the editor's selection at start..end and scrolls its line into view; `stay` keeps the focus where it is.
+  const selectIn = (area, start, end, stay = false) => {
+    if (!stay) area.focus();
     area.setSelectionRange(start, end);
     const lineHeight = parseFloat(getComputedStyle(area).lineHeight);
     if (lineHeight > 0) area.scrollTop = Math.max(0, (lineColumn(area.value, start).line - 1) * lineHeight - area.clientHeight / 3);
@@ -429,6 +503,24 @@ function App({ examples, initial }) {
     replaceRange(area, 0, area.value.length, next);
     setStatus(`Fixed ${fixed.fixes.length} lint ${fixed.fixes.length === 1 ? 'problem' : 'problems'}.`);
     return { text: next, fixes: fixed.fixes };
+  };
+  // The Outline's move: a heading's whole section put in its new place through the browser's own
+  // edit, so Undo takes it back as one change; the editor's selection follows the heading.
+  const moveHeading = (path, to) => {
+    const area = editor.current;
+    if (!area) return null;
+    const moved = moveSection(area.value, path, to);
+    if (moved.error) {
+      setStatus(`Cannot move the section: ${moved.error}.`);
+      return null;
+    }
+    replaceRange(area, moved.start, moved.end, moved.replacement);
+    const range = rangeOfPointer(area.value, moved.path);
+    if (range) selectIn(area, range.start, range.end, true);
+    setFieldsPath(moved.path);
+    const others = moved.blocks - 1;
+    setStatus(`Moved "${moved.heading}"${others ? ` and the ${others} block${others === 1 ? '' : 's'} under it` : ''}.`);
+    return moved.path;
   };
   // Edit as Markdown: the doc as round-trip Markdown; a doc with blocks Markdown cannot keep asks first.
   const openMarkdown = (sure) => {
@@ -573,7 +665,7 @@ function App({ examples, initial }) {
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
-            <Outline headings={view.outline ?? []} onJump={jump} />
+            <Outline headings={view.outline ?? []} onJump={jump} onMove={editingMarkdown ? undefined : moveHeading} />
           </section>
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
