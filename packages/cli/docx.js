@@ -8,6 +8,7 @@ import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
 import { MAX_DEPTH } from '@portable-doc/validate';
 import { fileImageSize } from './image-size.js';
+import { pageLang } from './page-lang.js';
 import { isRelative, target } from './commands/links.js';
 import { zip } from './zip.js';
 
@@ -220,8 +221,12 @@ export function toDocx(doc, { base = '.' } = {}) {
   }
 
   const blocks = Array.isArray(doc) ? doc : isMap(doc) ? asList(doc.blocks) : [];
-  const title = isMap(doc) && typeof doc.title === 'string' && doc.title.trim() ? styled('Title', run(doc.title.trim(), {})) : '';
+  const named = isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '';
+  // The title is shown once: not as a Title line too when the first block is a heading that says it.
+  const said = isMap(blocks[0]) && /^(heading|h[1-6])$/.test(str(blocks[0].type)) && toPlainText([blocks[0]]).trim() === named;
+  const title = named && !said ? styled('Title', run(named, {})) : '';
   const body = title + blocks.map((b) => block(b)).join('');
+  const { lang } = pageLang(doc);
   const document = `${XML}<w:document xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="${NS.wp}"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const docRels = [
     `<Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/>`,
@@ -235,7 +240,8 @@ export function toDocx(doc, { base = '.' } = {}) {
     { name: '_rels/.rels', data: `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>` },
     { name: 'word/document.xml', data: document },
     { name: 'word/_rels/document.xml.rels', data: `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${docRels.join('')}</Relationships>` },
-    { name: 'word/styles.xml', data: STYLES },
+    // meta.lang, a language tag, is the language of every run, for Word's spelling and hyphenation.
+    { name: 'word/styles.xml', data: lang ? STYLES.replace(SIZE_DEFAULT, `<w:sz w:val="22"/><w:lang w:val="${lang}"/></w:rPr></w:rPrDefault>`) : STYLES },
     { name: 'word/numbering.xml', data: numbering(nums) },
     ...media.map((m) => ({ name: `word/media/${m.name}`, data: m.data })),
   ];
@@ -251,6 +257,7 @@ function numbering(nums) {
   return `${XML}<w:numbering xmlns:w="${NS.w}">${abstract(0, false)}${abstract(1, true)}${nums.map(num).join('')}</w:numbering>`;
 }
 
+const SIZE_DEFAULT = '<w:sz w:val="22"/></w:rPr></w:rPrDefault>';
 const heading = (n) => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="${n < 3 ? 360 : 240}" w:after="80"/><w:outlineLvl w:val="${n - 1}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${[40, 32, 28, 26, 24, 22][n - 1]}"/></w:rPr></w:style>`;
 const STYLES = `${XML}<w:styles xmlns:w="${NS.w}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>\
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>\
