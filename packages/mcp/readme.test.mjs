@@ -38,7 +38,7 @@ test('a new tool file is listed by its file alone, at its order', async () => {
     fs.writeFileSync(path.join(dir, 'alpha.js'), file('alpha', 10));
     fs.writeFileSync(path.join(dir, 'beta.js'), file('beta', 10));
     fs.writeFileSync(path.join(dir, '.alpha.js.swp'), 'not a tool');
-    fs.writeFileSync(path.join(dir, 'Notes.js'), 'not a tool either');
+    fs.writeFileSync(path.join(dir, 'notes.md'), 'not a tool either');
     const got = await loadTools(pathToFileURL(`${dir}${path.sep}`));
     assert.deepEqual(got.map((t) => t.name), ['zeta', 'alpha', 'beta'], 'order first, then the name');
     assert.equal((await got[0].handler({ doc: [] })).structuredContent.zeta, true);
@@ -46,6 +46,8 @@ test('a new tool file is listed by its file alone, at its order', async () => {
     assert.match(block(got), /^ {24}zeta {7}─► zeta\.js$/m);
     fs.writeFileSync(path.join(dir, 'gamma.js'), "export const order = 1;\nexport const help = 'no handler';");
     await assert.rejects(loadTools(pathToFileURL(`${dir}${path.sep}`)), /tools\/gamma\.js exports no flow/);
+    fs.writeFileSync(path.join(dir, 'Set-Link.js'), file('setlink', 1));
+    await assert.rejects(loadTools(pathToFileURL(`${dir}${path.sep}`)), /tools\/Set-Link\.js: a tool file is named in lowercase/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
