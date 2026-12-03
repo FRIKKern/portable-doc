@@ -13,7 +13,7 @@ import { UsageError } from './usage-error.js';
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
 export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words'];
 export const FORMAT_KEYS = ['canonical'];
 export const LSP_KEYS = ['onSave', 'overdue'];
 // lsp.overdue: "warning", the default, or "off" to publish no overdue diagnostics.
@@ -57,6 +57,13 @@ export function parseConfig(data, name = 'config', readTerms = null) {
     if (wrong) throw bad(shown(`"lint.terms" ${wrong}`), ['lint', 'terms']);
     data = { ...data, lint: { ...lint, terms } };
   }
+  // A dictionary is a file, from this file's folder, that the CLI reads; with no reader (MCP, the playground) a list of words.
+  const dictionaries = lint.dictionaries;
+  const dictionaryOk = (d) => (readTerms && typeof d === 'string' && d !== '') || strings(d);
+  if (dictionaries !== undefined && !(Array.isArray(dictionaries) && dictionaries.length && dictionaries.every(dictionaryOk))) {
+    throw bad(readTerms ? '"lint.dictionaries" must be a list of word-list or .dic files, such as ["words/en.dic"]' : '"lint.dictionaries" must be a list of word lists, such as [["harbour", "tide"]]', ['lint', 'dictionaries']);
+  }
+  if (lint.words !== undefined && !strings(lint.words)) throw bad('"lint.words" must be a list of words, such as ["portable-doc"]', ['lint', 'words']);
   const format = data.format ?? {};
   if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }', ['format']);
   for (const key of Object.keys(format)) if (!FORMAT_KEYS.includes(key)) throw bad(`unknown key "format.${shown(key)}"; the format keys: ${FORMAT_KEYS.join(', ')}`, ['format', key], closest(key, FORMAT_KEYS));

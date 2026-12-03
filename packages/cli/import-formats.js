@@ -71,6 +71,7 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'xlsx', name: 'Excel workbook', ends: ['xlsx'], module: 'xlsx-import.js', is: 'isXlsx', run: 'runXlsx', owns: { flags: ['sheet', 'allSheets', 'noHead'], said: '--sheet, --all-sheets and --no-head go with an Excel .xlsx workbook' } },
   { id: 'mhtml', name: 'MHTML web archive', ends: ['mhtml', 'mht'], module: 'mhtml-import.js', is: 'isMhtml', run: 'runMhtml' },
   { id: 'enex', name: 'Evernote export', ends: ['enex'], module: 'enex-import.js', is: 'isEnex', run: 'runEnex' },
+  { id: 'bear', name: 'Bear backup', ends: ['bear2bk'], module: 'bear-import.js', is: 'isBear', run: 'runBear' },
   { id: 'textbundle', name: 'TextBundle or TextPack', ends: ['textbundle', 'textpack'], module: 'textbundle-import.js', is: 'isTextBundle', run: 'runTextBundle' },
   { id: 'joplin', name: 'Joplin export folder', ends: [], folder: true, module: 'joplin-import.js', is: 'isJoplin', run: 'runJoplin' },
   { id: 'keep', name: 'Google Keep export folder', ends: [], folder: true, module: 'keep-import.js', is: 'isKeep', run: 'runKeep' },
