@@ -101,7 +101,8 @@
       "--sections": "sections", "--readability": "readability",
       "--json": { "none": "format" }, "--csv": { "none": "format" }, "--markdown": { "none": "format" }, "--top": "top",
       "--near": { "none": "file" }, "--no-config": { "none": "file" }, "--since": { "none": "git" }, "--all": { "none": "git" },
-      "--authors": { "none": "git" }, "--by-doc": { "none": "git" }, "--emails": { "none": "git" } } },
+      "--authors": { "none": "git" }, "--by-doc": { "none": "git" }, "--emails": { "none": "git" },
+      "--by": { "none": "format" }, "--depth": { "none": "format" } } },
     "strings": { "tool": "strings", "flags": { "--to": "to", "--format": "format", "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "table": { "tool": "table", "flags": { "--desc": "desc", "--numeric": "numeric", "--after": "after", "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
     "tasks": { "tool": "tasks", "flags": {
