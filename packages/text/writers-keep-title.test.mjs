@@ -78,6 +78,7 @@ const LANG = {
   AsciiDoc: 'nb',
   DocBook: 'nb',
   OPML: null,
+  Jira: null,
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -153,7 +154,7 @@ function opml(out) {
   return { place: head ? count(head[1]) : 0, body: count(head ? out.replace(head[0], '') : out), lang: null };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, opml, html, docx, epub };
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {

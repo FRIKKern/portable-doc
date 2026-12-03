@@ -7,7 +7,7 @@ import { explainError, shown } from './words.js';
 
 // Inline text: one line, every character Markdown could read as markup escaped; an _ inside a word,
 // as in an error code, cannot start emphasis and is left as it is.
-const md = (text) =>
+export const md = (text) =>
   String(text)
     .replace(/\s+/g, ' ')
     .replace(/[\\`*{}[\]()<>#+!|~]/g, '\\$&')

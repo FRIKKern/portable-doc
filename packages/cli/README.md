@@ -522,6 +522,15 @@ $ cat notes.json | npx portable-doc render --format text
   address in `url` with `type="link"`, and code, tables and other blocks as
   an outline of their plain words. Every attribute is XML-escaped. `-o` and
   `--section` work as for html.
+- `--format jira` prints the doc as Jira wiki markup to paste into an issue or
+  a comment: the title in bold, `h1.` to `h6.` headings, `*bold*`, `_italic_`,
+  `{{monospace}}` and `[words|url]` links (a `#anchor` link is its words),
+  `*` and `#` lists nested by repeating the marker with `(/)` and `(x)`
+  checklist items, `||head||` tables, `{code:lang}` or `{noformat}`, callouts
+  as `{info}`, `{tip}`, `{note}` or `{warning}` with their `title=`,
+  `!url|alt=…!` images, `----` and the footnotes as a numbered list at the
+  end. Text Jira would read as markup gets a backslash. `-o` and `--section`
+  work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
@@ -2354,7 +2363,13 @@ a file it cannot read or parse is a row in it too, with check `read`, rule
 `--github` prints each problem as a GitHub Actions annotation on
 its file, titled `check rule` (validate as `::error`, lint and links as
 `::warning`), then a `::notice` with the counts, so a pull request shows each
-problem where it is; it cannot go with `--json`. Exit 0 when every check
+problem where it is; it cannot go with `--json`. When GitHub sets
+`GITHUB_STEP_SUMMARY`, `--github` also appends a job summary to that file, so a
+failed run's page says why: a heading with passed or failed, a table of problems
+per check, and a table of the first 50 problems with their file, line, check,
+rule and message, escaped as `explain --markdown` escapes them, then how many
+more there are. It only appends, and writes nothing when the variable is unset.
+Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
 
@@ -2567,7 +2582,13 @@ as `portable-doc types <type>` lists them. In an `href` value it offers,
 after `#`, the doc's heading anchors with their text and its block ids; after
 `./`, `../` or a name, the relative path of each `.json` doc under the workspace
 folder (at most 5,000 listed); after `other.json#`, that doc's anchors, read from
-disk. The document outline is the doc's
+disk. At a new element of a blocks array (a doc's `blocks`, a callout's
+`slots.body`, a tab's `blocks` or a list item's `children`), or in a `{}`
+just typed there, it offers a snippet for each common block type (paragraph,
+heading, list, checklist, callout, code, table, image, figure, toc, divider):
+the block `portable-doc types <type> --example` builds, with tab stops on its
+text and its tone or level, laid out as `format` writes it, and valid once
+filled. The document outline is the doc's
 headings, each nested under the heading above it, as `portable-doc outline`
 lists them, each with its block's range. Go to definition on a `#link` (a
 link mark or node, an action, card or toc `href`, a `./other.json#anchor`

@@ -1,23 +1,24 @@
 #!/usr/bin/env node
 import { main } from '../index.js';
-import { utf8Text, writeWords } from '../shared.js';
 
+// shared.js loads the doc tools; --version and --help never need it, so it loads on first use.
+const shared = () => import('../shared.js');
 const readStdin = async () => {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
-  return utf8Text(Buffer.concat(chunks));
+  return (await shared()).utf8Text(Buffer.concat(chunks));
 };
 // A reader that stops early (`| head`, a pager quit) closes stdout. The rest of
 // the output is dropped, quietly, and the command still exits with its own code:
 // a doc that fails validate exits 1 under `| head` too. Any other error on stdout
 // is a failure.
 let stdoutClosed = false;
-process.stdout.on('error', (error) => {
+process.stdout.on('error', async (error) => {
   if (error.code === 'EPIPE') {
     stdoutClosed = true;
     return;
   }
-  process.stderr.write(`portable-doc: cannot write to stdout: ${writeWords(error)}\n`);
+  process.stderr.write(`portable-doc: cannot write to stdout: ${(await shared()).writeWords(error)}\n`);
   process.exit(2);
 });
 const write = (stream) => (text) => void (stream === process.stdout && stdoutClosed ? null : stream.write(text));
