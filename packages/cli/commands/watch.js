@@ -9,10 +9,11 @@ import { isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { lossyAt } from '../json.js';
 import { fixDoc } from '../lint-fix.js';
-import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, readWords, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, readWords, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
 import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
+import { MAX_DOCS, reportData, reportPage } from './report.js';
 import { findToc, writeToc } from './toc.js';
 import { upgraded } from './upgrade.js';
 
@@ -20,6 +21,7 @@ export const order = 8.85;
 export const synopsis = '[folder]';
 export const summary = 'run check over a folder, then recheck each doc as it is saved';
 export const usage = `Usage: portable-doc watch [folder] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config] [--fix]
+                          [--report <file> [--report-refresh]]
 
 Runs check over every .json doc under the folder (default: the working folder), printing each
 problem as check does and a total, then watches it. Each time a doc is saved (a burst of saves
@@ -31,10 +33,14 @@ changes nothing prints nothing. Dot folders, node_modules and editor temp files 
          --ignore rules left), toc --write (a doc with a toc block) and format --write do, writing it
          back only when its bytes change and naming it (file: fixed lint 1, toc, layout); then check
          it. Its own write is not checked again. Docs are tidied only when saved.
+  --report <file>   also write report's HTML page of the folder after the first check, and again
+         after a save only when the report's data changed; never a doc, and its own write is not
+         checked. At most 10,000 docs, as report.
+  --report-refresh  give that page a meta refresh of 5 seconds, so an open browser tab reloads it.
 Runs until Ctrl-C. Not for stdin.
 Exit: 0 stopped, 2 usage error or a folder that cannot be watched.`;
 
-export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--fix': 'fix' };
+export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--fix': 'fix', '--report': 'report=', '--report-refresh': 'reportRefresh' };
 export const DEBOUNCE_MS = 150;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -61,10 +67,16 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
   const checks = CHECKS.filter((c) => !skip.has(c));
   const excluded = excluder(config);
+  if (opts.reportRefresh && opts.report === undefined) throw new UsageError('--report-refresh needs --report <file>');
+  if (opts.report === '' || opts.report === '-') throw new UsageError('--report takes a file to write the page to');
+  const report = opts.report === undefined ? null : path.resolve(opts.report);
+
+  const loaded = new Map(); // file -> its last load, for --report
 
   /** One doc's problems, as the lines check prints; a file it cannot read or parse is one line. */
   async function linesOf(file) {
     const input = await load(file, io);
+    if (report) loaded.set(file, input);
     if (input.failure) return [`${input.name}: ${input.failure.message}\n`];
     return checks.flatMap((check) => RUN[check](file, input.doc, lintOptions).map((p) => line({ file: input.name, check, ...p })));
   }
@@ -125,8 +137,44 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   } catch (error) {
     if (!(error instanceof UsageError)) throw error; // none there yet: watch for the first
   }
+  if (report) {
+    if (files.some((f) => sameFile(f, report))) throw new UsageError('--report would overwrite a doc');
+    if (files.length > MAX_DOCS) throw new UsageError(`${files.length} docs is more than one report reads (${MAX_DOCS}); give a smaller folder`);
+  }
   for (const file of files) seen.set(file, await linesOf(file));
   io.stdout([...seen.values()].flat().join('') + total());
+
+  let reported = null; // the JSON of the data last written to the report
+  let tooMany = false;
+  /** --report: write the page when its data differs from the last write; false when it cannot be written. */
+  function writeReport() {
+    if (!report) return true;
+    if (loaded.size > MAX_DOCS) {
+      if (!tooMany) io.stderr(`${shown(opts.report)}: not updated: more than ${MAX_DOCS} docs\n`);
+      return (tooMany = true);
+    }
+    tooMany = false;
+    const docs = [];
+    const unread = [];
+    for (const file of [...loaded.keys()].sort()) {
+      const input = loaded.get(file);
+      if (input.failure) unread.push(input);
+      else docs.push({ file, name: input.name, doc: input.doc });
+    }
+    const data = reportData(docs, unread, lintOptions, config);
+    const json = jsonText(data);
+    if (json === reported) return true;
+    try {
+      fs.writeFileSync(report, reportPage(data, { refresh: opts.reportRefresh ? 5 : 0 }));
+    } catch (error) {
+      io.stderr(`${shown(opts.report)}: cannot write: ${writeWords(error)}\n`);
+      reported = null;
+      return false;
+    }
+    reported = json;
+    return true;
+  }
+  if (!writeReport()) return 2;
 
   async function recheck(file) {
     const before = seen.get(file);
@@ -138,6 +186,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     }
     if (gone) {
       seen.delete(file);
+      loaded.delete(file);
       if (before?.length) io.stdout(`${shown(file)}: gone\n${total()}`);
       return;
     }
@@ -153,12 +202,13 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   const saved = (_event, name) => {
     if (name == null || !isDoc(String(name))) return;
     const file = path.join(folder, String(name));
+    if (report && path.resolve(file) === report) return; // --report's own page
     clock.clearTimeout(pending.get(file));
     pending.set(
       file,
       clock.setTimeout(() => {
         pending.delete(file);
-        return (queue = queue.then(() => recheck(file)).catch((error) => io.stderr(`${shown(file)}: ${shown(error?.message ?? error)}\n`)));
+        return (queue = queue.then(() => recheck(file)).then(writeReport).catch((error) => io.stderr(`${shown(file)}: ${shown(error?.message ?? error)}\n`)));
       }, DEBOUNCE_MS),
     );
   };
@@ -229,4 +279,13 @@ doc that has a toc block as \`toc --write\` does, and lays it out as
 \`format --write\` does. The doc is written back only when its bytes change, and named
 (\`docs/notes.json: fixed lint 1, toc\`), so the editor reloads it once; the
 save that write causes is not checked again. A doc whose repeated key or
-inexact number a rewrite would change is left as it is and named.`;
+inexact number a rewrite would change is left as it is and named.
+
+\`--report <file>\` keeps \`report\`'s HTML page of the folder up to date while
+you write: it writes the page after the first check, and after each save
+writes it again only when the report's data changed, so a save that fixes
+nothing leaves the file alone and a reload extension does not flicker. Its
+own write is never checked, even inside the watched folder, and it never
+overwrites a doc. \`--report-refresh\` gives the page a meta refresh of 5
+seconds, so a browser tab left open on it reloads by itself. At most 10,000
+docs, as \`report\`.`;

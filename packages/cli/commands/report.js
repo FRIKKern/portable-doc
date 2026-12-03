@@ -117,8 +117,8 @@ const budgetLine = (b) => {
 };
 const problemItem = (p) => `<li><code>${esc(p.check)} ${esc(p.rule)}</code> at <code>${esc(p.path || '(root)')}</code>: ${esc(p.message)}</li>`;
 
-/** The report as one standalone HTML page. */
-export function reportPage(data) {
+/** The report as one standalone HTML page; `refresh` seconds, when given, add a meta refresh (watch --report-refresh). */
+export function reportPage(data, { refresh = 0 } = {}) {
   const { summary: s, docs, deadLinks, orphans } = data;
   const counts = Object.entries(s.problems).map(([check, n]) => `${esc(check)} ${n}`).join(', ');
   const place = ranks(docs);
@@ -142,7 +142,7 @@ ${listOf(deadLinks.map((d) => `<li><code>${esc(d.file)}</code> at <code>${esc(d.
 <h2>Orphans</h2>
 ${listOf(orphans.map((f) => `<li><code>${esc(f)}</code></li>`), 'No orphans: every doc has a link to it.')}
 `;
-  return standalonePage({ title: 'Docs report', css: CSS, body });
+  return standalonePage({ title: 'Docs report', css: CSS, body, head: refresh ? `<meta http-equiv="refresh" content="${Number(refresh)}">` : '' });
 }
 
 export async function run(args, io) {
