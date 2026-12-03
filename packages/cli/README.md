@@ -545,6 +545,15 @@ $ cat notes.json | npx portable-doc render --format text
   `!url|alt=…!` images, `----` and the footnotes as a numbered list at the
   end. Text Jira would read as markup gets a backslash. `-o` and `--section`
   work as for html.
+- `--format typst` prints the doc as Typst markup for papers and reports, to
+  compile with `typst compile`: `#set document` with the title and author and
+  `#set text(lang:)`, `=` to `======` headings with `<id>` labels, `*strong*`,
+  `_emph_`, raw spans and blocks, `#link` (a `#anchor` link as
+  `#link(<id>)`), `-` and `+` lists with ☐ and ☒ boxes, `#table` with a
+  `table.header`, maths as `$ … $` from the TeX's common commands (the rest as
+  the TeX in quotes), `#figure(image(…))` for an image file beside the doc,
+  `#footnote` at each marker and callouts as a stroked `#block`. Text Typst
+  would read as markup gets a backslash. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
