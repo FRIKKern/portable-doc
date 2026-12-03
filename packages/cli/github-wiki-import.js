@@ -175,7 +175,11 @@ export function runWiki(folder, output, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(output));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a wiki');
-  const got = importWiki(folder, output, { ids: opts.ids });
+  return printFolderImport(folder, importWiki(folder, output, { ids: opts.ids }), opts, io);
+}
+
+/** Print a folder import's { docs, notices } or { error, output? } as runWiki does: 0, or 2 for an error. */
+export function printFolderImport(folder, got, opts, io) {
   if (got.error) {
     if (opts.json) io.stdout(jsonText({ ok: false, file: shown(folder), ...(got.output ? { output: got.output } : {}), error: got.error }));
     else io.stderr(`${got.output ?? shown(folder)}: ${got.error.message}\n`);

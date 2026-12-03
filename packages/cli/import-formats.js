@@ -82,6 +82,7 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'joplin', name: 'Joplin export folder', ends: [], folder: true, module: 'joplin-import.js', is: 'isJoplin', run: 'runJoplin' },
   { id: 'keep', name: 'Google Keep export folder', ends: [], folder: true, module: 'keep-import.js', is: 'isKeep', run: 'runKeep' },
   { id: 'medium', name: 'Medium export folder', ends: [], folder: true, module: 'medium-import.js', is: 'isMedium', run: 'runMedium', owns: { flags: ['drafts'], said: '--drafts goes with a Medium export folder' } },
+  { id: 'zettel', name: 'Zettelkasten folder', ends: [], folder: true, module: 'zettel-import.js', is: 'isZettel', run: 'runZettel', owns: { flags: ['keepIds', 'keepWikilinks'], said: '--keep-ids and --keep-wikilinks go with a Zettelkasten folder' } },
   // A Notion export is a folder of notes; import's folder walk reads it (import-notion.js).
   { id: 'notion', name: 'Notion export folder', ends: [], folder: true },
 ]);
