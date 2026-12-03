@@ -80,6 +80,9 @@ A Roam Research JSON export (a .json array of pages) imports too, -o a folder: o
 create-time and edit-time as meta.date and meta.updated; top-level blocks as headings (heading 1 to 3) and paragraphs,
 their uids as ids, children as nested lists, {{[[TODO]]}} and {{[[DONE]]}} as checklist items; ((uid)) becomes a link to
 the doc and block that holds it, or stays as written (roam_ref_kept_as_text). Nothing is fetched.
+A TiddlyWiki (a saved .html wiki, or a tiddlers.json export) imports too, -o a folder: one doc per tiddler, <slug of
+its title>.json, tags as meta.tags, created and modified as meta.date and meta.updated; ! headings, ''bold'', //italic//,
+lists, |tables|, [[links]] as wikilinks and [img[src]] images; <<macros>> kept as text, noticed. $:/ tiddlers are skipped.
 A Simplenote export (notes.json) or a Standard Notes backup (.json of items) imports too, -o a folder: one doc per
 note, <slug of its first line or title>.json (-2, -3 for a clash); a short first line that is not Markdown as the title,
 the rest read as Markdown; tags, pinned and dates as meta.tags, meta.pinned, meta.date and meta.updated. Trashed notes
@@ -376,6 +379,10 @@ export async function run(args, io) {
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
+  if (/\.(?:json|html?)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+    const tiddlywiki = await import('../tiddlywiki-import.js');
+    if (tiddlywiki.isTiddlyWiki(files[0])) return tiddlywiki.importTiddlyWikiFile(files[0], output, opts, io);
+  }
   if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const roam = await import('../roam-import.js');
     if (roam.isRoam(files[0])) return roam.importRoamExport(files[0], output, opts, io);
