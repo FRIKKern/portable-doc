@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: Apache-2.0
+// `import book.xlsx -o book.json`: an Excel workbook's sheet as a doc with one table, built by
+// csv-read.js's gridTable as a CSV import's is. zip.js unzips it with its inflate caps; every scan of
+// its XML and every cell of the table draws from the import's work meter (meterFor), and stops when it
+// is spent. A cell is its cached value: a formula is never evaluated, and nothing but the file is read.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { importMeta, meterFor } from '@portable-doc/text';
+import { gridTable } from './csv-read.js';
+import { withIds } from './import-ids.js';
+import { UsageError, jsonText, readWords, sameFile, writeWords } from './shared.js';
+import { shown } from './words.js';
+import { unzip } from './zip.js';
+
+export const isXlsx = (file) => typeof file === 'string' && /\.xlsx$/i.test(file);
+
+// What a cell costs the meter beyond its bytes (import-work.js CELL_WORK), and what any tag does.
+const CELL = 64;
+const TAG_WORK = 16;
+const MAX_ROW = 1_048_576;
+const MAX_COL = 16_384;
+// The tags read, prefix dropped. [^<>]* never scans past the next <, so one pass over a part is linear.
+const TAG = /<(\/?)(?:[\w.-]+:)?(sheet|Relationship|workbookPr|numFmt|cellXfs|xf|si|row|c|v|t|is|rPh|mergeCell)\b([^<>]*?)(\/?)>/g;
+const ATTR = /(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const point = (n) => (n <= 0x10ffff ? String.fromCodePoint(n) : '�');
+const decode = (s) =>
+  s.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (_, hex, dec, name) => (hex ? point(parseInt(hex, 16)) : dec ? point(Number(dec)) : ENTITY[name])).replace(/_x([0-9A-Fa-f]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+// A tag's attributes by name without prefix (r:id as id).
+const attrsOf = (s) => Object.fromEntries([...s.matchAll(ATTR)].map(([, k, d, q]) => [k.slice(k.indexOf(':') + 1), decode(d ?? q)]));
+
+/** Each tag of `text` as { close, name, a, self, at, end }, its bytes since the last tag, TAG_WORK and CELL for a cell spent on `meter` first; none once the meter is over. */
+function* tags(text, meter) {
+  let last = 0;
+  for (const m of text.matchAll(TAG)) {
+    if (!meter.spend(m.index + m[0].length - last + TAG_WORK + (m[2] === 'c' ? CELL : 0))) return;
+    last = m.index + m[0].length;
+    yield { close: m[1] === '/', name: m[2], a: m[3], self: m[4] === '/', at: m.index, end: last };
+  }
+}
+
+// A reader of the tags `tags` yields from part `text`: the words inside each <v>, and each <t> not under <rPh> (a reading aid), go to `take(name, words)`.
+function texts(text, take) {
+  let open = null;
+  let aside = false;
+  return (t) => {
+    if (t.name === 'rPh') aside = !t.close && !t.self;
+    else if ((t.name === 't' || t.name === 'v') && !t.close) open = t.self ? null : t.end;
+    else if ((t.name === 't' || t.name === 'v') && open !== null) {
+      if (!aside || t.name === 'v') take(t.name, decode(text.slice(open, t.at)));
+      open = null;
+    }
+  };
+}
+
+const BUILT_IN = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 22: 'yyyy-mm-dd h:mm' };
+
+/** How number format `code` writes a value, { kind, places } with kind fixed, percent, date or datetime; null for the raw number. */
+function formatKind(code) {
+  if (typeof code !== 'string' || code.length > 255) return null; // Excel's own cap
+  const bare = code.split(';')[0].replace(/"[^"]*"|\\.|\[[^[\]]*\]|_.|\*./g, '').trim();
+  const fixed = /^(?:#,##)?0+(?:\.(0+))?(%?)$/.exec(bare);
+  if (fixed) return { kind: fixed[2] ? 'percent' : 'fixed', places: Math.min(20, fixed[1]?.length ?? 0) };
+  if (/[dy]/i.test(bare) && /^[dmyhs\s\-/.,:]+$/i.test(bare)) return { kind: /h/i.test(bare) ? 'datetime' : 'date' };
+  return null;
+}
+
+/** A cached number `v` as its format writes it: fixed places, a percent, an ISO date (and time); else, or for a date out of range, the raw number. */
+function numberText(v, format, date1904) {
+  const n = Number(v);
+  if (v.trim() === '' || !Number.isFinite(n)) return v.trim();
+  if (!format) return `${n}`;
+  if (format.kind === 'fixed') return n.toFixed(format.places);
+  if (format.kind === 'percent') return `${(n * 100).toFixed(format.places)}%`;
+  // Serials before 1 March 1900 carry Excel's leap-day slip; past 9999 is no ISO year.
+  if (n < (date1904 ? 0 : 61) || n > 2_958_465) return `${n}`;
+  const iso = new Date(Math.round((n - 25_569 + (date1904 ? 1462 : 0)) * 86_400_000)).toISOString();
+  return format.kind === 'date' ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+}
+
+// A cell reference such as B12 as { row, col }, or null.
+function cellRef(ref) {
+  const m = /^\$?([A-Z]{1,3})\$?(\d{1,7})$/.exec(ref ?? '');
+  const col = m ? [...m[1]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) : 0;
+  return m && col <= MAX_COL && Number(m[2]) >= 1 && Number(m[2]) <= MAX_ROW ? { row: Number(m[2]), col } : null;
+}
+
+/** A sheet part's filled cells [{ row, col, text }] and its merged ranges [[top, left, bottom, right]]; cached values only, a formula's <f> never read. */
+function readSheet(xml, ctx, meter) {
+  const cells = [];
+  const merges = [];
+  let row = 0;
+  let col = 0;
+  let cell = null;
+  const take = texts(xml, (name, s) => {
+    if (cell && name === 'v') cell.v = s;
+    else if (cell) cell.inline += s;
+  });
+  for (const t of tags(xml, meter)) {
+    if (t.name === 'row' && !t.close) {
+      const r = Number(attrsOf(t.a).r);
+      row = Number.isInteger(r) && r >= 1 && r <= MAX_ROW ? r : Math.min(row + 1, MAX_ROW);
+      col = 0;
+    } else if (t.name === 'c' && !t.close) {
+      const a = attrsOf(t.a);
+      const at = cellRef(a.r) ?? { row: Math.max(row, 1), col: Math.min(col + 1, MAX_COL) };
+      ({ row, col } = at);
+      cell = t.self ? null : { ...at, type: a.t ?? 'n', style: Number(a.s ?? 0), v: undefined, inline: '' };
+    } else if (t.name === 'c' && cell) {
+      const text = cellText(cell, ctx);
+      if (text !== '') cells.push({ row: cell.row, col: cell.col, text });
+      cell = null;
+    } else if (t.name === 'mergeCell' && !t.close) {
+      const [from, to] = (attrsOf(t.a).ref ?? '').split(':').map(cellRef);
+      if (from && to) merges.push([Math.min(from.row, to.row), Math.min(from.col, to.col), Math.max(from.row, to.row), Math.max(from.col, to.col)]);
+    } else take(t);
+  }
+  return { cells, merges };
+}
+
+// A cell's text: a shared or inline string, a boolean as TRUE or FALSE, a number as its format writes it, else (a formula's cached text, an error, an ISO date) its value as written.
+function cellText(c, ctx) {
+  if (c.type === 's') return ctx.strings[Number(c.v)] ?? '';
+  if (c.type === 'inlineStr') return c.inline;
+  if (c.v === undefined) return '';
+  if (c.type === 'b') return c.v.trim() === '1' ? 'TRUE' : 'FALSE';
+  if (c.type === 'n') return numberText(c.v, ctx.formats[c.style] ?? null, ctx.date1904);
+  return c.v;
+}
+
+/** `cells` as a grid of their used range, its rows charged to `meter` first (rows past it cut), each merged range spread from its first cell: { grid, spread, cut }. */
+function sheetGrid({ cells, merges }, meter) {
+  if (!cells.length) return { grid: [], spread: 0, cut: false };
+  const [top, left, bottom, right] = cells.reduce(([t, l, b, r], c) => [Math.min(t, c.row), Math.min(l, c.col), Math.max(b, c.row), Math.max(r, c.col)], [MAX_ROW, MAX_COL, 1, 1]);
+  const width = right - left + 1;
+  const rows = Math.min(bottom - top + 1, Math.max(0, Math.floor((meter.limits.budget - meter.spent) / (width * CELL))));
+  meter.spend(rows * width * CELL);
+  const grid = Array.from({ length: rows }, () => Array(width).fill(''));
+  for (const c of cells) if (c.row - top < rows) grid[c.row - top][c.col - left] = c.text;
+  let spread = 0;
+  for (const [t, l, b, r] of merges) {
+    const [y0, x0, y1, x1] = [Math.max(t - top, 0), Math.max(l - left, 0), Math.min(b - top, rows - 1), Math.min(r - left, width - 1)];
+    const value = grid[t - top]?.[l - left];
+    if (!value || y1 < y0 || x1 < x0 || !meter.spend((y1 - y0 + 1) * (x1 - x0 + 1))) continue;
+    spread++;
+    for (const line of grid.slice(y0, y1 + 1)) line.fill(value, x0, x1 + 1);
+  }
+  return { grid, spread, cut: rows < bottom - top + 1 };
+}
+
+/**
+ * Workbook `bytes` as { doc, notices } or { error }, or { sheets } (their names) when `sheet` names none:
+ * the first sheet, the one named `sheet`, or with `all` every sheet under an h2 of its name, each one table
+ * whose first row is its head (none with `head` false). The doc's title is `stem`, and the sheet's name with one.
+ */
+export function readXlsx(bytes, { stem = 'book', sheet, all = false, head = true, limits } = {}) {
+  let files;
+  try {
+    files = new Map(unzip(bytes).map((e) => [e.name, e.data]));
+  } catch (error) {
+    return { error: error.message };
+  }
+  if (!files.has('xl/workbook.xml')) return { error: 'not an Excel workbook: it has no xl/workbook.xml' };
+  const meter = meterFor(limits);
+  const part = (name) => files.get(name)?.toString('utf8') ?? '';
+  const rels = new Map();
+  const sheets = [];
+  const ctx = { strings: [], formats: [], date1904: false };
+  const codes = { ...BUILT_IN };
+  let xfs = false;
+  for (const t of tags(part('xl/_rels/workbook.xml.rels'), meter)) if (t.name === 'Relationship') rels.set(attrsOf(t.a).Id, attrsOf(t.a).Target ?? '');
+  for (const t of tags(part('xl/workbook.xml'), meter)) {
+    const a = attrsOf(t.a);
+    const target = rels.get(a.id);
+    if (t.name === 'workbookPr') ctx.date1904 = a.date1904 === '1' || a.date1904 === 'true';
+    else if (t.name === 'sheet' && !t.close && target) sheets.push({ name: a.name ?? '', file: path.posix.normalize(target.startsWith('/') ? target.slice(1) : `xl/${target}`) });
+  }
+  if (sheet !== undefined && !sheets.some((s) => s.name === sheet)) return { sheets: sheets.map((s) => s.name) };
+  const chosen = all ? sheets : sheets.filter((s) => (sheet === undefined ? s === sheets[0] : s.name === sheet));
+  if (!chosen.length) return { error: 'the workbook has no sheet' };
+  for (const t of tags(part('xl/styles.xml'), meter)) {
+    if (t.name === 'cellXfs') xfs = !t.close && !t.self;
+    else if (t.name === 'numFmt' && !t.close) codes[attrsOf(t.a).numFmtId] = attrsOf(t.a).formatCode;
+    else if (t.name === 'xf' && xfs && !t.close) ctx.formats.push(formatKind(codes[attrsOf(t.a).numFmtId ?? '0']));
+  }
+  const sst = part('xl/sharedStrings.xml');
+  let string = '';
+  const take = texts(sst, (_, s) => (string += s));
+  for (const t of tags(sst, meter)) {
+    if (t.name === 'si' && !t.close) string = '';
+    if (t.name === 'si' && (t.close || t.self)) ctx.strings.push(string);
+    else take(t);
+  }
+  const blocks = [];
+  const notices = [];
+  for (const s of chosen) {
+    if (!files.has(s.file)) return { error: `sheet ${s.name}: ${s.file} is missing` };
+    const { grid, spread, cut } = sheetGrid(readSheet(part(s.file), ctx, meter), meter);
+    if (all) blocks.push({ type: 'heading', level: 2, content: [{ type: 'text', value: s.name }] });
+    const at = `/blocks/${blocks.length}`;
+    blocks.push(gridTable(grid, head));
+    if (spread) notices.push({ code: 'xlsx_merged_spread', path: at, count: spread, fix: `${spread} merged range${spread === 1 ? '' : 's'} in ${s.name}: each cell of a range holds its first cell's value` });
+    if (cut || meter.over) notices.push({ code: meter.limits.notice, rule: 'budget', path: at, fix: `${s.name} passed the import's work budget: the rest of the workbook was left out; split it` });
+    if (cut || meter.over) break;
+  }
+  const doc = importMeta({ title: all ? stem : `${stem}: ${chosen[0].name}`, blocks });
+  return { doc, notices };
+}
+
+/** `import book.xlsx [-o doc.json]`: the doc on stdout or to -o; 0, 2 for a file that cannot be read or written, a usage error for an unknown --sheet. */
+export function runXlsx(file, output, opts, io) {
+  if (opts.check || opts.report) throw new UsageError(`${opts.check ? '--check' : '--report'} does not read an Excel file`);
+  if (opts.sheet !== undefined && opts.allSheets) throw new UsageError('--sheet and --all-sheets do not go together');
+  if (output !== undefined && sameFile(file, output)) throw new UsageError('-o would overwrite the input file');
+  const fail = (said, error, extra = {}) => {
+    if (opts.json) io.stdout(jsonText({ ok: false, file: shown(file), ...extra, error }));
+    else io.stderr(`${said}: ${error.message}\n`);
+    return 2;
+  };
+  let got;
+  try {
+    got = readXlsx(fs.readFileSync(file), { stem: path.basename(file, path.extname(file)), sheet: opts.sheet, all: opts.allSheets, head: !opts.noHead });
+  } catch (error) {
+    return fail(shown(file), { kind: 'read', message: readWords(error) });
+  }
+  if (got.sheets) throw new UsageError(`no sheet named ${shown(opts.sheet)}; the workbook's sheets: ${got.sheets.map(shown).join(', ')}`);
+  if (got.error) return fail(shown(file), { kind: 'read', message: got.error });
+  const { doc, notices } = opts.ids ? withIds(got.doc, got.notices) : got;
+  if (output !== undefined) {
+    try {
+      fs.writeFileSync(output, jsonText(doc));
+    } catch (error) {
+      return fail(shown(output), { kind: 'write', message: `cannot write: ${writeWords(error)}` }, { output: shown(output) });
+    }
+  }
+  if (opts.json) io.stdout(jsonText({ ok: true, file: shown(file), ...(output === undefined ? { doc } : { output: shown(output) }), notices }));
+  else {
+    if (notices.length) io.stderr(notices.map((n) => `${shown(file)}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`).join(''));
+    if (output === undefined) io.stdout(jsonText(doc));
+  }
+  return 0;
+}

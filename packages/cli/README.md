@@ -1275,6 +1275,19 @@ and its description as alt. Other content keeps its words; what is left out (a
 link within the document, a footnote, a linked image) is one `docx_left_out`
 notice per kind with its count. The zip is read with the same limits as an EPUB's.
 
+An Excel workbook imports as one table, `import book.xlsx -o book.json`: its
+first sheet, or the one `--sheet <name>` names (an unknown name is a usage
+error listing the sheets), titled `book: <sheet>`, in the shape a CSV import
+writes, the first row the head unless `--no-head`, a column of plain numbers
+typed `num`. Each cell is its cached value: shared and inline strings as text,
+a number as its format writes it when that is a plain number (`0.00`), a
+percent or a date (ISO), else as stored, booleans as `TRUE` and `FALSE`, and
+a formula as its cached value only, never evaluated. A merged range's value fills
+each of its cells, with one `xlsx_merged_spread` notice. `--all-sheets` writes
+one table per sheet under an h2 of its name. The zip is read with the same limits
+as an EPUB's, and its reading draws from the import's work budget
+(`import_work_spent` where a sheet passes it, the rest left out).
+
 ## Convert
 
 ```console

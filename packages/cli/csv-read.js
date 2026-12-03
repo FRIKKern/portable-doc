@@ -77,8 +77,16 @@ export function csvDoc(text, title = '', tsv = false) {
   if (short.length) notices.push({ code: 'csv_rows_padded', path: '/blocks/0', line: short[0].line, rows: short.length, fix: `${short.length} row${short.length === 1 ? '' : 's'} had fewer than ${width} cells; empty cells were added at the end` });
   if (cut !== undefined) notices.push({ code: 'csv_rows_left_out', path: '/blocks/0/rows', line: cut, fix: `this line and the rest were left out: a table takes at most ${MAX_ROWS} rows and ${MAX_CELLS} cells; split the file` });
   const grid = records.map((r) => [...r.fields, ...Array(width - r.fields.length).fill('')]);
-  const [head = [], ...rows] = grid;
-  const num = Array.from({ length: width }, (_, j) => rows.some((r) => r[j] !== '') && rows.every((r) => r[j] === '' || NUMBER.test(r[j].trim())));
-  const table = { type: 'table', head: head.map(cell), rows: rows.map((r) => r.map(cell)), ...(num.some(Boolean) ? { cols: num.map((n) => ({ type: n ? 'num' : 'text' })) } : {}) };
-  return { doc: { ...(title ? { title } : {}), blocks: [table] }, notices };
+  return { doc: { ...(title ? { title } : {}), blocks: [gridTable(grid)] }, notices };
+}
+
+/**
+ * A grid of strings (every row as wide) as one table block: the first row its head, or with `head` false
+ * no head. A column whose every non-empty cell is a plain number is typed num in `cols`. xlsx-import.js builds its tables here too.
+ */
+export function gridTable(grid, head = true) {
+  const [top = [], ...rest] = head ? grid : [[], ...grid];
+  const width = grid.reduce((n, r) => Math.max(n, r.length), 0);
+  const num = Array.from({ length: width }, (_, j) => rest.some((r) => r[j] !== '') && rest.every((r) => r[j] === '' || NUMBER.test(r[j].trim())));
+  return { type: 'table', ...(head ? { head: top.map(cell) } : {}), rows: rest.map((r) => r.map(cell)), ...(num.some(Boolean) ? { cols: num.map((n) => ({ type: n ? 'num' : 'text' })) } : {}) };
 }
