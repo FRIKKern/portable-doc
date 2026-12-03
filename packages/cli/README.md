@@ -70,6 +70,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
 | [`section <file> <section>`](#section) | print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
+| [`table <file> <path-or-id> <sort, transpose, add-column, remove-column or drop-empty-rows>`](#table) | sort, transpose, add or remove a column of, or drop the empty rows of one table, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`schema [--config] [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
@@ -2059,6 +2060,30 @@ sets keys on the doc itself rather than a block: `title`, and `meta.<key>` for
 any key (`meta` is made when missing); `key=` removes one. `blocks` cannot be
 set this way, and a bare blocks array has no keys to set (exit 2). The doc must
 still validate, else nothing is written, and `-o` and `--write` work as for a block.
+
+## Table
+
+```console
+$ npx portable-doc table prices.json prices sort Price --numeric --desc --write
+prices.json: sorted table /blocks/1 by Price
+$ npx portable-doc table prices.json prices add-column Notes --after 2 -o out.json
+out.json: added a column to table /blocks/1: Notes
+```
+
+The common jobs on one table block, without rewriting its nested JSON by
+hand: `sort <column>` orders the body rows by a column (`--desc` from the
+last, `--numeric` by number as JSON writes numbers, cells that are no number
+last), the head row kept on top; `transpose` swaps rows and columns, the head
+row becoming the first column (`headCol`); `add-column <title>` adds an empty
+column at the end or `--after <column>`, with that column's align;
+`remove-column <column>` drops one; `drop-empty-rows` drops each body row
+with no words in it. A column is its head text or its number from 1; an
+unknown one exits 1 naming the heads. The table is found by its block path or
+id, as `get` finds a block. Cells move whole, so their marks and links are
+kept, and a column's type and align in `cols` go with it. A table with merged
+cells (`spans`), keyed `columns` or rows of different widths is left as it
+is (exit 1). The changed doc must validate, else nothing is written (exit 1).
+Without `-o` or `--write` it prints the doc.
 
 ## Apply
 

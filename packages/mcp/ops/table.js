@@ -77,8 +77,14 @@ function validChange(change, projection) {
   return [area === 'head' ? 0 : 1, row, column];
 }
 
-const rowCells = (row) => (Array.isArray(row) ? row : row.cells);
-const withCells = (row, cells) => (Array.isArray(row) ? cells : { ...row, cells });
+export const rowCells = (row) => (Array.isArray(row) ? row : row.cells);
+export const withCells = (row, cells) => (Array.isArray(row) ? cells : { ...row, cells });
+
+/** `table` with `fun` run on the cells of every body row, and of its head when the head has cells. */
+export function mapRows(table, fun) {
+  const next = { ...table, rows: table.rows.map((r) => withCells(r, fun(rowCells(r)))) };
+  return Array.isArray(table.head) && table.head.length ? { ...next, head: withCells(table.head, fun(rowCells(table.head))) } : next;
+}
 const putContent = (cell, content) => (Array.isArray(cell) ? content : { ...cell, content });
 
 function putCell(table, { area, row, column, content }) {
@@ -112,10 +118,7 @@ export function applyAction(table, shape, action) {
 function act(table, { head, rows }, { kind, index }) {
   const height = rows.length;
   const width = rows[0].length;
-  const everyRow = (fun) => {
-    const next = { ...table, rows: table.rows.map((r) => withCells(r, fun(rowCells(r)))) };
-    return Array.isArray(head) ? { ...next, head: withCells(table.head, fun(rowCells(table.head))) } : next;
-  };
+  const everyRow = (fun) => mapRows(table, fun);
   switch (kind) {
     case 'add-row':
       return { ...table, rows: [...table.rows, Array.from({ length: width }, () => [])] };

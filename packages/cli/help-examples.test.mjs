@@ -45,6 +45,7 @@ const FILES = {
   'notes-ids.json': { blocks: [{ id: 'setup', type: 'heading', level: 2, text: 'Setup' }] },
   'broken.json': { blocks: [{ type: 'nope' }] },
   'block.json': para('new', 'A new block.'),
+  'prices.json': { title: 'Prices', blocks: [para('p', 'Prices.'), { id: 'prices', type: 'table', head: [[{ type: 'text', value: 'Item' }], [{ type: 'text', value: 'Price' }]], rows: [[[{ type: 'text', value: 'Rope' }], [{ type: 'text', value: '12' }]]] }] },
   'ops.json': [{ op: 'set-text', id: 'p1', text: 'Moor at the fuel dock.' }],
   'bad.json': [{ op: 'set-text', id: 'intro-paragrap', text: 'No such block.' }],
   'templates/meeting.json': PLAIN('Meeting', 'Agenda.'),
@@ -93,6 +94,8 @@ const PLACEHOLDERS = {
   '<new>': 'getting-ready',
   '<format>': 'markdown',
   '<rule>': 'table-head',
+  '<column>': '1',
+  '<title>': 'Notes',
 };
 const FLAG_VALUES = { '-o': (p) => (/folder/.test(p) ? 'out/' : 'out.json'), '--block': () => 'block.json', '--map': () => 'moves.txt' };
 

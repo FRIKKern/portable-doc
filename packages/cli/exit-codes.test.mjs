@@ -130,7 +130,7 @@ const NOT_DRIVEN = {
   convert: 'an output file', import: 'Markdown input and output files', init: 'a folder to set up', doctor: 'a git checkout, a config and a docs folder', new: 'templates and an output file',
   apply: 'an ops file', merge: 'two docs and an output', 'move-section': 'two docs it rewrites', rename: 'docs it moves and relinks',
   relink: 'docs it rewrites', replace: 'docs it rewrites', terms: 'a folder and the portable-doc.json --write adds to', split: 'an output folder', publish: 'a folder of docs and a site folder', strings: 'a translation file',
-  upgrade: 'docs with old names', ids: 'docs it rewrites', graph: 'a folder of linked docs',
+  upgrade: 'docs with old names', ids: 'docs it rewrites', graph: 'a folder of linked docs', table: 'a doc with a table (table-cmd.test.mjs drives it)',
 };
 
 const commands = await loadCommands();

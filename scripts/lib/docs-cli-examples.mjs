@@ -76,6 +76,7 @@ export const SAMPLE = {
   'intro.json': json({ title: 'Intro', blocks: [heading('intro', 2, 'Intro'), para('hello', 'Welcome aboard.')] }),
   'usage.json': json({ blocks: [heading('usage', 2, 'Usage'), para('run', 'Run check before you sail.')] }),
   'words.txt': '# words the harbour docs may use\nharbour\nthe\ntides\n',
+  'prices.json': json({ title: 'Berth prices', blocks: [heading('prices-heading', 1, 'Berth prices'), { id: 'prices', type: 'table', head: [words('Berth'), words('Price')], rows: [[words('North pier'), words('40')], [words('South pier'), words('120')], [words('Mooring buoy'), words('12')]], cols: [{ type: 'text' }, { type: 'num' }] }] }),
   'guide/setup.json': json({ title: 'Setup', blocks: [para('setup', 'Install the CLI.')] }),
   'content/guide.json': json(GUIDE),
   'content/notes.json': json(CONTENT_NOTES),

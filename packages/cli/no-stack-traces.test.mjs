@@ -64,7 +64,7 @@ const SHAPES = {
   merge: [['F', 'C'], ['C', 'F']], 'move-section': [['F', 'Tide', 'C'], ['C', 'Tide', 'F']], new: [['F']], outline: [['F']],
   post: [['F', '--to', 'slack']], publish: [['F', '--to', 'mkdocs', '-o', 'OUT/site']], relink: [['./a.json', './b.json', 'F']], rename: [['F', 'OUT/renamed.json']], render: [['F']],
   replace: [['Tide', 'Ebb', 'F']], report: [['F']], search: [['tide', 'F']], section: [['F', 'Tide']], set: [['F', '/blocks/1', 'text=Ebb']],
-  split: [['F', '-o', 'OUT/parts']], stats: [['F']], strings: [['export', 'F', '--to', 'nb'], ['import', 'C', 'F', '--to', 'nb']], tasks: [['F']], terms: [['--suggest', 'F']], toc: [['F', '--check']],
+  split: [['F', '-o', 'OUT/parts']], stats: [['F']], strings: [['export', 'F', '--to', 'nb'], ['import', 'C', 'F', '--to', 'nb']], table: [['F', '/blocks/0', 'transpose']], tasks: [['F']], terms: [['--suggest', 'F']], toc: [['F', '--check']],
   tree: [['F']], upgrade: [['F']], validate: [['F']], words: [['F']], watch: [['missing']],
 };
 // Writes into the read-only folder: -o where the command takes it, --write on a doc that sits there.
@@ -72,7 +72,7 @@ const WRITES = {
   book: [['C', '-o', 'RO/book.epub']], convert: [['C', 'RO/out.md']], format: [['RODOC', '--write']], ids: [['C', '-o', 'RO/out.json'], ['RODOC', '--write']],
   index: [['C', '-o', 'RO/search.json']], merge: [['C', 'C', '-o', 'RO/out.json']], new: [['RO/new.json']], relink: [['./a.json', './b.json', 'RODOC', '--write']], render: [['C', '-o', 'RO/out.md', '--format', 'markdown']],
   replace: [['Tide', 'Ebb', 'RODOC', '--write']], schema: [['-o', 'RO/schema.json']], set: [['RODOC', '/blocks/1', 'text=Ebb']], split: [['C', '-o', 'RO/parts']],
-  toc: [['RODOC', '--write']], upgrade: [['RODOC', '--write']],
+  table: [['RODOC', '/blocks/0', 'transpose', '--write']], toc: [['RODOC', '--write']], upgrade: [['RODOC', '--write']],
 };
 
 /** The codes a usage's Exit: line lists ("Exit: 0 ok, 1 problems, 2 usage error" gives 0, 1, 2). */
