@@ -1,0 +1,140 @@
+// The playground's Open folder: every doc of a folder (or of several dropped files) in a file list beside
+// the editor, each with its own text, undo steps and Check count, links between them followed in the
+// preview, and Download all as one zip. Plain functions on a plain folder, so the tests run them without a browser.
+import { anchors } from '../../packages/cli/anchors.js';
+import { checkTabOf } from './check.js';
+import { zipBytes, deflateRaw } from './epub.js';
+import { fileTypeOf } from './file-types.js';
+import { headingsOf } from './outline.js';
+import { overCap } from './share.js';
+import { WAYS_IN } from './ways-in.js';
+
+export const MAX_FOLDER_FILES = 500;
+export const MAX_FOLDER_BYTES = 20_000_000;
+const MAX_UNDO = 100;
+
+/** The Check tab's problem count for a doc's `text`: its rows, or 1 when the text is not JSON. */
+export function problemsOf(text) {
+  try {
+    const checked = checkTabOf(JSON.parse(text));
+    return checked.tooBig ? 1 : checked.rows.length;
+  } catch {
+    return 1;
+  }
+}
+
+// A file's path in the folder: its path under the folder picked, else its name (a dropped file).
+const pathOf = (file) => (file.webkitRelativePath ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name);
+const listed = (paths) => (paths[3] === undefined ? paths.join(', ') : `${paths.slice(0, 3).join(', ')} and ${paths.slice(3).length} more`);
+const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+
+/**
+ * The folder of `list` (Files, or anything with name, size and text()): { docs, open, message }, each doc
+ * { path, text, base, past, problems } in path order, read as Open file reads one (WAYS_IN.file), so a
+ * non-JSON doc is imported. Only endings the file-types table opens are read; at most `maxFiles` files and
+ * `maxBytes` in all. `message` names what was left out, or is ''.
+ */
+export async function readFolder(list, { maxFiles = MAX_FOLDER_FILES, maxBytes = MAX_FOLDER_BYTES } = {}) {
+  const all = [...list]
+    .map((file) => ({ file, path: pathOf(file) }))
+    .filter(({ path }) => fileTypeOf(path) && !fileTypeOf(path).cli)
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const docs = [];
+  const past = { count: all.slice(maxFiles).map(({ path }) => path), bytes: [], refused: [] };
+  let bytes = 0;
+  for (const { file, path } of all.slice(0, maxFiles)) {
+    if (overCap(bytes + (file.size ?? 0), maxBytes)) past.bytes.push(path);
+    else {
+      const taken = await WAYS_IN.file(file);
+      if (taken.error) past.refused.push(path);
+      else {
+        bytes += file.size ?? 0;
+        docs.push({ path, text: taken.text, base: taken.text, past: [], problems: problemsOf(taken.text) });
+      }
+    }
+  }
+  const said = [
+    past.count.length ? `${files(past.count.length)} past the ${maxFiles}-file limit (${listed(past.count)})` : '',
+    past.bytes.length ? `${files(past.bytes.length)} past ${maxBytes / 1_000_000} MB in all (${listed(past.bytes)})` : '',
+    past.refused.length ? `${files(past.refused.length)} too big or not readable (${listed(past.refused)})` : '',
+  ].filter(Boolean);
+  return { docs, open: 0, message: said.length ? `Left out ${said.join('; ')}.` : '' };
+}
+
+/** `folder` with its open doc's text now `text`: the text it held kept as an undo step, and counted again. */
+export function edit(folder, text) {
+  const doc = folder.docs[folder.open];
+  if (!doc || doc.text === text) return folder;
+  const next = { ...doc, text, past: [...doc.past, doc.text].slice(-MAX_UNDO), problems: problemsOf(text) };
+  return { ...folder, docs: folder.docs.map((d, i) => (i === folder.open ? next : d)) };
+}
+
+/** `folder` with doc `index` open, the open doc first keeping `text`, the editor's text now. */
+export const switchTo = (folder, index, text) => ({ ...edit(folder, text), open: index });
+
+/**
+ * One undo step in the open doc, the editor holding `text`: { folder, text } with the text to show, or null
+ * when there is none. A text the doc has not kept yet goes back to the last one kept.
+ */
+export function undoIn(folder, text) {
+  const doc = folder.docs[folder.open];
+  if (!doc) return null;
+  if (doc.text !== text) return { folder, text: doc.text };
+  if (!doc.past.length) return null;
+  const back = { ...doc, text: doc.past.at(-1), past: doc.past.slice(0, -1), problems: problemsOf(doc.past.at(-1)) };
+  return { folder: { ...folder, docs: folder.docs.map((d, i) => (i === folder.open ? back : d)) }, text: back.text };
+}
+
+// `href`'s path resolved from the folder `from` is in: '' when it leaves the folder.
+function resolve(from, href) {
+  const parts = from.split('/').slice(0, -1);
+  for (const part of href.split('/')) {
+    if (part === '..') {
+      if (!parts.length) return '';
+      parts.pop();
+    } else if (part !== '.' && part !== '') parts.push(part);
+  }
+  return parts.join('/');
+}
+
+const stem = (path) => path.replace(/(.)\.[^./]*$/, '$1');
+
+/**
+ * Where a preview link `href` leads in `folder`, read from the open doc: { index, heading } for a relative
+ * link to one of its docs (by path, else by path with another ending, as an import keeps the name), heading
+ * { id, text, path } for its #anchor, null when the doc has none; null for any other link.
+ */
+export function linkIn(folder, href) {
+  if (typeof href !== 'string' || /^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(href)) return null;
+  const [where, anchor = ''] = href.split('#', 2);
+  let path;
+  let name;
+  try {
+    path = resolve(folder.docs[folder.open]?.path ?? '', decodeURIComponent(where.split('?')[0]));
+    name = decodeURIComponent(anchor);
+  } catch {
+    return null;
+  }
+  if (!path) return null;
+  const exact = folder.docs.findIndex((d) => d.path === path);
+  const index = exact >= 0 ? exact : folder.docs.findIndex((d) => stem(d.path) === stem(path));
+  if (index < 0) return null;
+  let heads = [];
+  try {
+    heads = headingsOf(JSON.parse(folder.docs[index].text));
+  } catch {}
+  const at = name ? anchors(heads).indexOf(name) : -1;
+  return { index, heading: at < 0 ? null : { id: name, text: heads[at].text, path: heads[at].path } };
+}
+
+/** Download all: { name, type, text } with `text` a zip of every doc as JSON, each named by its path with a .json ending. */
+export async function folderZip(folder, deflate = deflateRaw) {
+  const taken = new Set();
+  const entries = folder.docs.map((d) => {
+    let name = `${stem(d.path)}.json`;
+    for (let n = 2; taken.has(name); n++) name = `${stem(d.path)}-${n}.json`;
+    taken.add(name);
+    return { name, data: d.text };
+  });
+  return { name: 'docs.zip', type: 'application/zip', text: await zipBytes(entries, deflate) };
+}
