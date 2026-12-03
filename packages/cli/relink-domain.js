@@ -2,8 +2,8 @@
 // `relink --domain <old host> <new host>`: every http and https link on a site moved to its new host,
 // the rest of each address (path, query, #fragment, port, user@) kept exactly as written. Nothing is fetched.
 
-import { UsageError } from './shared.js';
-import { shown } from './words.js';
+import { shown } from './shown.js';
+import { UsageError } from './usage-error.js';
 
 /** A host as given: letters, digits, dots, dashes (and other non-ASCII letters), no scheme, port, path or user@. */
 const HOST = /^[^\s/?#@:\\[\]]+$/u;
