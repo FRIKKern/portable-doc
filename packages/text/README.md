@@ -182,7 +182,9 @@ its target instead.
   `- ▸ summary` toggle with its body indented under it, and an equation as
   `$$` lines or `$tex$`. Checklists, code with its language, headings and
   tables are Markdown's own, and footnotes numbered text at the end. `$` and
-  a `▸` opening a line in the doc's words are escaped. It takes no
+  a `▸` opening a line in the doc's words are escaped. A body that opens with
+  anything but a bullet list is set off from its toggle line by a blank line.
+  `fromMarkdown` reads the callouts and expandables back. It takes no
   `callouts`, and round-trip mode refuses it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
@@ -860,6 +862,13 @@ the `</details>` block that closes it (paired by depth), is an `expandable`:
 the summary's words its `summary`, `<details open>` gives `open: true`, and
 the Markdown between read as its `blocks`; one on one line keeps its inner
 words as one paragraph, and one never closed reads as other HTML.
+Notion's own forms read back too: a quote whose first line opens with a
+callout emoji (💡 ℹ️ 📌 info, ✅ success, ⚠️ ❗ warning, 🛑 🚨 ❌ danger) is a
+callout of that tone, the rest of that line its `title` when lines follow it
+(or when it is one bold run alone), else its `content`; and a bullet item
+`- ▸ summary` (or `▶`) with blocks indented under it is an `expandable`, its
+items around it staying lists. A quote led by any other emoji stays a quote,
+and an emoji or `▸` written as a character reference reads as words.
 MkDocs and Docusaurus admonitions are callouts, their type the tone as a
 marker's word is: `!!! warning "Careful"` with a body indented four columns
 is a warning callout with title `Careful`, `??? note` adds `collapsible:
