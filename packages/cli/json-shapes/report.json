@@ -1,12 +1,12 @@
 {
-  "description": "report <folder> --json: the health summary, each doc, dead links and orphans", "type": "object",
+  "description": "report <folder> --json: the health summary, each doc, dead links and orphans (with --baseline, baselined counts; with --show-baselined, the baselined list)", "type": "object",
   "additionalProperties": false, "required": ["summary", "docs", "deadLinks", "orphans"],
   "properties": {
     "summary": {
       "type": "object", "required": ["docs", "problems", "orphans", "deadLinks"],
       "properties": {
         "docs": {"type": "number"}, "problems": {"type": "object"}, "orphans": {"type": "number"},
-        "deadLinks": {"type": "number"}
+        "deadLinks": {"type": "number"}, "baselined": {"type": "number"}
       }
     },
     "docs": {
@@ -16,7 +16,7 @@
         "properties": {
           "file": {"type": "string"}, "title": {"type": "string"}, "words": {"type": "number"},
           "minutes": {"type": "number"}, "problems": {"type": "array"}, "in": {"type": "number"},
-          "out": {"type": "number"}
+          "out": {"type": "number"}, "baselined": {"type": "number"}
         }
       }
     },
@@ -27,6 +27,13 @@
         "properties": {"file": {"type": "string"}, "message": {"type": "string"}}
       }
     },
-    "orphans": {"type": "array", "items": {"type": "string"}}
+    "orphans": {"type": "array", "items": {"type": "string"}},
+    "baselined": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["file", "check", "rule", "path", "message"],
+        "properties": {"file": {"type": "string"}, "check": {"type": "string"}, "rule": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}}
+      }
+    }
   }
 }
