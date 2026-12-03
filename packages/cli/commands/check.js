@@ -14,6 +14,7 @@ import { gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
+import { compactLines, formatOf } from '../compact.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
@@ -24,7 +25,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
 
@@ -40,6 +41,9 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            ::error, lint and links as ::warning), then a ::notice with the counts; when
            GITHUB_STEP_SUMMARY is set, also append to that file a Markdown job summary:
            pass or fail, a count per check and the first 50 problems
+  --format compact   print one line per problem, file:line:col: severity check/rule: message, at the
+           line and column --sarif gives (1:1 when not known), sorted by file and line, and no counts:
+           the form vim's quickfix list, grep and editors' problem matchers read
   --sarif  print the problems as one SARIF 2.1.0 log for GitHub code scanning and other review
            tools: a rule per validate code, lint rule and links check, and a result per problem
            (validate and links as error, lint as warning) on its file, block pointer and line
@@ -65,7 +69,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o or job summary file it cannot write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -124,6 +128,8 @@ export async function run(args, io) {
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
   const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
   if (forms.length > 1) throw new UsageError(`--${forms[1]} cannot be used with --${forms[0]}`);
+  const compact = formatOf(opts.format);
+  if (compact && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
   if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
@@ -152,11 +158,11 @@ export async function run(args, io) {
   } else inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   const docs = [];
-  const sources = new Map(); // under --sarif, --junit or --gitlab, each shown name's file
-  const unread = []; // under --json, --sarif, --junit or --gitlab, a file it cannot read or parse, as a row
+  const sources = new Map(); // under --sarif, --junit, --gitlab or --format compact, each shown name's file
+  const unread = []; // under --json, --sarif, --junit, --gitlab or --format compact, a file it cannot read or parse, as a row
   const summaryRead = []; // under --github, those rows for the job summary only
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
-  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
+  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report || compact ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
   for (const [i, file] of inputs.entries()) {
     const input = preloaded ? preloaded[i] : await load(file, io);
     sources.set(input.name, file);
@@ -167,7 +173,7 @@ export async function run(args, io) {
       if (opts.github) {
         io.stdout(`${githubError({ file: input.name, title: f.kind, line: f.line, col: f.column }, f.message)}\n`);
         summaryRead.push(row);
-      } else if (opts.json || report) unread.push(row);
+      } else if (opts.json || report || compact) unread.push(row);
       else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file, name: input.name, doc: input.doc });
   }
@@ -189,7 +195,8 @@ export async function run(args, io) {
         return 2;
       }
     }
-  } else if (opts.json) io.stdout(jsonText(problems));
+  } else if (compact) io.stdout(compactLines(problems, sources));
+  else if (opts.json) io.stdout(jsonText(problems));
   else if (opts.github) {
     io.stdout(problems.map(annotation).join('') + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
     const error = appendStepSummary(io.env ?? process.env, [...summaryRead, ...problems], checks, sources, failed);
@@ -346,4 +353,24 @@ check-docs:
     when: always
     reports:
       codequality: gl-code-quality.json
-\`\`\``;
+\`\`\`
+
+\`\`\`console
+$ npx portable-doc check content/ --format compact
+content/broken.json:4:5: error validate/unknown_block_type: "nope" is not a PortableDoc block type
+content/notes.json:21:5: warning lint/image-alt: the image has no alt text; say what it shows in alt
+\`\`\`
+
+\`--format compact\` prints one line per problem, \`file:line:col: severity
+check/rule: message\`, the form vim's quickfix list (\`:cfile\`, with vim's default
+\`errorformat\`), \`grep\` and editors' problem matchers read, so no script has
+to turn \`--json\` into it. The line and column are where the problem's block
+starts, as \`--sarif\` gives them, or 1:1 when not known (a file that does not
+parse at a known place); severity is \`warning\` for lint and \`error\` for the
+rest; lines are sorted by file, then line; a message stays on one line, its
+control characters escaped. No counts follow, and the exit code is the same.
+\`lint --format compact\` and \`validate --format compact\` print the same form.
+[examples/vscode/.vscode/tasks.json](../../examples/vscode/.vscode/tasks.json) is
+a VS Code task that runs it on the open file with a problem matcher, so each
+problem shows in the Problems panel at its line: copy it into your own
+\`.vscode\` folder.`;
