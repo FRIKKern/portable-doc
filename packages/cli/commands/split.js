@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { toPlainText } from '@portable-doc/text';
 import { isFolder } from '../check.js';
-import { stats } from '../doc-stats.js';
+import { minutes, stats } from '../doc-stats.js';
 import { lossyAt } from '../json.js';
-import { parts } from '../section-stats.js';
+import { parts, sizedParts } from '../section-stats.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { indexDoc } from '../split-index.js';
 import { relinkParts } from '../split-links.js';
@@ -15,9 +15,9 @@ import { shown } from '../words.js';
 import { slug } from './ids.js';
 
 export const order = 9.7;
-export const synopsis = '[file] -o <folder> [--level n]';
+export const synopsis = '[file] -o <folder> [--level n] [--max-words n]';
 export const summary = 'write one doc per top-level heading into a folder';
-export const usage = `Usage: portable-doc split [file] -o <folder> [--level n] [--index] [--keep-links] [--force] [--dry-run [--json]]
+export const usage = `Usage: portable-doc split [file] -o <folder> [--level n] [--max-words n] [--max-minutes n] [--index] [--keep-links] [--force] [--dry-run [--json]]
 
 Cuts the doc's top-level blocks at each heading of the level and writes one doc per part, named
 NN-<slug of the heading>.json; blocks before the first heading go to 00-intro.json. Each part keeps
@@ -27,6 +27,11 @@ one whose anchor changes in its own part follows it; one line each on stderr: <p
 <old> -> <new>.
   -o, --output <folder>   the folder to write into, created if missing
   --level <n>             the heading level to cut at, 1 to 6 (default 2)
+  --max-words <n>         group the sections at the level into parts of at most n words each, as
+                          stats --sections counts them: consecutive sections share a part while they
+                          fit, one over it is cut at its subheadings, one with none is kept whole and
+                          named on stderr: warning: <heading>: <n> words (<n> min), over the budget
+  --max-minutes <n>       the same budget in reading minutes, at 230 words a minute
   --index                 also write index.json: the doc's title and a list linking each part
   --keep-links            leave every address as it was
   --force                 replace files that are already there
@@ -38,7 +43,7 @@ blocks, a file already there (without --force or --dry-run; nothing is written),
 be written, or a doc whose repeated key or inexact number a rewrite would change (nothing is
 written).`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--force': 'force', '--index': 'index', '--keep-links': 'keepLinks', '--dry-run': 'dryRun', '--json': 'json' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--max-words': 'maxWords=', '--max-minutes': 'maxMinutes=', '--force': 'force', '--index': 'index', '--keep-links': 'keepLinks', '--dry-run': 'dryRun', '--json': 'json' };
 
 // The cut lives in section-stats.js, with no file access, so the playground bundles the same code.
 export { parts };
@@ -47,9 +52,8 @@ export { parts };
  * The files a split of `doc` ({ title?, ...rest, blocks }) at `level` writes into `folder`, in order:
  * [{ file, words, doc }], file NN-<slug>.json (00-intro.json for blocks before the first heading).
  */
-export function partFiles(doc, level, folder) {
+export function partFiles(doc, level, folder, cut = parts(doc.blocks, level)) {
   const { title, blocks, ...rest } = doc;
-  const cut = parts(blocks, level);
   const sections = cut.filter((p) => p.heading).length;
   const width = Math.max(2, String(sections).length);
   let n = 0;
@@ -67,6 +71,12 @@ export async function run(args, io) {
   if (opts.output === undefined || opts.output === '-') throw new UsageError('split needs -o naming a folder');
   const level = opts.level === undefined ? 2 : /^[1-6]$/.test(opts.level) ? Number(opts.level) : null;
   if (level === null) throw new UsageError('--level takes a whole number from 1 to 6');
+  const budget = (flag, v) => {
+    if (v !== undefined && !/^[1-9][0-9]{0,8}$/.test(v)) throw new UsageError(`${flag} takes a whole number above 0`);
+    return v === undefined ? null : Number(v);
+  };
+  const maxWords = budget('--max-words', opts.maxWords);
+  const maxMinutes = budget('--max-minutes', opts.maxMinutes);
   if (opts.json && !opts.dryRun) throw new UsageError('--json goes with --dry-run');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const folder = opts.output;
@@ -80,7 +90,14 @@ export async function run(args, io) {
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
   const { title, blocks, ...rest } = Array.isArray(input.doc) ? { blocks: input.doc } : input.doc;
   if (!blocks.length) return io.stderr(`${input.name}: no blocks to split\n`), 2;
-  const out = partFiles({ title, ...rest, blocks }, level, folder);
+  let cut;
+  if (maxWords !== null || maxMinutes !== null) {
+    const fits = (words) => (maxWords === null || words <= maxWords) && (maxMinutes === null || minutes(words) <= maxMinutes);
+    const sized = sizedParts(blocks, level, fits);
+    cut = sized.cut;
+    for (const o of sized.over) io.stderr(`${input.name}: warning: ${shown(o.heading ?? 'Introduction')}: ${o.words} word${o.words === 1 ? '' : 's'} (${minutes(o.words)} min), over the budget and kept whole, as it has no subheading to cut at\n`);
+  }
+  const out = partFiles({ title, ...rest, blocks }, level, folder, cut);
   const moved = opts.keepLinks ? [] : relinkParts(blocks, out);
   if (opts.index) out.push({ file: path.join(folder, 'index.json'), doc: indexDoc(typeof title === 'string' ? title.trim() : '', out) });
   if (files[0] !== undefined && files[0] !== '-' && out.some((o) => sameFile(files[0], o.file))) throw new UsageError('a part would overwrite the input file');
@@ -156,6 +173,16 @@ anchor changes in its own part (\`#setup-2\` to \`#setup\`) follows it, so
 not have are left. Each is one line on stderr, as \`merge\` names its links
 (\`<part>: <path>: link #configure -> ./03-configure.json#configure\`);
 \`--keep-links\` leaves every address as it was.
+With \`--max-words N\` (or \`--max-minutes N\`, at 230 words a minute) the
+sections at the level are grouped into parts of at most N words, counted as
+\`stats --sections\` counts them: consecutive sections share a part as long as
+they fit, so a doc of many small sections is not cut into dozens of pages. A
+section that alone is over the budget is cut at its subheadings, a level
+deeper each time, and one with no subheading left is kept whole with a line on
+stderr naming it and its size
+(\`guide.json: warning: Reference: 1500 words (7 min), over the budget and kept whole, …\`).
+Each part is named by its first heading, and links between parts are rewritten
+as above.
 With \`--dry-run\`, nothing is written and no folder is made: one line per
 file the split would write (the parts, and \`index.json\` with \`--index\`)
 with its blocks and words as \`stats\` counts them, and

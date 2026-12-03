@@ -77,7 +77,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
-| [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
+| [`split [file] -o <folder> [--level n] [--max-words n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
 | [`hook <action> [--append] [--check] [--format]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
@@ -2633,6 +2633,16 @@ anchor changes in its own part (`#setup-2` to `#setup`) follows it, so
 not have are left. Each is one line on stderr, as `merge` names its links
 (`<part>: <path>: link #configure -> ./03-configure.json#configure`);
 `--keep-links` leaves every address as it was.
+With `--max-words N` (or `--max-minutes N`, at 230 words a minute) the
+sections at the level are grouped into parts of at most N words, counted as
+`stats --sections` counts them: consecutive sections share a part as long as
+they fit, so a doc of many small sections is not cut into dozens of pages. A
+section that alone is over the budget is cut at its subheadings, a level
+deeper each time, and one with no subheading left is kept whole with a line on
+stderr naming it and its size
+(`guide.json: warning: Reference: 1500 words (7 min), over the budget and kept whole, …`).
+Each part is named by its first heading, and links between parts are rewritten
+as above.
 With `--dry-run`, nothing is written and no folder is made: one line per
 file the split would write (the parts, and `index.json` with `--index`)
 with its blocks and words as `stats` counts them, and

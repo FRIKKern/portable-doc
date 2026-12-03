@@ -37,3 +37,44 @@ export function sectionStats(blocks, more) {
     return row;
   });
 }
+
+/** The blocks of section `p` cut at the shallowest heading deeper than `level` inside it, its lead blocks kept with its heading: { level, cut }, or null with none. */
+function subParts(p, level) {
+  let deeper = 7;
+  for (const b of p.blocks.slice(p.heading ? 1 : 0)) if (isTopHeading(b) && levelOf(b) > level && levelOf(b) < deeper) deeper = levelOf(b);
+  if (deeper === 7) return null;
+  const cut = parts(p.blocks, deeper);
+  if (p.heading) cut[0].heading = p.heading;
+  return { level: deeper, cut };
+}
+
+/**
+ * The doc's top-level blocks cut at each heading of `level`, then grouped into parts as large as
+ * `fits(words)` allows, words counted as stats --sections counts them: consecutive sections share a
+ * part while they fit, a section that alone does not fit is cut at its subheadings first, and one with
+ * none is kept whole and named in `over`. Gives { cut: [{ heading, blocks, words }], over: [{ heading, words }] },
+ * heading null for a part of intro blocks only.
+ */
+export function sizedParts(blocks, level, fits) {
+  const over = [];
+  const units = (p, at) => {
+    const words = stats(p.blocks).words;
+    if (fits(words)) return [{ ...p, words }];
+    const sub = subParts(p, at);
+    if (sub) return sub.cut.flatMap((s) => units(s, sub.level));
+    over.push({ heading: p.heading ? toPlainText([p.heading]).trim() : null, words });
+    return [{ ...p, words }];
+  };
+  const cut = [];
+  for (const u of parts(blocks, level).flatMap((p) => units(p, level))) {
+    const last = cut.at(-1);
+    const both = last ? last.blocks.concat(u.blocks) : null;
+    const words = both ? stats(both).words : 0;
+    if (last && fits(words)) {
+      last.blocks = both;
+      last.words = words;
+      last.heading ??= u.heading;
+    } else cut.push({ heading: u.heading, blocks: u.blocks.slice(), words: u.words });
+  }
+  return { cut, over };
+}
