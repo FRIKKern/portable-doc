@@ -1755,6 +1755,10 @@ guide.json: applied 2 ops
 $ npx portable-doc apply guide.json --ops ops.json --dry-run
 op 0 (set-text): changed paragraph intro
 op 1 (remove-block): removed callout old-note
+$ npx portable-doc apply guide.json --ops ops.json --dry-run --diff
+guide.json → guide.json + ops.json: 0 added, 0 removed, 1 moved, 1 changed
+> paragraph note: moved [2] → [0]
+~ paragraph tide: content: The tide turns at [-noon.-]{+one.+}
 $ npx portable-doc apply guide.json --ops bad.json
 bad.json: op 1 (patch-block) refused: block_not_found intro-paragrap
 Did you mean intro-paragraph?
@@ -1774,7 +1778,18 @@ as `format` lays it out. `--dry-run` prints one line per op with what it
 changed and writes nothing. `--json` prints `{ ok, doc, changes, summary }`,
 the changes and summary as `diff --json` gives them, after writing the doc with `-o` or
 `--write`, or `{ ok: false, op, error }` for a
-refused op. Exit 2 for a usage error, an unreadable file, bad JSON, a file that
+refused op.
+
+`--diff` shows what the ops change: with `--dry-run`, before anything
+is written, it prints the doc before against the doc after, as
+[`diff`](#diff) prints two docs (its own writer), a changed block with its
+words marked and a moved block with `>`; with `-o` or `--write` it
+prints that after writing. `--diff=json` prints `diff --json`'s
+`{ equal, from, to, summary, changes }`, the same changes and summary MCP
+`apply_ops` gives with `diff: true` for the same doc and ops;
+`--diff=html` writes `diff --html`'s one page to the file
+`--diff-out` names. A refused batch prints the refusal and no diff. It
+cannot go with `--json`, which has the changes already. Exit 2 for a usage error, an unreadable file, bad JSON, a file that
 is not a doc, ops that are not a list, or a file that cannot be written.
 
 ## Types

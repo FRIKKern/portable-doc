@@ -217,6 +217,9 @@ export function htmlPage(result, a, b, names) {
   return page({ title, summary: counts, sections: [docSection({ title, counts, result, a, b })] });
 }
 
+/** The plain listing of a diffDocs result: the count line after `head` (the two sides' names), then one line per block. */
+export const listingLines = (result, head, paint = (op, text) => text) => [`${head}: ${countsText(result.summary)}`, ...result.changes.map((c) => blockLine(c, textStyle(paint)))];
+
 /** An imported side's notices on stderr: each as import prints it with `verbose`, else one line counting them. */
 function tellNotices(name, notices, verbose, io) {
   if (!notices?.length) return;
@@ -266,9 +269,7 @@ export async function run(args, io) {
     return 0;
   }
   if (opts.markdown) return io.stdout(`${markdownLines(result, names).join('\n')}\n`), ok;
-  const counts = countsText(result.summary);
-  const lines = [`${head}: ${counts}`, ...result.changes.map((c) => blockLine(c, textStyle(paint)))];
-  io.stdout(`${lines.join('\n')}\n`);
+  io.stdout(`${listingLines(result, head, paint).join('\n')}\n`);
   return opts.git ? 0 : ok;
 }
 
