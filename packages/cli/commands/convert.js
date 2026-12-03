@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { filesUnder, isFolder } from '../check.js';
-import { UsageError, jsonText, parseArgs, sameFile } from '../shared.js';
+import { untilStopped } from '../convert-watch.js';
+import { UsageError, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import * as importCommand from './import.js';
 import * as renderCommand from './render.js';
@@ -23,13 +24,13 @@ const PASSED = [
   ['--front-matter', 'render', false, ['markdown']], ['--callouts', 'render', true, ['markdown']], ['--round-trip', 'render', false, ['markdown']], ['--section', 'render', true],
   ['--wikilinks', 'render', true, ['html', 'markdown']], ['--man-section', 'render', true, ['man']], ['--name', 'render', true, ['man']], ['--language', 'render', true, ['ipynb']], ['--force', 'render'],
 ];
-export const flags = { '--from': 'from=', '--to': 'to=', '--report': 'report', '--json': 'json', '--strict': 'strict', ...Object.fromEntries(PASSED.map(([flag, , value]) => [flag, `${flag}${value ? '=' : ''}`])) };
+export const flags = { '--from': 'from=', '--to': 'to=', '--report': 'report', '--json': 'json', '--strict': 'strict', '--watch': 'watch', '--prune': 'prune', ...Object.fromEntries(PASSED.map(([flag, , value]) => [flag, `${flag}${value ? '=' : ''}`])) };
 
 export const order = 6.5;
 export const synopsis = '<input> <output>';
 export const summary = 'import a file and render it in another format, by the file endings';
-export const usage = `Usage: portable-doc convert <input> <output> [--from markdown|html|ipynb|csv|epub|org|json] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [--report [--json] [--strict]] [import and render options]
-       portable-doc convert <folder> <folder> --to <format> [--report [--json] [--strict]] [import and render options]
+export const usage = `Usage: portable-doc convert <input> <output> [--from markdown|html|ipynb|csv|epub|org|json] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [--report [--json] [--strict]] [--watch [--prune]] [import and render options]
+       portable-doc convert <folder> <folder> --to <format> [--report [--json] [--strict]] [--watch [--prune]] [import and render options]
 
 Imports the input as import does, then renders the doc as render does, into the output: convert notes.md notes.tex.
 The formats come from the endings: .md and .markdown, .html and .htm, .ipynb, .csv and .tsv, .epub, .org (Emacs Org)
@@ -41,6 +42,10 @@ that section), .docx, .ipynb and .json (the doc, not rendered) on the way out. -
                         (round-trip blocks not kept, blocks docx wrote as words) and the worst one, lossiest first
   --json                with --report: print { files: [{ input, output, notices: { code: count }, losses }] } instead
   --strict              with --report: exit 1 when any file has a notice or a loss
+  --watch               then watch the input file or folder and convert each input again as it is saved (saves
+                        within 150 ms count once), writing its output only when the bytes differ; one line per
+                        change, input -> output: n notices, written or unchanged. Runs until Ctrl-C (exit 0)
+  --prune               with --watch: a deleted input's output is removed too, else it is left and named
 Import options: --ids, --allow-svg, --keep-data-images, --whole-page (html), --all-cells (ipynb).
 Render options: --standalone, --template, --social, --base-url and --heading-ids (html), --width (text), --links and
 --images (markdown, text), --front-matter, --callouts and --round-trip (markdown), --wikilinks (html, markdown),
@@ -145,8 +150,8 @@ function report(rows, json, io) {
   return sorted.some((r) => count(r) || r.losses.length);
 }
 
-/** Every file under `folder` that --from reads (each ending's own format), to the same relative path under `outFolder` as --to. */
-async function folder(input, outFolder, opts, io, rows) {
+/** The files under `input` that --from reads, the --to format and each file's output under `outFolder`. */
+function plan(input, outFolder, opts) {
   if (opts.to === undefined) throw new UsageError('converting a folder needs --to naming the format to write');
   const to = pick('to', opts.to);
   const inside = path.relative(path.resolve(input), path.resolve(outFolder));
@@ -159,6 +164,12 @@ async function folder(input, outFolder, opts, io, rows) {
   const target = (file) => path.join(outFolder, path.relative(input, file).replace(/\.[^./\\]+$/, '') + ending);
   const twice = files.find((f, i) => files.findIndex((g) => target(g) === target(f)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another file would both write ${shown(target(twice))}`);
+  return { files, to, target, endings: kinds.flatMap((f) => FROM[f]) };
+}
+
+/** Every file under `folder` that --from reads (each ending's own format), to the same relative path under `outFolder` as --to. */
+async function folder(input, outFolder, opts, io, rows) {
+  const { files, to, target } = plan(input, outFolder, opts);
   let worst = 0;
   for (const file of files) {
     const from = formatOf(FROM, file);
@@ -172,7 +183,64 @@ async function folder(input, outFolder, opts, io, rows) {
   return worst;
 }
 
-export async function run(args, io) {
+/**
+ * --watch: convert `input` again into a temporary folder, then write the output and the images beside it only
+ * where the bytes differ, so a viewer reloading on change does not flicker; prints its line.
+ */
+async function reconvert(input, output, from, to, args, io) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-convert-watch-'));
+  try {
+    const out = path.join(tmp, path.basename(output));
+    let notices = 0;
+    const named = { ...io, stderr: (t) => io.stderr(t.split(shown(out)).join(shown(output))), onNotices: (list) => (notices += list.filter((n) => n.code !== 'id_added').length) };
+    const code = await one(input, out, from, to, args, named);
+    if (code !== 0 && code !== 3) return code;
+    let written = false;
+    const walk = (rel) => {
+      for (const entry of fs.readdirSync(path.join(tmp, rel), { withFileTypes: true })) {
+        const name = path.join(rel, entry.name);
+        if (entry.isDirectory()) walk(name);
+        else if (!entry.isSymbolicLink()) {
+          const bytes = fs.readFileSync(path.join(tmp, name));
+          const dest = path.join(path.dirname(output), name);
+          if (fs.existsSync(dest) && !isFolder(dest) && fs.readFileSync(dest).equals(bytes)) continue;
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          fs.writeFileSync(dest, bytes);
+          if (name === path.basename(output)) written = true;
+        }
+      }
+    };
+    try {
+      walk('');
+    } catch (error) {
+      io.stderr(`${shown(output)}: cannot write: ${writeWords(error)}\n`);
+      return 2;
+    }
+    io.stdout(`${shown(input)} -> ${shown(output)}: ${notices} notice${notices === 1 ? '' : 's'}, ${written ? 'written' : 'unchanged'}\n`);
+    return code;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** --watch: after the first conversion, watch the input file's folder (that file only) or the input folder, as watch does. */
+function watching(input, output, opts, io, hooks) {
+  if (fs.existsSync(input) && isFolder(input)) {
+    const { files, to, target, endings } = plan(input, output, opts);
+    const inputAt = (rel) => (endings.includes(path.extname(rel).toLowerCase()) ? path.join(input, rel) : undefined);
+    const again = (file) => reconvert(file, target(file), formatOf(FROM, file), to, passed(opts, formatOf(FROM, file), to), io);
+    return untilStopped({ root: input, recursive: true, pick: inputAt, inputs: files, target, reconvert: again, prune: opts.prune, io, ...hooks });
+  }
+  const from = pick('from', opts.from, input);
+  const to = pick('to', opts.to, output);
+  const args = passed(opts, from, to);
+  // Only the input's own name: the output, even beside it, is never converted again.
+  const only = (rel) => (rel === path.basename(input) ? input : undefined);
+  return untilStopped({ root: path.dirname(input), recursive: false, pick: only, inputs: [input], target: () => output, reconvert: (file) => reconvert(file, output, from, to, args, io), prune: opts.prune, io, ...hooks });
+}
+
+/** `hooks` ({ watch, clock, stopped }) replace fs.watch, the timers and Ctrl-C in tests of --watch. */
+export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 2) throw new UsageError('convert takes an input and an output');
   const [input, output] = files;
@@ -180,6 +248,9 @@ export async function run(args, io) {
   if (output !== '-' && sameFile(input, output)) throw new UsageError('the output would overwrite the input');
   if (!opts.report && (opts.json || opts.strict)) throw new UsageError(`${opts.json ? '--json' : '--strict'} goes with --report`);
   if (opts.report && output === '-') throw new UsageError('--report prints on stdout, so the output must be a file');
+  if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
+  if (opts.watch && output === '-') throw new UsageError('--watch writes the output again on each save, so it needs a file, not stdout');
+  if (opts.watch && opts.report) throw new UsageError('--watch and --report do not go together');
   const rows = opts.report ? [] : undefined;
   let code;
   if (fs.existsSync(input) && isFolder(input)) code = await folder(input, output, opts, io, rows);
@@ -190,6 +261,7 @@ export async function run(args, io) {
     if (from === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
     code = await converted(input, output, from, to, passed(opts, from, to), io, rows);
   }
+  if (opts.watch) return watching(input, output, opts, io, hooks);
   if (!rows) return code;
   // --strict: a file that lost anything makes the exit at least 1, worse codes (2) kept.
   return report(rows, opts.json, io) && opts.strict && (code === 0 || code === 3) ? 1 : code;
@@ -242,4 +314,15 @@ words) and the worst of them, then a total line, so the few files of a folder
 that lost something are not buried in stderr. \`--json\` prints \`{ files: [{
 input, output, notices, losses }] }\` instead, \`notices\` a code's count and
 each loss \`{ path, reason }\`; \`--strict\` exits 1 when any file has a notice
-or a loss. The conversion itself is the same.`;
+or a loss. The conversion itself is the same.
+
+\`--watch\` keeps the output current while you write: after the first
+conversion it watches the input file, or the input folder, as
+[\`watch\`](#watch) does (saves within 150 ms count as one, so an editor
+that saves by rename reads as one change), converts only the saved input
+again and writes its output only when the bytes differ, so a viewer that
+reloads on change does not flicker. Each change prints one line,
+\`notes/a.md -> out/a.tex: 2 notices, written\` (or \`unchanged\`). An
+input deleted leaves its output, named as orphaned; \`--prune\` removes it.
+The output is never watched, even beside the input. Ctrl-C stops it with
+exit 0; \`--watch\` with stdout or \`--report\` is a usage error.`;
