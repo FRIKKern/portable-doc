@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+// portable-doc.json's JSON Schema, for an editor to complete and check the file as it is typed. Built from
+// the key tables config.js reads the file with, so every key the reader takes is in it and no other.
+
+import { BUDGET_KEYS } from './budget.js';
+import { FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE } from './config.js';
+import { HEADING_CASES } from './lint-case.js';
+import { RULES } from './lint-core.js';
+
+/** An object schema taking exactly `keys`, each with its shape from `shapes`; a key without a shape, or a shape without a key, throws. */
+function object(keys, shapes, description) {
+  for (const key of Object.keys(shapes)) if (!keys.includes(key)) throw new Error(`config-schema.js: "${key}" is not a key the config reader takes`);
+  const properties = {};
+  for (const key of keys) {
+    if (!Object.hasOwn(shapes, key)) throw new Error(`config-schema.js: no shape for the key "${key}"`);
+    properties[key] = shapes[key];
+  }
+  return { type: 'object', description, properties, additionalProperties: false };
+}
+
+const whole = (minimum, description) => ({ type: 'integer', minimum, description });
+const limitShapes = Object.fromEntries(BUDGET_KEYS.map((key) => [key, whole(1, `The most ${/Words$/.test(key) ? 'words' : 'reading minutes'} ${key.startsWith('doc') ? 'a doc' : 'one top-level section'} may take.`)]));
+
+/** portable-doc.json's draft-07 JSON Schema, as a plain JSON value. */
+export function configSchema() {
+  const rules = { $ref: '#/definitions/rules' };
+  return {
+    $schema: 'http://json-schema.org/draft-07/schema#',
+    title: 'portable-doc.json',
+    ...object(KEYS, {
+      lint: {
+        ...object(LINT_KEYS, {
+          ignore: { ...rules, description: 'Lint rules to leave out.' },
+          only: { ...rules, description: 'The only lint rules to run.' },
+          maxWords: whole(20, 'The most words a paragraph may have before long-paragraph warns.'),
+          maxSentenceWords: whole(10, 'The most words a sentence may have before long-sentence warns.'),
+          terms: {
+            description: 'The team\'s words, { "e-mail": "email" }, or the path of a JSON file holding them, from this file\'s folder.',
+            anyOf: [{ type: 'string', minLength: 1 }, { type: 'object', additionalProperties: { type: 'string', minLength: 1 } }],
+          },
+          headingCase: { enum: HEADING_CASES, description: 'The case heading-case holds headings to.' },
+        }, 'The lint choices lint, check and lsp use.'),
+        not: { required: ['ignore', 'only'] },
+      },
+      exclude: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'Globs, from this file\'s folder, of files and folders to skip, such as "drafts/**".' },
+      format: object(FORMAT_KEYS, { canonical: { type: 'boolean', description: 'Format with --canonical.' } }, 'How format and the lsp lay a doc out.'),
+      budget: object([...BUDGET_KEYS, 'paths'], {
+        ...limitShapes,
+        paths: { type: 'object', additionalProperties: { $ref: '#/definitions/limits' }, description: 'A folder, such as "reference/", to its own limits, which win for the docs under it.' },
+      }, 'Size limits check holds docs to.'),
+      lsp: object(LSP_KEYS, {
+        onSave: { type: 'array', items: { enum: ON_SAVE }, uniqueItems: true, description: 'What portable-doc lsp does to a doc as it is saved.' },
+      }, 'What portable-doc lsp does.'),
+    }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
+    definitions: {
+      rules: { type: 'array', items: { enum: RULES } },
+      limits: object(BUDGET_KEYS, limitShapes, 'Size limits for the docs under one folder.'),
+    },
+  };
+}
