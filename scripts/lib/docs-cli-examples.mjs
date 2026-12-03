@@ -72,6 +72,7 @@ export const SAMPLE = {
   'broken.json': json({ blocks: [{ type: 'paragraf', content: words('Tides turn twice a day.') }] }),
   'old.json': json({ blocks: [{ id: 'tides', type: 'heading', level: 2, text: 'Tides' }, para('turn', 'Tides turn twice a day.')] }),
   'new.json': json({ blocks: [heading('tides', 2, 'Tides'), para('turn', 'Tides turn twice a day, at about six and six.'), para('moon', 'The moon sets their height.')] }),
+  'prices.json': json({ title: 'Prices', blocks: [para('shop', 'What the shop sells.'), { id: 'prices', type: 'table', cols: [{}, { type: 'num' }], head: [words('Item'), words('Price')], rows: [[words('Rope'), words('12')], [words('Anchor'), words('140')], [words('Buoy'), words('9.5')]] }] }),
   'ops.json': json([{ op: 'patch-block', id: 'north', patch: { content: words('Tie up at the south pier.') } }]),
   'intro.json': json({ title: 'Intro', blocks: [heading('intro', 2, 'Intro'), para('hello', 'Welcome aboard.')] }),
   'usage.json': json({ blocks: [heading('usage', 2, 'Usage'), para('run', 'Run check before you sail.')] }),

@@ -70,6 +70,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
 | [`section <file> <section>`](#section) | print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
+| [`table <file> <id-or-path> <action>`](#table) | sort, transpose, add or remove a column, or drop the empty rows of one table, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`schema [--config] [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
@@ -2084,6 +2085,30 @@ sets keys on the doc itself rather than a block: `title`, and `meta.<key>` for
 any key (`meta` is made when missing); `key=` removes one. `blocks` cannot be
 set this way, and a bare blocks array has no keys to set (exit 2). The doc must
 still validate, else nothing is written, and `-o` and `--write` work as for a block.
+
+## Table
+
+```console
+$ npx portable-doc table prices.json prices sort Price --numeric --desc --write
+prices.json: table /blocks/1 sorted by column 2
+$ npx portable-doc table prices.json prices add-column Notes --after Item --write
+prices.json: table /blocks/1 added column 2
+```
+
+One table's common edits, without rewriting its nested JSON by hand: the
+table is found by its id or block path, as `get` finds a block. `sort
+<column>` orders the body rows by that column's plain text, compared character
+by character with no locale, so every machine gives the same order (`--numeric` reads each cell as a
+number, cells that are not one last; `--desc` turns it round); the head row
+stays where it is. `transpose` swaps rows and columns, the head row becoming
+the head column. `add-column <title>` adds an empty column with that head
+cell, at the end or `--after <column>`; `remove-column <column>` removes one;
+`drop-empty-rows` removes the body rows with no words. A column is its head
+cell's text or its number from 1; one the table has not exits 1, naming its
+columns. Cells move whole, so bold, links and each cell's align go with them,
+and a `cols` entry, such as a `num` column's, follows its column. The changed
+doc must validate, else nothing is written (exit 1). Without `-o` or
+`--write` it prints the doc.
 
 ## Apply
 
