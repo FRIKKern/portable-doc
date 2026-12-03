@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
+import { clusterList } from '../graph-clusters.js';
 import { MAX_DOCS, graphPage } from '../graph-html.js';
 import { label, mapDoc, mermaid } from '../graph-map.js';
 import { loadDoc } from '../load-doc.js';
@@ -16,7 +17,7 @@ import { isRelative, target } from './links.js';
 export const order = 8.52;
 export const synopsis = '<folder or file...>';
 export const summary = 'map which docs link to which, with backlinks and orphans';
-export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | --orphans [--root-doc <doc>] | --from <doc> [--max-depth <n>] [--check]] [--dot | --mermaid | --doc [-o <file>] | --html <file> | --json]
+export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | --orphans [--root-doc <doc>] | --from <doc> [--max-depth <n>] [--check] | --clusters [--root-doc <doc>] [--check]] [--dot | --mermaid | --doc [-o <file>] | --html <file> | --json]
 
 Reads every doc once and collects an edge for each link from one doc to another among them: a relative
 address (./guide.json, ../a.json#install; the #name is ignored) and a [[wikilink]] naming a doc by its title
@@ -25,11 +26,16 @@ outgoing and incoming counts. A folder stands for every .json doc and .md or .ma
 A note is read as import reads it, so block paths in the output are its imported doc's.
   --to <doc>        the backlinks of one doc: each linking doc, the block path and the link's words
   --orphans         the docs no other doc links to; exit 1 when there are any
-  --root-doc <doc>  with --orphans or --html, a doc (an index or README) that is no orphan without links to it
+  --root-doc <doc>  with --orphans or --html, a doc (an index or README) that is no orphan without links to it;
+                    with --clusters, the doc whose cluster is main (default: the top index or README)
   --from <doc>      the clicks from one start page: breadth-first over the edges, each doc it reaches with
                     its depth and shortest path as a chain of titles, then the docs no path reaches
   --max-depth <n>   with --from, mark each doc more than n clicks from the start as beyond
-  --check           with --from, exit 1 when a doc is beyond --max-depth or unreachable, for CI
+  --clusters        the islands: groups of docs that link only among themselves (links taken both ways),
+                    largest first with their docs, the root doc's marked main; for each other one a bridge,
+                    the doc in main whose title shares the most words with one of its docs (else the root)
+  --check           with --from, exit 1 when a doc is beyond --max-depth or unreachable; with --clusters,
+                    exit 1 when there is more than one cluster
   --dot             write the graph as Graphviz dot
   --mermaid         write the graph as a Mermaid flowchart: a node per doc named by its title (else file
                     name), an edge per linking pair (|n| when n links make it), orphans dashed; over 200
@@ -45,11 +51,12 @@ A note is read as import reads it, so block paths in the output are its imported
   -o, --output <file>  with --doc, write the map to this file (links relative to it), not stdout
   --json            print { nodes: [{ file, out, in }], edges: [{ from, to, href, path, text }] }
                     (with --to the backlinks, with --orphans the orphan files, with --from
-                    { from, maxDepth, rows: [{ file, depth, path }], beyond, unreachable }, path the files)
-Exit: 0 listed, 1 --orphans found one or --check a doc too deep or unreachable, 2 usage error, a file that
+                    { from, maxDepth, rows: [{ file, depth, path }], beyond, unreachable }, path the files;
+                    with --clusters { root, clusters: [{ main, files, bridge: { from, to, words } | null }] })
+Exit: 0 listed, 1 --orphans found one or --check a doc too deep, unreachable or in a second cluster, 2 usage error, a file that
 is not a doc, a --to or --from doc not in the graph, or over the --html limit.`;
 
-export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--html': 'html=', '--json': 'json', '--from': 'from=', '--max-depth': 'maxDepth=', '--check': 'check' };
+export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--html': 'html=', '--json': 'json', '--from': 'from=', '--max-depth': 'maxDepth=', '--check': 'check', '--clusters': 'clusters' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
@@ -125,10 +132,13 @@ export async function run(args, io) {
   if (drawn && (opts.to !== undefined || opts.orphans)) throw new UsageError(`${drawn} cannot be used with ${opts.orphans ? '--orphans' : '--to'}`);
   if (opts.output !== undefined && !opts.doc) throw new UsageError('-o works only with --doc');
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
-  if (opts.rootDoc !== undefined && !opts.orphans && opts.html === undefined) throw new UsageError('--root-doc works only with --orphans or --html');
-  if (opts.from === undefined && (opts.maxDepth !== undefined || opts.check)) throw new UsageError(`${opts.check ? '--check' : '--max-depth'} works only with --from`);
+  if (opts.rootDoc !== undefined && !opts.orphans && !opts.clusters && opts.html === undefined) throw new UsageError('--root-doc works only with --orphans, --clusters or --html');
+  if (opts.from === undefined && opts.maxDepth !== undefined) throw new UsageError('--max-depth works only with --from');
+  if (opts.from === undefined && !opts.clusters && opts.check) throw new UsageError('--check works only with --from or --clusters');
   const other = opts.to !== undefined ? '--to' : opts.orphans ? '--orphans' : forms.find((f) => f !== '--json');
   if (opts.from !== undefined && other) throw new UsageError(`--from cannot be used with ${other}`);
+  const besides = opts.from !== undefined ? '--from' : other;
+  if (opts.clusters && besides) throw new UsageError(`--clusters cannot be used with ${besides}`);
   const maxDepth = number('--max-depth', opts.maxDepth);
   const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f])))];
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
@@ -145,6 +155,7 @@ export async function run(args, io) {
   const files = docs.map((d) => d.file);
   const list = edges(docs);
   if (opts.from !== undefined) return reachList(docs, list, named(files, opts.from, '--from'), maxDepth, opts, io, failed);
+  if (opts.clusters) return clusterList(docs, list, rootOf(files, opts), opts, io, failed);
   if (opts.html !== undefined) return htmlPage(docs, list, opts, io, failed);
   if (opts.to !== undefined) {
     const to = named(files, opts.to, '--to');
@@ -202,13 +213,18 @@ function reachList(docs, list, start, maxDepth, opts, io, failed) {
   return failed ? 2 : opts.check && beyond.length + unreachable.length ? 1 : 0;
 }
 
+// The root doc: --root-doc, else the index or README nearest the top, else undefined.
+function rootOf(files, opts) {
+  if (opts.rootDoc !== undefined) return named(files, opts.rootDoc, '--root-doc');
+  const parts = (f) => path.resolve(f).split(path.sep).length;
+  return files.filter((f) => /^(index|readme)\.(json|md|markdown)$/i.test(path.basename(f))).sort((a, b) => parts(a) - parts(b))[0];
+}
+
 // graph --html: the page, lighting --to's backlinks or dimming all but --orphans; the exit as theirs.
 function htmlPage(docs, list, opts, io, failed) {
   const files = docs.map((d) => d.file);
   const to = opts.to === undefined ? undefined : named(files, opts.to, '--to');
-  const tops = files.filter((f) => /^(index|readme)\.(json|md|markdown)$/i.test(path.basename(f)));
-  const parts = (f) => path.resolve(f).split(path.sep).length;
-  const root = opts.rootDoc !== undefined ? named(files, opts.rootDoc, '--root-doc') : tops.sort((a, b) => parts(a) - parts(b))[0];
+  const root = rootOf(files, opts);
   const orphans = opts.orphans ? files.filter((f) => f !== root && !list.some((e) => e.to === f)).length : 0;
   const code = failed ? 2 : orphans ? 1 : 0;
   if (files.length > MAX_DOCS) {
@@ -255,6 +271,13 @@ chain of titles (\`Home → Guide → Tides\`), marks the docs more than three c
 deep as beyond, and lists the docs no path reaches at all; \`--check\` exits 1
 when there is one of either, so CI can hold a folder to "everything within three
 clicks of the index".
+\`--clusters\` finds the islands orphans miss: groups of docs that link to each
+other and never to the rest (links taken both ways, wikilinks resolved as above).
+It lists each group largest first with its docs, marks the one holding the root
+doc (\`--root-doc\`, else the top index or README) as main, and for every other
+group names a bridge: the doc in main whose title shares the most words with one
+of the group's docs, the place a link would join them. \`--check\` exits 1 when
+there is more than one group.
 \`--dot\` writes Graphviz (\`graph docs/ --dot | dot -Tsvg > docs.svg\`) and
 \`--json\` prints \`{ nodes, edges }\`. \`--mermaid\` writes a Mermaid flowchart that
 GitHub and every PortableDoc renderer draw: a node per doc named by its title,
