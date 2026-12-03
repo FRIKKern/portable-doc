@@ -29,11 +29,12 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('lint is listed after validate, local, read-only and idempotent, and takes doc', () => {
+test('lint is listed after validate, local, read-only and idempotent, and takes doc or docs', () => {
   assert.equal(TOOLS[TOOLS.findIndex((t) => t.name === 'validate') + 1]?.name, 'lint');
   const tool = TOOLS.find((t) => t.name === 'lint');
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['doc']);
+  assert.deepEqual(tool.inputSchema.required, []);
+  assert.ok(tool.inputSchema.properties.doc && tool.inputSchema.properties.docs);
 });
 
 test('lint tool gives a heading jump, a blank alt, a wordless link and an empty paragraph, as the CLI lint does', async () => {

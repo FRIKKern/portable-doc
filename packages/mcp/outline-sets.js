@@ -14,8 +14,8 @@ const quoted = (s) => JSON.stringify(s.slice(0, 80));
 // A name a folder could hold: a relative path such as guide/setup.json, no .. and no backslash.
 const isName = (name) => typeof name === 'string' && name !== '' && !name.includes('\\') && !path.posix.isAbsolute(name) && path.posix.normalize(name) === name && !name.split('/').includes('..');
 
-/** The list checked and sorted by name, as outline <folder> sorts its files; InvalidParams for a bad entry, a name given twice or too many docs. */
-function named(docs, size) {
+/** The list checked and sorted by name, as a folder walk sorts its files; InvalidParams for a bad entry, a name given twice or too many docs. lint-sets.js takes it too. */
+export function namedDocs(docs, size) {
   if (!Array.isArray(docs) || docs.length < 1 || docs.length > MAX_OUTLINE_DOCS) throw bad(`docs must be an array of 1 to ${MAX_OUTLINE_DOCS} { name, doc } entries`);
   const names = new Set();
   docs.forEach((entry, i) => {
@@ -35,7 +35,7 @@ function named(docs, size) {
  * prints for a folder holding those docs under those names.
  */
 export function outlineSets(docs, size, { anchors = false, markdown = false } = {}) {
-  const sorted = named(docs, size);
+  const sorted = namedDocs(docs, size);
   if (markdown) return { markdown: folderToc(sorted.map(({ name, doc }) => ({ file: name, doc })), '.html') };
   return {
     docs: sorted.map(({ name, doc }) => ({ name, title: titleOf(doc, name), headings: pick(outline(Array.isArray(doc) ? doc : doc.blocks), { anchors }).headings })),
