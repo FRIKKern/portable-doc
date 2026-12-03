@@ -2698,6 +2698,24 @@ one whose new anchor is not there; each is named on stderr, and with
 `--json` in a last `{ skipped: [{ doc, from, to, why }] }` entry. A
 doc that would not validate after the change is left as it is (exit 2).
 
+When a site moves to a new domain, `--domain <old-host> <new-host>` moves
+every `http` and `https` link on the old host, in any case, to the new
+one, in the places `links` reads, keeping the path, query and
+`#fragment` exactly. It writes each doc it changes, naming each place and
+then the total, unless `--dry-run` (then it exits 1 when there is one):
+
+```console
+$ npx portable-doc relink --domain docs.old.example docs.new.example content/ --dry-run
+content/guide.json: /blocks/2: http://Docs.Old.example/a?b=1#c -> http://docs.new.example/a?b=1#c
+would move 1 link in 1 doc
+```
+
+`--include-subdomains` moves links on any host under the old one too
+(`api.docs.old.example` to `api.docs.new.example`), and `--https`
+gives each moved link the `https` scheme. Nothing is fetched. A doc that
+would not validate after the change is left as it is (exit 2); `--json`
+lists each place as `{ file, path, from, to }`.
+
 ## Rename
 
 ```console

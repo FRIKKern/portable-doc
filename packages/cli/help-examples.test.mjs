@@ -95,6 +95,8 @@ const PLACEHOLDERS = {
   '<key=value>...': 'level=3',
   '<old>': 'setup',
   '<new>': 'getting-ready',
+  '<old-host>': 'docs.old.example',
+  '<new-host>': 'docs.new.example',
   '<format>': 'markdown',
   '<rule>': 'table-head',
 };
