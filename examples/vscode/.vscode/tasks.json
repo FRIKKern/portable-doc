@@ -1,0 +1,25 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "portable-doc check",
+      "type": "process",
+      "command": "npx",
+      "args": ["portable-doc", "check", "--format", "compact", "${file}"],
+      "problemMatcher": {
+        "owner": "portable-doc",
+        "source": "portable-doc",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning) ([a-z]+/[a-z0-9_-]+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      }
+    }
+  ]
+}
