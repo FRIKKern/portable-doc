@@ -15,8 +15,6 @@ const FIELDS = ['text', 'title', 'caption', 'alt', 'label'];
 const markName = (m) => (typeof m === 'string' ? m : isMap(m) ? m.type : undefined);
 /** Is inline node `n` code or maths: its type, or a mark on it. */
 export const isCode = (n) => CODE.has(n.type) || (Array.isArray(n.marks) && n.marks.some((m) => CODE.has(markName(m))));
-// One JSON Pointer step: ~ and / escaped, as eachBlock writes block paths.
-const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 // A word character in any script: a term matches only with none next to it.
 const WORD = '[\\p{L}\\p{N}_]';
 const escape = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
@@ -27,10 +25,20 @@ export function termsPattern(terms) {
   return keys.length ? new RegExp(`(?<!${WORD})(?:${keys.map(escape).join('|')})(?!${WORD})`, 'gu') : null;
 }
 
+/**
+ * Is the use of `from` at `at` in `text` already inside the word the team puts in, `to` (Node in
+ * Node.js for { "Node": "Node.js" }): left alone, so a second fix changes nothing.
+ */
+function inPlace(text, at, from, to) {
+  for (let k = to.indexOf(from); k !== -1; k = to.indexOf(from, k + 1)) if (k <= at && text.startsWith(to, at - k)) return true;
+  return false;
+}
+
 /** Each string a reader sees under `blocks`, outside code and maths: { path, holder, key }, path the block's. terms --suggest reads its words here too. */
 export function spots(blocks) {
-  const paths = new Set();
-  eachBlock(blocks, (_, path) => paths.add(path));
+  // The blocks eachBlock visits, known by the object, not by a path string, which grows with the depth.
+  const nested = new Set();
+  eachBlock(blocks, (b) => nested.add(b));
   let left = null;
   const out = [];
   eachBlock(blocks, (block, path) => {
@@ -39,14 +47,14 @@ export function spots(blocks) {
     left = NOT_WORDS.includes(block.type) ? path : null;
     if (left !== null) return;
     // A nested block is skipped here: eachBlock visits it with its own path.
-    const walk = (v, at, depth) => {
+    const walk = (v, depth) => {
       if (depth >= MAX_VALUE_DEPTH) return;
-      if (Array.isArray(v)) return v.forEach((x, i) => !paths.has(`${at}/${i}`) && walk(x, `${at}/${i}`, depth + 1));
+      if (Array.isArray(v)) return v.forEach((x) => !nested.has(x) && walk(x, depth + 1));
       if (!isMap(v) || isCode(v)) return;
       for (const key of v.type === 'text' ? ['value', ...FIELDS] : FIELDS) if (typeof v[key] === 'string') out.push({ path, holder: v, key });
-      for (const [k, x] of Object.entries(v)) if (k !== 'marks' && typeof x === 'object' && !paths.has(`${at}/${step(k)}`)) walk(x, `${at}/${step(k)}`, depth + 1);
+      for (const [k, x] of Object.entries(v)) if (k !== 'marks' && typeof x === 'object' && !nested.has(x)) walk(x, depth + 1);
     };
-    walk(block, path, 0);
+    walk(block, 0);
   });
   return out;
 }
@@ -58,14 +66,15 @@ export function termProblems(blocks, terms, show = String) {
   const words = new Map(Object.entries(terms));
   const out = [];
   for (const { path, holder, key } of spots(blocks)) {
-    for (const [hit] of holder[key].matchAll(pattern)) out.push({ rule: 'terms', path, message: `"${show(hit)}" is not the word the team uses; write "${show(words.get(hit))}"` });
+    for (const { 0: hit, index } of holder[key].matchAll(pattern)) if (!inPlace(holder[key], index, hit, words.get(hit))) out.push({ rule: 'terms', path, message: `"${show(hit)}" is not the word the team uses; write "${show(words.get(hit))}"` });
   }
   return out;
 }
 
 /**
  * Puts the preferred word of `terms` in place of each use under `blocks`, in place. A text leaf keeps
- * its marks, so a bold e-mail becomes a bold email. Returns the fixes: { rule, path, message: 'e-mail -> email' }.
+ * its marks, so a bold e-mail becomes a bold email; a use already inside its word (Node in Node.js) is
+ * left. Returns the fixes: { rule, path, message: 'e-mail -> email' }.
  */
 export function fixTerms(blocks, terms) {
   const pattern = termsPattern(terms);
@@ -73,7 +82,8 @@ export function fixTerms(blocks, terms) {
   const words = new Map(Object.entries(terms));
   const fixes = [];
   for (const { path, holder, key } of spots(blocks)) {
-    holder[key] = holder[key].replace(pattern, (hit) => {
+    holder[key] = holder[key].replace(pattern, (hit, at, text) => {
+      if (inPlace(text, at, hit, words.get(hit))) return hit;
       fixes.push({ rule: 'terms', path, message: `${hit} -> ${words.get(hit)}` });
       return words.get(hit);
     });

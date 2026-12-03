@@ -2,6 +2,7 @@
 import { currentNames } from '@portable-doc/text';
 import { eachBlock } from '../../packages/cli/block-walk.js';
 import { parseJson } from './parse.js';
+import { actionOf } from './shortcuts.js';
 
 // Replace the selection, keeping the browser's undo history where it can.
 function insert(area, text) {
@@ -122,14 +123,13 @@ export function currentNamesIn(text) {
   return { text: moved || dropped ? laidOutAs(text, next) : text, moved, dropped };
 }
 
-const SHORTCUTS = { s: 'download', 'shift+f': 'format', 'shift+l': 'share' };
+const COMMANDS = new Set(['format', 'download', 'share']);
 
 /**
- * The editor's shortcut for a key event: 'format' (Mod+Shift+F), 'download' (Mod+S),
- * 'share' (Mod+Shift+L) or null. Mod is Cmd on a Mac, Ctrl elsewhere; Alt never matches.
+ * The editor's command for a key event, from the shortcuts table: 'format' (Mod+Shift+F),
+ * 'download' (Mod+S), 'share' (Mod+Shift+L) or null. Mod is Cmd on a Mac, Ctrl elsewhere.
  */
 export function shortcutOf(event, mac = false) {
-  const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  if (!mod || event.altKey || typeof event.key !== 'string') return null;
-  return SHORTCUTS[`${event.shiftKey ? 'shift+' : ''}${event.key.toLowerCase()}`] ?? null;
+  const action = actionOf('editor', event, mac);
+  return COMMANDS.has(action) ? action : null;
 }
