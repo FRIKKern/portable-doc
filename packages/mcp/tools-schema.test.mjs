@@ -105,6 +105,7 @@ const SAMPLES = {
   set_doc: { base: { doc: DOC, set: { title: 'Harbour notes' } }, args: { set: [{ 'meta.lang': 'nb' }], unset: [['meta.lang']] } },
   stats: { args: { budget: [{ docWords: 1, sectionMinutes: 5 }] } },
   strings: { base: { action: 'export', doc: DOC, to: 'nb' }, args: { name: ['guide.json'], file: [XLIFF], lang: ['nb'] }, with: { action: (v) => (v === 'import' ? IMPORT : {}), file: IMPORT, lang: IMPORT } },
+  terms: { base: { docs: NAMED } },
   tree: { args: { at: ['start'] } },
   validate: { base: { doc: DOC } },
   words: { args: { skip_types: [['code']], known: [['water']] } },
