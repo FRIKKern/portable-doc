@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writer registry. Every function a package exports that turns a document into Markdown, text,
-// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, chat messages or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
+// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, chat messages, search chunks or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/, as the list test (packages/text/writers-keep-lists.test.mjs)
 // does over every list in them, the code test (packages/text/writers-keep-code.test.mjs) over every code block,
 // the equation test (packages/text/writers-keep-equations.test.mjs) over every equation, and the
@@ -14,7 +14,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toAsciiDoc, toChatMessages, toConfluence, toLatex, toMan, toMarkdown, toOrg, toPlainText, toRst, toWikitext } from '../../packages/text/index.js';
+import { fromMarkdown, toAsciiDoc, toChatMessages, toChunks, toConfluence, toLatex, toMan, toMarkdown, toOrg, toPlainText, toRst, toWikitext } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -44,6 +44,9 @@ export const WRITERS = [
   // blank line between messages: a message's cut falls between words, never inside one.
   { name: 'Slack messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'slack', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'slack' }).join('\n\n') }) },
   { name: 'Discord messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'discord', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'discord' }).join('\n\n') }) },
+  // JSON lines for a search index, one per section: a test reads them through chunkText below, as an
+  // index does, since a JSON escape (\n, \") would join a letter to a word.
+  { name: 'search chunks', package: '@portable-doc/text', export: 'toChunks', writes: 'jsonl', write: (blocks) => ({ output: toChunks(blocks) }) },
   {
     name: 'round-trip Markdown',
     package: '@portable-doc/text',
@@ -89,6 +92,9 @@ export const WRITERS = [
     },
   },
 ];
+
+/** Each line's text of toChunks's JSON lines, a blank line between them: plain text, section by section. */
+export const chunkText = (jsonl) => jsonl.split('\n').filter(Boolean).map((line) => JSON.parse(line).text).join('\n\n');
 
 // NOT_A_WRITER lives in its own module, which imports nothing, so `npm run fences` reads its pin
 // with no React build.

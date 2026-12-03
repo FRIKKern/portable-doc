@@ -276,6 +276,16 @@ export type SlackBlock =
 export function toSlackBlocks(doc: Doc | unknown): { messages: { blocks: SlackBlock[] }[] };
 
 /**
+ * The document as JSON lines for a search or embedding index, one line per section: a heading and
+ * the blocks after it up to the next heading of the same or a higher level, and the text before the
+ * first heading with an empty path. Each line is an object with `path`, `anchor` (null before the
+ * first heading), `level` (0 there), `text`, `words` and `links`, and `part` and `of` when a section
+ * over `maxWords` (400 unless given; a whole number from 1 to 100000, else a TypeError) is split
+ * between blocks. '' for a doc with no text. Nothing is fetched.
+ */
+export function toChunks(doc: Doc | unknown, options?: { maxWords?: number }): string;
+
+/**
  * The first `words` words of the document's readable text as one line, ending in "…" when it
  * cut: for a link preview, a search result or a page's meta description. With `chars`, the line,
  * "…" included, is at most that many graphemes, cut after a whole word (a first word too long for
