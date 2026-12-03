@@ -53,6 +53,7 @@ const UNREAD = {
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012) takes blocks, not a doc with a title: Barkpark writes it",
   'Slack messages': "chat messages post a doc's blocks in a channel, which has no title or language of a doc",
   'Discord messages': "chat messages post a doc's blocks in a channel, which has no title or language of a doc",
+  'search chunks': "an index's chunks are a doc's sections, each with its heading path; a chunk has no field for the doc's title or language",
 };
 // Checks a writer fails today, each with why. This list only shrinks: an excuse whose check passes fails the test.
 const BODY = 'a body to place in a page of your own, which holds the title';
