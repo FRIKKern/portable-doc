@@ -451,7 +451,8 @@ test('every tracked file in commands/ is named as a command, so none is skipped 
   // The path below commands/, so a file in a subfolder, which the loader never reads, fails too.
   const files = listed.stdout.split('\0').filter(Boolean).map((file) => file.slice('commands/'.length));
   assert.ok(files.length > 0, 'git lists the command files');
-  assert.deepEqual(files.filter((file) => !COMMAND_FILE.test(file)), [], 'tracked files in commands/ the loader would skip');
+  // manifest.json is the list the bin reads (registry.js), not a command.
+  assert.deepEqual(files.filter((file) => !COMMAND_FILE.test(file) && file !== 'manifest.json'), [], 'tracked files in commands/ the loader would skip');
 });
 
 test('a command file dropped into commands/ is in the usage, the dispatch and the README, with no other file changed', async () => {
