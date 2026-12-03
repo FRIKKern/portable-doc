@@ -1156,6 +1156,14 @@ the import's meter; where it runs out the rest of the outline's words are one pa
 `budget` notice. Outlines past 16 levels are read as siblings, one `opml_nesting_flattened` notice.
 A file whose root is not `<opml>` gives `{ doc: null, failure }`. `import outline.opml` reads it.
 
+## From DocBook
+
+`fromDocBook(xml)` reads a DocBook 5 `article`, `book`, `chapter` or `section` into `{ doc, notices }`: `<info>`
+as `title` and `meta`, sections as headings by depth (`xml:id` the id), paras, marks, links (`linkend` a `#link`),
+lists, tables, code, callouts, figures (`fileref` kept relative, never read) and footnotes. Other elements keep
+their words, one notice per name. A DOCTYPE is skipped whole: no entity is expanded or resolved. The parse draws
+on the import's meter. Another root gives `{ doc: null, failure }`. `import guide.dbk` (or a DocBook `.xml`) reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,

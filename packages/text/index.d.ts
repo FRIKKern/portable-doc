@@ -565,6 +565,13 @@ export function fromOpml(text: string, limits?: Partial<ImportLimits>): {
 };
 export const OPML_NESTING_FLATTENED: 'opml_nesting_flattened';
 
+/** A DocBook 5 article, book, chapter or section as a doc (README, "From DocBook"); a DOCTYPE is skipped, so no entity is expanded or resolved. Another root gives { doc: null, failure }. Never throws. */
+export function fromDocBook(xml: string, limits?: Partial<ImportLimits>): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] } | null;
+  notices: ({ code: 'docbook_element_kept_as_text' | 'docbook_nesting_kept_as_text'; path: string; line: number; fix: string } | ImportWorkNotice)[];
+  failure?: { kind: 'docbook'; message: string };
+};
+
 /** True when Markdown reads as an outliner page: a key:: value line leads it, or it opens with a bullet, more than half its lines are bullets and it has a key:: line, a ((ref)), a # heading bullet or a TODO/DONE. */
 export function isOutliner(text: string): boolean;
 
