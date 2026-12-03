@@ -10,6 +10,7 @@ import { overBudget } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { applyBaseline, entriesOf, fixedLine, readBaseline } from '../check-baseline.js';
+import { cachePath, openCache, settingsOf } from '../check-cache.js';
 import { fixFiles } from '../check-fix.js';
 import { fingerprints, gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
@@ -20,7 +21,7 @@ import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { bareDiff, diffMode, printFixDiffs } from '../lint-fix-diff.js';
 import { fixedLine as linkLine } from '../links-fix.js';
-import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
+import { UsageError, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { missingLinks } from './links.js';
@@ -29,7 +30,7 @@ export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
 export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--no-config]
-             [--baseline file [--prune-baseline] | --write-baseline file]
+             [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
 
@@ -79,11 +80,15 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --baseline <file>  hide the problems in this baseline and fail only on new ones; says how many it hid
            and names each entry no longer found as fixed (--json: { problems, baselined, fixed })
   --prune-baseline  with a baseline, rewrite it without its fixed entries
+  --cache  keep each doc's problems in .portable-doc-cache.json (beside portable-doc.json, else here) under a hash
+           of its bytes and one of the config, lint flags and version, and check again only the docs that changed;
+           links again when any doc's anchors changed. Cannot go with --staged or --since
+  --cache-file <file>  with --cache, keep the cache in this file instead, for a CI cache step
   --no-config  leave portable-doc.json out: its lint choices, budget, baseline and exclude globs (a flag given wins over it anyway)
-Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary or baseline file it cannot read or write,
+Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -160,6 +165,8 @@ export async function run(args, io) {
   if (opts.pruneBaseline && baselineFile === undefined) throw new UsageError('--prune-baseline needs --baseline <file> or a baseline in portable-doc.json');
   const changed = opts.staged || opts.since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
+  if (opts.cacheFile !== undefined && !opts.cache) throw new UsageError('--cache-file goes with --cache');
+  if (opts.cache && changed) throw new UsageError('--cache cannot go with --staged or --since');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
   // budget runs only when portable-doc.json sets one.
@@ -185,6 +192,9 @@ export async function run(args, io) {
     if (preloaded) preloaded = preloaded.filter((d, i) => !sameFile(inputs[i], baselineFile));
     inputs = inputs.filter((f) => !sameFile(f, baselineFile));
   }
+  // Nor is the cache.
+  const cacheFile = opts.cache ? cachePath(opts, config) : undefined;
+  if (cacheFile !== undefined) inputs = inputs.filter((f) => !sameFile(f, cacheFile));
   const docs = [];
   const sources = new Map(); // under --sarif, --junit, --gitlab or --format compact, each shown name's file
   const unread = []; // under --json, --sarif, --junit, --gitlab or --format compact, a file it cannot read or parse, as a row
@@ -199,7 +209,8 @@ export async function run(args, io) {
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
   let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report || compact ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
   for (const [i, file] of inputs.entries()) {
-    const input = preloaded ? preloaded[i] : await load(file, io);
+    const raw = preloaded ? null : await read(file, io);
+    const input = preloaded ? preloaded[i] : raw.failure ? raw : parseDoc(raw.name, raw.text);
     sources.set(input.name, file);
     if (input.failure) {
       failed = true;
@@ -210,13 +221,21 @@ export async function run(args, io) {
         summaryRead.push(row);
       } else if (opts.json || report || compact) unread.push(row);
       else io.stderr(`${input.name}: ${f.message}\n`);
-    } else docs.push({ file, name: input.name, doc: input.doc });
+    } else docs.push({ file, name: input.name, doc: input.doc, text: raw?.text });
   }
   let problems = unread;
+  // --cache: a doc's problems are reused while its bytes, the settings and (for links) every doc's anchors stay the same.
+  const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsOf(config, lintOptions), docs, checks.includes('links'), io);
   for (const check of checks) {
     for (const d of docs) {
-      for (const p of RUN[check](d.file, d.doc, options)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
+      const fresh = () => RUN[check](d.file, d.doc, options);
+      for (const p of cache ? cache.problems(d, check, fresh) : fresh()) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
     }
+  }
+  const unsaved = cache ? cache.write() : '';
+  if (unsaved) {
+    io.stderr(`${unsaved}\n`);
+    return 2;
   }
   let held = null; // with a baseline, { kept, hidden, fixed }
   if (baselineFile !== undefined) {
@@ -422,6 +441,28 @@ takes a baseline: \`--json\` prints \`{ problems, baselined, fixed }\`,
 \`--sarif\`, \`--junit\` and \`--gitlab\` report the rest, with the baseline line on
 stderr.
 A baseline it cannot read is exit 2.
+
+\`\`\`console
+$ npx portable-doc check content/ --cache
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+\`\`\`
+
+\`--cache\` keeps each doc's problems in \`.portable-doc-cache.json\`, beside
+\`portable-doc.json\` (or in the folder check runs in when there is none), so the
+next run checks again only the docs that changed and a large docs repo
+rechecks in about a second, with the same output as a full run. A doc's stored
+problems are used while a hash of its bytes and one of \`portable-doc.json\`,
+the lint flags and the portable-doc version both match; its links are checked
+again whenever any checked doc's path or anchors changed, or when it links to a
+file that is not one of the checked docs. With \`--fix\` each rewritten doc is
+stored as fixed. The cache is plain JSON and safe to delete; one that is
+corrupt or from another version is ignored with one line on stderr, and it is
+never checked as a doc. \`--cache-file <file>\` keeps it in another file, for a
+CI cache step. It cannot go with \`--staged\` or \`--since\`. Add
+\`.portable-doc-cache.json\` to \`.gitignore\`: it is a local file, not one to
+commit.
 
 \`\`\`yaml
 - run: npx portable-doc check content/ --sarif -o check.sarif
