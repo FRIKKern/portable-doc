@@ -3,7 +3,7 @@
 // title, collapsible, in a list item, in a tab, in another callout) is written alone by every
 // writer in the registry (scripts/lib/writers.mjs), Slack's and Discord's chat messages too, and the email writer.
 // Each output shows the tone in its format's way (the label from callout-tone.js where the format
-// writes words, Confluence's macro, rst's directive, Org's and AsciiDoc's admonition, HTML's tone
+// writes words, Confluence's macro, rst's directive, Org's, AsciiDoc's and DocBook's admonition, HTML's tone
 // class and role), then the title's words, then the content, then the body, in that order. The
 // word test (writers-keep-words.test.mjs) excuses a tone as a setting; this one checks it is shown.
 import assert from 'node:assert/strict';
@@ -73,6 +73,10 @@ const SHOWS = {
       const m = /^\[(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$|^(NOTE|TIP|IMPORTANT|WARNING|CAUTION): /m.exec(adoc);
       return m ? m[1] ?? m[2] : undefined;
     },
+    kinds: ADMONITIONS,
+  },
+  DocBook: {
+    read: (xml) => /<(note|tip|important|warning|caution)>/.exec(xml)?.[1].toUpperCase(),
     kinds: ADMONITIONS,
   },
   'round-trip Markdown': READ_BACK,
