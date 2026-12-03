@@ -8,7 +8,7 @@ import { eachBlock } from '../block-walk.js';
 import { pickedFiles } from '../changed-docs.js';
 import { isFolder } from '../check.js';
 import { lossyAt } from '../json.js';
-import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, readWords, sameFile, utf8Text, writeWords } from '../shared.js';
+import { UsageError, errorLine, isRenderable, jsonText, moreLine, number, parseArgs, parseDoc, read, readWords, sameFile, utf8Text, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { tocMany } from '../toc-many.js';
 import { outline } from './outline.js';
@@ -95,7 +95,7 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.staged || opts.since !== undefined) return tocPicked(files, opts, io);
   if (!files.length) throw new UsageError('give one file ("-" for stdin)');
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
+  depthOf(opts);
   if ([opts.write, opts.output !== undefined, opts.check].filter(Boolean).length > 1) throw new UsageError('give one of -o, --write and --check');
   if (files.length === 1 && (files[0] === '-' || !isFolder(files[0]))) return tocOne(files[0], opts, io, false);
   return tocMany(files, opts, io, (file, inFolder, many) => tocOne(file, opts, io, inFolder, many));
@@ -107,7 +107,7 @@ export async function run(args, io) {
  * Nothing picked is exit 0, as validate --staged.
  */
 async function tocPicked(pathspecs, opts, io) {
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
+  depthOf(opts);
   if (opts.output !== undefined || opts.check === opts.write) throw new UsageError('--staged and --since go with --check or --write, one of them');
   const picked = pickedFiles(opts, pathspecs);
   if (picked.error) return io.stderr(`portable-doc toc: ${picked.error}\n`), 2;
@@ -130,6 +130,9 @@ async function tocPicked(pathspecs, opts, io) {
  * toc on one file: its exit code, or null for a doc from a folder that has no toc block (left alone).
  * --check names a stale doc on stdout, as format --check does; over many docs it is quiet about current ones.
  */
+// --depth: 1 to 6, as headings go; undefined when not given.
+const depthOf = (opts) => number('--depth', opts.depth, { max: 6 });
+
 async function tocOne(file, opts, io, inFolder, many = false, given = undefined) {
   if (opts.write && file === '-') throw new UsageError('--write rewrites a file, so it needs a file, not stdin');
   if (file === '-' && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -144,7 +147,7 @@ async function tocOne(file, opts, io, inFolder, many = false, given = undefined)
   // A doc whose keys or numbers JSON.parse would not keep as written is refused, as merge refuses it.
   const lossy = lossyAt(raw.text);
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
-  const { path, changed } = writeToc(blocks, { depth: opts.depth === undefined ? undefined : Number(opts.depth), numbered: Boolean(opts.numbered) });
+  const { path, changed } = writeToc(blocks, { depth: depthOf(opts), numbered: Boolean(opts.numbered) });
   if (opts.check) {
     if (changed) return io.stdout(`${input.name}: toc out of date at ${shown(path)}; run portable-doc toc --write\n`), 1;
     return inFolder || many ? 0 : (io.stdout(`${input.name}: toc up to date\n`), 0);
