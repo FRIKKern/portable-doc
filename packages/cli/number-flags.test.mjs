@@ -24,6 +24,7 @@ const out = path.join(dir, 'parts');
 const ROWS = [
   ['anchors', '--min-level', [dir, '--unused'], { max: 6 }],
   ['check', '--max-words', [file, '--no-config'], { min: 20 }],
+  ['check', '--annotation-limit', [file, '--no-config', '--github'], { max: 50 }],
   ['excerpt', '--words', [file], { max: 500 }],
   ['excerpt', '--chars', [file], { min: 20, max: 1000 }],
   ['explain', '--max-errors', [file], { max: 1000 }],

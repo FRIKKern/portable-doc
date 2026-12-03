@@ -2595,7 +2595,12 @@ a file it cannot read or parse is a row in it too, with check `read`, rule
 `--github` prints each problem as a GitHub Actions annotation on
 its file, titled `check rule` (validate as `::error`, lint and links as
 `::warning`), then a `::notice` with the counts, so a pull request shows each
-problem where it is; it cannot go with `--json`. When GitHub sets
+problem where it is; it cannot go with `--json`. GitHub shows at most 10 error
+and 10 warning annotations per step and silently drops the rest, so `--github`
+annotates the first 10 of each, sorted by file and line, then prints a
+`::notice` saying how many more there are and a plain log line for each;
+`--annotation-limit 5` sets another cap, from 1 to 50. The exit code still
+counts every problem. When GitHub sets
 `GITHUB_STEP_SUMMARY`, `--github` also appends a job summary to that file, so a
 failed run's page says why: a heading with passed or failed, a table of problems
 per check, and a table of the first 50 problems with their file, line, check,
