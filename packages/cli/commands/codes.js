@@ -77,7 +77,8 @@ function listText({ codes }) {
   return `Reason codes:\n${codes.map((c) => `  ${c.code.padEnd(width)}  ${c.meaning}`).join('\n')}\n\nRun "portable-doc codes <code>" for an example and the fix.\n`;
 }
 
-function detailText(d) {
+/** One code in full as `portable-doc codes <code>` prints it, from codeDetail. */
+export function codeText(d) {
   const gives = d.example.errors.map((e) => `  Gives:    ${e.code} at ${shown(clip(e.path, 60)) || '(root)'}: ${shown(e.message)}`);
   return [d.code, `  Refused when ${d.meaning}.`, `  Example:  ${shown(d.example.text)}`, ...gives, `  Fix:      ${d.fix}`, ''].join('\n');
 }
@@ -101,7 +102,7 @@ export async function run(args, io) {
   }
   if (opts.example) return io.stdout(exampleText(detail)), 0;
   // The example doc itself stays out of the JSON: too_deep's is 101 blocks deep.
-  io.stdout(opts.json ? jsonText({ ...detail, example: { text: detail.example.text, errors: detail.example.errors } }) : detailText(detail));
+  io.stdout(opts.json ? jsonText({ ...detail, example: { text: detail.example.text, errors: detail.example.errors } }) : codeText(detail));
   return 0;
 }
 

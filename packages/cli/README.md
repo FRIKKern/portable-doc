@@ -2478,7 +2478,10 @@ at the line of the block it names, its code the reason code or the rule.
 `portable-doc.json` above the doc sets the lint rules as it does for `lint`.
 A `.json` file that is not a doc (no blocks, such as `package.json`) gets
 none, and closing a doc clears them. Hover on a block's `"type"` value shows
-that type's fields, as `portable-doc types <type>` prints them.
+that type's fields, as `portable-doc types <type>` prints them. Hover inside a
+diagnostic shows its full explanation, example and fix, as `portable-doc codes
+<code>` or `lint --explain <rule>` prints it, and each diagnostic links to its
+section on the docs site.
 
 Code actions fix what `lint --fix` fixes: a heading that jumps a level, an
 empty paragraph and a word the terms list replaces each get a quick fix that

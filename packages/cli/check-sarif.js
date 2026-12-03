@@ -102,12 +102,15 @@ export const LINT_EXAMPLES = {
 };
 
 /** Each budget rule: what it flags. */
-const BUDGET_SHORT = {
+export const BUDGET_SHORT = {
   'doc-words': 'A doc has more words than portable-doc.json budget.docWords',
   'doc-minutes': 'A doc takes more minutes to read than portable-doc.json budget.docMinutes',
   'section-words': 'A top-level section has more words than portable-doc.json budget.sectionWords',
   'section-minutes': 'A top-level section takes more minutes to read than portable-doc.json budget.sectionMinutes',
 };
+
+/** The fix check --sarif gives each budget rule. */
+export const BUDGET_HELP = 'Cut it, or split it into more docs or sections.';
 
 /** Every rule of `checks` (and of a file check cannot read), as { id, check, rule, short, help }. */
 function rulesOf(checks) {
@@ -118,7 +121,7 @@ function rulesOf(checks) {
   }
   if (checks.includes('lint')) for (const rule of RULES) out.push({ check: 'lint', rule, short: LINT_RULES[rule]?.[0] ?? rule, help: LINT_RULES[rule]?.[1] ?? rule });
   if (checks.includes('links')) out.push({ check: 'links', rule: 'missing', short: 'A relative link goes to a file that is not there', help: 'Point the link at a file that is there, or add the file.' });
-  if (checks.includes('budget')) for (const [rule, short] of Object.entries(BUDGET_SHORT)) out.push({ check: 'budget', rule, short, help: 'Cut it, or split it into more docs or sections.' });
+  if (checks.includes('budget')) for (const [rule, short] of Object.entries(BUDGET_SHORT)) out.push({ check: 'budget', rule, short, help: BUDGET_HELP });
   out.push({ check: 'read', rule: 'read', short: 'The file cannot be read', help: 'Check the path and that the file is UTF-8 text.' });
   out.push({ check: 'read', rule: 'json', short: 'The file is not JSON', help: 'Fix the JSON at the line and column given.' });
   return out.map((r) => ({ ...r, id: `${r.check}/${r.rule}` }));
