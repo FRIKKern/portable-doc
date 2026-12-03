@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 120 changes · graph --html writes one offline page drawing which docs link to which: a box per doc in a column per folder, links as lines, orphans dashed, a click lists a doc's links ([#1657](https://github.com/FRIKKern/portable-doc/pull/1657))
+- **Today** · 122 changes · lint gains a spelling rule: words in none of portable-doc.json's lint.dictionaries or lint.words, named once per doc with their count and up to three words within two edits, off unless configured ([#1662](https://github.com/FRIKKern/portable-doc/pull/1662))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change

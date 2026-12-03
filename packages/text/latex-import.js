@@ -390,7 +390,7 @@ function inline(s, base, c, depth) {
     else if (key === 'caption' && c.caption !== undefined) c.caption = inlineText(words(0, cmd)).replace(/\s+/g, ' ').trim();
     else if (key === 'multicolumn') put(words(2, cmd));
     else {
-      if (key !== 'caption') notice(c, 'latex_command_kept_as_text', base + start, `\\${key}`, `\\${key} has no doc form; its argument words are kept`);
+      if (key !== 'caption') notice(c, 'markup_kept_as_text', base + start, `\\${key}`, `\\${key} has no doc form; its argument words are kept`);
       for (let k = 0; k < cmd.args.length; k++) put(words(k, cmd));
     }
   }
@@ -415,7 +415,7 @@ function lineOf(c, pos) {
 function notice(c, code, pos, once, fix) {
   if (once && c.seen.has(once)) return;
   if (once) c.seen.add(once);
-  c.notices.push({ code, path: `/blocks/${c.top}`, line: lineOf(c, pos), fix });
+  c.notices.push({ code, path: `/blocks/${c.top}`, line: lineOf(c, pos), fix, importer: 'latex' });
 }
 
 /**
@@ -548,7 +548,7 @@ function readBlocks(s, base, c, depth) {
       else if (value) c.meta[key] = value;
     } else if (key === 'includegraphics') add(image(arg));
     else if (key === 'hrule') add({ type: 'divider' });
-    else if (key === 'input' || key === 'include') notice(c, 'latex_input_not_followed', base + i, '', `\\${key}{${clean(arg).trim()}} is not read: import that file on its own, or paste it in`);
+    else if (key === 'input' || key === 'include') notice(c, 'include_not_followed', base + i, '', `\\${key}{${clean(arg).trim()}} is not read: import that file on its own, or paste it in`);
   }
   return blocks;
 }
@@ -567,7 +567,7 @@ function environment(s, i, name, base, c, depth, at$) {
   const bare = name.replace(/\*$/, '');
   const read = (body, at) => readBlocks(body, base + at, c, depth + 1);
   if (depth >= MAX_DEPTH - 2) {
-    notice(c, 'latex_nesting_kept_as_text', base + i, 'nesting', `environments nest past ${MAX_DEPTH}; the deepest are kept as their text`);
+    notice(c, 'nesting_kept_as_text', base + i, 'nesting', `environments nest past ${MAX_DEPTH}; the deepest are kept as their text`);
     return { blocks: [{ type: 'paragraph', content: [text(clean(s.slice(from, end)).trim())] }], end: after };
   }
   if (name === 'verbatim' || name === 'verbatim*') return { blocks: [{ type: 'code', value: s.slice(from, end).replace(/^[ \t]*\n/, '').replace(/\n[ \t]*$/, '') }], end: after };
@@ -605,7 +605,7 @@ function environment(s, i, name, base, c, depth, at$) {
     const lead = inner[0]?.type === 'paragraph' ? inner.shift().content : [];
     return blocks([{ type: 'callout', tone: 'info', content: lead, ...(inner.length ? { slots: { body: inner } } : {}) }]);
   }
-  if (!FLAT.has(name)) notice(c, 'latex_environment_unwrapped', base + i, `env ${name}`, `\\begin{${name}} has no doc block; its contents are kept`);
+  if (!FLAT.has(name)) notice(c, 'markup_kept_as_text', base + i, `env ${name}`, `\\begin{${name}} has no doc block; its contents are kept`);
   return blocks(inner);
 }
 

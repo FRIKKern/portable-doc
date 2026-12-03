@@ -8,6 +8,7 @@ import { HEADING_CASES } from '../cli/lint-case.js';
 import { termsWrong } from '../cli/lint-terms.js';
 import { closest } from '../cli/shared.js';
 import { lintRows } from './check-core.js';
+import { DICTIONARY } from './lint-config.js';
 
 export { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES };
 export const MIN_WORDS = 20;
@@ -50,7 +51,9 @@ function options(args) {
   if (wrong) throw bad(`terms ${[...wrong].slice(0, 200).join('')}`);
   const headingCase = Object.hasOwn(args, 'heading_case') ? args.heading_case : undefined;
   if (headingCase !== undefined && !HEADING_CASES.includes(headingCase)) throw bad('heading_case must be "sentence" or "title"');
-  return { skip, maxWords, maxSentenceWords, terms, headingCase };
+  // config's lint.dictionaries and lint.words, made one Set by withConfig under a symbol; never a JSON argument.
+  const dictionary = args[DICTIONARY] instanceof Set ? args[DICTIONARY] : undefined;
+  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
