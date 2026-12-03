@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 184 changes · relink --redirects map.json rewrites every link to a renamed anchor, using the map anchors --redirects writes ([#1830](https://github.com/FRIKKern/portable-doc/pull/1830))
+- **Today** · 185 changes · stats --by folder totals docs, words, headings, links, images and minutes per folder of a docs tree at --depth N, as text, JSON or Markdown, and with --since each folder's then, now and delta ([#1832](https://github.com/FRIKKern/portable-doc/pull/1832))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
