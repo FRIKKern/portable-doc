@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { blockAt, fieldsOf, shownOf, valueOf } from './block-form.js';
 import { TableGrid } from './table-grid.jsx';
+import { actionOf, MAC } from './shortcuts.js';
 
 function Input({ field, id, onValue }) {
   const { kind, value } = field;
@@ -31,7 +32,7 @@ function Input({ field, id, onValue }) {
       defaultValue={shown}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') commit(e);
+        if (actionOf('fields', e, MAC) === 'commit') commit(e);
       }}
     />
   );

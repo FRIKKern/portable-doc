@@ -15,16 +15,17 @@ const isCode = (n) => CODE.has(n.type) || marksOf(n).some((m) => CODE.has(markNa
 const isLeaf = (n) => isMap(n) && n.type === 'text' && typeof n.value === 'string' && !isCode(n);
 // The string fields a reader sees as words, outside text leaves.
 const FIELDS = ['text', 'title', 'caption', 'alt', 'label'];
-const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 // Doubled words that are often meant: "that that", "had had", Norwegian "det det".
 const MEANT = new Set(['that', 'had', 'ha', 'bye', 'no', 'so', 'very', 'det']);
-const DOUBLE = /(?<![\p{L}\p{N}_])([\p{L}\p{N}]+)(\s+)(\1)(?![\p{L}\p{N}_])/giu;
+// A word and each copy of it right after it: "the the the" is one run, so one fix leaves one word.
+const DOUBLE = /(?<![\p{L}\p{N}_])([\p{L}\p{N}]+)(?:\s+\1)+(?![\p{L}\p{N}_])/giu;
 
 // Each run of strings a reader sees as one line of words under `blocks`, outside code and maths:
 // { path, parts: [{ holder, key, list }] }, neighbouring text leaves of one list in one run.
 function runs(blocks) {
-  const paths = new Set();
-  eachBlock(blocks, (_, path) => paths.add(path));
+  // The blocks eachBlock visits, known by the object, not by a path string, which grows with the depth.
+  const nested = new Set();
+  eachBlock(blocks, (b) => nested.add(b));
   let left = null;
   const out = [];
   eachBlock(blocks, (block, path) => {
@@ -32,7 +33,7 @@ function runs(blocks) {
     if (left !== null && path.startsWith(`${left}/`)) return;
     left = NOT_WORDS.includes(block.type) ? path : null;
     if (left !== null) return;
-    const walk = (v, at, depth) => {
+    const walk = (v, depth) => {
       if (depth >= MAX_VALUE_DEPTH) return;
       if (Array.isArray(v)) {
         let parts = [];
@@ -40,26 +41,26 @@ function runs(blocks) {
           if (parts.length) out.push({ path, parts });
           parts = [];
         };
-        v.forEach((x, i) => {
-          if (paths.has(`${at}/${i}`)) return flush();
+        v.forEach((x) => {
+          if (nested.has(x)) return flush();
           if (isLeaf(x)) return void parts.push({ holder: x, key: 'value', list: v });
           flush();
-          walk(x, `${at}/${i}`, depth + 1);
+          walk(x, depth + 1);
         });
         return flush();
       }
       if (!isMap(v) || isCode(v)) return;
       if (isLeaf(v)) out.push({ path, parts: [{ holder: v, key: 'value', list: null }] });
       for (const key of FIELDS) if (typeof v[key] === 'string') out.push({ path, parts: [{ holder: v, key, list: null }] });
-      for (const [k, x] of Object.entries(v)) if (k !== 'marks' && typeof x === 'object' && !paths.has(`${at}/${step(k)}`)) walk(x, `${at}/${step(k)}`, depth + 1);
+      for (const [k, x] of Object.entries(v)) if (k !== 'marks' && typeof x === 'object' && !nested.has(x)) walk(x, depth + 1);
     };
-    walk(block, path, 0);
+    walk(block, 0);
   });
   return out;
 }
 
 // The doubled words of one run: { words, word, cut: [from, to) }, word the one kept, cut offsets in its parts' joined text.
-// The word taken out is the one whose leaf has fewer marks, so a bold "the" after a plain one stays bold.
+// The first copy is kept unless the last one's leaf has more marks, so a bold "the" after a plain one stays bold.
 function doubles(parts) {
   const text = parts.map((p) => p.holder[p.key]).join('');
   const ends = [];
@@ -67,12 +68,12 @@ function doubles(parts) {
   const partAt = (offset) => parts[ends.findIndex((e) => offset < e)];
   const out = [];
   for (const m of text.matchAll(DOUBLE)) {
-    const [, first, gap, second] = m;
+    const [all, first] = m;
     if (MEANT.has(first.toLowerCase()) || /^\p{N}+$/u.test(first)) continue;
     const start = m.index;
-    const later = start + first.length + gap.length;
-    const keepSecond = marksOf(partAt(later).holder).length > marksOf(partAt(start).holder).length;
-    out.push({ words: `${first}${gap.replace(/\s+/g, ' ')}${second}`, word: keepSecond ? second : first, cut: keepSecond ? [start, later] : [start + first.length, later + second.length] });
+    const last = start + all.search(/\S+$/u);
+    const keepLast = marksOf(partAt(last).holder).length > marksOf(partAt(start).holder).length;
+    out.push({ words: all.replace(/\s+/g, ' '), word: keepLast ? text.slice(last, start + all.length) : first, cut: keepLast ? [start, last] : [start + first.length, start + all.length] });
   }
   return out;
 }
