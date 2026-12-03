@@ -26,6 +26,13 @@ function docFrom(name, bytes) {
 /** A file's doc: { name, doc } or { name, failure }. */
 const asDoc = (f) => (f.failure ? { name: f.name, failure: f.failure } : docFrom(f.name, f.bytes));
 
+/** The merge base of `ref` and HEAD, a commit, or undefined for an unknown ref (check --staged --new-since's too). */
+export function mergeBase(ref) {
+  if (!ref.trim() || ref.startsWith('-')) return undefined;
+  const base = git(['merge-base', ref, 'HEAD']);
+  return base.status === 0 ? base.stdout.toString('utf8').trim() : undefined;
+}
+
 /**
  * The .json files under `pathspecs` added, copied, modified or renamed since the merge base of
  * `ref` and HEAD, uncommitted edits included, each read from the working tree.
@@ -34,12 +41,9 @@ const asDoc = (f) => (f.failure ? { name: f.name, failure: f.failure } : docFrom
  */
 export function changedFiles(ref, pathspecs) {
   if (!insideCheckout()) return { error: '--since needs a git checkout, and this folder is not in one' };
-  const unknown = { error: `--since ${shown(ref)}: no such commit in this checkout` };
-  if (!ref.trim() || ref.startsWith('-')) return unknown;
-  const base = git(['merge-base', ref, 'HEAD']);
-  if (base.status !== 0) return unknown;
+  const commit = mergeBase(ref);
+  if (commit === undefined) return { error: `--since ${shown(ref)}: no such commit in this checkout` };
   const top = topOfCheckout();
-  const commit = base.stdout.toString('utf8').trim();
   // One diff from the merge base to the working tree: committed and uncommitted edits alike,
   // and a doc deleted since is left out rather than failing to read.
   const listed = git(['diff', '--name-only', '--diff-filter=ACMR', '-z', commit, '--', ...pathspecs]);
