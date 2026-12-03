@@ -2883,6 +2883,14 @@ by edits. A nested tag counts when its parent is listed (`ops/oncall` under
 `ops`). `--fix` renames a tag when exactly one allowed tag is that near (within
 two edits), everywhere in the doc, as `tags --rename` does.
 
+`link-domain` is off until `lint.domains` in `portable-doc.json` lists the sites
+docs may link to, such as `{ "domains": ["example.com", "*.example.org"] }`: each
+matches its own host, and one with a leading `*.` its subdomains too. Every
+`http` and `https` address on another host, in a link, an image, an embed, a
+card or an action, is named with its host and the closest allowed one.
+Relative links, `#anchors` and `mailto:` are never flagged, nothing is
+fetched, and `--fix` leaves it to you.
+
 `linked-heading-id` names a heading with no `id` whose anchor links reach, with
 how many: its anchor comes from its words, so those links break the day someone
 edits them. Links are found and resolved as `links --check` does: a `#install`
