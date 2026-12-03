@@ -11,7 +11,7 @@ import { unusedAnchors } from '../anchors-unused.js';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, closest, distance, isNote, isRenderable, jsonText, parseArgs, parseDoc, readUtf8, readWords, utf8Text, writeWords } from '../shared.js';
+import { UsageError, closest, distance, isNote, isRenderable, jsonText, number, parseArgs, parseDoc, readUtf8, readWords, utf8Text, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { outline } from './outline.js';
 import { MAX_DOC_BYTES } from './rename.js';
@@ -190,7 +190,7 @@ export async function run(args, io) {
   if (opts.redirectsFormat !== undefined && !['json', 'js'].includes(opts.redirectsFormat)) throw new UsageError(`--redirects-format takes json or js, not ${shown(opts.redirectsFormat)}`);
   if (opts.unused && opts.since !== undefined) throw new UsageError('--unused lists what is there now: leave out --since');
   if (!opts.unused && (opts.ignoreToc || opts.minLevel !== undefined)) throw new UsageError(`${opts.ignoreToc ? '--ignore-toc' : '--min-level'} goes with --unused`);
-  if (opts.minLevel !== undefined && !/^[1-6]$/.test(opts.minLevel)) throw new UsageError(`--min-level takes a whole number from 1 to 6, not ${shown(opts.minLevel)}`);
+  const minLevel = number('--min-level', opts.minLevel, { max: 6, fallback: 1 });
   const files = inputs.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]));
   if (files.length > MAX_DOCS) throw new UsageError(`${files.length} docs, more than ${MAX_DOCS} at once: give fewer files or folders`);
   const repo = opts.since === undefined ? null : since(opts.since, inputs[0]);
@@ -248,7 +248,7 @@ export async function run(args, io) {
     }
   }
   if (opts.unused) {
-    const unused = unusedAnchors(read, { ignoreToc: opts.ignoreToc, minLevel: Number(opts.minLevel ?? 1) });
+    const unused = unusedAnchors(read, { ignoreToc: opts.ignoreToc, minLevel });
     if (opts.json) io.stdout(jsonText(unused.map((d) => ({ file: d.file, unused: d.unused.map(({ anchor, text, level }) => ({ anchor, text, level })) }))));
     else if (!unused.length) io.stdout(`no unused anchors in ${read.length} ${read.length === 1 ? 'doc' : 'docs'}\n`);
     else io.stdout(unused.map((d) => `${d.file}:\n${d.unused.map((a) => `  #${shown(a.anchor)}  ${a.level === null ? `(${shown(a.type)})` : `h${a.level} ${shown(a.text)}`}\n`).join('')}`).join(''));

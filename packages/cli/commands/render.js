@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { UsageError, closest, errorLine, htmlMissing, isRenderable, load, moreLine, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
+import { UsageError, closest, errorLine, htmlMissing, isRenderable, load, moreLine, number, parseArgs, readWords, renderHtml, sameFile, standalonePage, stylesheet, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { isHeading, levelOf, outline } from './outline.js';
@@ -103,18 +103,17 @@ export async function run(args, io) {
   if (opts.baseUrl !== undefined && !baseUrl(opts.baseUrl)) throw new UsageError(`--base-url must be a whole http or https address, not "${shown(opts.baseUrl)}"`);
   if (opts.headingIds && format !== 'html') throw new UsageError('--heading-ids is for --format html');
   if (opts.width !== undefined && format !== 'text') throw new UsageError('--width is for --format text');
-  const width = opts.width === undefined ? undefined : Number(opts.width);
-  if (width !== undefined && (!/^\d+$/.test(opts.width) || width < 20 || width > 1000)) throw new UsageError(`--width must be a whole number from 20 to 1000, not "${shown(opts.width)}"`);
+  const width = number('--width', opts.width, { min: 20, max: 1000 });
   if (opts.roundTrip && format !== 'markdown') throw new UsageError('--round-trip is for --format markdown');
   if (opts.wikilinks !== undefined && ((format !== 'html' && format !== 'markdown') || opts.roundTrip)) throw new UsageError('--wikilinks is for --format html or markdown, without --round-trip');
   if (opts.wikilinks !== undefined && !isFolder(opts.wikilinks)) throw new UsageError(`--wikilinks takes a folder of docs, not "${shown(opts.wikilinks)}"`);
   if ((opts.manSection !== undefined || opts.name !== undefined) && format !== 'man') throw new UsageError(`${opts.name === undefined ? '--man-section' : '--name'} is for --format man`);
   if (opts.headingLevel !== undefined && format !== 'slides') throw new UsageError('--heading-level is for --format slides');
-  if (opts.headingLevel !== undefined && !/^[1-6]$/.test(opts.headingLevel)) throw new UsageError(`--heading-level must be 1 to 6, not "${shown(opts.headingLevel)}"`);
+  const headingLevel = number('--heading-level', opts.headingLevel, { max: 6 });
   if (opts.language !== undefined && format !== 'ipynb') throw new UsageError('--language is for --format ipynb');
   if (opts.language !== undefined && !/^[A-Za-z][\w+#.-]*$/.test(opts.language)) throw new UsageError(`--language must be a language name, as python or r, not "${shown(opts.language)}"`);
   if (opts.maxWords !== undefined && format !== 'chunks') throw new UsageError('--max-words is for --format chunks');
-  if (opts.maxWords !== undefined && !(/^[1-9][0-9]{0,5}$/.test(opts.maxWords) && Number(opts.maxWords) <= 100000)) throw new UsageError(`--max-words must be a whole number from 1 to 100000, not "${shown(opts.maxWords)}"`);
+  const maxWords = number('--max-words', opts.maxWords, { max: 100000 });
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
@@ -191,13 +190,13 @@ export async function run(args, io) {
     const css = stylesheet();
     if (css === null) return io.stderr('portable-doc render: slides needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
     const [{ deck }, fields, embeds] = await Promise.all([import('../slides.js'), import('@portable-doc/react/field-blocks'), import('@portable-doc/react/embed')]);
-    const made = deck(doc, { css, level: opts.headingLevel === undefined ? undefined : Number(opts.headingLevel), blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() } });
+    const made = deck(doc, { css, level: headingLevel, blocks: { ...fields.fieldBlocks, ...embeds.embedBlocks() } });
     // A slide is never cut: one that likely runs past the screen is named, so it can be split by hand.
     for (const l of made.long) io.stderr(`${input.name}: slide ${l.number}${l.text ? ` "${shown(l.text)}"` : ''} holds ${l.words} words, more than ${l.limit} fit on a screen; it is kept whole and scrolls\n`);
     out = made.html;
   } else if (format !== 'markdown' && format !== 'text') {
     // Every other format is its row's writer (formats.js), printed as the row says.
-    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords: opts.maxWords === undefined ? undefined : Number(opts.maxWords), base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
+    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     // convert --report hears what a writer says it wrote as words only, and each block round-trip did not keep.
     if (row.binary) io.onLosses?.(value.notes.map((note) => ({ path: null, reason: note })));
     if (row.binary) for (const note of value.notes) io.stderr(`${input.name}: ${shown(note)}\n`);

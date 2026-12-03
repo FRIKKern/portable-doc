@@ -41,7 +41,7 @@ test('render --width outside 20 to 1000, or not a number, is a usage error', () 
   for (const w of ['5', '1001', '30.5', 'wide']) {
     const r = run(['render', '--format', 'text', `--width=${w}`], blocks);
     assert.equal(r.status, 2, `--width ${w}`);
-    assert.match(r.stderr, /--width must be a whole number from 20 to 1000/);
+    assert.match(r.stderr, /--width takes a whole number from 20 to 1000/);
   }
 });
 
