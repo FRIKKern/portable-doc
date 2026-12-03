@@ -147,6 +147,12 @@ export const BLOCK_TYPES: readonly string[];
 export const FENCE_TYPES: readonly string[];
 
 /**
+ * Every Markdown flavour toMarkdown writes, beyond readable Markdown: its name, a label for a
+ * picker, and the toMarkdown options that pick it (`{ callouts: 'mkdocs' }`, `{ flavor: 'myst' }`).
+ */
+export const MARKDOWN_FLAVORS: readonly { readonly name: string; readonly label: string; readonly options: Readonly<TextOptions> }[];
+
+/**
  * The document as CommonMark with GFM tables, task lists and strikethrough.
  * Returns '' for a document with nothing to show, else text ending in exactly
  * one newline. Throws a TypeError only for a bad `headingOffset`, `links` or `width` (or a width

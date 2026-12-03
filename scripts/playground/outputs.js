@@ -1,6 +1,6 @@
 // The playground's other views of a doc, and Markdown into a doc. Plain
 // functions, so the tests run them without a browser.
-import { readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
+import { MARKDOWN_FLAVORS, readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { readNotebook } from '../../packages/cli/notebook-read.js';
 import { TEXT_FORMATS } from '../../packages/cli/text-formats.js';
 import { headingsOf } from './outline.js';
@@ -17,6 +17,52 @@ export const outputsOf = (doc) => ({ markdown: toMarkdown(doc, { frontMatter: tr
 
 /** The readable Markdown of outputsOf with each heading ending in {#anchor}, as toMarkdown's headingIds writes it, for site generators. */
 export const markdownWithAnchors = (doc) => toMarkdown(doc, { frontMatter: true, headingIds: true });
+
+/** The Markdown tab's flavour picker: [name, label] each, readable Markdown ('') first, then every flavour of `flavors` (toMarkdown's MARKDOWN_FLAVORS). */
+export const flavorChoicesOf = (flavors = MARKDOWN_FLAVORS) => [['', 'Readable'], ...flavors.map((f) => [f.name, f.label])];
+
+/** `name` when it is a flavour of `flavors`, else '' (readable Markdown): a stored or linked choice that is no longer one. */
+export const flavorNameOf = (name, flavors = MARKDOWN_FLAVORS) => (typeof name === 'string' && flavors.some((f) => f.name === name) ? name : '');
+
+/**
+ * The doc as the Markdown tab shows it in flavour `name` ('' readable): front matter first (a Hugo
+ * page's own +++ TOML), each heading ending in {#anchor} with `headingIds`, as toMarkdown writes it.
+ */
+export function flavoredMarkdownOf(doc, name, headingIds = false, flavors = MARKDOWN_FLAVORS) {
+  const options = flavors.find((f) => f.name === name)?.options ?? {};
+  return toMarkdown(doc, { frontMatter: true, ...(headingIds ? { headingIds } : {}), ...options });
+}
+
+export const FLAVOR_KEY = 'portable-doc:playground-flavor';
+const FLAVOR_FIELD = '&flavor=';
+
+/** The flavour kept from the last visit, '' when there is none, it is no longer a flavour, or the store refuses. */
+export function storedFlavor(storage) {
+  try {
+    return flavorNameOf(storage?.getItem(FLAVOR_KEY));
+  } catch {
+    return '';
+  }
+}
+
+/** Keeps flavour `name` for the next visit; readable Markdown forgets it. */
+export function storeFlavor(storage, name) {
+  try {
+    if (flavorNameOf(name)) storage?.setItem(FLAVOR_KEY, name);
+    else storage?.removeItem(FLAVOR_KEY);
+  } catch {
+    // A full or blocked store keeps nothing.
+  }
+}
+
+/** `hash` with flavour `name` added as its last field; readable Markdown adds nothing. */
+export const withFlavor = (hash, name) => (flavorNameOf(name) ? `${hash}${FLAVOR_FIELD}${name}` : hash);
+
+/** A hash split into the rest and its flavour: { hash, flavor }, flavor '' when it has none or names no flavour. */
+export function splitFlavor(hash) {
+  const at = hash.lastIndexOf(FLAVOR_FIELD);
+  return at === -1 ? { hash, flavor: '' } : { hash: hash.slice(0, at), flavor: flavorNameOf(hash.slice(at + FLAVOR_FIELD.length)) };
+}
 
 /** The Email tab: the doc as toEmailHtml writes it, every element inline-styled for a mail app, with a final newline. */
 export const emailHtmlOf = (doc) => `${toEmailHtml(doc)}\n`;
@@ -111,9 +157,10 @@ function rootLangOf(doc) {
  * extension and media type its row of `rows` (text-formats.js) gives, such as .tex for LaTeX.
  * Files are named after `doc` (the parsed doc) by nameOf, and the page carries its title and,
  * when the doc has words, a meta description of its first 30 as toExcerpt writes them. Its
- * <html> takes lang and dir from the doc's meta by rootLangOf.
+ * <html> takes lang and dir from the doc's meta by rootLangOf. The Markdown tab in a `flavor`
+ * names the file for it: guide.mkdocs.md.
  */
-export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', doc = undefined, rows = TEXT_FORMATS) {
+export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', doc = undefined, rows = TEXT_FORMATS, flavor = '') {
   const { title, slug } = nameOf(doc);
   if (tab === 'render') return json?.trim() ? { name: `${slug}.json`, type: 'application/json', text: json.endsWith('\n') ? json : `${json}\n` } : null;
   if (tab === 'html') {
@@ -125,7 +172,8 @@ export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', do
     return { name: `${slug}.html`, type: 'text/html;charset=utf-8', text };
   }
   const file = rows.find((row) => row.name === tab)?.file;
-  return file && view?.[tab] ? { name: `${slug}.${file[0]}`, type: file[1], text: view[tab] } : null;
+  const kind = tab === 'markdown' && flavorNameOf(flavor) ? `${flavor}.` : '';
+  return file && view?.[tab] ? { name: `${slug}.${kind}${file[0]}`, type: file[1], text: view[tab] } : null;
 }
 
 const COPY_LABELS = { html: 'HTML', email: 'email HTML', markdown: 'Markdown', text: 'text', latex: 'LaTeX', confluence: 'Confluence storage format' };

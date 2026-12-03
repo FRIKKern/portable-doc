@@ -156,6 +156,10 @@ its target instead.
   longer than any inside it, and the doc's words never become a role, maths, a
   target or a directive's options. `fromMarkdown` reads each back. It takes no
   `callouts`, and round-trip mode refuses it.
+  `MARKDOWN_FLAVORS` lists each of these forms, `{ name, label, options }`:
+  every `callouts` form but `label`, then every `flavor`, with the options
+  that pick it, so a picker (the playground's Markdown tab) offers a new one
+  with no other edit.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up

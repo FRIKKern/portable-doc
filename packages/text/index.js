@@ -204,7 +204,7 @@ function frontMatterFlagOf(options, hugo) {
 /** Markdown's `flavor` option and the options only it takes: absent, 'hugo', 'myst' or 'obsidian', else a TypeError. */
 function flavorOf(options) {
   const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds } = isMap(options) ? options : {};
-  if (flavor !== undefined && !['hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'hugo', 'myst' or 'obsidian'");
+  if (flavor !== undefined && !FLAVORS.includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'hugo', 'myst' or 'obsidian'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
   const obsidian = flavor === 'obsidian';
@@ -233,6 +233,18 @@ function baseUrlOf(options, name) {
 }
 
 const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
+const FLAVORS = ['hugo', 'myst', 'obsidian'];
+const FLAVOR_LABELS = { github: 'GitHub', mkdocs: 'MkDocs', docusaurus: 'Docusaurus', hugo: 'Hugo', myst: 'MyST', obsidian: 'Obsidian' };
+
+/**
+ * Every Markdown flavour toMarkdown writes, beyond readable Markdown: { name, label, options },
+ * `options` the toMarkdown options that pick it (each `callouts` form but 'label', then each
+ * `flavor`; a Hugo page with its own +++ front matter). A flavour added to either list is here too.
+ */
+export const MARKDOWN_FLAVORS = Object.freeze([
+  ...CALLOUTS.filter((name) => name !== 'label').map((name) => ({ name, options: { callouts: name } })),
+  ...FLAVORS.map((name) => ({ name, options: name === 'hugo' ? { flavor: name, frontMatter: 'toml' } : { flavor: name } })),
+].map(({ name, options }) => Object.freeze({ name, label: FLAVOR_LABELS[name] ?? name, options: Object.freeze(options) })));
 /** Markdown's `callouts` option: absent or 'label' (the default), 'github', 'mkdocs' or 'docusaurus', else a TypeError. */
 function calloutsOf(options) {
   const v = isMap(options) ? options.callouts : undefined;
