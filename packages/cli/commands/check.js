@@ -9,6 +9,7 @@ import { validate } from '@portable-doc/validate';
 import { overBudget } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
+import { annotationLimit, annotationLines } from '../check-annotations.js';
 import { applyBaseline, entriesOf, fixedLine, readBaseline } from '../check-baseline.js';
 import { cachePath, openCache, settingsOf } from '../check-cache.js';
 import { fixFiles } from '../check-fix.js';
@@ -45,7 +46,10 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --github print each problem as a GitHub Actions annotation on its file (validate as
            ::error, lint and links as ::warning), then a ::notice with the counts; when
            GITHUB_STEP_SUMMARY is set, also append to that file a Markdown job summary:
-           pass or fail, a count per check and the first 50 problems
+           pass or fail, a count per check and the first 50 problems. GitHub shows at most 10 error
+           and 10 warning annotations per step, so the first 10 of each, by file and line, are
+           annotated, then a ::notice says how many more and a plain line names each
+  --annotation-limit <n>  with --github, annotate this many errors and as many warnings (1 to 50, default 10)
   --format compact   print one line per problem, file:line:col: severity check/rule: message, at the
            line and column --sarif gives (1:1 when not known), sorted by file and line, and no counts:
            the form vim's quickfix list, grep and editors' problem matchers read
@@ -91,7 +95,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -141,8 +145,6 @@ function left(config) {
 
 export const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
 const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
-/** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
-const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
 
 export async function run(args, given) {
   const parsed = parseArgs(flags, bareDiff(args));
@@ -154,6 +156,8 @@ export async function run(args, given) {
   if (opts.diff !== undefined && !opts.dryRun) throw new UsageError('--diff goes with --fix --dry-run');
   const diff = diffMode(opts);
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
+  if (opts.annotationLimit !== undefined && !opts.github) throw new UsageError('--annotation-limit goes with --github');
+  const limit = annotationLimit(opts.annotationLimit);
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
   const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
   if (forms.length > 1) throw new UsageError(`--${forms[1]} cannot be used with --${forms[0]}`);
@@ -206,7 +210,7 @@ export async function run(args, given) {
   const docs = [];
   const sources = new Map(); // under --sarif, --junit, --gitlab or --format compact, each shown name's file
   const unread = []; // under --json, --sarif, --junit, --gitlab or --format compact, a file it cannot read or parse, as a row
-  const summaryRead = []; // under --github, those rows for the job summary only
+  const summaryRead = []; // under --github, those rows, annotated and summed up with the problems
   if (opts.dryRun) {
     const preview = { diffs: [], links: [] };
     const failed = await fixFiles(inputs, io, io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase, preview);
@@ -225,10 +229,8 @@ export async function run(args, given) {
       failed = true;
       const f = input.failure;
       const row = { file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) };
-      if (opts.github) {
-        io.stdout(`${githubError({ file: input.name, title: f.kind, line: f.line, col: f.column }, f.message)}\n`);
-        summaryRead.push(row);
-      } else if (opts.json || report || compact) unread.push(row);
+      if (opts.github) summaryRead.push(row);
+      else if (opts.json || report || compact) unread.push(row);
       else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file: file === '-' ? named : file, name: input.name, doc: input.doc, text: raw?.text });
   }
@@ -296,10 +298,11 @@ export async function run(args, given) {
   } else if (opts.json) io.stdout(jsonText(held ? { problems, baselined: held.hidden, fixed: held.fixed } : problems));
   else if (opts.github) {
     if (fixedLines) io.stderr(fixedLines);
-    io.stdout(problems.map(annotation).join('') + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
-    const error = appendStepSummary(io.env ?? process.env, [...summaryRead, ...problems], checks, sources, failed);
+    const env = io.env ?? process.env;
+    io.stdout(annotationLines([...summaryRead, ...problems], sources, limit, Boolean(env.GITHUB_STEP_SUMMARY)) + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
+    const error = appendStepSummary(env, [...summaryRead, ...problems], checks, sources, failed);
     if (error) {
-      io.stderr(`GITHUB_STEP_SUMMARY ${shown((io.env ?? process.env).GITHUB_STEP_SUMMARY)}: ${writeWords(error)}\n`);
+      io.stderr(`GITHUB_STEP_SUMMARY ${shown(env.GITHUB_STEP_SUMMARY)}: ${writeWords(error)}\n`);
       return 2;
     }
   } else io.stdout(problems.map(line).join('') + fixedLines + counts.map((c) => `${c}\n`).join(''));
@@ -334,7 +337,12 @@ a file it cannot read or parse is a row in it too, with check \`read\`, rule
 \`--github\` prints each problem as a GitHub Actions annotation on
 its file, titled \`check rule\` (validate as \`::error\`, lint and links as
 \`::warning\`), then a \`::notice\` with the counts, so a pull request shows each
-problem where it is; it cannot go with \`--json\`. When GitHub sets
+problem where it is; it cannot go with \`--json\`. GitHub shows at most 10 error
+and 10 warning annotations per step and silently drops the rest, so \`--github\`
+annotates the first 10 of each, sorted by file and line, then prints a
+\`::notice\` saying how many more there are and a plain log line for each;
+\`--annotation-limit 5\` sets another cap, from 1 to 50. The exit code still
+counts every problem. When GitHub sets
 \`GITHUB_STEP_SUMMARY\`, \`--github\` also appends a job summary to that file, so a
 failed run's page says why: a heading with passed or failed, a table of problems
 per check, and a table of the first 50 problems with their file, line, check,
