@@ -5,11 +5,12 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does, on a link its target's heading and first
 // words (lsp-link-hover.js); hover inside a
 // diagnostic shows its code's or rule's full explanation, and each diagnostic links to its docs page (lsp-explain.js).
-// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Move section to new doc in lsp-move-section.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
+// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Move section to new doc in lsp-move-section.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js, Update links or Keep the old anchor for a reworded heading in lsp-heading-rename.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
+// the doc's words, reading time, problems and budget use on its first line (lsp-doc-lens.js),
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js)
 // and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
@@ -35,6 +36,7 @@ import { contentsActions } from './lsp-contents.js';
 import { convertActions } from './lsp-convert.js';
 import { createsFiles, moveSectionActions } from './lsp-move-section.js';
 import { COPY_LINK, headingLink, headingLinkActions } from './lsp-heading-link.js';
+import { headingRenames } from './lsp-heading-rename.js';
 import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
@@ -51,6 +53,7 @@ import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { workspaceDiagnostics } from './lsp-workspace.js';
 import { workspaceSymbols } from './lsp-workspace-symbols.js';
 import { codeLenses } from './lsp-lens.js';
+import { docLens } from './lsp-doc-lens.js';
 import { checklistActions, checklistLenses } from './lsp-checklist.js';
 import { msToMidnight, overdueFixes, overdueProblems } from './lsp-overdue.js';
 import { utcToday } from './commands/tasks.js';
@@ -214,7 +217,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
-    const list = checkText(docs.get(uri), fileOf(uri));
+    const list = [...checkText(docs.get(uri), fileOf(uri)), ...renamed.diagnostics(uri, docs.get(uri))];
     shown.set(uri, list);
     publish(uri, list);
     // Lenses follow the diagnostics: a client that can refresh them is asked to, as the counts may have moved.
@@ -223,6 +226,8 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
   let lensRefresh = false;
   let lensAsks = 0;
   const headings = workspaceSymbols((uri) => docs.get(uri));
+  // A reworded heading's old anchor, kept from open or save, and the links still pointing to it.
+  const renamed = headingRenames(() => roots, (uri) => docs.get(uri));
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
   const workspace = workspaceDiagnostics({ check: checkText, isOpen: (uri) => docs.has(uri), publish, message });
   let watch = false;
@@ -275,6 +280,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
         }
         addresses.forget();
         forgetWikiPages();
+        renamed.forget();
         headings.changed(p);
         return later(undefined, workspace.changed(p));
       }
@@ -286,6 +292,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
       case 'textDocument/didOpen':
         docs.set(p.textDocument.uri, p.textDocument.text);
         headings.edited(p.textDocument.uri, p.textDocument.text);
+        renamed.opened(p.textDocument.uri, p.textDocument.text);
         return check(p.textDocument.uri);
       case 'textDocument/didChange': {
         const last = p.contentChanges?.at(-1);
@@ -296,8 +303,13 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
         forgetWikiPages();
         return check(p.textDocument.uri);
       }
+      case 'textDocument/didSave':
+        if (!docs.has(p.textDocument?.uri)) return;
+        renamed.saved(p.textDocument.uri, docs.get(p.textDocument.uri));
+        return check(p.textDocument.uri);
       case 'textDocument/didClose':
         docs.delete(p.textDocument.uri);
+        renamed.closed(p.textDocument.uri);
         shown.delete(p.textDocument.uri);
         headings.closed(p.textDocument.uri);
         publish(p.textDocument.uri, []);
@@ -310,7 +322,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...checklistActions(text, p), ...overdueFixes(text, p)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...checklistActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
@@ -324,7 +336,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
         return later(m.id, headings.query(p));
       case 'textDocument/codeLens': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : [...reportLenses(p.textDocument.uri, roots), ...codeLenses(text), ...checklistLenses(text)]);
+        return reply(m.id, text === undefined ? [] : [...reportLenses(p.textDocument.uri, roots), ...docLens(text, p.textDocument.uri, fileOf(p.textDocument.uri), shown.get(p.textDocument.uri), roots), ...codeLenses(text), ...checklistLenses(text)]);
       }
       case 'textDocument/definition': {
         const text = docs.get(p.textDocument?.uri);

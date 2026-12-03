@@ -25,6 +25,7 @@ import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
+import { edit, folderZip, linkIn, readFolder, switchTo, undoIn } from './folder.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
 import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
@@ -313,8 +314,20 @@ function App({ examples, initial, startSettings }) {
   const compare = useRef(null);
   // The path of an image block just added, until the Fields pane shows it and its alt box takes the focus.
   const altFor = useRef(null);
+  // Open folder: null, or the folder's docs (folder.js) with the one open in the editor; each settled text is that doc's edit.
+  const [folder, setFolder] = useState(null);
+  const folderInput = useRef(null);
+  const headingTo = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+  useEffect(() => setFolder((f) => f && edit(f, settled)), [settled]);
+  // A link followed to another doc scrolls the preview to its heading once that doc renders.
+  useEffect(() => {
+    const heading = headingTo.current && document.getElementById(`${ID_PREFIX}${headingTo.current}`);
+    if (!heading) return;
+    headingTo.current = null;
+    heading.scrollIntoView({ block: 'start' });
+  }, [view]);
   useEffect(() => {
     if (!altFor.current || altFor.current !== fieldsPath || blockAt(view.doc, fieldsPath)?.type !== 'image') return;
     altFor.current = null;
@@ -444,6 +457,44 @@ function App({ examples, initial, startSettings }) {
     event.target.value = ''; // the same file can be picked again
     openFile(file);
   };
+  const openFolder = async (list) => {
+    setStatus('Reading the folder…');
+    const read = await readFolder(list);
+    if (!read.docs.length) return setStatus(read.message || 'The folder holds no doc the playground opens.');
+    setMarkdownMode(null);
+    setFolder(read);
+    take('typed', read.docs[0].text);
+    setExampleId('');
+    setLink('');
+    dropHash();
+    setStatus(`Opened ${read.docs.length} ${read.docs.length === 1 ? 'doc' : 'docs'} from the folder.${read.message ? ` ${read.message}` : ''}`);
+  };
+  const pickFolder = (event) => {
+    const list = [...(event.target.files ?? [])];
+    event.target.value = '';
+    if (list.length) openFolder(list);
+  };
+  // A doc of the folder into the editor, its own edits kept; `heading` (an anchor) scrolled to in the preview.
+  const openDoc = (index, heading = null) => {
+    const next = switchTo(folder, index, text);
+    setFolder(next);
+    if (index === folder.open) return heading && document.getElementById(`${ID_PREFIX}${heading}`)?.scrollIntoView({ block: 'start' });
+    headingTo.current = heading;
+    take('typed', next.docs[index].text);
+    setStatus(`Opened ${next.docs[index].path}.`);
+  };
+  const undoInDoc = () => {
+    const back = undoIn(folder, text);
+    if (!back) return setStatus('Nothing to undo in this doc.');
+    setFolder(back.folder);
+    take('typed', back.text);
+  };
+  const downloadAll = async () => {
+    const next = switchTo(folder, folder.open, text);
+    setFolder(next);
+    save(await folderZip(next));
+    setStatus(`Downloaded ${next.docs.length} ${next.docs.length === 1 ? 'doc' : 'docs'} as docs.zip.`);
+  };
   const hasFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');
   const dragOver = (event) => {
     if (hasFiles(event)) event.preventDefault();
@@ -479,6 +530,7 @@ function App({ examples, initial, startSettings }) {
     const [file] = files ?? [];
     if (!file) return;
     event.preventDefault();
+    if (files[1]) return openFolder(files);
     openFile(file);
   };
   const format = () => {
@@ -645,6 +697,8 @@ function App({ examples, initial, startSettings }) {
   const openLinksElsewhere = (event) => {
     const anchor = event.target.closest?.('a[href]');
     const href = anchor?.getAttribute('href');
+    const hit = folder && anchor && !editingMarkdown ? linkIn(folder, href) : null;
+    if (hit) return event.preventDefault(), openDoc(hit.index, hit.heading?.id ?? null);
     const id = anchor ? targetIdOf(href) : null;
     const heading = id ? document.getElementById(id) : null;
     if (id) event.preventDefault();
@@ -765,6 +819,8 @@ function App({ examples, initial, startSettings }) {
         <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
         <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
         <input ref={fileInput} type="file" hidden accept={ACCEPT} aria-label={OPEN_LABEL} onChange={pickFile} />
+        <button type="button" title="Open every doc in a folder, with a file list; nothing is uploaded" onClick={() => folderInput.current?.click()}>Open folder</button>
+        <input ref={folderInput} type="file" hidden multiple webkitdirectory="" aria-label="Open a folder of docs" onChange={pickFolder} />
         <button type="button" title="Every keyboard shortcut (press ?)" aria-haspopup="dialog" onClick={() => setShowKeys(true)}>Shortcuts</button>
         <span className="pg-status" role="status">{status}</span>
         {undo !== null ? (
@@ -779,6 +835,25 @@ function App({ examples, initial, startSettings }) {
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
         <div className="pg-column">
+          {folder ? (
+            <section className="pg-pane pg-folder-pane" aria-labelledby="pg-folder">
+              <h2>
+                <span id="pg-folder">Folder</span>
+                <button type="button" title="Every doc as JSON in one zip" onClick={downloadAll}>Download all</button>
+                <button type="button" title="Step back one edit in this doc" onClick={undoInDoc}>Undo in this doc</button>
+                <button type="button" onClick={() => setFolder(null)}>Close folder</button>
+              </h2>
+              {folder.message ? <p className="pg-hint" data-state="folder-left-out">{folder.message}</p> : null}
+              <ul className="pg-errors" aria-label="Docs in the folder">
+                {folder.docs.map((doc, index) => (
+                  <li key={doc.path}>
+                    <button type="button" className="pg-show" aria-current={index === folder.open ? 'true' : undefined} disabled={editingMarkdown} onClick={() => openDoc(index)}>{index === folder.open ? <strong>{doc.path}</strong> : doc.path}</button>{' '}
+                    <span className="pg-hint">{doc.problems === 0 ? 'no problems' : `${doc.problems} ${doc.problems === 1 ? 'problem' : 'problems'}`}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <section className="pg-pane" aria-labelledby="pg-json">
             <h2>
               <span id="pg-json">JSON</span>
@@ -842,7 +917,7 @@ function App({ examples, initial, startSettings }) {
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link. Shortcuts lists every key.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, several to open them as a folder, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link. Shortcuts lists every key.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
@@ -875,7 +950,7 @@ function App({ examples, initial, startSettings }) {
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintOptions} />
+        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintOptions} />
       </div>
     </>
   );

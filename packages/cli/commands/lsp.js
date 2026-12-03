@@ -42,6 +42,10 @@ folder; at most 5,000 docs are read, and it is offered only when every doc it ch
 On a heading, Copy link to this heading runs the command portable-doc.copyLink, which returns
 ./<path from the workspace folder>#<anchor> (the anchor render --heading-ids writes) to copy; on
 a heading with no id, Give this heading an id sets the id ids writes, so its links outlive a reword.
+A heading with no id reworded since the doc was opened or saved gets an Information diagnostic
+naming the links still on its old anchor (#old in the doc, ./doc.json#old in the docs under the
+workspace folder, at most 5,000 read); Update links rewrites them as relink does, and Keep the
+old anchor sets it as the heading's id.
 Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
@@ -81,6 +85,9 @@ the query (case and accents folded, as search folds them), with its file and lin
 folder is read once, at most 5,000 docs each at most 32 MiB, then kept per file from edits and
 file changes. A lens above each top-level heading shows its section's words and reading time
 ("120 words · 1 min"), counted as stats --sections counts them and refreshed as the doc is typed.
+A lens on the first line of each doc shows its words, reading time and problems (Errors and
+Warnings), "230 words · 1 min · 2 problems", then "· 115% of budget" when portable-doc.json sets
+budget.docWords; it follows the diagnostics and runs Folder health under a workspace folder.
 A lens above each checklist (a list with task: true, at any depth) shows "3 of 5 done", counted as
 tasks counts items; on a checklist, Check all and Uncheck all set every item's checked field, and
 Check this item checks the item under the cursor. At most 500 checklists a doc, none over 32 MiB.
@@ -218,7 +225,11 @@ read once, at most 5,000 docs each at most 32 MiB, and then kept per file from t
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
 (\`120 words · 1 min\`), counted as \`stats --sections\` counts them and
-refreshed with the diagnostics as the doc is typed. A lens above each checklist
+refreshed with the diagnostics as the doc is typed. A lens on the first line of
+each doc shows its words, reading time and problems (Errors and Warnings),
+\`230 words · 1 min · 2 problems\`, then \`· 115% of budget\` when
+\`portable-doc.json\` sets \`budget.docWords\`; it follows the diagnostics too, and
+under a workspace folder a click runs Folder health. A lens above each checklist
 (a list with \`task: true\`, at any depth) shows \`3 of 5 done\`, counted as
 \`tasks\` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's \`checked\` field, and Check this item checks the item under
