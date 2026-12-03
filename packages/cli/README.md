@@ -1385,6 +1385,20 @@ each section at or over it, or `no doc is at or over 90% of its budget`; in
 JSON `{ near, docs: [{ file, percent, budget }] }`. A CI step can warn with
 it before `check` fails. It needs a budget and cannot go with `--csv`,
 `--markdown` or `--top`.
+`--since <ref>` says how much the docs changed since a git commit (`main`,
+a tag, `HEAD~1`), for a release note: each doc's words, headings, links and
+images then and now with the difference, `words 120 → 160 (+40)`, read at
+that commit as `diff --rev` reads a doc, a doc added since then marked
+`(added)` and one deleted `(removed)`, and a doc renamed since then (`git
+mv`, or git's rename detection) compared under its new name. A doc whose four
+counts did not change is left out, unless `--all`. A `total` line sums every
+doc then and now, with the docs then, now, changed, added and removed. In JSON
+`{ since, docs: [{ file, then, now, delta }], total }`, `then` null for an
+added doc and `now` null for a removed one; `--markdown` prints the same as
+a table with a bold Total row. It takes files or folders, not stdin, at most
+10,000 docs a side, and cannot go with `--csv`, `--sections`,
+`--readability`, `--top` or `--near`; outside a git repository or for a
+ref that is not a commit it exits 2.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
