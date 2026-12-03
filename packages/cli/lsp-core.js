@@ -5,7 +5,7 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does, on a link its target's heading and first
 // words (lsp-link-hover.js), on an image's src its file's size, alt and problems, with Fill width and height as a fix (lsp-image-hover.js); hover inside a
 // diagnostic shows its code's or rule's full explanation, and each diagnostic links to its docs page (lsp-explain.js).
-// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Fix dead links in folder in lsp-fix-links-folder.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Split at sentence N on a long paragraph in lsp-split-paragraph.js, table row and column edits in lsp-table.js, Move section to new doc in lsp-move-section.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js, Update links or Keep the old anchor for a reworded heading in lsp-heading-rename.js, Convert to wikilink and back in lsp-link-wikilink.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
+// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Fix dead links in folder in lsp-fix-links-folder.js, Fix all in folder in lsp-fix-all-folder.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Split at sentence N on a long paragraph in lsp-split-paragraph.js, table row and column edits in lsp-table.js, Move section to new doc in lsp-move-section.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js, Update links or Keep the old anchor for a reworded heading in lsp-heading-rename.js, Convert to wikilink and back in lsp-link-wikilink.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), footnote markers' note text, definition and references (lsp-footnotes.js), Add footnote here and Remove this footnote (lsp-add-footnote.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js), [[Title]] rewrites when its title is renamed (lsp-rename-title.js) and
@@ -40,6 +40,7 @@ import { createsFiles, moveSectionActions } from './lsp-move-section.js';
 import { COPY_LINK, headingLink, headingLinkActions } from './lsp-heading-link.js';
 import { headingRenames } from './lsp-heading-rename.js';
 import { linkFixes } from './lsp-fix-links.js';
+import { FIX_ALL_FOLDER, FIX_ALL_TITLE, fixAllInFolder, folderFixActions } from './lsp-fix-all-folder.js';
 import { FIX_LINKS_FOLDER, FIX_LINKS_TITLE, fixLinksInFolder, folderLinkActions } from './lsp-fix-links-folder.js';
 import { foldingRanges } from './lsp-fold.js';
 import { footnoteDefinition, footnoteHints, footnoteReferences } from './lsp-footnotes.js';
@@ -304,7 +305,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER] }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER, FIX_ALL_FOLDER] }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -368,7 +369,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...folderLinkActions(p, roots), ...contentsActions(text, p), ...convertActions(text, p), ...splitParagraphActions(text, p, lintOptions(file)), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...footnoteActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...folderLinkActions(p, roots), ...folderFixActions(p, roots), ...contentsActions(text, p), ...convertActions(text, p), ...splitParagraphActions(text, p, lintOptions(file)), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...footnoteActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
@@ -436,11 +437,13 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       }
       case 'workspace/executeCommand': {
         if (p.command === SHOW_REPORT) return health.run(p.arguments, roots).then((r) => m.id !== undefined && answer(m.id, r), (error) => m.id !== undefined && send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(error?.message ?? error) } })));
-        if (p.command === FIX_LINKS_FOLDER) {
-          // The edit goes to the editor as workspace/applyEdit and the links left as a message; the reply holds both.
-          const run = fixLinksInFolder(p.arguments, roots, (uri) => docs.get(uri)).then((r) => {
+        if (p.command === FIX_LINKS_FOLDER || p.command === FIX_ALL_FOLDER) {
+          // The edit goes to the editor as workspace/applyEdit and the summary as a message; the reply holds both.
+          const links = p.command === FIX_LINKS_FOLDER;
+          const textOf = (uri) => docs.get(uri);
+          const run = (links ? fixLinksInFolder(p.arguments, roots, textOf) : fixAllInFolder(p.arguments, roots, lintOptions, textOf)).then((r) => {
             if (r.refused) return r;
-            if (Object.keys(r.edit.changes).length) send(frame({ jsonrpc: '2.0', id: `portable-doc-fix-links-${++fixAsks}`, method: 'workspace/applyEdit', params: { label: FIX_LINKS_TITLE, edit: r.edit } }));
+            if (Object.keys(r.edit.changes).length) send(frame({ jsonrpc: '2.0', id: `portable-doc-fix-${links ? 'links' : 'all'}-${++fixAsks}`, method: 'workspace/applyEdit', params: { label: links ? FIX_LINKS_TITLE : FIX_ALL_TITLE, edit: r.edit } }));
             send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: 3, message: `portable-doc: ${r.message}` } }));
             return r;
           });
