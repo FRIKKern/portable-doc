@@ -92,7 +92,7 @@ function git(args, cwd) {
 }
 
 /** The repository the first input sits in, the commit `ref` names and what changed since: { top, commit, renamed, deleted } or { error }. */
-function since(ref, first) {
+export function since(ref, first) {
   const dir = isFolder(first) ? path.resolve(first) : path.dirname(path.resolve(first));
   const top = git(['rev-parse', '--show-toplevel'], dir)?.toString('utf8').replace(/\n$/, '');
   if (!top) return { error: 'not in a git repository, so --since has no commit to read' };
@@ -122,10 +122,10 @@ const real = (file) => {
     return path.resolve(file);
   }
 };
-const fromTop = (top, file) => path.relative(top, real(file)).split(path.sep).join('/');
+export const fromTop = (top, file) => path.relative(top, real(file)).split(path.sep).join('/');
 
 /** The doc at `commit` under `rel`: { doc }, {} when the commit holds no file there, or { failure }. */
-async function docAt(top, commit, rel) {
+export async function docAt(top, commit, rel) {
   const bytes = git(['cat-file', 'blob', `${commit}:${rel}`], top);
   if (!bytes) return {};
   let text;
@@ -140,7 +140,7 @@ async function docAt(top, commit, rel) {
   return isRenderable(parsed.doc) ? { doc: parsed.doc } : { failure: 'not a doc' };
 }
 
-const isDocPath = (p) => /\.(?:json|md|markdown)$/i.test(p) && path.posix.basename(p) !== 'portable-doc.json';
+export const isDocPath = (p) => /\.(?:json|md|markdown)$/i.test(p) && path.posix.basename(p) !== 'portable-doc.json';
 
 export async function run(args, io) {
   const { files: inputs, opts } = parseArgs(flags, args);
