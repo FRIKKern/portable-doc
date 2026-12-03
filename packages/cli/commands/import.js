@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromLatex, fromOpml, fromOrg, fromOutliner, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -89,6 +89,8 @@ A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, list
 figures and footnotes; other commands keep their words and \\input is not followed, each noticed.
 A Confluence page in storage format (.xml or .confluence holding ac: or ri: elements) imports too: panels as
 callouts, code, expand, toc, task lists, tables, images and page links; other macros keep their words, noticed.
+A DocBook 5 file (.dbk, or .xml whose root is article, book, chapter or section) imports too: sections as headings with
+their xml:id, lists, tables, code, admonitions as callouts, links, figures and footnotes; no entity or DOCTYPE is read.
 A MediaWiki page (.wiki or .mediawiki) imports too: headings, marks, [[wikilinks]], files, tables, lists, <ref> notes
 and code; categories as meta.tags; each template keeps its name and plain arguments as text, noticed.
 An OPML outline (.opml, from Workflowy, Dynalist or OmniOutliner) imports too: its title and dateCreated, outlines
@@ -211,6 +213,7 @@ export const IMPORT_FORMATS = [
   { name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true },
   { name: 'OPML outline', ends: ['opml'], text: true },
   { name: 'Confluence storage format', ends: ['xml', 'confluence'] },
+  { name: 'DocBook 5', ends: ['dbk', 'xml'] },
   { name: 'EPUB book', ends: ['epub'] },
   { name: 'Word file', ends: ['docx'] },
   { name: 'Evernote export', ends: ['enex'] },
@@ -237,6 +240,9 @@ export function importText(file, text, { ids = false, wholePage = false, allCell
   if (/\.rst$/i.test(file ?? '')) return convertOrg(text, ids, fromRst);
   if (/\.(?:wiki|mediawiki)$/i.test(file ?? '')) return convertOrg(text, ids, fromWikitext);
   if (/\.opml$/i.test(file ?? '')) return convertOrg(text, ids, fromOpml);
+  // A .xml file whose root is not DocBook's imports as before; a .dbk file that is not DocBook fails.
+  const docbook = /\.(?:dbk|xml)$/i.test(file ?? '') && convertOrg(text, ids, fromDocBook);
+  if (docbook && (!docbook.failure || /\.dbk$/i.test(file))) return docbook;
   return convert(text, ids, isMdx(file), outliner);
 }
 
