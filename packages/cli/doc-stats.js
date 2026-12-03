@@ -6,7 +6,7 @@ import { toPlainText } from '@portable-doc/text';
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { eachBlock, isHeading, markHref } from './block-walk.js';
 
-const WORDS_A_MINUTE = 230;
+export const WORDS_A_MINUTE = 230;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
