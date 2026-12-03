@@ -103,6 +103,7 @@
       "--near": { "none": "file" }, "--no-config": { "none": "file" }, "--since": { "none": "git" }, "--all": { "none": "git" },
       "--authors": { "none": "git" }, "--by-doc": { "none": "git" }, "--emails": { "none": "git" } } },
     "strings": { "tool": "strings", "flags": { "--to": "to", "--format": "format", "--output": { "none": "file" }, "-o": { "none": "file" } } },
+    "table": { "tool": "table", "flags": { "--desc": "desc", "--numeric": "numeric", "--after": "after", "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
     "tasks": { "tool": "tasks", "flags": {
       "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" },
       "--owner": { "none": "format" }, "--overdue": { "none": "format" }, "--by": { "none": "format" }, "--today": { "none": "gap" } } },

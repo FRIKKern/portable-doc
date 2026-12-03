@@ -37,6 +37,7 @@ const BASE = {
   search: { docs: named(1), query: 'water' },
   section: { doc: DOC, id: 'start' },
   strings: { action: 'export', doc: DOC, to: 'nb' },
+  table: { doc: DOC, table: 'start', op: 'transpose' },
 };
 // What an argument needs beside it, and which keys of the base it drops.
 const WITH = { 'links.docs': { check: true, doc: undefined }, 'lint.docs': { doc: undefined } };

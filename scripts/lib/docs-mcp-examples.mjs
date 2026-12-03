@@ -36,6 +36,10 @@ const TIDES = {
 };
 const MOORINGS = { title: 'Moorings', meta: { date: '2026-10-20' }, blocks: [head('moorings', 2, 'Moorings'), para('north-pier', 'Tie up at the north pier.')] };
 const DOCS = [{ name: 'tides.json', doc: TIDES }, { name: 'moorings.json', doc: MOORINGS }];
+const FEES = {
+  title: 'Harbour fees',
+  blocks: [{ id: 'fees', type: 'table', head: [[words('Berth')], [words('Fee')]], rows: [[[words('North pier')], [words('12')]], [[words('South pier')], [words('30')]], [[words('Buoy')], [words('8.5')]]] }],
+};
 const NOTEBOOK = {
   cells: [
     { cell_type: 'markdown', metadata: {}, source: ['# Tide model\n', '\n', 'Two tides a day.'] },
@@ -85,6 +89,7 @@ export const EXAMPLES = {
   split: { doc: TIDES },
   stats: { doc: TIDES },
   strings: { action: 'export', doc: MOORINGS, to: 'nb', format: 'po' },
+  table: { doc: FEES, table: 'fees', op: 'sort', column: 'Fee', numeric: true, desc: true },
   tasks: { doc: TIDES, all: true },
   terms: { docs: [...DOCS, { name: 'visits.json', doc: { blocks: [para('visits', 'Book a berth by e-mail. The office reads each email by noon and answers by email.')] } }] },
   toc: { doc: TIDES, insert: true },
