@@ -12,6 +12,7 @@ import { isEnex, runEnex } from '../enex-import.js';
 import { isEpub, runEpub } from '../epub-import.js';
 import { isFeed, runFeed } from '../feed-import.js';
 import { isKeep, runKeep } from '../keep-import.js';
+import { isMedium, runMedium } from '../medium-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -34,7 +35,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <file.docx> -o <file> [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
        portable-doc import <note.textbundle> -o <file> [--json] [--ids]
-       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--report [--strict] [--verbose]]
+       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--drafts] [--report [--strict] [--verbose]]
        portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
@@ -83,6 +84,10 @@ content or description read as an HTML page is, images keeping their addresses. 
 A Google Keep folder from Takeout (note .json files with Keep's keys) imports too, -o a folder: one doc per note,
 <slug of its title or first words>.json; text as paragraphs with bare addresses as links, lists as checklists, labels
 as meta.tags, stamps as meta.date and meta.updated, attachments copied to <doc>-files/. Trashed notes are skipped.
+A Medium export folder (posts/*.html with Medium's graf-- classes) imports too, -o a folder: one doc per post, <slug
+of its file name>.json; graf--title and graf--subtitle as title and meta.description, the published time as meta.date,
+the canonical link as meta.source (never fetched); h3 and h4 as h2 and h3, pullquotes as quotes, pre as code, figures
+with captions; the footer left out. draft_ posts are skipped with a notice unless --drafts.
 An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, headings, lists with checkboxes,
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
 A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
@@ -115,6 +120,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --keep-links          with a folder: leave links to other notes as written, not renamed to their .json docs
   --notion              with a folder: read it as a Notion export, though no name ends in a Notion id
   --no-notion           with a folder: never read it as a Notion export
+  --drafts              with a Medium export folder: import its draft_ posts too
   --watch               with a folder: after importing, watch it and re-import each note as it is saved (a burst
                         within 150 ms once), one line each, file -> doc: n notices, written or unchanged; a doc
                         whose output is byte-identical is not written. A renamed note moves its doc and the links
@@ -156,7 +162,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -385,6 +391,8 @@ export async function run(args, io) {
   if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
   if (isFeed(files[0])) return runFeed(files[0], output, opts, io);
   if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isKeep(files[0])) return runKeep(files[0], output, opts, io);
+  if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isMedium(files[0])) return runMedium(files[0], output, opts, io);
+  if (opts.drafts) throw new UsageError('--drafts goes with a Medium export folder');
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
