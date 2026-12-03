@@ -6,6 +6,7 @@
 import { toChatMessages, toChunks, toDocBook, toJira, toOpml, toSlackBlocks, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
+import { toPptx } from './pptx.js';
 import { TEXT_FORMATS } from './text-formats.js';
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
@@ -76,6 +77,11 @@ export const FORMATS = [
     // A whole page, written by commands/render.js through slides.js; not in MCP yet.
     name: 'slides', writer: '@portable-doc/cli deck', about: 'one offline HTML page, a slide per top-level section, keys to move and a slide per printed page', key: 'html', ending: 'html', mcp: false, options: [], flags: ['--heading-level'], write: null,
   },
+  {
+    // The slides cut as a PowerPoint file; not in MCP yet. With no base folder nothing is read: a local image is its alt text.
+    name: 'pptx', writer: '@portable-doc/cli toPptx', about: 'a PowerPoint deck, a slide per top-level section as slides cuts them, for PowerPoint and Keynote', key: 'pptx', ending: 'pptx', binary: true, mcp: false, options: [], flags: [],
+    write: (doc, o = {}) => toPptx(doc, o.base === undefined ? { files: false } : { base: o.base }),
+  },
 ];
 
 /** The row named `name`, or undefined. */
@@ -89,7 +95,7 @@ export const orList = (words) => (words.length < 2 ? words.join('') : `${words.s
 
 /**
  * The formats get and section print a block or section in: html and each row that writes text with its own writer, in the
- * table's order. A binary row (docx) and slides make a file of a whole doc, so render alone writes them.
+ * table's order. A binary row (docx, pptx) and slides make a file of a whole doc, so render alone writes them.
  */
 export const pieceNames = () => FORMATS.filter((row) => !row.binary && (row.write !== null || row.name === 'html')).map((row) => row.name);
 
