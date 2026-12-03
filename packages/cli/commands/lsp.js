@@ -97,6 +97,10 @@ Check this item checks the item under the cursor. At most 500 checklists a doc, 
 An unchecked item whose due: date, read as tasks reads it, is before today (in UTC) gets an
 overdue Warning at its line, "Due 2026-12-01, 2 days ago", with the quick fix Check this item; one
 due today gets an Information. "lsp": { "overdue": "off" } in portable-doc.json turns it off.
+A toc block that toc --check calls out of date gets an Information, code stale-toc, and a lens
+above it "Contents out of date — refresh" that runs portable-doc.refreshContents, sending Refresh
+contents' edit as workspace/applyEdit; a toc that matches gets "Contents match the headings".
+A doc over 32 MiB gets neither.
 A lens "Folder health" at the top of each doc under a workspace folder runs portable-doc.showReport:
 report's page for that folder (portable-doc.json's lint choices, exclude globs, budget and baseline,
 or --baseline, as report applies them) is written to a file in a folder of its own under the OS
@@ -241,5 +245,9 @@ are counted, and a doc over 32 MiB gets none. An unchecked item whose \`due:\` d
 as \`tasks\` reads it, is before today (in UTC) gets an \`overdue\` Warning at its
 line, \`Due 2026-12-01, 2 days ago\`, with the quick fix Check this item; one due
 today gets an Information, and open docs are checked again as the day turns.
-\`"lsp": { "overdue": "off" }\` in \`portable-doc.json\` turns it off. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+\`"lsp": { "overdue": "off" }\` in \`portable-doc.json\` turns it off. A toc
+block that \`toc --check\` calls out of date gets an Information, code
+\`stale-toc\`, and a lens above it, Contents out of date — refresh, that sends
+Refresh contents' edit to the editor; a toc that matches gets the lens Contents
+match the headings. A doc over 32 MiB gets neither. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;

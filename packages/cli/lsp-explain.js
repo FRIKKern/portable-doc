@@ -24,6 +24,7 @@ export function docsHref(code) {
   if (RULES.includes(code)) return `${DOCS_SITE}lint-rules.html#${encodeURIComponent(code)}`;
   if (code === 'dead-link') return `${DOCS_SITE}cli.html#links`;
   if (code === 'overdue') return `${DOCS_SITE}cli.html#tasks`;
+  if (code === 'stale-toc') return `${DOCS_SITE}cli.html#toc`;
   if (isBudget(code)) return `${DOCS_SITE}cli.html#check`;
   return `${DOCS_SITE}cli.html#validate`;
 }
