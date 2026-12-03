@@ -23,6 +23,7 @@ export function docsHref(code) {
   if (CODES.includes(code)) return `${DOCS_SITE}codes.html#${encodeURIComponent(code)}`;
   if (RULES.includes(code)) return `${DOCS_SITE}lint-rules.html#${encodeURIComponent(code)}`;
   if (code === 'dead-link') return `${DOCS_SITE}cli.html#links`;
+  if (code === 'overdue') return `${DOCS_SITE}cli.html#tasks`;
   if (isBudget(code)) return `${DOCS_SITE}cli.html#check`;
   return `${DOCS_SITE}cli.html#validate`;
 }

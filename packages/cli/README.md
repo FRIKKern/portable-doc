@@ -2866,7 +2866,11 @@ refreshed with the diagnostics as the doc is typed. A lens above each checklist
 `tasks` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's `checked` field, and Check this item checks the item under
 the cursor, each laid out as `format` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+are counted, and a doc over 32 MiB gets none. An unchecked item whose `due:` date, read
+as `tasks` reads it, is before today (in UTC) gets an `overdue` Warning at its
+line, `Due 2026-12-01, 2 days ago`, with the quick fix Check this item; one due
+today gets an Information, and open docs are checked again as the day turns.
+`"lsp": { "overdue": "off" }` in `portable-doc.json` turns it off. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
@@ -3210,7 +3214,8 @@ or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` t
 `--no-config` on `lint`, `check` or `validate` leaves the file out.
 `"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`
 does. `"lsp": { "onSave": ["format", "toc", "fix"] }`, any of the three, makes
-`lsp` tidy each doc as it is saved; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
+`lsp` tidy each doc as it is saved, and `"lsp": { "overdue": "off" }` stops its overdue
+checklist warnings; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
 limits `check` holds each doc and top-level section to, with `paths` for a
 folder's own; see Check above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
