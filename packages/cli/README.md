@@ -45,7 +45,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora or github-wiki> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source or a GitHub wiki: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki or hugo> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki or a Hugo content tree: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -777,6 +777,7 @@ $ npx portable-doc publish content --to mkdocs -o site
 $ npx portable-doc publish content --to docusaurus -o website --dry-run
 $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
+$ npx portable-doc publish content --to hugo -o site --menu
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -809,6 +810,14 @@ $ npx portable-doc publish content --to github-wiki -o wiki
   `[[Page Name#anchor]]`; each local image copied under `images/` with its
   `src` set to match; and `_Sidebar.md` of nested `[[links]]` by title in
   the outline's order.
+- `--to hugo` writes a Hugo content tree: each doc as `content/<name>.md`
+  (a folder's `index` doc as its `_index.md`) by `render --format markdown
+  --flavor hugo`, with `+++` front matter holding its title, its meta
+  (`date`, `draft`, `tags`) and a `weight` in the outline's order; a
+  link to a doc of the folder as `{{< ref "/page.md#anchor" >}}`; each local
+  image copied under `static/` with its `src` set to match. `--bundles`
+  writes each page as a bundle, `content/<name>/index.md`, its images beside
+  it; `--menu` puts each page at the top of `content/` in the main menu.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder. `--dry-run` lists the
