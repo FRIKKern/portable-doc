@@ -16,7 +16,7 @@ const row = (cells) => `| ${cells.map(cell).join(' | ')} |\n`;
 /**
  * check's problems ({ file, check, rule, path, message, line?, column? }) as the summary's Markdown.
  * `checks` are the checks that ran, `sources` maps each shown name to its file (to find a block's
- * line), `failed` is true when a file could not be read or fixed; `limit` caps the problems listed.
+ * line; null for stdin, never read), `failed` is true when a file could not be read or fixed; `limit` caps the problems listed.
  */
 export function stepSummary(problems, checks, sources, failed, limit = SUMMARY_ROWS) {
   const pass = !failed && !problems.length;
@@ -26,7 +26,7 @@ export function stepSummary(problems, checks, sources, failed, limit = SUMMARY_R
   if (!problems.length) return `${out}\n${failed ? 'A file could not be checked; the log says which.' : 'Every check passed.'}\n\n`;
   const place = placer();
   const rows = problems.slice(0, limit).map((p) => {
-    const spot = spotOf(p, sources.get(p.file) ?? p.file, place);
+    const spot = spotOf(p, sources.has(p.file) ? sources.get(p.file) : p.file, place);
     return row([p.file, spot ? String(spot.line) : '', p.check, p.rule, p.path ? `${p.path}: ${p.message}` : p.message]);
   });
   out += `\n| File | Line | Check | Rule | Message |\n| --- | ---: | --- | --- | --- |\n${rows.join('')}`;

@@ -18,7 +18,7 @@ import { appendStepSummary } from '../check-step-summary.js';
 import { compactLines, formatOf } from '../compact.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
-import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
+import { UsageError, configFrom, jsonText, load, parseArgs, sameFile, withStdinFilename, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { missingLinks } from './links.js';
@@ -26,7 +26,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config] [--stdin-filename <path>]
              [--baseline file [--prune-baseline] | --write-baseline file]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
@@ -35,7 +35,7 @@ Runs three checks over the same docs, in order: validate (schema errors), lint (
 problems) and links (relative links to missing files, as links --check), and a fourth, budget,
 when portable-doc.json sets one: each doc and top-level section over its word or reading-time
 limit, counted as stats and stats --sections count them.
-A folder stands for every .json file under it. Not for stdin.
+A folder stands for every .json file under it. stdin only with --stdin-filename.
 One line per problem: file: check rule at /block/path: message; then one line per check with its count.
   --json   print the problems as a JSON list of { file, check, rule, path, message }; a file
            it cannot read or parse is a row with check read, rule read or json (and line, column)
@@ -74,10 +74,13 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            and names each entry no longer found as fixed (--json: { problems, baselined, fixed })
   --prune-baseline  with a baseline, rewrite it without its fixed entries
   --no-config  leave portable-doc.json out: its lint choices, budget, baseline and exclude globs (a flag given wins over it anyway)
+  --stdin-filename <path>  read the doc from stdin and name it by path, with the portable-doc.json found from
+           its folder and relative links resolved from there; the file there is never read or written.
+           Cannot go with --fix, --staged, --since, --sarif, --junit or --gitlab
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary or baseline file it cannot read or write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--stdin-filename': 'stdinFilename=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -130,8 +133,13 @@ const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
 /** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
 const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
 
-export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+export async function run(args, given) {
+  const parsed = parseArgs(flags, args);
+  const { opts } = parsed;
+  // The reports place problems by reading each file, so they cannot go with stdin.
+  const refused = { fix: '--fix', staged: '--staged', since: '--since', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
+  const { files, io } = withStdinFilename(parsed.files, opts, given, refused);
+  const named = io.stdinFilename;
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
   const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
@@ -141,7 +149,7 @@ export async function run(args, io) {
   if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
-  const config = opts.noConfig ? null : readConfig();
+  const config = opts.noConfig ? null : readConfig(configFrom(io));
   const lintOptions = lintOptionsOf(opts, config);
   const options = { ...lintOptions, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null };
   if (opts.baseline !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--baseline and --write-baseline cannot be used together');
@@ -152,7 +160,7 @@ export async function run(args, io) {
   const changed = opts.staged || opts.since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
-  if (!changed && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
+  if (!changed && named === undefined && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
   // budget runs only when portable-doc.json sets one.
   const checks = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || options.budget));
   let inputs;
@@ -168,7 +176,7 @@ export async function run(args, io) {
     inputs = preloaded.map((d) => d.name);
     // --fix rewrites these files, so they are read again after it.
     if (opts.fix) preloaded = undefined;
-  } else inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
+  } else inputs = named === undefined ? files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f])) : ['-'];
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   // A baseline kept in a checked folder is not a doc.
   if (baselineFile !== undefined && inputs.some((f) => sameFile(f, baselineFile))) {
@@ -184,7 +192,8 @@ export async function run(args, io) {
   let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report || compact ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
   for (const [i, file] of inputs.entries()) {
     const input = preloaded ? preloaded[i] : await load(file, io);
-    sources.set(input.name, file);
+    // stdin has no file to find blocks in, so it is placed at 1:1; its shown name stands in for it.
+    sources.set(input.name, file === '-' ? null : file);
     if (input.failure) {
       failed = true;
       const f = input.failure;
@@ -194,7 +203,7 @@ export async function run(args, io) {
         summaryRead.push(row);
       } else if (opts.json || report || compact) unread.push(row);
       else io.stderr(`${input.name}: ${f.message}\n`);
-    } else docs.push({ file, name: input.name, doc: input.doc });
+    } else docs.push({ file: file === '-' ? named : file, name: input.name, doc: input.doc });
   }
   let problems = unread;
   for (const check of checks) {
