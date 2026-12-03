@@ -65,7 +65,7 @@
     "links": { "tool": "links", "flags": {
       "--by-address": "by_address", "--json": { "none": "format" }, "--csv": { "none": "format" },
       "--check": { "none": "file" }, "--root": { "none": "file" }, "--fix": { "none": "file" }, "--dry-run": { "none": "file" },
-      "--external": { "none": "network" }, "--timeout": { "none": "network" } } },
+      "--external": { "none": "network" }, "--timeout": { "none": "network" }, "--fix-redirects": { "none": "network" } } },
     "lint": { "tool": "lint", "flags": {
       "--ignore": "ignore", "--only": "only", "--max-words": "max_words", "--max-sentence-words": "max_sentence_words", "--fix": "fix",
       "--json": { "none": "format" }, "--format": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" }, "--no-config": { "none": "file" },

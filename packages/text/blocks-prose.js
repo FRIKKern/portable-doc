@@ -4,6 +4,7 @@
 
 import { anchor } from './heading-anchors.js';
 import { flavorOf, flavoredCallout } from './callout-flavors.js';
+import { gitlabCallout, gitlabOf } from './gitlab-flavor.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
 import { inlineText, spaced, unknownPieces } from './inline.js';
@@ -159,6 +160,8 @@ function callout(b, ctx) {
   if (obsidianOf(ctx)) return obsidianCallout(b, ctx, tone, within.wrap(content), rest);
   // flavor: 'jekyll': a quote with {: .note } under it (jekyll-flavor.js).
   if (jekyllOf(ctx)) return jekyllCallout(b, ctx, tone, within.wrap(content), rest);
+  // flavor: 'gitlab': `> [!warning] Title`, GitLab's alert (gitlab-flavor.js).
+  if (gitlabOf(ctx)) return gitlabCallout(b, ctx, tone, within.wrap(content), rest);
   // A GitHub alert: its marker alone on the first line, the title in bold under it, then text and body.
   if (ctx.md && ctx.options.callouts === 'github') {
     const title = ctx.bold(ctx.text(nonblank(b.title), { oneLine: true }));
