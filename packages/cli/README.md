@@ -1683,6 +1683,21 @@ notes, `| File | Change | Words | Headings | Links | Images |`, with a bold
 `**Total**` row. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top` or `--near`, nor read stdin; outside a git
 repository, or with a ref that is not a commit, it exits 2.
+`--by folder` sums the docs per folder of a docs tree organised by area
+(`guides/`, `reference/`), to see where the writing is: one line per
+folder, most words first (ties by name), with its docs, words, headings,
+links, images and reading minutes, then the `total` line. A folder is cut
+`--depth N` levels under each folder given (1 when not given), so at depth
+1 `docs/reference/api/keys.json` counts under `docs/reference`; a doc
+nearer the top counts under the deepest folder it has, and a file given on
+its own under its folder. `--json` prints `{ by, depth, folders: [{ folder,
+docs, words, headings, links, images, minutes }], total }` and
+`--markdown` a table with a bold `**Total**` row, under the header
+`| Folder | Docs | Words | Headings | Links | Images | Minutes |`. With `--since <ref>` each
+folder's docs, words, headings, links and images are given then and now with
+the difference, `--json` as `folders: [{ folder, then, now, delta }]`
+beside `since` and `total`. It cannot go with `--csv`, `--sections`,
+`--readability`, `--top`, `--near` or `--authors`, nor read stdin.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
@@ -2485,6 +2500,25 @@ is close: `content/notes.json: ./harbour/tide.json is not there (did you
 mean ./harbour/tides.json?)`. URLs and `/paths` are not looked up. With
 `--json` they are one more entry, `{ warnings: [{ file, to, near }] }`,
 `near` null when nothing is close. The exit codes stay the same.
+
+When headings were renamed, `anchors --since <ref> --redirects map.json`
+writes a map of each removed anchor to its new one. `--redirects map.json`
+reads that map (json or js) and rewrites the links to the old anchors: each
+`#from` link inside the doc, each relative link to it ending `#from`
+from any other doc given, and each `[[Page#from]]` wikilink that names
+it, as `links --check` resolves them. It writes each doc it changes,
+naming each place, unless `--dry-run` (then it exits 1 when there is one):
+
+```console
+$ npx portable-doc relink --redirects map.json content/
+content/guide.json: /blocks/4: #install -> #installation
+content/notes.json: /blocks/1: ./guide.json#install -> ./guide.json#installation
+```
+
+An entry whose old anchor is still in its doc is stale and skipped, as is
+one whose new anchor is not there; each is named on stderr, and with
+`--json` in a last `{ skipped: [{ doc, from, to, why }] }` entry. A
+doc that would not validate after the change is left as it is (exit 2).
 
 ## Rename
 
