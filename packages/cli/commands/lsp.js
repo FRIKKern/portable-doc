@@ -46,6 +46,10 @@ Every doc under the workspace folder, open or not, gets the same checks from dis
 portable-doc.json's budget warnings and its exclude globs: pulled with workspace/diagnostic
 (unchanged docs reported unchanged by resultId), or, for a client that does not pull, pushed
 after initialized and again for each file changed on disk. At most 5,000 docs, 50 at a time.
+Workspace symbols find the headings of every doc under the workspace folder holding the
+query, case and accents folded as find folds them (at most 200); the folder is read once and
+each doc again only when it changes. A code lens above each top-level heading reads its
+section's words and reading time ("120 words · 1 min"), as stats --sections counts them.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
