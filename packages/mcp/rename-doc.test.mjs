@@ -33,11 +33,11 @@ const docs = [
 ];
 const call = async (args) => (await callTool({}, 'rename_doc', args)).structuredContent;
 
-test('rename_doc is listed after graph, local, read-only and idempotent, and takes docs, from and to', () => {
+test('rename_doc is listed after graph, local, read-only and idempotent, and takes docs, from and to or title', () => {
   const tool = TOOLS.find((t) => t.name === 'rename_doc');
   assert.equal(TOOLS[TOOLS.findIndex((t) => t.name === 'graph') + 1]?.name, 'rename_doc');
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['docs', 'from', 'to']);
+  assert.deepEqual(tool.inputSchema.required, ['docs', 'from']);
 });
 
 test('rename_doc renames the entry and rewrites both links and the wikilink, as portable-doc rename does on the same files', async () => {
