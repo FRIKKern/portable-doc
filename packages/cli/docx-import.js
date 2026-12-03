@@ -21,14 +21,14 @@ const IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
 const EMU_PER_PX = 9525;
 const point = (n) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '�');
 // parseXml keeps an element's text as written; its five entities and character references read here.
-const decode = (s) => s.replace(/&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (m, hex, dec, name) => (hex ? point(parseInt(hex, 16)) : dec ? point(Number(dec)) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name]));
+export const decode = (s) => s.replace(/&(?:#[xX]([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (m, hex, dec, name) => (hex ? point(parseInt(hex, 16)) : dec ? point(Number(dec)) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name]));
 const kids = (node, name) => (node?.children ?? []).filter((c) => localName(c.name) === name);
 const child = (node, name) => kids(node, name)[0];
 // An attribute by its name without a prefix (w:val, r:id, r:embed).
 const attr = (node, name) => (node ? Object.entries(node.attrs).find(([k]) => localName(k) === name)?.[1] : undefined);
 // A toggle such as <w:b/> is on unless its val says 0, false, off or none.
 const on = (node) => !!node && !/^(?:0|false|off|none)$/i.test(attr(node, 'val') ?? '');
-const safeHref = (href) => (/^(?:https?:|mailto:)/i.test(href ?? '') ? href.trim() : null);
+export const safeHref = (href) => (/^(?:https?:|mailto:)/i.test(href ?? '') ? href.trim() : null);
 const find = (node, name) => [...elements(node)].filter((e) => localName(e.name) === name);
 // The elements named `name` under `node`, not those inside one found or inside a text box (w:txbxContent)
 // below it: a drawing's own picture and its own text boxes, never a nested box's. Read without recursion.
@@ -160,7 +160,7 @@ function media(node, out) {
 }
 
 // Text pieces as inline nodes: neighbours with the same marks joined, marks as strong, em, strikethrough and code, links around them.
-function inline(pieces) {
+export function inline(pieces) {
   const same = (a, b) => ['bold', 'italic', 'strike', 'code', 'href'].every((k) => (a[k] || false) === (b[k] || false));
   const joined = [];
   for (const p of pieces) {
@@ -334,10 +334,10 @@ export function readDocx(bytes, { stem = 'doc' } = {}) {
   return { doc, notices, pictures: [...ctx.images.values()] };
 }
 
-/** `import file.docx -o doc.json`: write the doc and its images beside it; 0, or 2 when the file cannot be read or written. */
-export function runDocx(file, output, opts, io) {
-  if (output === undefined) throw new UsageError('importing a Word file needs -o naming the doc to write');
-  if (opts.check || opts.report) throw new UsageError(`${opts.check ? '--check' : '--report'} does not read a Word file`);
+/** `import file.docx -o doc.json` (`read` and `what` another zipped format's): write the doc and its images beside it; 0, or 2 when the file cannot be read or written. */
+export function runDocx(file, output, opts, io, read = readDocx, what = 'a Word file') {
+  if (output === undefined) throw new UsageError(`importing ${what} needs -o naming the doc to write`);
+  if (opts.check || opts.report) throw new UsageError(`${opts.check ? '--check' : '--report'} does not read ${what}`);
   if (sameFile(file, output)) throw new UsageError('-o would overwrite the input file');
   const fail = (said, error, extra = {}) => {
     if (opts.json) io.stdout(jsonText({ ok: false, file: shown(file), ...extra, error }));
@@ -346,7 +346,7 @@ export function runDocx(file, output, opts, io) {
   };
   let got;
   try {
-    got = readDocx(fs.readFileSync(file), { stem: path.basename(output, path.extname(output)) });
+    got = read(fs.readFileSync(file), { stem: path.basename(output, path.extname(output)), hidden: opts.hidden });
   } catch (error) {
     return fail(shown(file), { kind: 'read', message: readWords(error) });
   }

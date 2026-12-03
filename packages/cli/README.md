@@ -1288,6 +1288,19 @@ one table per sheet under an h2 of its name. The zip is read with the same limit
 as an EPUB's, and its reading draws from the import's work budget
 (`import_work_spent` where a sheet passes it, the rest left out).
 
+A PowerPoint deck imports too, `import deck.pptx -o deck.json`: its slides in
+the deck's order, each slide's title an h2 (a first slide that is a title
+slide gives the doc's `title` instead), its text frames paragraphs and lists
+nested by level, bold, italic and strikethrough marks, hyperlinks links, tables
+with their first row as the head, and the slide's notes an info callout titled
+Notes. Embedded png, jpeg, gif and webp pictures are written beside the doc as
+`deck-images/<file>`, each an image block with its size and its description
+as alt. Charts, SmartArt and shapes with no text keep nothing but one
+`pptx_left_out` notice per kind, naming them. Hidden slides are left out with
+one `pptx_hidden_skipped` notice unless `--hidden`. Nothing is fetched; the
+zip is read with the same limits as an EPUB's, and its reading draws from the
+import's work budget (`import_work_spent`, the rest of the deck left out).
+
 ## Convert
 
 ```console

@@ -18,6 +18,7 @@ import { isMhtml, runMhtml } from '../mhtml-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
+import { isPptx, runPptx } from '../pptx-import.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { isTextBundle, runTextBundle } from '../textbundle-import.js';
 import { isXlsx, runXlsx } from '../xlsx-import.js';
@@ -36,6 +37,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
+       portable-doc import <deck.pptx> -o <file> [--hidden] [--json] [--ids]
        portable-doc import <book.xlsx> [-o <file>] [--sheet <name> | --all-sheets] [--no-head] [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
        portable-doc import <note.textbundle> -o <file> [--json] [--ids]
@@ -69,6 +71,9 @@ numbered and bulleted paragraphs as nested lists (start kept), tables (a header 
 strike and monospace runs as marks, and embedded png, jpeg, gif or webp images written beside the doc as
 <doc>-images/<file>, alt from the picture's description; other content keeps its words, and what is left out
 is one docx_left_out notice per kind, with its count.
+A PowerPoint deck (.pptx) imports too, -o required: each slide's title an h2 (a first title slide's the doc's title),
+its text as paragraphs and lists by level, tables, pictures written beside the doc as <doc>-images/<file>, and its
+notes as an info callout titled Notes; charts and shapes with no text are one pptx_left_out notice per kind.
 An Evernote export (.enex) imports too, -o a folder: one doc per note, <slug of its title>.json (-2, -3 for a clash),
 its title, tags, created and updated dates as title, meta.tags, meta.date and meta.updated (ISO 8601); its ENML read
 as an HTML page is, en-todo lines as checklists, en-crypt left out (enex_encrypted_left_out). Each attachment is
@@ -153,6 +158,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --sheet <name>        with an Excel .xlsx workbook: import the sheet of that name, not the first
   --all-sheets          with an Excel .xlsx workbook: one table per sheet, each under an h2 of its name
   --no-head             with an Excel .xlsx workbook: no head row, the first row a row like the rest
+  --hidden              with a PowerPoint .pptx deck: import its hidden slides too
   --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
                         names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
@@ -176,7 +182,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -406,6 +412,8 @@ export async function run(args, io) {
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
   if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
   if (isXlsx(files[0])) return runXlsx(files[0], output, opts, io);
+  if (isPptx(files[0])) return runPptx(files[0], output, opts, io);
+  if (opts.hidden) throw new UsageError('--hidden goes with a PowerPoint .pptx deck');
   if (opts.sheet !== undefined || opts.allSheets || opts.noHead) throw new UsageError('--sheet, --all-sheets and --no-head go with an Excel .xlsx workbook');
   if (isMhtml(files[0])) return runMhtml(files[0], output, opts, io);
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
@@ -636,4 +644,17 @@ a formula as its cached value only, never evaluated. A merged range's value fill
 each of its cells, with one \`xlsx_merged_spread\` notice. \`--all-sheets\` writes
 one table per sheet under an h2 of its name. The zip is read with the same limits
 as an EPUB's, and its reading draws from the import's work budget
-(\`import_work_spent\` where a sheet passes it, the rest left out).`;
+(\`import_work_spent\` where a sheet passes it, the rest left out).
+
+A PowerPoint deck imports too, \`import deck.pptx -o deck.json\`: its slides in
+the deck's order, each slide's title an h2 (a first slide that is a title
+slide gives the doc's \`title\` instead), its text frames paragraphs and lists
+nested by level, bold, italic and strikethrough marks, hyperlinks links, tables
+with their first row as the head, and the slide's notes an info callout titled
+Notes. Embedded png, jpeg, gif and webp pictures are written beside the doc as
+\`deck-images/<file>\`, each an image block with its size and its description
+as alt. Charts, SmartArt and shapes with no text keep nothing but one
+\`pptx_left_out\` notice per kind, naming them. Hidden slides are left out with
+one \`pptx_hidden_skipped\` notice unless \`--hidden\`. Nothing is fetched; the
+zip is read with the same limits as an EPUB's, and its reading draws from the
+import's work budget (\`import_work_spent\`, the rest of the deck left out).`;
