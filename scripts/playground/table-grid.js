@@ -2,7 +2,11 @@
 // edit (a cell's text, a row or column added or removed, the head row, a column's align) done on
 // the block's JSON. A cell is an array of inline nodes, a string or number, or { content, align };
 // the align a column shows lives on its cells (left drops it), and `cols` and `spans` move with the
-// columns and rows they name. Each edit returns a new block; the block given is not changed.
+// columns and rows they name. Each edit returns a new block; the block given is not changed. Sort,
+// transpose and drop empty rows are `portable-doc table`'s own edits (packages/cli/table-core.js).
+
+import * as tableOps from '../../packages/mcp/ops/table.js';
+import { Refused, editTableWith } from '../../packages/cli/table-core.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const ALIGNS = ['left', 'center', 'right'];
@@ -156,5 +160,42 @@ export function setAlign(block, c, align) {
   const along = (row) => Array.from({ length: Math.max(row.length, c + 1) }, (_, i) => (i === c ? put(row[i]) : Object.hasOwn(row, i) ? row[i] : []));
   const next = { ...block, rows: rowsOf(block).map(along) };
   if (Array.isArray(block.head)) next.head = along(block.head);
+  return next;
+}
+
+// `block` after `portable-doc table`'s `action`, or { error } naming what was refused and why.
+function tableEdit(block, doing, action, word, opts = {}) {
+  const grid = gridOf(block);
+  if (grid.error) return grid;
+  try {
+    return editTableWith(tableOps, block, action, word, opts).table;
+  } catch (error) {
+    if (error instanceof Refused) return { error: `${doing} refused: ${error.message}` };
+    throw error;
+  }
+}
+
+/**
+ * `block` with its body rows sorted by column `c` as `portable-doc table sort` sorts them, by number
+ * (--numeric) when its cols entry is a num column: ascending, or descending when they are in that
+ * order already, so a second click turns it round. The head row stays on top.
+ */
+export function sortByColumn(block, c) {
+  const grid = gridOf(block);
+  if (grid.error) return grid;
+  if (!Number.isInteger(c) || c < 0 || c >= grid.width) return { error: 'no such column' };
+  const numeric = Array.isArray(block.cols) && isMap(block.cols[c]) && block.cols[c].type === 'num';
+  const up = tableEdit(block, 'sorting', 'sort', String(c + 1), { numeric });
+  if (up.error || JSON.stringify(up.rows) !== JSON.stringify(block.rows)) return up;
+  return tableEdit(block, 'sorting', 'sort', String(c + 1), { numeric, desc: true });
+}
+
+/** `block` with rows and columns swapped as `portable-doc table transpose` swaps them. */
+export const transpose = (block) => tableEdit(block, 'transposing', 'transpose');
+
+/** `block` without the body rows that hold no words, as `portable-doc table drop-empty-rows` drops them. */
+export function dropEmptyRows(block) {
+  const next = tableEdit(block, 'dropping empty rows', 'drop-empty-rows');
+  if (!next.error && next.rows.length === rowsOf(block).length) return { error: 'no body row is empty' };
   return next;
 }
