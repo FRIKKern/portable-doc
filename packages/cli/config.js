@@ -43,7 +43,8 @@ function globRegex(glob) {
  * ({ docWords?, docMinutes?, sectionWords?, sectionMinutes?, paths? }, as budget.js reads them), null when unset.
  * lsp.onSave is what portable-doc lsp does to a doc as it is saved: any of "format", "toc" and "fix". baseline is the path,
  * from the file's folder, of the baseline check reads as --baseline, null when unset. templates is the
- * folder of the team's own templates for `new --template NAME`, resolved from the file's folder, null when unset. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * folder of the team's own templates for `new --template NAME`, resolved from the file's folder, null when unset. index is the
+ * index file search reads as --index, resolved from the file's folder, null when unset. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
 export function readConfig(from = process.cwd()) {
   const file = findConfig(from);
@@ -56,12 +57,12 @@ export function readConfig(from = process.cwd()) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
   const parsed = parseConfig(data, name, file);
-  return { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates) };
+  return { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates), index: parsed.index === null ? null : path.resolve(path.dirname(file), parsed.index) };
 }
 
 /**
  * A portable-doc.json already parsed, `data`, checked as readConfig checks the file (config-parse.js):
- * { lint, exclude, format, budget, lsp, baseline, templates }, or a UsageError starting `name: ` with `at` and `near` as there.
+ * { lint, exclude, format, budget, lsp, baseline, templates, index }, or a UsageError starting `name: ` with `at` and `near` as there.
  * A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {
