@@ -3001,7 +3001,11 @@ are counted, and a doc over 32 MiB gets none. An unchecked item whose `due:` dat
 as `tasks` reads it, is before today (in UTC) gets an `overdue` Warning at its
 line, `Due 2026-12-01, 2 days ago`, with the quick fix Check this item; one due
 today gets an Information, and open docs are checked again as the day turns.
-`"lsp": { "overdue": "off" }` in `portable-doc.json` turns it off. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+`"lsp": { "overdue": "off" }` in `portable-doc.json` turns it off. A toc
+block that `toc --check` calls out of date gets an Information, code
+`stale-toc`, and a lens above it, Contents out of date — refresh, that sends
+Refresh contents' edit to the editor; a toc that matches gets the lens Contents
+match the headings. A doc over 32 MiB gets neither. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
