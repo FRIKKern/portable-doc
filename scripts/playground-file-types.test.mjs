@@ -1,12 +1,13 @@
 // The playground's one table of file types (file-types.js): a small file of each ending with a browser
 // importer goes in by Open file or a drop as the doc `portable-doc import` makes of it, its notices in the
-// status (AsciiDoc, reStructuredText and wikitext too); an .epub or .docx names the command instead;
+// status (AsciiDoc, reStructuredText, wikitext, OPML, Quarto, DocBook and plain text too, from import's table);
+// an .epub, a .docx or a feed names the command instead;
 // Open file's accept list is the table's; and the importers bundle with no Node built-in.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromConfluence, fromLatex, fromRst, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -17,6 +18,8 @@ import { WAYS_IN, enter } from './playground/ways-in.js';
 
 const HTML = '<!doctype html><html><head><title>Sales</title></head><body><h1>Sales</h1><p>Some <em>words</em>.</p></body></html>';
 const CONFLUENCE = '<h1>Sales</h1><ac:structured-macro ac:name="info"><ac:rich-text-body><p>Look here.</p></ac:rich-text-body></ac:structured-macro>';
+const DOCBOOK = '<article xmlns="http://docbook.org/ns/docbook" version="5.0"><title>Sales</title><section><title>Q1</title><para>Some <emphasis>words</emphasis>.</para></section></article>';
+const OPML = '<?xml version="1.0"?>\n<opml version="2.0"><head><title>Sales</title></head><body><outline text="Q1"><outline text="Some words"/></outline></body></opml>\n';
 const NOTEBOOK = JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [{ cell_type: 'markdown', metadata: {}, source: '# Sales\n\nSome *words*.' }] });
 
 // Each file, what the status says it was made from, and the { doc, notices } the command line makes of it.
@@ -39,6 +42,11 @@ const FILES = [
   { name: 'page.confluence', from: 'the Confluence page', text: CONFLUENCE, cli: (t) => convertOrg(t, false, fromConfluence) },
   { name: 'page.xml', from: 'the Confluence page', text: CONFLUENCE, cli: (t) => convertOrg(t, false, fromConfluence) },
   { name: 'notes.xml', from: 'the Markdown', text: '# Sales\n', cli: (t) => convert(t) },
+  { name: 'guide.dbk', from: 'the DocBook 5', text: DOCBOOK, cli: (t) => convertOrg(t, false, fromDocBook) },
+  { name: 'guide.xml', from: 'the DocBook 5', text: DOCBOOK, cli: (t) => convertOrg(t, false, fromDocBook) },
+  { name: 'plan.opml', from: 'the OPML outline', text: OPML, cli: (t) => convertOrg(t, false, fromOpml) },
+  { name: 'report.qmd', from: 'the Quarto document', text: '---\ntitle: Sales\n---\n\n## Q1\n\nSome *words*.\n', cli: (t) => convertOrg(t, false, fromQuarto) },
+  { name: 'notes.txt', from: 'the Plain text note', text: 'Sales\n\nSome words.\n', cli: (t) => convertOrg(t, false, fromPlainText) },
 ];
 
 // The status the file way gives, as the Markdown way words it.
@@ -64,16 +72,19 @@ test('every ending in the table with a browser importer has a file above', () =>
   const covered = new Set(FILES.flatMap(({ name }) => /\.([^.]+)$/.exec(name)[1].toLowerCase()));
   for (const type of FILE_TYPES) for (const end of type.ends) if (type.read) assert.ok(covered.has(end), `.${end} has a file`);
   assert.equal(fileTypeOf('a.CSV'), fileTypeOf('b.tsv'));
-  assert.equal(fileTypeOf('notes.txt'), undefined);
+  assert.equal(fileTypeOf('notes.rtf'), undefined);
 });
 
-test('an .epub or .docx names the command line import, even over the cap, and the doc stays', async () => {
+test('an .epub, a .docx or a feed names the command line import, even over the cap, and the doc stays', async () => {
   const epub = await enter('file', new File(['PK'], 'book.epub'), 'kept');
   assert.equal(epub.entered, false);
   assert.equal(epub.text, 'kept');
   assert.equal(epub.status, 'book.epub: the playground cannot open it, as it is a zip, which only the command line opens; import it with portable-doc import book.epub -o book.json. The editor still holds your doc.');
   const big = await enter('file', { name: 'My report.DOCX', size: MAX_DOC_BYTES + 1, text: () => Promise.reject(new Error('not read')) }, 'kept');
   assert.equal(big.status, 'My report.DOCX: the playground cannot open it, as it is a zip, which only the command line opens; import it with portable-doc import "My report.DOCX" -o "My report.json". The editor still holds your doc.');
+  const feed = await enter('file', new File(['<?xml version="1.0"?>\n<rss version="2.0"><channel><title>News</title></channel></rss>'], 'news.xml'), 'kept');
+  assert.equal(feed.entered, false);
+  assert.match(feed.status, /^news\.xml: the playground cannot open it, as only the command line reads it; import it with portable-doc import news\.xml -o news\.json/);
 });
 
 test("Open file's accept list and label are the table's endings with a browser importer", () => {
