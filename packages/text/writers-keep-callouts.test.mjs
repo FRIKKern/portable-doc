@@ -25,6 +25,7 @@ const ALL = [...WRITERS, ...EXTRA];
 const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its callout label is pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its callout is pinned there first",
+  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its callouts are read where plain text's are; scripts/callout-rule.test.mjs counts its words",
 };
 
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];

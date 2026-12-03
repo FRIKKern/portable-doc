@@ -454,6 +454,16 @@ $ cat notes.json | npx portable-doc render --format text
   section, footnotes as a context block at the end. Each message holds at most
   50 blocks and each section 3000 characters, split between lines and never
   inside a code fence. Nothing is sent. `-o` and `--section` work as for html.
+- `--format chunks` prints the doc as JSON lines for a search or embedding
+  index, one object a section: each heading and the blocks after it up to the
+  next heading of the same or a higher level, as `--section` cuts it, and the
+  text before the first heading with an empty path. Each holds `path` (the
+  heading texts from the top), `anchor` (as `--heading-ids` writes it),
+  `level`, `text` (its plain text as `--format text` writes it, code
+  kept), `words` and `links` (its addresses). A section over
+  `--max-words` (400 unless given) is split between blocks into parts, each
+  with `part` and `of`. Every string is JSON-escaped, so a line is one
+  chunk. Nothing is fetched. `-o` and `--section` work as for html.
 - `--format man` prints the doc as a roff man page for `man`: a `.TH` header
   with `--name` (else the title) upper-cased, `--man-section` (1 unless
   given), meta.date and meta.version; NAME from the first h1 (else the title)
