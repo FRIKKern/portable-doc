@@ -49,7 +49,7 @@ const xml = (s) =>
 const ISO = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
 
 /** An ISO date or date-time as RFC 3339 in UTC (a bare 2026-12-01 is midnight UTC), or null. */
-function isoOf(value) {
+export function isoOf(value) {
   if (typeof value !== 'string') return null;
   const m = value.trim().match(ISO);
   if (!m) return null;
