@@ -2,7 +2,7 @@
 // `portable-doc tree`: every block, nested ones too, indented by nesting, each with its block path.
 
 import { toPlainText } from '@portable-doc/text';
-import { UsageError, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, numberFlag, jsonText, load, parseArgs } from '../shared.js';
 import { clip, shown } from '../words.js';
 import { branchAt } from '../tree-at.js';
 import { eachBlock } from './outline.js';
@@ -41,13 +41,13 @@ const line = (r) => `${'  '.repeat(r.depth - 1)}${shown(r.type)}  ${shown(r.path
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('tree takes one file');
-  if (opts.depth !== undefined && !/^[1-9][0-9]*$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1, not ${shown(opts.depth)}`);
+  opts.depth = numberFlag('--depth', opts.depth, { min: 1 });
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const input = await load(files[0] ?? '-', io);
   if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
   const doc = input.doc;
   const blocks = Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : [];
-  const max = opts.depth === undefined ? Infinity : Number(opts.depth);
+  const max = opts.depth ?? Infinity;
   const branch = opts.at === undefined ? { rows: tree(blocks, max) } : branchAt(blocks, opts.at, max);
   if (branch.missing) return io.stderr(`${input.name}: ${branch.what} ${shown(branch.missing)}${branch.nearest === undefined ? '' : `; the nearest is ${shown(branch.nearest)}`}\n`), 2;
   const rows = branch.rows;
