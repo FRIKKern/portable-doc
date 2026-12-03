@@ -2,6 +2,7 @@ node_modules
 dist/
 .DS_Store
 .barkpark/
+packages/cli/man/
 examples/react-app/out/
 examples/email/out/
 examples/hugo/content/

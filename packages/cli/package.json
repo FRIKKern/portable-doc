@@ -6,6 +6,9 @@
   "license": "Apache-2.0",
   "engines": { "node": ">=22" },
   "bin": { "portable-doc": "./bin/portable-doc.mjs" },
+  "directories": { "man": "man" },
+  "files": ["*.js", "bin", "commands", "templates", "man"],
+  "scripts": { "prepack": "node ../../scripts/generate-cli-man.mjs man" },
   "exports": { ".": "./index.js", "./search-reader": "./search-reader.js", "./slides": "./slides.js" },
   "dependencies": {
     "@portable-doc/react": "0.1.0-alpha.1",
