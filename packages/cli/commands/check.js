@@ -13,11 +13,11 @@ import { applyBaseline, entriesOf, fixedLine, readBaseline } from '../check-base
 import { fixFiles } from '../check-fix.js';
 import { fingerprints, gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
-import { sarifLog } from '../check-sarif.js';
+import { sarifLog, severityOf } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
 import { compactLines, formatOf } from '../compact.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
-import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
+import { CONFIG_FILE, excluder, offRules, rated, readConfig, withLint } from '../config.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
@@ -26,7 +26,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config]
              [--baseline file [--prune-baseline] | --write-baseline file]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
@@ -36,11 +36,13 @@ problems) and links (relative links to missing files, as links --check), and a f
 when portable-doc.json sets one: each doc and top-level section over its word or reading-time
 limit, counted as stats and stats --sections count them.
 A folder stands for every .json file under it. Not for stdin.
-One line per problem: file: check rule at /block/path: message; then one line per check with its count.
-  --json   print the problems as a JSON list of { file, check, rule, path, message }; a file
+One line per problem: file: check rule at /block/path: message (rule (error) when portable-doc.json's
+lint.severity names a severity); then one line per check with its count.
+  --json   print the problems as a JSON list of { file, check, rule, path, message }, lint rows with
+           severity under lint.severity; a file
            it cannot read or parse is a row with check read, rule read or json (and line, column)
   --github print each problem as a GitHub Actions annotation on its file (validate as
-           ::error, lint and links as ::warning), then a ::notice with the counts; when
+           ::error, lint and links as ::warning, a lint rule lint.severity makes error as ::error), then a ::notice with the counts; when
            GITHUB_STEP_SUMMARY is set, also append to that file a Markdown job summary:
            pass or fail, a count per check and the first 50 problems
   --format compact   print one line per problem, file:line:col: severity check/rule: message, at the
@@ -48,7 +50,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            the form vim's quickfix list, grep and editors' problem matchers read
   --sarif  print the problems as one SARIF 2.1.0 log for GitHub code scanning and other review
            tools: a rule per validate code, lint rule and links check, and a result per problem
-           (validate and links as error, lint as warning) on its file, block pointer and line
+           (validate and links as error, lint as warning or its lint.severity) on its file, block pointer and line
   --junit  print the problems as JUnit XML for Jenkins, GitLab and Azure DevOps test tabs: a
            testsuite per check, a testcase per file, a failure per problem (rule, block path, line)
   --gitlab print the problems as a GitLab Code Quality report: an issue per problem with its
@@ -58,6 +60,8 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --skip   leave these checks out, comma-separated: validate, lint, links, budget
   --ignore leave these lint rules out (and unfixed with --fix), as lint --ignore
   --max-words <n>   the most words a paragraph may hold, as lint --max-words (default 150)
+  --fail-on <severity>   error: exit 1 only for an error (validate, links, budget, or a lint rule
+           portable-doc.json's lint.severity makes error); warning (the default): for any problem
   --fix    first rewrite each doc in place as upgrade --write, lint --fix and links --check --fix do, naming each
            file it changed (file: fixed 3 (upgrade 1, lint 2)) and each link it mended, then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named;
@@ -74,10 +78,10 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            and names each entry no longer found as fixed (--json: { problems, baselined, fixed })
   --prune-baseline  with a baseline, rewrite it without its fixed entries
   --no-config  leave portable-doc.json out: its lint choices, budget, baseline and exclude globs (a flag given wins over it anyway)
-Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary or baseline file it cannot read or write,
+Exit: 0 no problems (with --fail-on error, no errors), 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary or baseline file it cannot read or write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -93,15 +97,23 @@ export const RUN = {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o) => rated(lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase }).filter((p) => !o.ignore.has(p.rule)), o.severity),
   links: (file, doc) => missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
   budget: (file, doc, o) => (o.budget ? overBudget(doc, limitsFor(o.budget.budget, o.budget.dir, file)) : []),
 };
 
-/** lint's options for RUN, from the flags in `opts` and portable-doc.json's lint choices (`config`, null for none). */
+/** lint's options for RUN, from the flags in `opts` and portable-doc.json's lint choices (`config`, null for none); lint.severity's off rules are ignored. */
 export function lintOptionsOf(opts, config) {
   const o = withLint(opts, config);
-  return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
+  const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
+  for (const rule of offRules(o.severity)) ignore.add(rule);
+  return { ignore, severity: o.severity, maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
+}
+
+/** --fail-on's value: 'error' or 'warning' (the default); anything else is a usage error. */
+export function failOn(value = 'warning') {
+  if (value === 'error' || value === 'warning') return value;
+  throw new UsageError(`--fail-on takes error or warning, not ${shown(value)}`);
 }
 
 /** The check names in --skip's value; an unknown one is a usage error that lists the checks. */
@@ -125,10 +137,10 @@ function left(config) {
   };
 }
 
-export const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
+export const line = (p) => `${p.file}: ${p.check} ${p.rule}${p.severity ? ` (${p.severity})` : ''} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
 const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
-/** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
-const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
+/** A problem as a GitHub annotation on its file: validate's an error, a lint row its severity, the others a warning. */
+const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : p.severity ?? 'warning')}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -140,6 +152,7 @@ export async function run(args, io) {
   if (compact && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
   if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
   const skip = skipped(opts.skip);
+  const failing = failOn(opts.failOn);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
   const lintOptions = lintOptionsOf(opts, config);
@@ -199,7 +212,7 @@ export async function run(args, io) {
   let problems = unread;
   for (const check of checks) {
     for (const d of docs) {
-      for (const p of RUN[check](d.file, d.doc, options)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
+      for (const p of RUN[check](d.file, d.doc, options)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(p.severity ? { severity: p.severity } : {}) });
     }
   }
   let held = null; // with a baseline, { kept, hidden, fixed }
@@ -259,7 +272,8 @@ export async function run(args, io) {
       return 2;
     }
   } else io.stdout(problems.map(line).join('') + fixedLines + counts.map((c) => `${c}\n`).join(''));
-  return failed ? 2 : problems.length ? 1 : 0;
+  // --fail-on error: warnings are listed but pass.
+  return failed ? 2 : problems.some((p) => failing === 'warning' || severityOf(p) === 'error') ? 1 : 0;
 }
 
 export const readme = `## Check
@@ -299,6 +313,29 @@ more there are. It only appends, and writes nothing when the variable is unset.
 Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
+
+\`\`\`json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
+\`\`\`
+
+\`\`\`console
+$ npx portable-doc check content/ --fail-on error
+content/notes.json: lint heading-jump (error) at /blocks/3: h2 is followed by h4; make it h3
+content/notes.json: lint long-sentence (warning) at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
+validate: 0 problems
+lint: 2 problems
+links: 0 problems
+\`\`\`
+
+\`lint.severity\` in \`portable-doc.json\` makes a lint rule an \`error\`, a
+\`warning\` (every rule's default) or \`off\` (left out, as \`--ignore\` leaves
+it). Each lint problem then carries its severity: in the line above, as
+\`severity\` in each \`--json\` row, as \`::error\` or \`::warning\` under
+\`--github\`, as the result's \`level\` under \`--sarif\` and in \`--format
+compact\`. \`--fail-on error\` exits 1 only for an error: a validate, links or
+budget problem, or a lint rule set to \`error\`; warnings are listed and pass.
+\`--fail-on warning\`, the default, fails on any problem, as before. MCP
+\`lint\` and \`check\` give each lint row its severity from the \`config\` they take.
 
 \`\`\`json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }

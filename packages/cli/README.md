@@ -2335,6 +2335,16 @@ linted, so the exit says what is left: alt text, link words and splitting a
 long paragraph or sentence need a person. `--ignore` leaves a rule unfixed too, and `--only` fixes just the rules it names. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.
 
+`lint.severity` in `portable-doc.json` gives each rule it names a severity:
+`{ "heading-jump": "error", "long-sentence": "warning", "bare-url": "off" }`.
+A rule left out of it is a warning, as every rule is without it; `off` leaves
+the rule out, as `--ignore` does. With it, each line names its severity,
+`notes.json: heading-jump (error) at /blocks/3: …`, each `--json` row has a
+`severity` of `error` or `warning`, and `--format compact` gives it in
+place of `warning`. `check --fail-on error` then fails on the errors alone;
+`lint` exits 1 on any problem. Any other value, or an unknown rule, is a
+config error.
+
 ## Check
 
 ```console
@@ -2372,6 +2382,29 @@ more there are. It only appends, and writes nothing when the variable is unset.
 Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
+
+```json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
+```
+
+```console
+$ npx portable-doc check content/ --fail-on error
+content/notes.json: lint heading-jump (error) at /blocks/3: h2 is followed by h4; make it h3
+content/notes.json: lint long-sentence (warning) at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
+validate: 0 problems
+lint: 2 problems
+links: 0 problems
+```
+
+`lint.severity` in `portable-doc.json` makes a lint rule an `error`, a
+`warning` (every rule's default) or `off` (left out, as `--ignore` leaves
+it). Each lint problem then carries its severity: in the line above, as
+`severity` in each `--json` row, as `::error` or `::warning` under
+`--github`, as the result's `level` under `--sarif` and in `--format
+compact`. `--fail-on error` exits 1 only for an error: a validate, links or
+budget problem, or a lint rule set to `error`; warnings are listed and pass.
+`--fail-on warning`, the default, fails on any problem, as before. MCP
+`lint` and `check` give each lint row its severity from the `config` they take.
 
 ```json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }
@@ -3022,7 +3055,9 @@ one or the other; `lint.maxWords` is `--max-words` and `lint.maxSentenceWords`
 words, each word lint flags to the word to use instead, or the path, from the
 file's folder, of a JSON file holding them; `lint --fix` and `check --fix` put
 the team's word in. `lint.headingCase`, `"sentence"` or `"title"`, turns on
-`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `exclude` takes globs, from
+`heading-case` (MCP lint's `heading_case`); `--fix` recases each heading.
+`lint.severity` gives a rule `"error"`, `"warning"` (the default) or `"off"`
+(left out and unfixed); see Check for `--fail-on error`. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
 named on the command line is still read. A flag wins over the file: `--ignore`

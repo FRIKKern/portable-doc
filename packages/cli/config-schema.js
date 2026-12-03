@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE } from './config.js';
+import { FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, SEVERITIES } from './config.js';
 import { HEADING_CASES } from './lint-case.js';
 import { RULES } from './lint-core.js';
 
@@ -39,6 +39,12 @@ export function configSchema() {
             anyOf: [{ type: 'string', minLength: 1 }, { type: 'object', additionalProperties: { type: 'string', minLength: 1 } }],
           },
           headingCase: { enum: HEADING_CASES, description: 'The case heading-case holds headings to.' },
+          severity: {
+            type: 'object',
+            propertyNames: { enum: RULES },
+            additionalProperties: { enum: SEVERITIES },
+            description: 'A rule to its severity: error (fails check --fail-on error), warning (the default) or off (left out).',
+          },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },

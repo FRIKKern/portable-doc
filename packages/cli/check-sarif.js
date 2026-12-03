@@ -197,6 +197,9 @@ const uriOf = (file) => relativePath(file).split('/').map(encodeURIComponent).jo
 /** Where a problem is, as { line, column }: a bad JSON file's own spot, else its block's; null when unknown. */
 export const spotOf = (p, file, place) => (p.line ? { line: p.line, column: p.column } : p.check === 'read' ? null : place(file, p.path));
 
+/** A problem row's severity: its own, from lint.severity, else warning for lint and error for the other checks. */
+export const severityOf = (p) => p.severity ?? (p.check === 'lint' ? 'warning' : 'error');
+
 /**
  * check's problems ({ file, check, rule, path, message, line?, column? }, `file` the name shown) as a SARIF 2.1.0 log.
  * `checks` are the checks that ran; `sources` maps each shown name to the file it was read from.
@@ -214,7 +217,7 @@ export function sarifLog(problems, checks, sources) {
     return {
       ruleId: id,
       ...(index.has(id) ? { ruleIndex: index.get(id) } : {}),
-      level: p.check === 'lint' ? 'warning' : 'error',
+      level: severityOf(p),
       message: { text: p.message },
       locations: [{ physicalLocation, ...logical }],
     };

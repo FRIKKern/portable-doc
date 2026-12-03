@@ -9,7 +9,7 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-export { FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE } from './config-parse.js';
+export { FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, SEVERITIES, offRules, rated } from './config-parse.js';
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -36,7 +36,7 @@ function globRegex(glob) {
 }
 
 /**
- * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase? }, exclude: [glob], format: { canonical? }, budget, lsp: { onSave? }, baseline }, or null
+ * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase?, severity? }, exclude: [glob], format: { canonical? }, budget, lsp: { onSave? }, baseline }, or null
  * when there is no file. lint.terms is the team's words, given as { "e-mail": "email" } or as the path, from the
  * file's folder, of a JSON file holding them; it comes back as the words. budget is check's size limits
  * ({ docWords?, docMinutes?, sectionWords?, sectionMinutes?, paths? }, as budget.js reads them), null when unset.
@@ -69,8 +69,8 @@ export function parseConfig(data, name = 'config', file = null) {
 /**
  * `opts` with the config's lint choices filled in where no flag gave one: --ignore or --only
  * on the command line replaces both of the file's rule lists, --max-words its maxWords and
- * --max-sentence-words its maxSentenceWords. Its terms
- * and headingCase are taken as they are, as no flag gives them.
+ * --max-sentence-words its maxSentenceWords. Its terms,
+ * headingCase and severity are taken as they are, as no flag gives them.
  */
 export function withLint(opts, config) {
   if (!config) return opts;
@@ -83,6 +83,7 @@ export function withLint(opts, config) {
   if (opts.maxSentenceWords === undefined && config.lint.maxSentenceWords !== undefined) out.maxSentenceWords = String(config.lint.maxSentenceWords);
   if (config.lint.terms) out.terms = config.lint.terms;
   if (config.lint.headingCase) out.headingCase = config.lint.headingCase;
+  if (config.lint.severity) out.severity = config.lint.severity;
   return out;
 }
 

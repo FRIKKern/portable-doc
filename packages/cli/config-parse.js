@@ -13,9 +13,17 @@ import { UsageError } from './usage-error.js';
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
 export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'severity'];
+// What lint.severity gives a rule: error fails check --fail-on error, warning only advises, off leaves the rule out.
+export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
 export const LSP_KEYS = ['onSave'];
+
+/** The rules lint.severity (`severity`, a map or undefined) turns off. */
+export const offRules = (severity) => Object.keys(severity ?? {}).filter((rule) => severity[rule] === 'off');
+
+/** Lint `problems` each with its rule's severity from lint.severity (warning for a rule it does not name); as they are without one. */
+export const rated = (problems, severity) => (severity ? problems.map((p) => ({ ...p, severity: severity[p.rule] ?? 'warning' })) : problems);
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
@@ -41,6 +49,13 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.ignore !== undefined && lint.only !== undefined) throw bad('give lint.ignore or lint.only, not both', ['lint', 'only']);
   if (lint.maxWords !== undefined && !(Number.isInteger(lint.maxWords) && lint.maxWords >= 20)) throw bad('"lint.maxWords" must be a whole number from 20', ['lint', 'maxWords']);
   if (lint.maxSentenceWords !== undefined && !(Number.isInteger(lint.maxSentenceWords) && lint.maxSentenceWords >= 10)) throw bad('"lint.maxSentenceWords" must be a whole number from 10', ['lint', 'maxSentenceWords']);
+  if (lint.severity !== undefined) {
+    if (!isMap(lint.severity)) throw bad('"lint.severity" must be an object such as { "heading-jump": "error", "long-sentence": "warning" }', ['lint', 'severity']);
+    for (const [rule, level] of Object.entries(lint.severity)) {
+      if (!RULES.includes(rule)) throw bad(`unknown rule "${shown(rule)}" in lint.severity; the rules: ${RULES.join(', ')}`, ['lint', 'severity', rule], closest(rule, RULES));
+      if (!SEVERITIES.includes(level)) throw bad(`"lint.severity.${rule}" must be "error", "warning" or "off"`, ['lint', 'severity', rule]);
+    }
+  }
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;
