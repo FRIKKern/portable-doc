@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org and XML readers below for those, JSON.parse for search chunks, a DocBook article's text), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira and XML readers below for those, JSON.parse for search chunks, a DocBook article's text), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -176,6 +176,31 @@ function orgWords(org) {
     .replace(/\u200b/g, '');
 }
 
+/**
+ * Jira wiki markup's words: each backslash escape and character reference as its character, an
+ * image's alt= and a panel's title= as written; outside them, the markup toJira writes read away
+ * (h1. and bq. at a line start, list marks and (/) (x) boxes, macro lines, a link's address, ||
+ * and | cells, the effect characters, \\ breaks, zero-width spaces). Markup a doc's words made
+ * would be read away too, and those words not found.
+ */
+function jiraWords(jira) {
+  const kept = [];
+  const hold = (s) => `\u0000${kept.push(s) - 1}\u0000`;
+  const text = jira
+    .replace(/\\\\/g, ' ')
+    .replace(/\\([{}[\]|*_\-+^~!#])/g, (_, ch) => hold(ch))
+    .replace(/&#(\d+);|&amp;/g, (_, n) => hold(n ? String.fromCodePoint(Number(n)) : '&'))
+    .replace(/!([^!\s|]+)(?:\|([^!]*))?!/g, (_, src, opts = '') => ` ${/(?:^|, )alt=([^,]*)/.exec(opts)?.[1] ?? ''} `)
+    .replace(/^\{\w+(?::([^}]*))?\}$/gm, (_, opts = '') => (opts.startsWith('title=') ? opts.slice(6) : ''))
+    .replace(/\[(?:([^|\]]*)\|)?[^\]]*\]/g, (_, words = '') => ` ${words} `)
+    .split('\n')
+    .map((l) => l.replace(/^(?:h[1-6]\. |bq\. |[*#-]+ (?:\((?:\/|x)\) )?)/, ''))
+    .join('\n')
+    .replace(/[{}|*_+^~!-]/g, ' ')
+    .replace(/\u200b/g, '');
+  return text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
+}
+
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const TEX_ARGS = { href: 1, begin: 1, end: 1, includegraphics: 1, setcounter: 2 };
@@ -237,6 +262,7 @@ const READERS = {
   wikitext: wikitextWords,
   rst: rstWords,
   org: orgWords,
+  jira: jiraWords,
   asciidoc: (output) => blocksText(fromAsciiDoc(output).doc.blocks),
   html: (output) => blocksText(fromHtml(output)),
 };

@@ -447,6 +447,25 @@ equations as `<equation>` or `<inlineequation>` of a TeX `<mathphrase>`. Every
 piece of the doc's text and every attribute is XML-escaped; nothing is fetched
 or read. `portable-doc render --format docbook` prints it.
 
+## Jira
+
+`toJira(doc)` writes the doc as Jira wiki markup to paste into a Jira issue or
+comment: the title as a bold lead line (none when the first heading says it);
+`h1.` to `h6.` headings; `*bold*`, `_italic_`, `-struck-`, `+underlined+`,
+`{{monospace}}` and `[words|url]` links, a link to a section of the doc
+(`#anchor`) as its words, since an issue has no anchors; `*` and `#` lists
+nested by repeating the marker, checklist items as `(/)` and `(x)`; tables with
+a `||head||` row; `{code:lang}` for a language Jira names, else `{noformat}`;
+callouts as `{info}`, `{tip}`, `{note}` or `{warning}` panels by tone, as
+Confluence's, with `title=`; images as `!url|alt=…!` with their size, the
+caption in italics under them; `----` dividers; an equation's TeX in
+`{noformat}` or `{{ }}`; and the doc's footnotes as a numbered list at the end.
+Text Jira would read as markup gets a backslash before `{ } [ ] | * _ - + ^ ~ !`
+and a line-start `#`; a backslash, an `&` of a reference and an icon such as
+`(x)` get a character reference, and a line opening with `h1.` or `bq.` a
+zero-width space. Nothing is fetched or read. `portable-doc render --format
+jira` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

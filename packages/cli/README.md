@@ -514,6 +514,15 @@ $ cat notes.json | npx portable-doc render --format text
   `<title>`, `<figure>` and `<mediaobject>` images, `<footnote>`s at their
   markers and `<equation>`s of the TeX. Every piece of text is XML-escaped.
   `-o` and `--section` work as for html.
+- `--format jira` prints the doc as Jira wiki markup to paste into an issue or
+  a comment: the title in bold, `h1.` to `h6.` headings, `*bold*`, `_italic_`,
+  `{{monospace}}` and `[words|url]` links (a `#anchor` link is its words),
+  `*` and `#` lists nested by repeating the marker with `(/)` and `(x)`
+  checklist items, `||head||` tables, `{code:lang}` or `{noformat}`, callouts
+  as `{info}`, `{tip}`, `{note}` or `{warning}` with their `title=`,
+  `!url|alt=…!` images, `----` and the footnotes as a numbered list at the
+  end. Text Jira would read as markup gets a backslash. `-o` and `--section`
+  work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
