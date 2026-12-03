@@ -6,14 +6,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
-import { limitsFor, overBudget } from '../budget.js';
+import { overBudget } from '../budget.js';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { fixFiles } from '../check-fix.js';
 import { gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
-import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
+import { CONFIG_FILE, excluder, limitsFor, readConfig, withLint } from '../config.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';

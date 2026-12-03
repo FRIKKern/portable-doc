@@ -3,7 +3,7 @@
 // repair some, a Fix button does (through `onFix`, one change the editor's Undo takes back) and the
 // rows it fixed stay above the problems left while the editor holds the fixed doc.
 import { useMemo, useState } from 'react';
-import { lintFixOf, lintOf } from './lint.js';
+import { lintFixOf, lintOf, MAX_PROBLEMS } from './lint.js';
 
 function Fixed({ done, json }) {
   if (done === null || json !== done.text) return null;
@@ -24,13 +24,16 @@ function Fixed({ done, json }) {
   );
 }
 
-export function Lint({ view, json, onJump, onFix }) {
-  const found = useMemo(() => lintOf(view.doc), [view.doc]);
+const NONE = {};
+
+// `options`: the Settings' lint options (settings.js); none gives lint's defaults.
+export function Lint({ view, json, onJump, onFix, options = NONE }) {
+  const found = useMemo(() => lintOf(view.doc, MAX_PROBLEMS, options), [view.doc, options]);
   // Fix shows when lint --fix would repair something, or would but the fixed doc does not validate (a click then says why).
   const fixable = useMemo(() => {
-    const preview = view.stale ? null : lintFixOf(view.doc);
+    const preview = view.stale ? null : lintFixOf(view.doc, options);
     return preview !== null && (preview.fixes.length !== 0 || preview.error !== undefined);
-  }, [view.doc, view.stale]);
+  }, [view.doc, view.stale, options]);
   // What the last Fix did: { text, fixes } with the editor text it left, or { text, error } with the text it refused.
   const [done, setDone] = useState(null);
   const fix = () => setDone(onFix?.() ?? null);

@@ -4,10 +4,10 @@
 // budget the doc uses. preview.js works them out in batches and lists them on the folder page.
 
 import fs from 'node:fs';
-import { budgetUse, limitsFor, peakOf } from './budget.js';
+import { budgetUse, peakOf } from './budget.js';
 import { RUN, lintOptionsOf } from './commands/check.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
-import { readConfig } from './config.js';
+import { limitsFor, readConfig } from './config.js';
 
 /** At most this many docs get counts; the rest are listed without them. */
 export const HEALTH_LIMIT = 5000;

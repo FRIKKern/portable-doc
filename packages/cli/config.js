@@ -4,16 +4,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { budgetWrong } from './budget.js';
-import { HEADING_CASES } from './lint-case.js';
-import { RULES } from './lint-core.js';
-import { termsWrong } from './lint-terms.js';
+import { BUDGET_KEYS, folderOf } from './budget.js';
+import { parseConfig as parseData } from './config-parse.js';
 import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-const KEYS = ['lint', 'exclude', 'format', 'budget'];
-const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -23,9 +19,6 @@ export function findConfig(from = process.cwd()) {
     if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return null;
   }
 }
-
-const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /** A glob as a RegExp over a /-separated path: ** any folders, * and ? within one name. */
 function globRegex(glob) {
@@ -62,48 +55,11 @@ export function readConfig(from = process.cwd()) {
 }
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file (config-parse.js): { lint, exclude, format, budget },
  * or a UsageError starting `name: `. A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {
-  const bad = (what) => new UsageError(`${name}: ${what}`);
-  if (!isMap(data)) throw bad('must be an object such as { "lint": { "ignore": [] }, "exclude": [] }');
-  for (const key of Object.keys(data)) if (!KEYS.includes(key)) throw bad(`unknown key "${shown(key)}"; the keys: ${KEYS.join(', ')}`);
-  const lint = data.lint ?? {};
-  if (!isMap(lint)) throw bad('"lint" must be an object');
-  for (const key of Object.keys(lint)) if (!LINT_KEYS.includes(key)) throw bad(`unknown key "lint.${shown(key)}"; the lint keys: ${LINT_KEYS.join(', ')}`);
-  for (const key of ['ignore', 'only']) {
-    if (lint[key] === undefined) continue;
-    if (!strings(lint[key])) throw bad(`"lint.${key}" must be a list of rule names`);
-    for (const rule of lint[key]) if (!RULES.includes(rule)) throw bad(`unknown rule "${shown(rule)}" in lint.${key}; the rules: ${RULES.join(', ')}`);
-  }
-  if (lint.ignore !== undefined && lint.only !== undefined) throw bad('give lint.ignore or lint.only, not both');
-  if (lint.maxWords !== undefined && !(Number.isInteger(lint.maxWords) && lint.maxWords >= 20)) throw bad('"lint.maxWords" must be a whole number from 20');
-  if (lint.maxSentenceWords !== undefined && !(Number.isInteger(lint.maxSentenceWords) && lint.maxSentenceWords >= 10)) throw bad('"lint.maxSentenceWords" must be a whole number from 10');
-  if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"');
-  if (lint.terms !== undefined) {
-    let terms = lint.terms;
-    if (typeof terms === 'string' && file) {
-      try {
-        terms = JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), terms), 'utf8'));
-      } catch (error) {
-        throw bad(`lint.terms file ${shown(lint.terms)} cannot be read as JSON (${error.message})`);
-      }
-    }
-    const wrong = termsWrong(terms);
-    if (wrong) throw bad(shown(`"lint.terms" ${wrong}`));
-    data = { ...data, lint: { ...lint, terms } };
-  }
-  const format = data.format ?? {};
-  if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }');
-  for (const key of Object.keys(format)) if (key !== 'canonical') throw bad(`unknown key "format.${shown(key)}"; the format keys: canonical`);
-  if (format.canonical !== undefined && typeof format.canonical !== 'boolean') throw bad('"format.canonical" must be true or false');
-  const budget = data.budget ?? null;
-  const budgetBad = budget === null ? null : budgetWrong(budget, true);
-  if (budgetBad) throw bad(shown(budgetBad));
-  const exclude = data.exclude ?? [];
-  if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]');
-  return { lint: data.lint ?? lint, exclude, format, budget };
+  return parseData(data, name, file && ((terms) => JSON.parse(fs.readFileSync(path.resolve(path.dirname(file), terms), 'utf8'))));
 }
 
 /**
@@ -140,4 +96,26 @@ export function excluder(config) {
     const parts = rel.split('/');
     return parts.some((_, i) => globs.some((g) => g.test(parts.slice(0, i + 1).join('/'))));
   };
+}
+
+/**
+ * The limits for `file` under a config's budget: the budget's own, then each paths folder the
+ * file is under from `dir` (the config's folder), the deeper folder winning.
+ */
+export function limitsFor(budget, dir, file) {
+  const out = {};
+  for (const key of BUDGET_KEYS) if (budget[key] !== undefined) out[key] = budget[key];
+  if (!budget.paths) return out;
+  let rel;
+  try {
+    rel = path.relative(dir, path.join(fs.realpathSync(path.dirname(path.resolve(file))), path.basename(file))).split(path.sep).join('/');
+  } catch {
+    rel = path.relative(dir, path.resolve(file)).split(path.sep).join('/');
+  }
+  const under = Object.entries(budget.paths)
+    .map(([key, limits]) => [folderOf(key), limits])
+    .filter(([folder]) => rel.startsWith(folder))
+    .sort(([a], [b]) => a.length - b.length);
+  for (const [, limits] of under) Object.assign(out, limits);
+  return out;
 }

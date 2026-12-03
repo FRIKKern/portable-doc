@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc stats`: how big a doc is: its blocks by type, words, headings, links, images and reading time.
 
-import { budgetUse, limitsFor, peakOf } from '../budget.js';
+import { budgetUse, peakOf } from '../budget.js';
 import { docsAndNotes, isFolder } from '../check.js';
-import { readConfig } from '../config.js';
+import { limitsFor, readConfig } from '../config.js';
 import { csvRow } from '../csv.js';
 import { byName, minutes, stats } from '../doc-stats.js';
 import { readability } from '../readability.js';

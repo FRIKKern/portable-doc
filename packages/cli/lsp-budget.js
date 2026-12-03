@@ -7,8 +7,8 @@
 // again when the editor reports it changed. A doc over MAX_DOC_BYTES is not counted.
 
 import path from 'node:path';
-import { limitsFor, overBudget } from './budget.js';
-import { CONFIG_FILE, readConfig } from './config.js';
+import { overBudget } from './budget.js';
+import { CONFIG_FILE, limitsFor, readConfig } from './config.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 
 const WARNING = 2;
