@@ -11,6 +11,8 @@ import { eachBlock, isHeading } from '../block-walk.js';
 import { outline } from '../doc-anchors.js';
 import { UsageError, errorLine, moreLine, parseArgs, readWords, writeWords } from '../shared.js';
 import { isFolder, jsonFiles } from '../check.js';
+import { CONFIG_FILE } from '../config.js';
+import { untilStopped } from '../convert-watch.js';
 import { loadDoc } from '../load-doc.js';
 import { addresses } from '../link-list.js';
 import { titleOf } from '../outline-folder.js';
@@ -24,11 +26,11 @@ import { isRelative, target } from './links.js';
 export const order = 3.25;
 export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki or hugo> -o <folder>';
 export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki or a Hugo content tree: pages, images and the nav from the folder's outline";
-export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run]
-       portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run]
-       portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run]
-       portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--dry-run]
-       portable-doc publish <folder> --to hugo -o <folder> [--bundles] [--menu] [--force] [--dry-run]
+export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--dry-run] [--watch [--prune]]
+       portable-doc publish <folder> --to hugo -o <folder> [--bundles] [--menu] [--force] [--dry-run] [--watch [--prune]]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
 (antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
@@ -48,15 +50,19 @@ hugo: content/<name>.md, a folder's index doc as its _index.md).
   -o, --output <folder>     the site folder to write
   --force                   overwrite a file publish did not write, or one changed since it wrote it
   --dry-run                 list each file it would write; write nothing
+  --watch                   then watch the folder as watch does (saves within 150 ms count once) and publish each
+                            saved doc again: its page, and the nav file only when the outline's order or titles
+                            change; a file is written, and named, only when its bytes differ. Runs until Ctrl-C.
+  --prune                   with --watch: a deleted doc's page is removed too, else it is left and named
 A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id;
 antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copied beside its page
 (antora: to modules/ROOT/images/, its image:: target set to match; github-wiki: to images/, its src set to match;
 a link or [[wikilink]] to a doc of the folder is [[Page Name]], [[words|Page Name]] or [[Page Name#anchor]];
 hugo: a link to a doc of the folder is {{< ref "/page.md#anchor" >}}). At most 10,000 docs; nothing outside the folder is read.
-Exit: 0 written (or listed), 1 a doc is invalid or a file publish did not write is in the way,
+Exit: 0 written (or listed, or stopped watching), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--force': 'force', '--dry-run': 'dryRun' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--force': 'force', '--dry-run': 'dryRun', '--watch': 'watch', '--prune': 'prune' };
 export const MAX_DOCS = 10000;
 const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
@@ -165,17 +171,250 @@ function readRecord(out) {
   }
 }
 
-export async function run(args, io) {
+/** One doc read and checked: { d }, or { code } (2 unreadable, 1 invalid) with why on stderr. */
+async function docAt(file, folder, io) {
+  const input = await loadDoc(file, io);
+  if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), { code: 2 };
+  const result = validate(input.doc);
+  if (!result.ok) return io.stderr(result.errors.map((e) => `${errorLine(input.name, e)}\n`).join('') + moreLine(input.name, result.more)), { code: 1 };
+  return { d: { file: path.resolve(file), name: input.name, doc: input.doc, id: posix(path.relative(folder, path.resolve(file))).replace(/\.json$/i, '') } };
+}
+
+/** A link to doc `to` as a numbered address that wikiLinks turns into a [[link]]. */
+const toPage = (site, to, anchor) => `${site.sentinel}${site.targets.push({ name: site.names.get(to.id), anchor }) - 1}`;
+
+/** One doc's files: its page and each local image it shows, [[site path, { data } or { from: an image file }]]. */
+function pageFiles(site, d, byFile, io) {
+  const files = [];
+  const copy = structuredClone(d.doc);
+  for (const a of addresses(blocksOf(copy))) {
+    if (!isRelative(a.href) || !/\.json$/i.test(target(a.href))) continue;
+    const to = byFile.get(path.resolve(path.dirname(d.file), target(a.href)));
+    if (!to) {
+      io.stderr(`${shown(d.name)}: link ${shown(a.href)} at ${shown(a.path)} names no doc of the folder; left as written\n`);
+      continue;
+    }
+    const hash = a.href.indexOf('#');
+    if (site.wiki) {
+      const href = toPage(site, to, hash === -1 ? '' : decoded(a.href.slice(hash + 1)));
+      for (const set of a.sets) set(href);
+      continue;
+    }
+    if (site.hugo) {
+      const page = hugoPage(to.id, site.opts.bundles);
+      const anchor = hash === -1 ? '' : a.href.slice(hash);
+      if (refUnsafe(page, anchor)) io.stderr(`${shown(d.name)}: link ${shown(a.href)} at ${shown(a.path)} names a page or anchor a ref cannot hold; left as written\n`);
+      else for (const set of a.sets) set(`./${site.root}/${page.replace(/\.md$/, '.json')}${anchor}`);
+      continue;
+    }
+    const href = site.antora ? `${site.via}${to.id}.adoc` : pageHref(site.to, d.id, to.id);
+    for (const set of a.sets) set(href + (hash === -1 ? '' : a.href.slice(hash)));
+  }
+  for (const img of images(blocksOf(copy))) {
+    if (img.type === 'field-image' || !isRelative(img.src)) continue;
+    const real = realOf(path.resolve(path.dirname(d.file), target(img.src)));
+    const rel = real === null || site.realFolder === null ? '' : path.relative(site.realFolder, real);
+    if (!inside(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is not a file in the folder; not copied\n`);
+    else if (site.wiki) {
+      files.push([`images/${posix(rel)}`, { from: real }]);
+      img.block.src = `./images/${posix(rel)}`;
+    } else if (site.hugo && site.opts.bundles) {
+      // A page resource: beside its page, at the path the doc gives it, or under images/ when that leaves the bundle.
+      const own = realOf(path.dirname(d.file));
+      const local = own === null ? '' : path.relative(own, real);
+      const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
+      files.push([`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real }]);
+      img.block.src = `./${res}`;
+    } else if (site.hugo) {
+      files.push([`static/${posix(rel)}`, { from: real }]);
+      img.block.src = `/${posix(rel)}`;
+    } else if (!site.antora) files.push([`docs/${posix(rel)}`, { from: real }]);
+    else {
+      files.push([`modules/ROOT/images/${posix(rel)}`, { from: real }]);
+      img.block.src = posix(rel);
+    }
+  }
+  if (site.wiki) {
+    // A [[wikilink]] to a doc of the folder: by file name, else title, case ignored; [[#heading]] is this page.
+    const resolveWikilink = (t) => {
+      const cut = t.indexOf('#');
+      const page = (cut < 0 ? t : t.slice(0, cut)).trim();
+      const to = page === '' ? d : byFile.get(wikiMatches(page, site.wikiPages)[0]?.file);
+      return to ? toPage(site, to, cut < 0 ? '' : t.slice(cut + 1).trim()) : null;
+    };
+    files.push([`${site.names.get(d.id)}.md`, { data: wikiLinks(toMarkdown(copy, { callouts: 'github', resolveWikilink }), site.sentinel, site.targets) }]);
+  } else if (site.hugo) {
+    const doc = hugoFront(copy, d.id, titleOf(d.doc, d.file), site.weights.get(d.id), site.opts.menu);
+    files.push([`content/${hugoPage(d.id, site.opts.bundles)}`, { data: toMarkdown(doc, { flavor: 'hugo' }).split(`ref "${site.root}/`).join('ref "/') }]);
+  } else if (!site.antora) files.push([`docs/${d.id}.md`, { data: toMarkdown(copy, { callouts: site.to, frontMatter: true }) }]);
+  else {
+    anchorHeadings(blocksOf(copy));
+    files.push([`modules/ROOT/pages/${d.id}.adoc`, { data: toAsciiDoc(copy).split(`xref:${site.via}`).join('xref:') }]);
+  }
+  return files;
+}
+
+/**
+ * The site's files from `docs`: each page (from `pages`, file -> its files, filled for a doc not there) and the
+ * nav file; `yml` is mkdocs.yml or antora.yml, written whatever is there. A number is the exit code of a failure.
+ */
+function siteFiles(site, docs, pages, io) {
+  const byFile = new Map(docs.map((d) => [d.file, d]));
+  const planned = new Map(); // site path -> { data } or { from }
+  if (site.wiki) {
+    // A wiki page's name, and so each link to it, follows every title: each page is rendered again.
+    pages.clear();
+    site.names = pageNames(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })), homeOf(docs));
+    site.targets = [];
+    site.wikiPages = wikiPages(docs);
+  }
+  const nav = navTree(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })));
+  if (site.hugo) {
+    // Hugo has no nav file: each page's front matter holds its weight in the outline, so each page is rendered again.
+    pages.clear();
+    site.weights = hugoWeights(nav);
+  }
+  for (const d of docs) {
+    if (!pages.has(d.file)) pages.set(d.file, pageFiles(site, d, byFile, io));
+    for (const [rel, entry] of pages.get(d.file)) planned.set(rel, entry);
+  }
+  if (site.wiki) return { planned: planned.set('_Sidebar.md', { data: sidebar(nav, site.names) }), yml: null };
+  if (site.hugo) return { planned, yml: null };
+  if (site.ymlName === undefined) {
+    planned.set('sidebars.js', { data: `// Written by portable-doc publish from the folder's outline.\nmodule.exports = ${JSON.stringify({ docs: sidebarItems(nav) }, null, 2)};\n` });
+    return { planned, yml: null };
+  }
+  let old = null;
+  try {
+    old = fs.readFileSync(path.join(site.out, site.ymlName), 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') return io.stderr(`${shown(path.join(site.output, site.ymlName))}: cannot read: ${readWords(error)}\n`), 2;
+  }
+  if (!site.antora) return { planned, yml: mkdocsYml(old, `nav:\n${yamlNav(nav, '  ')}`, path.basename(site.folder)) };
+  planned.set('modules/ROOT/nav.adoc', { data: `${adocNav(nav, 1)}\n` });
+  return { planned, yml: antoraYml(old, site.name, site.version) };
+}
+
+/**
+ * Write each planned file whose bytes differ from the file there; one publish did not write, or that changed
+ * since, is in the way (unless --force) and then nothing is written. Returns { code, wrote: [site paths] }.
+ */
+function writeSite(site, { planned, yml }, io) {
+  const { out, output, opts } = site;
+  const record = readRecord(out);
+  const blocked = [];
+  const had = new Map();
+  for (const [rel, entry] of planned) {
+    try {
+      entry.bytes = entry.from === undefined ? Buffer.from(entry.data) : fs.readFileSync(entry.from);
+    } catch (error) {
+      return io.stderr(`${shown(entry.from)}: cannot read: ${readWords(error)}\n`), { code: 2 };
+    }
+    try {
+      had.set(rel, fs.readFileSync(path.join(out, rel)));
+    } catch {
+      continue; // not there: nothing in the way
+    }
+    if (!had.get(rel).equals(entry.bytes) && record[rel] !== sha(had.get(rel)) && !opts.force) blocked.push(rel);
+  }
+  for (const rel of blocked) io.stderr(`${shown(path.join(output, rel))}: publish did not write it, or it changed since; not overwritten (--force overwrites it)\n`);
+  if (opts.dryRun) {
+    const names = [...planned.keys(), ...(yml === null ? [] : [site.ymlName])].filter((rel) => !blocked.includes(rel));
+    io.stdout(names.map((rel) => `would write ${shown(path.join(output, rel))}\n`).join(''));
+    return { code: blocked.length ? 1 : 0, wrote: [] };
+  }
+  if (blocked.length) return io.stderr('portable-doc publish: nothing written\n'), { code: 1, wrote: [] };
+  const written = { ...record };
+  const wrote = [];
+  const put = (rel, data) => {
+    const at = path.join(out, rel);
+    try {
+      if (fs.readFileSync(at).equals(data)) return false; // the same bytes: a site server sees no change
+    } catch {
+      /* not there yet */
+    }
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.writeFileSync(at, data);
+    return true;
+  };
+  for (const [rel, entry] of [...planned, ...(yml === null ? [] : [[site.ymlName, { bytes: Buffer.from(yml) }]])]) {
+    try {
+      if (put(rel, entry.bytes)) wrote.push(rel);
+    } catch (error) {
+      return io.stderr(`${shown(path.join(output, rel))}: cannot write: ${writeWords(error)}\n`), { code: 2, wrote };
+    }
+    written[rel] = sha(entry.bytes);
+  }
+  // A page gone (--prune) leaves the record too.
+  for (const rel of Object.keys(written)) if (!planned.has(rel) && rel !== site.ymlName && !fs.existsSync(path.join(out, rel))) delete written[rel];
+  try {
+    put(RECORD, Buffer.from(`${JSON.stringify({ files: written }, null, 2)}\n`));
+  } catch (error) {
+    return io.stderr(`${shown(path.join(output, RECORD))}: cannot write: ${writeWords(error)}\n`), { code: 2, wrote };
+  }
+  return { code: 0, wrote };
+}
+
+/**
+ * --watch: after the first publish, publish each saved doc again: its page is rendered again (every page when a
+ * doc comes or goes, as a link may now name a doc), the nav is rendered from the outline, and only files whose
+ * bytes differ are written and named. A deleted doc's page stays, or goes with --prune. `hooks` as convert's.
+ */
+function watchSite(site, docs, pages, list, io, hooks) {
+  let held = new Map(docs.map((d) => [d.file, d]));
+  let ids = docs.map((d) => d.id).join('\n');
+  const pageOf = (file) => {
+    const id = posix(path.relative(site.folder, file)).replace(/\.json$/i, '');
+    return path.join(site.out, site.wiki ? `${site.names.get(id) ?? `${id}.json.new`}.md` : site.antora ? `modules/ROOT/pages/${id}.adoc` : site.hugo ? `content/${hugoPage(id, site.opts.bundles)}` : `docs/${id}.md`);
+  };
+  // A saved .json doc of the folder; never one under the site folder, so publish's own writes start nothing.
+  const pick = (rel) => {
+    const file = path.join(site.folder, rel);
+    return /\.json$/i.test(rel) && path.basename(rel) !== CONFIG_FILE && !inside(path.relative(site.out, file)) ? file : undefined;
+  };
+  async function republish(saved) {
+    let now = [];
+    try {
+      now = jsonFiles(site.folder).filter((f) => !inside(path.relative(site.out, path.resolve(f))));
+    } catch (error) {
+      if (!(error instanceof UsageError)) throw error; // no docs left
+    }
+    if (now.length > MAX_DOCS) return void io.stderr(`portable-doc publish: ${now.length} docs, more than ${MAX_DOCS}; not published\n`);
+    const next = [];
+    for (const file of now.map((f) => path.resolve(f))) {
+      let d = held.get(file);
+      if (d === undefined || file === saved) {
+        const got = await docAt(file, site.folder, io);
+        if (got.d) d = got.d;
+        else if (d !== undefined) io.stderr(`${shown(d.name)}: not published again; its page keeps the last valid save\n`);
+      }
+      if (d !== undefined) next.push(d);
+    }
+    held = new Map(next.map((d) => [d.file, d]));
+    const nextIds = next.map((d) => d.id).join('\n');
+    if (nextIds !== ids) pages.clear(), (ids = nextIds);
+    pages.delete(saved);
+    const files = siteFiles(site, next, pages, io);
+    if (typeof files === 'number') return;
+    const { wrote } = writeSite(site, files, io);
+    if (wrote.length) io.stdout(wrote.map((rel) => `${shown(path.join(site.output, rel))}: written\n`).join(''));
+  }
+  return untilStopped({ command: 'publish', root: site.folder, recursive: true, pick, inputs: list, target: pageOf, reconvert: republish, gone: republish, prune: site.opts.prune, io, ...hooks });
+}
+
+/** `hooks` ({ watch, clock, stopped }) replace fs.watch, the timers and Ctrl-C in tests of --watch. */
+export async function run(args, io, hooks = {}) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
   if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki or hugo${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
+  if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
+  if (opts.watch && opts.dryRun) throw new UsageError('--watch writes the site on each save, so it does not go with --dry-run');
   const folder = path.resolve(files[0]);
   const out = path.resolve(opts.output);
   if (out === folder) throw new UsageError('-o must not be the folder of docs itself');
   const antora = opts.to === 'antora';
-  const wiki = opts.to === 'github-wiki';
   const hugo = opts.to === 'hugo';
   if (!hugo && (opts.bundles || opts.menu)) throw new UsageError('--bundles and --menu are for --to hugo');
   if (!antora && (opts.name !== undefined || opts.version !== undefined)) throw new UsageError('--name and --version are for --to antora');
@@ -188,161 +427,30 @@ export async function run(args, io) {
   const docs = [];
   let invalid = false;
   for (const file of list) {
-    const input = await loadDoc(file, io);
-    if (input.failure) return io.stderr(`${input.name}: ${input.failure.message}\n`), 2;
-    const result = validate(input.doc);
-    if (!result.ok) {
-      invalid = true;
-      io.stderr(result.errors.map((e) => `${errorLine(input.name, e)}\n`).join('') + moreLine(input.name, result.more));
-    }
-    docs.push({ file: path.resolve(file), name: input.name, doc: input.doc, id: posix(path.relative(folder, path.resolve(file))).replace(/\.json$/i, '') });
+    const got = await docAt(file, folder, io);
+    if (got.code === 2) return 2;
+    if (got.code === 1) invalid = true;
+    else docs.push(got.d);
   }
   if (invalid) return io.stderr('portable-doc publish: nothing written, a doc is invalid\n'), 1;
-  const byFile = new Map(docs.map((d) => [d.file, d]));
-  const realFolder = realOf(folder);
-  const planned = new Map(); // site path -> { data, from } (from: an image file to copy)
   // Antora: the AsciiDoc writer keeps a relative link only when it starts ./, so each link to a doc
   // goes in under a ./ folder no doc can name, taken off once written: its xref is the component's.
   const via = `./.publish-${crypto.randomBytes(8).toString('hex')}/`;
-  // GitHub wiki: each link to a doc goes in as an address no doc can hold, numbered, and comes out a [[link]] (publish-wiki.js).
-  const names = wiki ? pageNames(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })), homeOf(docs)) : null;
-  const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
-  const targets = [];
-  const toPage = (to, anchor) => `${sentinel}${targets.push({ name: names.get(to.id), anchor }) - 1}`;
-  const pages = wiki ? wikiPages(docs) : [];
-  const nav = navTree(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })));
-  // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
-  const weights = hugo ? hugoWeights(nav) : null;
-  const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
-  for (const d of docs) {
-    const copy = structuredClone(d.doc);
-    for (const a of addresses(blocksOf(copy))) {
-      if (!isRelative(a.href) || !/\.json$/i.test(target(a.href))) continue;
-      const to = byFile.get(path.resolve(path.dirname(d.file), target(a.href)));
-      if (!to) {
-        io.stderr(`${shown(d.name)}: link ${shown(a.href)} at ${shown(a.path)} names no doc of the folder; left as written\n`);
-        continue;
-      }
-      const hash = a.href.indexOf('#');
-      if (wiki) {
-        const href = toPage(to, hash === -1 ? '' : decoded(a.href.slice(hash + 1)));
-        for (const set of a.sets) set(href);
-        continue;
-      }
-      if (hugo) {
-        const page = hugoPage(to.id, opts.bundles);
-        const anchor = hash === -1 ? '' : a.href.slice(hash);
-        if (refUnsafe(page, anchor)) io.stderr(`${shown(d.name)}: link ${shown(a.href)} at ${shown(a.path)} names a page or anchor a ref cannot hold; left as written\n`);
-        else for (const set of a.sets) set(`./${root}/${page.replace(/\.md$/, '.json')}${anchor}`);
-        continue;
-      }
-      const href = antora ? `${via}${to.id}.adoc` : pageHref(opts.to, d.id, to.id);
-      for (const set of a.sets) set(href + (hash === -1 ? '' : a.href.slice(hash)));
-    }
-    for (const img of images(blocksOf(copy))) {
-      if (img.type === 'field-image' || !isRelative(img.src)) continue;
-      const real = realOf(path.resolve(path.dirname(d.file), target(img.src)));
-      const rel = real === null || realFolder === null ? '' : path.relative(realFolder, real);
-      if (!inside(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is not a file in the folder; not copied\n`);
-      else if (wiki) {
-        planned.set(`images/${posix(rel)}`, { from: real });
-        img.block.src = `./images/${posix(rel)}`;
-      } else if (hugo && opts.bundles) {
-        // A page resource: beside its page, at the path the doc gives it, or under images/ when that leaves the bundle.
-        const own = realOf(path.dirname(d.file));
-        const local = own === null ? '' : path.relative(own, real);
-        const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
-        planned.set(`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real });
-        img.block.src = `./${res}`;
-      } else if (hugo) {
-        planned.set(`static/${posix(rel)}`, { from: real });
-        img.block.src = `/${posix(rel)}`;
-      } else if (!antora) planned.set(`docs/${posix(rel)}`, { from: real });
-      else {
-        planned.set(`modules/ROOT/images/${posix(rel)}`, { from: real });
-        img.block.src = posix(rel);
-      }
-    }
-    if (wiki) {
-      // A [[wikilink]] to a doc of the folder: by file name, else title, case ignored; [[#heading]] is this page.
-      const resolveWikilink = (t) => {
-        const cut = t.indexOf('#');
-        const page = (cut < 0 ? t : t.slice(0, cut)).trim();
-        const to = page === '' ? d : byFile.get(wikiMatches(page, pages)[0]?.file);
-        return to ? toPage(to, cut < 0 ? '' : t.slice(cut + 1).trim()) : null;
-      };
-      planned.set(`${names.get(d.id)}.md`, { data: wikiLinks(toMarkdown(copy, { callouts: 'github', resolveWikilink }), sentinel, targets) });
-    } else if (hugo) {
-      const doc = hugoFront(copy, d.id, titleOf(d.doc, d.file), weights.get(d.id), opts.menu);
-      planned.set(`content/${hugoPage(d.id, opts.bundles)}`, { data: toMarkdown(doc, { flavor: 'hugo' }).split(`ref "${root}/`).join('ref "/') });
-    } else if (!antora) planned.set(`docs/${d.id}.md`, { data: toMarkdown(copy, { callouts: opts.to, frontMatter: true }) });
-    else {
-      anchorHeadings(blocksOf(copy));
-      planned.set(`modules/ROOT/pages/${d.id}.adoc`, { data: toAsciiDoc(copy).split(`xref:${via}`).join('xref:') });
-    }
-  }
-  // The config file whose other keys are kept: mkdocs.yml or antora.yml; written whatever is there.
   const ymlName = { mkdocs: 'mkdocs.yml', antora: 'antora.yml' }[opts.to];
-  let yml = null;
-  if (ymlName) {
-    let old = null;
-    try {
-      old = fs.readFileSync(path.join(out, ymlName), 'utf8');
-    } catch (error) {
-      if (error.code !== 'ENOENT') return io.stderr(`${shown(path.join(opts.output, ymlName))}: cannot read: ${readWords(error)}\n`), 2;
-    }
-    if (antora) {
-      planned.set('modules/ROOT/nav.adoc', { data: `${adocNav(nav, 1)}\n` });
-      yml = antoraYml(old, name, version);
-    } else yml = mkdocsYml(old, `nav:\n${yamlNav(nav, '  ')}`, path.basename(folder));
-  } else if (wiki) planned.set('_Sidebar.md', { data: sidebar(nav, names) });
-  else if (!hugo) planned.set('sidebars.js', { data: `// Written by portable-doc publish from the folder's outline.\nmodule.exports = ${JSON.stringify({ docs: sidebarItems(nav) }, null, 2)};\n` });
-  // Each file's bytes; one already there that publish did not write, or that changed since, is in the way.
-  const record = readRecord(out);
-  const blocked = [];
-  for (const [rel, entry] of planned) {
-    try {
-      entry.bytes = entry.from === undefined ? Buffer.from(entry.data) : fs.readFileSync(entry.from);
-    } catch (error) {
-      return io.stderr(`${shown(entry.from)}: cannot read: ${readWords(error)}\n`), 2;
-    }
-    let had = null;
-    try {
-      had = fs.readFileSync(path.join(out, rel));
-    } catch {
-      /* not there: nothing in the way */
-    }
-    if (had !== null && !had.equals(entry.bytes) && record[rel] !== sha(had) && !opts.force) blocked.push(rel);
-  }
-  for (const rel of blocked) io.stderr(`${shown(path.join(opts.output, rel))}: publish did not write it, or it changed since; not overwritten (--force overwrites it)\n`);
-  if (opts.dryRun) {
-    const names = [...planned.keys(), ...(yml === null ? [] : [ymlName])].filter((rel) => !blocked.includes(rel));
-    io.stdout(names.map((rel) => `would write ${shown(path.join(opts.output, rel))}\n`).join(''));
-    return blocked.length ? 1 : 0;
-  }
-  if (blocked.length) return io.stderr('portable-doc publish: nothing written\n'), 1;
-  const written = { ...record };
-  const put = (rel, data) => {
-    fs.mkdirSync(path.dirname(path.join(out, rel)), { recursive: true });
-    fs.writeFileSync(path.join(out, rel), data);
-  };
-  for (const [rel, entry] of [...planned, ...(yml === null ? [] : [[ymlName, { bytes: Buffer.from(yml) }]])]) {
-    try {
-      put(rel, entry.bytes);
-    } catch (error) {
-      return io.stderr(`${shown(path.join(opts.output, rel))}: cannot write: ${writeWords(error)}\n`), 2;
-    }
-    written[rel] = sha(entry.bytes);
-  }
-  try {
-    put(RECORD, `${JSON.stringify({ files: written }, null, 2)}\n`);
-  } catch (error) {
-    return io.stderr(`${shown(path.join(opts.output, RECORD))}: cannot write: ${writeWords(error)}\n`), 2;
-  }
-  const pics = [...planned.values()].filter((e) => e.from !== undefined).length;
-  const tail = hugo ? '' : ` and ${ymlName ?? (wiki ? '_Sidebar.md' : 'sidebars.js')}`;
+  // GitHub wiki: each link to a doc goes in as an address no doc can hold, numbered, and comes out a [[link]] (publish-wiki.js).
+  const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
+  // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
+  const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
+  const site = { opts, to: opts.to, antora, wiki: opts.to === 'github-wiki', hugo, via, sentinel, root, folder, realFolder: realOf(folder), out, output: opts.output, name, version, ymlName };
+  const pages = new Map(); // doc file -> its page's files, kept for --watch
+  const planned = siteFiles(site, docs, pages, io);
+  if (typeof planned === 'number') return planned;
+  const { code } = writeSite(site, planned, io);
+  if (code !== 0 || opts.dryRun) return code;
+  const pics = [...planned.planned.values()].filter((e) => e.from !== undefined).length;
+  const tail = hugo ? '' : ` and ${ymlName ?? (site.wiki ? '_Sidebar.md' : 'sidebars.js')}`;
   io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}${hugo ? ' and' : ','} ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''}${tail} written for ${opts.to}\n`);
-  return 0;
+  return opts.watch ? watchSite(site, docs, pages, list.map((f) => path.resolve(f)), io, hooks) : 0;
 }
 
 export const readme = `## Publish
@@ -395,7 +503,16 @@ $ npx portable-doc publish content --to hugo -o site --menu
   it; \`--menu\` puts each page at the top of \`content/\` in the main menu.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
-  wrote in \`.portable-doc-publish\` in the site folder. \`--dry-run\` lists the
-  files it would write.
+  wrote in \`.portable-doc-publish\` in the site folder, and writes a file only
+  when its bytes differ. \`--dry-run\` lists the files it would write.
+- \`--watch\` keeps the site current while \`mkdocs serve\` or a site server runs:
+  after the first publish it watches the folder as [\`watch\`](#watch) does
+  (saves within 150 ms count as one) and publishes each saved doc again. Only
+  files whose bytes differ are written, each named, so the page changes, and
+  the nav file (\`mkdocs.yml\`, \`sidebars.js\`, \`nav.adoc\`, \`_Sidebar.md\`)
+  only when a doc's title or the folder's order changes; a save that changes
+  nothing writes nothing. A doc saved invalid keeps its last page. A deleted
+  doc's page is left and named; \`--prune\` removes it. The site folder is
+  never watched, even inside the docs folder. Ctrl-C stops it with exit 0.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.`;
