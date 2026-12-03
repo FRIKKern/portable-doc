@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: Apache-2.0
+// parity.json pairs each CLI command with its MCP tool and holds the flag names to the tool's
+// arguments; this holds the answers to each other. Each pair runs the command in-process (with
+// --json where it has one) on sample docs written to a temp folder and the tool through its
+// handler with the mapped arguments, takes off the listed shape differences and requires the
+// same result, so a fix that lands on one side only turns it red, naming the pair.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { main } from '../cli/index.js';
+import { callTool } from './tools.js';
+
+const TABLE = JSON.parse(fs.readFileSync(new URL('./parity.json', import.meta.url), 'utf8'));
+
+const words = (value) => [{ type: 'text', value }];
+const guide = {
+  title: 'Harbour guide',
+  meta: { date: '2026-01-05' },
+  blocks: [
+    { id: 'guide', type: 'heading', level: 1, text: 'Harbour guide' },
+    { type: 'paragraph', content: [{ type: 'text', value: 'Read the tide tables before you sail. See ' }, { type: 'text', value: 'fuel', marks: [{ type: 'link', href: '#fuel' }] }, { type: 'text', value: ' and the ' }, { type: 'text', value: 'moorings', marks: [{ type: 'link', href: 'moorings.json' }] }, { type: 'text', value: '.' }] },
+    { type: 'heading', level: 2, text: 'Fuel' },
+    { type: 'paragraph', content: words('The fuel dock opens at six and sells diesel to every boat in the harbour.') },
+    { type: 'list', ordered: false, task: true, items: [{ checked: false, text: 'Pack the boat' }, { checked: true, text: 'Fuel up' }] },
+    { type: 'heading', level: 4, text: 'Prices' },
+    { type: 'image', src: 'https://example.com/dock.png', alt: 'The fuel dock at dawn' },
+    { id: 'tide', type: 'section', blocks: [{ type: 'heading', level: 2, text: 'Tide' }, { type: 'paragraph', content: words('The tide turns at noon; the fuel dock closes then.') }] },
+  ],
+};
+const moorings = { title: 'Moorings', meta: { date: '2026-02-01' }, blocks: [{ type: 'heading', level: 1, text: 'Moorings' }, { type: 'paragraph', content: [{ type: 'text', value: 'Back to the ' }, { type: 'text', value: 'guide', marks: [{ type: 'link', href: 'guide.json' }] }, { type: 'text', value: '; moorings cost fuel money.' }] }] };
+const notes = { title: 'Notes', blocks: [{ type: 'paragraph', content: words('Loose notes about the harbour office.') }] };
+const edited = { ...guide, blocks: [...guide.blocks.slice(0, 3), { type: 'paragraph', content: words('The fuel dock opens at seven.') }, ...guide.blocks.slice(4)] };
+
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-parity-behaviour-')));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+const site = path.join(tmp, 'site');
+fs.mkdirSync(site);
+const write = (dir, name, doc) => (fs.writeFileSync(path.join(dir, name), JSON.stringify(doc)), path.join(dir, name));
+const GUIDE = write(site, 'guide.json', guide);
+write(site, 'moorings.json', moorings);
+write(site, 'notes.json', notes);
+const EDITED = write(tmp, 'edited.json', edited);
+const bad = { blocks: [{ type: 'heading', level: 9, text: 'Too deep' }, { type: 'nope' }] };
+const BAD = write(tmp, 'bad.json', bad);
+const BAD_ERRORS = (await callTool({}, 'validate', { doc: bad })).structuredContent.errors;
+const ops = [{ op: 'remove-block', id: 'tide' }];
+const OPS = write(tmp, 'ops.json', ops);
+const csv = 'boat,berth\nHeron,4\nTern,7\n';
+const CSV = path.join(tmp, 'berths.csv');
+fs.writeFileSync(CSV, csv);
+const docs = [{ name: 'guide.json', doc: guide }, { name: 'moorings.json', doc: moorings }, { name: 'notes.json', doc: notes }];
+
+/** The command's stdout and exit code, run in-process. */
+async function cli(args) {
+  let stdout = '';
+  let stderr = '';
+  const io = { stdout: (t) => void (stdout += t), stderr: (t) => void (stderr += t), readStdin: async () => '', stdinIsTTY: true };
+  const status = await main(args, io);
+  return { stdout, stderr, status };
+}
+
+// The shape differences allowed between the two answers, each with why; every pair names the ones it uses.
+const SHAPE = {
+  wrapped: 'a tool reply is an object, so the tool puts a list, a doc or a text under one key',
+  file: 'the CLI names the file each row came from; the tool was sent one doc and names none',
+  name: 'the CLI names a doc by its path; the tool by the name it was sent with',
+  extra: 'one side gives more than the other (named in the pair); the parts both give are compared',
+};
+const base = (file) => path.basename(file);
+const fileless = (rows) => rows.map(({ file, ...rest }) => rest);
+const pick = (keys) => (row) => Object.fromEntries(keys.filter((k) => Object.hasOwn(row, k)).map((k) => [k, row[k]]));
+const deep = (blocks) => blocks.reduce((n, b) => n + 1 + deep(Array.isArray(b?.blocks) ? b.blocks : []), 0);
+// The tool lists a block that holds the words and the blocks inside it that do too; the CLI only the innermost.
+const innermost = (rows) => rows.filter((r, i) => !rows.slice(i + 1).some((s) => s.path.startsWith(`${r.path}/`)));
+const explained = pick(['code', 'path', 'where', 'under', 'fix']);
+
+// Each paired command: its args after the command, the tool's args, the SHAPE reasons it uses, and how
+// each side's answer comes to the common form (`cli_` gets the parsed --json, or the text with `text`).
+const PAIRS = {
+  anchors: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'extra: the tool adds kind and path'],
+    cli_: (r) => r[0].anchors, tool_: (r) => r.anchors.map((a) => ({ anchor: a.anchor, heading: a.text })) },
+  apply: { cli: [GUIDE, '--ops', OPS, '--json'], tool: { doc: guide, ops, diff: true }, shape: ['extra: the tool adds its validate check'],
+    tool_: ({ check, ...rest }) => rest },
+  check: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.problems },
+  convert: { cli: [CSV, path.join(tmp, 'berths.md')], file: path.join(tmp, 'berths.md'), tool: { text: csv, from: 'csv', to: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
+  diff: { cli: [GUIDE, EDITED, '--json'], tool: { a: guide, b: edited }, shape: ['name: the CLI says equal and names both files, the tool says same'],
+    cli_: ({ equal, from, to, ...rest }) => ({ same: equal, ...rest }) },
+  excerpt: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file'], cli_: (r) => fileless(r)[0] },
+  explain: { cli: [BAD, '--json'], tool: { doc: bad, errors: BAD_ERRORS }, shape: ['extra: the CLI adds its whole sentence and refusedWhen, the tool its text'],
+    cli_: (r) => r.files[0].errors.map(explained), tool_: (r) => r.explanations.map(explained) },
+  feed: { cli: [site, '--base-url', 'https://example.com/', '--format', 'json', '--title', 'Harbour'], tool: { docs, base_url: 'https://example.com/', format: 'json', title: 'Harbour' }, shape: ['wrapped'],
+    tool_: (r) => JSON.parse(r.feed) },
+  find: { cli: ['fuel', GUIDE, '--json'], tool: { doc: guide, text: 'fuel' }, shape: ['file', 'extra: the tool lists the block holding a match too, with a longer snippet, its id and section'],
+    cli_: (r) => r.map(pick(['path', 'type'])), tool_: (r) => innermost(r.matches).map(pick(['path', 'type'])) },
+  format: { cli: [GUIDE, '--canonical'], text: true, tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.text },
+  get: { cli: [GUIDE, '#fuel'], tool: { doc: guide, key: '#fuel' }, shape: ['extra: the tool adds the block path'], tool_: (r) => r.block },
+  graph: { cli: [site, '--json'], tool: { docs }, shape: ['name', 'extra: the CLI adds each node and link text, the tool backlinks'],
+    cli_: (r) => ({ edges: r.edges.map((e) => ({ from: base(e.from), to: base(e.to), path: e.path })), orphans: r.nodes.filter((n) => n.in === 0).map((n) => base(n.file)) }),
+    tool_: (r) => ({ edges: r.edges.map(pick(['from', 'to', 'path'])), orphans: r.orphans }) },
+  ids: { cli: [GUIDE], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.doc },
+  images: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'wrapped', 'extra: the tool adds each image\'s problems'],
+    cli_: fileless, tool_: (r) => r.images.map(({ problems, ...rest }) => rest) },
+  import: { cli: [CSV, '--json'], tool: { text: csv, format: 'csv', name: 'berths' }, shape: ['file', 'extra: the CLI adds ok, the tool the images it left out'],
+    cli_: pick(['doc', 'notices']), tool_: pick(['doc', 'notices']) },
+  links: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.links },
+  lint: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.problems },
+  new: { cli: ['--title', 'Harbour guide', '--template', 'guide'], tool: { title: 'Harbour guide', template: 'guide' }, shape: ['wrapped'], tool_: (r) => r.doc },
+  outline: { cli: [GUIDE, '--json', '--anchors'], tool: { doc: guide, anchors: true }, shape: ['wrapped'], tool_: (r) => r.headings },
+  relink: { cli: ['#fuel', '#fuel-dock', GUIDE, '--json'], tool: { doc: guide, from: '#fuel', to: '#fuel-dock' }, shape: ['file', 'extra: the tool gives the changed doc'],
+    cli_: fileless, tool_: (r) => r.moved },
+  rename: { cli: [GUIDE, path.join(site, 'harbour.json'), '--root', site, '--dry-run', '--json'], tool: { docs, from: 'guide.json', to: 'harbour.json' }, shape: ['name', 'extra: the tool gives the changed docs'],
+    cli_: (r) => r.changed.map(({ file, ...rest }) => ({ name: base(file), ...rest })), tool_: (r) => r.changed },
+  render: { cli: [GUIDE, '--format', 'markdown'], text: true, tool: { doc: guide, format: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
+  replace: { cli: ['fuel', 'petrol', GUIDE, '--json'], tool: { doc: guide, old: 'fuel', new: 'petrol' }, shape: ['file', 'extra: the tool gives the changed doc'],
+    cli_: fileless, tool_: (r) => r.changes },
+  search: { cli: ['fuel dock', site, '--json'], tool: { docs, query: 'fuel dock' }, shape: ['name', 'wrapped', 'extra: the CLI adds the blocks each section holds'],
+    cli_: (r) => r.map(({ file, blocks, ...rest }) => ({ name: base(file), ...rest })), tool_: (r) => r.results },
+  section: { cli: [GUIDE, '#fuel', '--format', 'json'], tool: { doc: guide, id: '#fuel' }, shape: ['extra: the tool adds where the section is, its words and headings'], tool_: (r) => r.blocks },
+  set: { cli: ['--doc', GUIDE, 'title=Moorings'], tool: { doc: guide, set: { title: 'Moorings' } }, shape: ['wrapped'], tool_: (r) => r.doc },
+  split: { cli: [GUIDE, '-o', path.join(tmp, 'parts'), '--dry-run', '--json'], tool: { doc: guide }, shape: ['name', 'extra: the CLI adds words and whether a part exists, the tool gives the parts'],
+    cli_: (r) => r.map((p) => ({ name: base(p.file), blocks: p.blocks })), tool_: (r) => r.parts.map((p) => ({ name: p.name, blocks: deep(p.doc.blocks) })) },
+  stats: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file'], cli_: ({ file, ...rest }) => rest },
+  strings: { cli: ['export', GUIDE, '--to', 'nb'], text: true, tool: { action: 'export', doc: guide, to: 'nb', name: 'guide.json' }, shape: ['wrapped'], tool_: (r) => r.text },
+  tasks: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.items },
+  toc: { cli: [GUIDE], tool: { doc: guide, insert: true }, shape: ['wrapped'], tool_: (r) => r.doc },
+  tree: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.blocks },
+  types: { cli: ['heading', '--json'], tool: { type: 'heading' }, shape: ['extra: the tool adds old names, aliases and examples, as types --example prints'],
+    tool_: pick(['type', 'tier', 'fields']) },
+  upgrade: { cli: [GUIDE], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.doc },
+  validate: { cli: [BAD, '--json', '--no-config'], tool: { doc: bad }, shape: ['file'], cli_: (r) => ({ ok: r.ok, errors: r.files[0].errors }) },
+  words: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['wrapped', 'extra: the CLI lists every place a word is, the tool the first'],
+    cli_: (r) => r.map(({ places, ...rest }) => ({ ...rest, path: places[0].path })), tool_: (r) => r.words },
+};
+
+// Pairs whose answers are not compared here, each with why.
+const INTENDED = {
+  book: 'an EPUB is zipped bytes rendered through the React build; book-man.test.mjs compares the tool\'s book with the one book writes, entry by entry',
+};
+
+test('every pair in parity.json has a sample here or a reason in INTENDED, and each shape it uses is listed', () => {
+  for (const command of Object.keys(TABLE.commands)) assert.ok(Object.hasOwn(PAIRS, command) !== Object.hasOwn(INTENDED, command), `${command}: give it a sample in PAIRS or a reason in INTENDED, not both`);
+  for (const command of [...Object.keys(PAIRS), ...Object.keys(INTENDED)]) assert.ok(Object.hasOwn(TABLE.commands, command), `${command} is not in parity.json`);
+  for (const [command, pair] of Object.entries(PAIRS)) for (const reason of pair.shape) assert.ok(Object.hasOwn(SHAPE, reason.split(':')[0]), `${command}: no shape ${reason}`);
+  for (const [command, why] of Object.entries(INTENDED)) assert.ok(why.length > 20, `${command}: say why its answers are not compared`);
+});
+
+for (const [command, pair] of Object.entries(PAIRS)) {
+  const tool = TABLE.commands[command]?.tool;
+  test(`${command} and the ${tool} tool give the same answer for the same doc`, async () => {
+    const run = await cli([command, ...pair.cli]);
+    assert.ok(run.status === 0 || run.status === 1, `${command} exited ${run.status}: ${run.stderr}`);
+    const reply = await callTool({}, tool, pair.tool);
+    assert.equal(reply.isError, undefined, `${tool}: ${reply.content?.[0]?.text}`);
+    const out = pair.file ? fs.readFileSync(pair.file, 'utf8') : run.stdout;
+    const mine = (pair.cli_ ?? ((r) => r))(pair.text || pair.file ? out : JSON.parse(out));
+    const theirs = (pair.tool_ ?? ((r) => r))(reply.structuredContent);
+    // An empty answer on both sides would pass without comparing anything (Z8): each sample gives something.
+    assert.ok(!['undefined', '[]', '{}', '""'].includes(String(JSON.stringify(mine))), `${command}: the sample gives nothing to compare`);
+    assert.deepEqual(theirs, mine, `${command} --json and the ${tool} tool differ`);
+  });
+}
