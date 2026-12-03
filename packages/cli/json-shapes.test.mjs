@@ -48,6 +48,7 @@ const RUNS = {
   blame: { args: (d) => ['blame', `${d}/a.json`, '--json'], git: true },
   check: { args: (d) => ['check', d, '--json', '--no-config'] },
   codes: { args: () => ['codes', '--json'] },
+  convert: { args: (d) => ['convert', `${d}/a.json`, `${d}/a.md`, '--report', '--json'] },
   diff: { args: (d) => ['diff', `${d}/a.json`, `${d}/b.json`, '--json'] },
   excerpt: { args: (d) => ['excerpt', d, '--json'] },
   explain: { args: (d) => ['explain', d, '--json'] },

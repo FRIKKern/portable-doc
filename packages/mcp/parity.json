@@ -23,7 +23,7 @@
       "--skip": "skip", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix",
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--sarif": { "none": "format" }, "--junit": { "none": "format" }, "--gitlab": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" } } },
-    "convert": { "tool": "convert", "flags": { "--from": "from", "--to": "to" } },
+    "convert": { "tool": "convert", "flags": { "--from": "from", "--to": "to", "--report": { "none": "format" }, "--json": { "none": "format" }, "--strict": { "none": "gap" } } },
     "diff": { "tool": "diff", "flags": {
       "--ignore-ids": "ignore_ids", "--markdown": "view", "--text": "view", "--html": "view",
       "--json": { "none": "format" }, "--stat": { "none": "format" }, "--color": { "none": "format" },

@@ -107,6 +107,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text fromHtml', 'reads an HTML page into blocks'],
   ['@portable-doc/text fromLatex', 'reads a LaTeX article into blocks and notices'],
   ['@portable-doc/text fromMarkdown', 'reads Markdown into blocks'],
+  ['@portable-doc/text fromOpml', 'reads an OPML outline into a doc and notices'],
   ['@portable-doc/text fromOrg', 'reads an Org file into blocks and notices'],
   ['@portable-doc/text fromOutliner', 'reads a Logseq or Roam page into blocks and notices'],
   ['@portable-doc/text fromRst', 'reads a reStructuredText file into blocks and notices'],

@@ -159,6 +159,7 @@ export function runEpub(file, output, opts, io) {
     if (error) return fail(shown(target), error, { output: shown(target) });
     written.push({ output: shown(target), notices: d.notices });
   }
+  io.onNotices?.(written.flatMap((w) => w.notices));
   if (opts.json) io.stdout(jsonText(opts.split ? { ok: true, file: shown(file), files: written } : { ok: true, file: shown(file), ...written[0] }));
   else {
     if (opts.split) io.stdout(written.map((w) => `${shown(file)} -> ${w.output}\n`).join(''));
