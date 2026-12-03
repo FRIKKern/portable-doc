@@ -607,6 +607,26 @@ number. Every piece of the doc's text is escaped XML text, and no element or
 attribute comes from it. Nothing is fetched or read.
 `portable-doc render --format ssml` prints it.
 
+## MJML
+
+`toMjml(doc)` writes the doc as MJML for newsletters, which mjml and email
+platforms (Mailchimp, Brevo and others) compile to HTML that Outlook and Gmail
+show: `<mj-head>` holds the title as `<mj-title>`, the excerpt as
+`<mj-preview>` and `meta.lang` on `<mjml lang>`; `<mj-body>` holds one
+`<mj-section>` with one `<mj-column>` per top-level section, a level 1 or 2
+heading starting the next. Headings, paragraphs, lists (nested, checklist items
+as `☐` and `☒`), quotes and the like are `<mj-text>` of plain HTML; code is an
+`<mj-text>` in a monospace font, and an equation its TeX as code; a callout an
+`<mj-text>` with a left border in its tone's colour, led by its label in bold;
+a card's actions and an action block `<mj-button>`; an image `<mj-image>` with
+its alt, width and height; a divider `<mj-divider>`; a table `<mj-table>` with
+a head row; and the doc's footnotes a numbered list at the end. Every piece of
+the doc's text is escaped for XML and HTML. A link or a button keeps only an
+http, https or mailto address and an image an http or https one; an unsafe one
+is its words alone, any other safe one (a path, a `#section`) its words and the
+address as text. Nothing is fetched or read. `portable-doc render --format
+mjml` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
