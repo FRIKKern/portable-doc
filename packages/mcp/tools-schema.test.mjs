@@ -81,7 +81,7 @@ const SAMPLES = {
   import_markdown: { base: { markdown: MARKDOWN } },
   import_notebook: { base: { notebook: NOTEBOOK }, args: { name: ['report'] } },
   links: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined, check: true }, fix: { check: true } } },
-  lint: { args: { terms: [{ 'e-mail': 'email' }], config: [{ lint: { ignore: ['long-paragraph'], terms: { 'e-mail': 'email' } } }] } },
+  lint: { base: { doc: DOC }, with: { docs: { doc: undefined } }, args: { docs: [NAMED], terms: [{ 'e-mail': 'email' }], config: [{ lint: { ignore: ['long-paragraph'], terms: { 'e-mail': 'email' } } }] } },
   move_section: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', section: 'start', to: 'b.json' }, args: { after: ['top'] } },
   new: { args: { template: ['starter'], title: ['Harbour'], date: ['2026-12-01'] } },
   outline: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
