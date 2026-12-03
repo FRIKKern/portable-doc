@@ -12,6 +12,7 @@ import { readConfig, withLint } from '../config.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
+import { offRules, withSeverity } from '../lint-severity.js';
 import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -39,8 +40,9 @@ outside code and maths.
 One line each: file: rule at /block/path: fix.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
 A note is read as import reads it, so block paths in the output are its imported doc's.
-  --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
-  --format compact   print one line per problem, file:line:col: warning lint/rule: message, at the
+  --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems };
+             with portable-doc.json's lint.severity, each row also has its severity, error or warning
+  --format compact   print one line per problem, file:line:col: severity lint/rule: message, at the
              block's line and column (1:1 for a note or stdin), sorted by file and line, as check --format compact
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
@@ -56,7 +58,7 @@ A note is read as import reads it, so block paths in the output are its imported
              fixed doc (problems go to stderr)
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
-  --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
+  --no-config  leave portable-doc.json out: its lint choices (lint.severity too) and exclude globs (a flag given wins over it anyway)
   --rules    list every rule instead: its name, --fix when lint --fix repairs it, and what it flags
   --explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
 Then the fixed doc is linted, so the exit says what is left.
@@ -100,7 +102,7 @@ export function only(value) {
   return skip;
 }
 
-const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
+const line = (file) => (p) => `${file}: ${p.rule}${p.severity ? ` (${p.severity})` : ''} at ${shown(p.path)}: ${p.message}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -116,6 +118,8 @@ export async function run(args, io) {
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
   const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
+  // A rule lint.severity turns off is left out and left unfixed, as --ignore leaves it.
+  for (const rule of offRules(o.severity)) ignore.add(rule);
   const max = maxWords(o.maxWords);
   const sentence = maxSentenceWords(o.maxSentenceWords);
   const note = opts.fix && files.find(isNote);
@@ -141,7 +145,7 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule)) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   const found = docs.some((d) => d.problems?.length);
   if (compact) {
@@ -244,4 +248,18 @@ printed (the problems left then go to stderr), written with \`-o file\`, or
 with \`--write\` each file that had a fix is rewritten. Then the fixed doc is
 linted, so the exit says what is left: alt text, link words and splitting a
 long paragraph or sentence need a person. \`--ignore\` leaves a rule unfixed too, and \`--only\` fixes just the rules it names. A doc whose repeated key or
-inexact number a rewrite would change is left as it is and exits 2.`;
+inexact number a rewrite would change is left as it is and exits 2.
+
+\`\`\`json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning", "bare-url": "off" } } }
+\`\`\`
+
+\`lint.severity\` in \`portable-doc.json\` makes each rule's problems an
+\`error\`, a \`warning\` (every rule it does not name, as before) or \`off\`
+(left out and left unfixed, as \`--ignore\` leaves it). With it set, each line
+names its severity, \`notes.json: heading-jump (error) at /blocks/3: …\`, each
+\`--json\` row has a \`severity\`, and \`--format compact\` gives it in place of
+\`warning\`; \`check\` reports it in every output form and \`check --fail-on
+error\` fails on errors only. An unknown rule or any other value is a config
+error, exit 2. MCP \`lint\` and \`check\` give each row its severity from the
+\`config\` they take.`;

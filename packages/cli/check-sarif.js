@@ -8,6 +8,7 @@ import path from 'node:path';
 import { CODES } from '@portable-doc/validate';
 import { lineColumn } from './json.js';
 import { RULES } from './lint-core.js';
+import { severityOf } from './lint-severity.js';
 import { readUtf8 } from './shared.js';
 import { refusedWhen } from './words.js';
 import { codeDetail } from './commands/codes.js';
@@ -214,7 +215,7 @@ export function sarifLog(problems, checks, sources) {
     return {
       ruleId: id,
       ...(index.has(id) ? { ruleIndex: index.get(id) } : {}),
-      level: p.check === 'lint' ? 'warning' : 'error',
+      level: severityOf(p),
       message: { text: p.message },
       locations: [{ physicalLocation, ...logical }],
     };

@@ -4,6 +4,7 @@
 // The line and column are --sarif's: the block's JSON pointer in the file, or 1:1 when not known.
 
 import { placer, spotOf } from './check-sarif.js';
+import { severityOf } from './lint-severity.js';
 import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
@@ -16,7 +17,6 @@ export function formatOf(value) {
 /** A file that cannot be read, parsed or taken as a doc, as a problem row: check read, its kind as the rule. */
 export const failureRow = (file, f) => ({ file, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
 
-const severity = (check) => (check === 'lint' ? 'warning' : 'error');
 
 /**
  * Problems ({ file, check, rule, path, message, line?, column? }, `file` the name shown) as compact lines,
@@ -28,5 +28,5 @@ export function compactLines(problems, sources = new Map()) {
   const none = () => null;
   const rows = problems.map((p, n) => ({ p, n, ...(spotOf(p, sources.get(p.file), sources.has(p.file) ? place : none) ?? { line: 1, column: 1 }) }));
   rows.sort((a, b) => (a.p.file < b.p.file ? -1 : a.p.file > b.p.file ? 1 : a.line - b.line || a.column - b.column || a.n - b.n));
-  return rows.map(({ p, line, column }) => `${shown(p.file)}:${line}:${column}: ${severity(p.check)} ${p.check}/${p.rule}: ${shown(p.message)}\n`).join('');
+  return rows.map(({ p, line, column }) => `${shown(p.file)}:${line}:${column}: ${severityOf(p)} ${p.check}/${p.rule}: ${shown(p.message)}\n`).join('');
 }

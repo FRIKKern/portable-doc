@@ -7,7 +7,8 @@ import { BUDGET_KEYS, budgetWrong, overBudget } from '../../cli/budget.js';
 import { CHECKS } from '../../cli/commands/check.js';
 import { closest } from '../../cli/shared.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
-import { configSchema, withConfig } from '../lint-config.js';
+import { SEVERITY, configSchema, withConfig } from '../lint-config.js';
+import { withSeverity } from '../../cli/lint-severity.js';
 import { baselined } from '../check-baseline.js';
 import { checkRows } from '../check-core.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
@@ -107,7 +108,7 @@ export function handler(args, size) {
   const doc = fixedBy ? fixedBy.doc : args.doc;
   // budget runs only when given or config sets one, as check runs it only when portable-doc.json sets one.
   const run = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || limits !== undefined));
-  const checked = checkRows(doc, run, { lint: () => (fixedBy ? fixedBy.problems : lintProblems(lintArgs)), budget: () => overBudget(doc, limits) });
+  const checked = checkRows(doc, run, { lint: () => withSeverity(fixedBy ? fixedBy.problems : lintProblems(lintArgs), given[SEVERITY]), budget: () => overBudget(doc, limits) });
   const { valid, counts } = checked;
   // With a baseline, the problems it names are left out, as check --baseline leaves them out; a hidden validate row counts as fixed for ok.
   const held = Object.hasOwn(args, 'baseline') ? baselined(checked.problems, args.baseline) : null;

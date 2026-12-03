@@ -39,7 +39,7 @@ export function ownLinks(doc) {
 }
 
 /**
- * The checks in `run` (in check's order) on `doc`: { valid, counts, problems: [{ check, rule, path, message }], skipped }.
+ * The checks in `run` (in check's order) on `doc`: { valid, counts, problems: [{ check, rule, path, message, severity? }], skipped }.
  * `rows` gives a check's rows past validate's: lint at its defaults and the doc's own links unless given. A doc
  * that does not validate skips the rest, each named in skipped with why.
  */
@@ -50,7 +50,7 @@ export function checkRows(doc, run = ['validate', 'lint', 'links'], rows = {}) {
   const skipped = {};
   const add = (check, found) => {
     counts[check] = found.length;
-    for (const p of found) problems.push({ check, rule: p.rule, path: p.path, message: p.message });
+    for (const p of found) problems.push({ check, rule: p.rule, path: p.path, message: p.message, ...(p.severity ? { severity: p.severity } : {}) });
   };
   let valid;
   if (run.includes('validate')) {

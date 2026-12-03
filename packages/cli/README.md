@@ -2427,6 +2427,20 @@ linted, so the exit says what is left: alt text, link words and splitting a
 long paragraph or sentence need a person. `--ignore` leaves a rule unfixed too, and `--only` fixes just the rules it names. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.
 
+```json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning", "bare-url": "off" } } }
+```
+
+`lint.severity` in `portable-doc.json` makes each rule's problems an
+`error`, a `warning` (every rule it does not name, as before) or `off`
+(left out and left unfixed, as `--ignore` leaves it). With it set, each line
+names its severity, `notes.json: heading-jump (error) at /blocks/3: …`, each
+`--json` row has a `severity`, and `--format compact` gives it in place of
+`warning`; `check` reports it in every output form and `check --fail-on
+error` fails on errors only. An unknown rule or any other value is a config
+error, exit 2. MCP `lint` and `check` give each row its severity from the
+`config` they take.
+
 ## Check
 
 ```console
@@ -2453,8 +2467,8 @@ error. `--json` prints a list of `{ file, check, rule, path, message }`;
 a file it cannot read or parse is a row in it too, with check `read`, rule
 `read` or `json` and, for bad JSON, its `line` and `column`.
 `--github` prints each problem as a GitHub Actions annotation on
-its file, titled `check rule` (validate as `::error`, lint and links as
-`::warning`), then a `::notice` with the counts, so a pull request shows each
+its file, titled `check rule` (validate as `::error`, lint as its severity,
+links as `::warning`), then a `::notice` with the counts, so a pull request shows each
 problem where it is; it cannot go with `--json`. When GitHub sets
 `GITHUB_STEP_SUMMARY`, `--github` also appends a job summary to that file, so a
 failed run's page says why: a heading with passed or failed, a table of problems
@@ -2464,6 +2478,22 @@ more there are. It only appends, and writes nothing when the variable is unset.
 Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
+
+```json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
+```
+
+`lint.severity` in `portable-doc.json` makes a lint rule's problems an
+`error`, a `warning` (every rule it does not name, as before) or `off`
+(left out and left unfixed, as `--ignore` leaves it), and every output form
+carries it: a text line as `check rule (error)`, each `--json` row's
+`severity`, `--github`'s `::error` or `::warning`, `--sarif`'s level,
+`--gitlab`'s `major` for an error, and `--format compact`'s severity.
+`--fail-on error` then fails the run only on errors, so a heading jump fails
+CI while a long sentence is listed as advice and exits 0; validate, links and
+budget problems are errors. `--fail-on warning`, the default, fails on any
+problem, as before. An unknown rule or value in `lint.severity`, or in
+`--fail-on`, exits 2.
 
 ```json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }
@@ -2583,7 +2613,8 @@ rule per validate reason code (`validate/unknown_block_type`), lint rule
 (`lint/image-alt`) and links check (`links/missing`), each with what it
 flags and the fix; each problem is a result on its file (a relative path) at its
 block's JSON pointer and the line and column the block starts on, validate and
-links as `error`, lint as `warning`. A file it cannot read or parse is a
+links as `error`, lint as its severity (`warning` unless `lint.severity`
+says `error`). A file it cannot read or parse is a
 result too. `-o check.sarif` writes the log to a file instead of stdout; it
 cannot go with `--json` or `--github`, and `--fix` names fixed files on
 stderr.
@@ -2595,7 +2626,7 @@ so a broken doc reads as a failed test. `--gitlab` prints a GitLab Code
 Quality report, the JSON list a merge request's Code Quality widget reads: an
 issue per problem with its `check_name` (`lint/image-alt`), a fingerprint
 that stays the same while the problem stays in the same file, rule and block,
-severity `major` (validate, links) or `minor` (lint), and its file and
+severity `major` (validate, links, a lint error) or `minor` (a lint warning), and its file and
 line, the line `--sarif` gives. Each takes `-o file` as `--sarif` does,
 and check's exit code stays the same. In `.gitlab-ci.yml`:
 
@@ -2619,8 +2650,8 @@ check/rule: message`, the form vim's quickfix list (`:cfile`, with vim's default
 `errorformat`), `grep` and editors' problem matchers read, so no script has
 to turn `--json` into it. The line and column are where the problem's block
 starts, as `--sarif` gives them, or 1:1 when not known (a file that does not
-parse at a known place); severity is `warning` for lint and `error` for the
-rest; lines are sorted by file, then line; a message stays on one line, its
+parse at a known place); severity is lint's own (`warning` unless `lint.severity` says
+`error`) and `error` for the rest; lines are sorted by file, then line; a message stays on one line, its
 control characters escaped. No counts follow, and the exit code is the same.
 `lint --format compact` and `validate --format compact` print the same form.
 [examples/vscode/.vscode/tasks.json](../../examples/vscode/.vscode/tasks.json) is

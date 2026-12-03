@@ -3,7 +3,8 @@
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
 import { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintProblems } from '../lint-options.js';
-import { configSchema, withConfig } from '../lint-config.js';
+import { SEVERITY, configSchema, withConfig } from '../lint-config.js';
+import { withSeverity } from '../../cli/lint-severity.js';
 import { DOC, LOCAL, checkDoc, result } from '../tool-kit.js';
 
 export const order = 20;
@@ -42,5 +43,7 @@ export const schema = {
 export function handler(args, size) {
   checkDoc(args.doc, size);
   const given = withConfig(args);
-  return result(fixing(given) ? lintFix(given) : { problems: lintProblems(given) }, false, 'lint');
+  // With config's lint.severity, each row has its severity, as portable-doc lint --json gives it.
+  const reply = fixing(given) ? lintFix(given) : { problems: lintProblems(given) };
+  return result(reply.problems ? { ...reply, problems: withSeverity(reply.problems, given[SEVERITY]) } : reply, false, 'lint');
 }
