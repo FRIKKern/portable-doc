@@ -22,9 +22,36 @@ import { fixTerms } from './lint-terms.js';
 const WORD_ROUNDS = 8;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function setLevel(b, level) {
+/** Sets a heading block's level the way it states it: h1-h6 by its type, else by `level`, a string kept a string. */
+export function setLevel(b, level) {
   if (/^h[1-6]$/.test(b.type)) b.type = `h${level}`;
   else b.level = typeof b.level === 'string' ? String(level) : level;
+}
+
+/**
+ * lint --fix's heading-jump repair, shared with format --headings: each heading of `headings`
+ * ({ b, path, level }, in doc order) that jumps a level becomes the level after the one before it,
+ * and the headings under it move with it, until one at or above its old level. Sets the blocks in
+ * place and returns the fixes, { rule: 'heading-jump', path, message }.
+ */
+export function closeJumps(headings) {
+  const fixes = [];
+  const shifts = [];
+  let previous = null;
+  for (const h of headings) {
+    while (shifts.length && h.level <= shifts.at(-1).level) shifts.pop();
+    let level = h.level + (shifts.length ? shifts.at(-1).total : 0);
+    if (previous !== null && level > previous + 1) {
+      shifts.push({ level: h.level, total: previous + 1 - h.level });
+      level = previous + 1;
+    }
+    if (level !== h.level) {
+      setLevel(h.b, level);
+      fixes.push({ rule: 'heading-jump', path: h.path, message: `h${h.level} -> h${level}` });
+    }
+    previous = level;
+  }
+  return fixes;
 }
 
 // The value a block path names, from the doc's { blocks }; undefined when a step is missing.
@@ -119,24 +146,7 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
     if (isHeading(b)) headings.push({ b, path, level: levelOf(b) });
     else if (isEmptyParagraph(b)) empty.push(path);
   });
-  if (!skip.has('heading-jump')) {
-    // Each fixed jump shifts the headings under it until one at or above its old level.
-    const shifts = [];
-    let previous = null;
-    for (const h of headings) {
-      while (shifts.length && h.level <= shifts.at(-1).level) shifts.pop();
-      let level = h.level + (shifts.length ? shifts.at(-1).total : 0);
-      if (previous !== null && level > previous + 1) {
-        shifts.push({ level: h.level, total: previous + 1 - h.level });
-        level = previous + 1;
-      }
-      if (level !== h.level) {
-        setLevel(h.b, level);
-        fixes.push({ rule: 'heading-jump', path: h.path, message: `h${h.level} -> h${level}` });
-      }
-      previous = level;
-    }
-  }
+  if (!skip.has('heading-jump')) for (const fix of closeJumps(headings)) fixes.push(fix);
   if (!skip.has('empty-paragraph')) {
     const removed = [];
     // Last first, so each removal leaves the paths before it as they were.
