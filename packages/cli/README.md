@@ -2354,7 +2354,13 @@ a file it cannot read or parse is a row in it too, with check `read`, rule
 `--github` prints each problem as a GitHub Actions annotation on
 its file, titled `check rule` (validate as `::error`, lint and links as
 `::warning`), then a `::notice` with the counts, so a pull request shows each
-problem where it is; it cannot go with `--json`. Exit 0 when every check
+problem where it is; it cannot go with `--json`. When GitHub sets
+`GITHUB_STEP_SUMMARY`, `--github` also appends a job summary to that file, so a
+failed run's page says why: a heading with passed or failed, a table of problems
+per check, and a table of the first 50 problems with their file, line, check,
+rule and message, escaped as `explain --markdown` escapes them, then how many
+more there are. It only appends, and writes nothing when the variable is unset.
+Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
 
