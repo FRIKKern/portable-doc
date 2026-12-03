@@ -84,7 +84,7 @@ const decoded = (text) => {
 export const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
 
 // Where an address points on disk: a /path from `root` (never above it), else from the folder of `file`.
-const resolved = (file, href, root) => (href.startsWith('/') ? path.join(path.resolve(root), path.posix.normalize(target(href))) : path.resolve(path.dirname(file), target(href)));
+export const resolved = (file, href, root) => (href.startsWith('/') ? path.join(path.resolve(root), path.posix.normalize(target(href))) : path.resolve(path.dirname(file), target(href)));
 
 // The #name an address ends in, %-escapes decoded; '' when it has none.
 export const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');

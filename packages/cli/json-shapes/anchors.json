@@ -1,5 +1,5 @@
 {
-  "description": "anchors <folder> --json: each doc's heading anchors and block ids; with --since, the ones each doc lost",
+  "description": "anchors <folder> --json: each doc's heading anchors and block ids; with --since, the ones each doc lost; with --unused, the ones no doc links to",
   "type": "array",
   "items": {
     "type": "object", "additionalProperties": false, "required": ["file"],
@@ -13,7 +13,11 @@
         "type": "array",
         "items": {"type": "object", "required": ["anchor", "was", "closest"], "properties": {"anchor": {"type": "string"}, "was": {"type": ["string", "null"]}, "closest": {"type": ["string", "null"]}}}
       },
-      "deleted": {"type": "boolean"}
+      "deleted": {"type": "boolean"},
+      "unused": {
+        "type": "array",
+        "items": {"type": "object", "additionalProperties": false, "required": ["anchor", "text", "level"], "properties": {"anchor": {"type": "string"}, "text": {"type": ["string", "null"]}, "level": {"type": ["integer", "null"]}}}
+      }
     }
   }
 }

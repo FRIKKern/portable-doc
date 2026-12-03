@@ -45,7 +45,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
-| [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, or name the ones lost since a git commit |
+| [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, the ones nothing links to, or the ones lost since a git commit |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
@@ -1235,6 +1235,10 @@ guide.json:
   #setup  Setup
   #install  Install
   #p1  (paragraph)
+$ npx portable-doc anchors docs/ --unused
+docs/guide.json:
+  #limits  Limits (h2)
+  #p4  (block id)
 $ npx portable-doc anchors docs/ --since main --check
 docs/guide.json: #install removed (was "Install"), likely now #installation
 docs/guide.json: #intro removed
@@ -1255,6 +1259,17 @@ that lost any (`deleted: true` for a deleted one), or without `--since`
 `{ file, anchors: [{ anchor, heading }] }`. git runs without a shell. At most
 10,000 docs at once. Exit 2 outside a git repository or for a ref that is not a
 commit.
+
+A docs folder grows sections that no other doc links to, reached only by
+scrolling. `--unused` lists each heading anchor and block id that nothing in
+the docs given links to: a `#name` in the doc itself, a relative
+`file.json#name` from another doc, a `[[Doc#Heading]]` wikilink (each resolved
+as `links --check` resolves it) or an item of a toc block. They are grouped by
+doc, top-level headings first and block ids last. `--ignore-toc` stops counting
+toc blocks, so a section only the contents reaches is listed too; `--min-level
+2` leaves out h1s. `--json` prints `{ file, unused: [{ anchor, text, level }] }`
+for each doc with any (`text` and `level` null for a block id). Each doc at
+most 32 MiB.
 
 ## Toc
 
