@@ -1,0 +1,4 @@
+$ portable-doc section docs/guide.json --list
+h1 #top  Harbour guide  40 words  line 4
+h3 #moorings  Moorings  20 words  line 52
+[exit 0]
