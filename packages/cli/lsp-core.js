@@ -6,7 +6,7 @@
 // link (lsp-hover-link.js) shows its target heading. The contents actions live in lsp-toc-actions.js.
 // Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
-// folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
+// folding (lsp-fold.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) each live in their own module;
 // the server only routes to them.
@@ -14,7 +14,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validate } from '@portable-doc/validate';
-import { limitsFor, overBudget } from './budget.js';
 import { pointerOffsets } from './check-sarif.js';
 import { readConfig, withLint } from './config.js';
 import { errorOffset } from './json.js';
@@ -22,6 +21,7 @@ import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
+import { budgetDiagnostics, configChanged } from './lsp-budget.js';
 import { completion } from './lsp-complete.js';
 import { linkFixes } from './lsp-fix-links.js';
 import { linkHover } from './lsp-hover-link.js';
@@ -83,16 +83,6 @@ export function lintOptions(file) {
   }
 }
 
-// The portable-doc.json above `file` when it sets a budget, else null.
-const budgetConfig = (file) => {
-  try {
-    const config = file ? readConfig(path.dirname(file)) : null;
-    return config?.budget ? config : null;
-  } catch {
-    return null;
-  }
-};
-
 const fileOf = (uri) => {
   try {
     return uri.startsWith('file:') ? fileURLToPath(uri) : null;
@@ -129,11 +119,7 @@ export function diagnostics(text, file) {
   const warnings = lint(Array.isArray(doc) ? doc : doc.blocks, o)
     .filter((p) => !o.ignore.has(p.rule))
     .map((p) => ({ range: place(p.path), severity: WARNING, source: 'portable-doc', code: p.rule, message: p.message }));
-  const budget = budgetConfig(file);
-  const over = budget
-    ? overBudget(doc, limitsFor(budget.budget, budget.dir, file)).map((p) => ({ range: place(p.path), severity: WARNING, source: 'portable-doc', code: p.rule, message: p.message }))
-    : [];
-  return [...errors, ...warnings, ...over];
+  return [...errors, ...warnings, ...budgetDiagnostics(doc, text, file, place)];
 }
 
 /** Every check a doc gets, open or on disk: diagnostics, then its dead links. */
@@ -203,6 +189,8 @@ export function server(send, version) {
       case 'textDocument/diagnostic':
         return reply(m.id, workspace.document(p.textDocument?.uri));
       case 'workspace/didChangeWatchedFiles':
+        // A changed portable-doc.json may move a budget or lint choice: open docs are checked again.
+        if (configChanged(p)) for (const uri of docs.keys()) check(uri);
         return later(undefined, workspace.changed(p));
       case 'shutdown':
         shutdown = true;

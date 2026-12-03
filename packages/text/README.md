@@ -1143,7 +1143,9 @@ their `title`; `expand` is an expandable and `toc` a toc block. An `ac:image` wi
 is an image when `safeImageUrl` keeps the address (a safe one, or a path with no scheme), else
 only its words, and with `ri:attachment` one at `./<file>`, with a notice to copy it beside the
 doc. Any other macro keeps its body's words, one notice per macro name. What `toConfluence`
-writes reads back to the same block types.
+writes reads back to the same block types. `fromConfluence(xml, limits)` takes the import limits
+the other importers take: past the work budget the rest of the page is one paragraph of its
+words, with one `import_work_spent` notice.
 
 ## Import meta
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parsedWork, readPlan } from './from-markdown.js';
 import { IMPORT_WORK, importLimits, normalize, planText, prefix, workMeter } from './import-work.js';
-import { fromAsciiDoc, fromLatex, fromOutliner, fromRst, fromWikitext, readHtml, readMarkdown, readMdx } from './index.js';
+import { fromAsciiDoc, fromConfluence, fromLatex, fromOutliner, fromRst, fromWikitext, readHtml, readMarkdown, readMdx } from './index.js';
 import { CASES, seeded } from './import-work-cases.mjs';
 
 const t = (value) => ({ type: 'text', value });
@@ -268,7 +268,7 @@ test('one meter per import: every text importer takes the same limits and keeps 
   assert.deepEqual(outline.notices, notice('/blocks/1', 2, 3));
   // Within the budget nothing is cut; limits that throw when read count as left out.
   const planted = { get budget() { throw new Error('a planted throw'); } };
-  for (const [read, text] of [[fromAsciiDoc, 'a *b*'], [fromRst, 'a *b*'], [fromLatex, 'a \\emph{b}'], [fromWikitext, "a ''b''"]]) {
+  for (const [read, text] of [[fromAsciiDoc, 'a *b*'], [fromRst, 'a *b*'], [fromLatex, 'a \\emph{b}'], [fromWikitext, "a ''b''"], [fromConfluence, '<p>a <em>b</em></p>']]) {
     assert.deepEqual(read(text, planted), read(text));
     assert.deepEqual(read(text, { budget: 1000 }), read(text));
   }

@@ -450,10 +450,10 @@ export interface ConfluenceNotice {
   fix: string;
 }
 
-/** Confluence storage format, the XHTML a page is saved as, as a doc (README, "From Confluence"). Never throws. */
-export function fromConfluence(xml: string): {
+/** Confluence storage format, the XHTML a page is saved as, as a doc (README, "From Confluence"); past the budget in `limits` the rest of the page is one paragraph of its words, with an ImportWorkNotice. Never throws. */
+export function fromConfluence(xml: string, limits?: Partial<ImportLimits>): {
   doc: { blocks: Block[] };
-  notices: ConfluenceNotice[];
+  notices: (ConfluenceNotice | ImportWorkNotice)[];
 };
 
 /** What fromAsciiDoc kept as words: a block macro or directive (ifdef::, include::), a description list, an example, sidebar, quote or passthrough block, deep nesting; one per kind. */

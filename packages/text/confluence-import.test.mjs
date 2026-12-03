@@ -107,3 +107,19 @@ test('an image address safeUrl refuses (a tab, a control character or an entity 
   const inPara = fromConfluence('<p>see <ac:image ac:alt="a"><ri:url ri:value="pics/a.png"/></ac:image></p>').doc.blocks[0].content;
   assert.ok(inPara.some((n) => n.type === 'link' && safeUrl(n.href) !== null), JSON.stringify(inPara));
 });
+
+test('past the work budget the rest of the page is one plain paragraph of its words, with the import_work_spent notice, as fromRst keeps it', () => {
+  const page = Array.from({ length: 5000 }, (_, n) => `<p>Paragraph ${n}.</p>`).join('\n');
+  const { doc, notices } = fromConfluence(page, { budget: 1000 });
+  const k = doc.blocks.length - 1;
+  assert.ok(k > 0 && k < 100, `cut at block ${k}`);
+  assert.deepEqual(doc.blocks.slice(0, k), Array.from({ length: k }, (_, n) => ({ type: 'paragraph', content: [t(`Paragraph ${n}.`)] })));
+  // Every word past the cut is kept, in order, as one paragraph.
+  assert.deepEqual(doc.blocks[k], { type: 'paragraph', content: [t(Array.from({ length: 5000 - k }, (_, j) => `Paragraph ${k + j}.`).join(' '))] });
+  assert.deepEqual(notices, [{ code: 'import_work_spent', rule: 'budget', path: `/blocks/${k}`, line: k + 1, lines: 5000 - k }]);
+  assert.ok(validate(doc).ok);
+  // Within the default budget every paragraph is built and nothing is cut.
+  const whole = fromConfluence(page);
+  assert.equal(whole.doc.blocks.length, 5000);
+  assert.deepEqual(whole.notices, []);
+});
