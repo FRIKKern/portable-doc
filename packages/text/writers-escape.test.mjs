@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile and XML readers below for those, JSON.parse for search chunks, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile, BBCode and XML readers below for those, JSON.parse for search chunks, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -234,6 +234,15 @@ const textileWords = (textile) =>
     .join('\n')
     .replace(/\|_\. |[|*_+@[\]-]/g, ' ')
     .replace(/&(?:#(\d+)|(amp|lt|gt));/g, (_, n, e) => (n ? String.fromCodePoint(Number(n)) : TEXTILE_NAMED[e]));
+/**
+ * BBCode's words: the tags toBBCode writes read away (an [url=…] with its address), then the
+ * zero-width space after each escaped [ taken out. A tag the doc's words made would be read away
+ * too, and those words not found.
+ */
+const bbcodeWords = (bb) =>
+  bb
+    .replace(/\[\/?(?:b|i|u|s|strike|code|url|img|list|olist|quote|size|hr|h[1-6]|table|tr|th|td|\*)(?:=[^\]\n]*)?\]/gi, ' ')
+    .replace(/\u200b/g, '');
 
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
@@ -303,6 +312,7 @@ const READERS = {
   jira: jiraWords,
   typst: typstWords,
   textile: textileWords,
+  bbcode: bbcodeWords,
   asciidoc: (output) => blocksText(fromAsciiDoc(output).doc.blocks),
   html: (output) => blocksText(fromHtml(output)),
 };

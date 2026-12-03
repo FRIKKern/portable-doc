@@ -148,6 +148,11 @@ const textileHolds = (output, { tex, display }) =>
   display
     ? `\n${output}\n`.includes(`\nbc. ${tex}\n`) || output.includes(`<pre>${tex}</pre>`)
     : [...output.matchAll(/@([^@\n]+)@|<code>([^<]*)<\/code>/g)].some(([, at, code]) => (at ?? code.replace(/&(amp|lt|gt);/g, (_, e) => XML_TEXT[e])) === tex);
+/** BBCode: the TeX as written in [code], a displayed one's on a line of its own; a [/code in it gets a zero-width space. */
+function bbcodeHolds(output, { tex, display }) {
+  const code = `[code]${tex.replace(/\[(?=\/code)/gi, '[\u200b')}[/code]`;
+  return display ? `\n${output}\n`.includes(`\n${code}\n`) : output.includes(code);
+}
 /** AsciiDoc: a [stem] passthrough block of the TeX as written, displayed; stem:[TeX] inline, a ] in it as \]. */
 function asciidocHolds(output, { tex, display }) {
   if (!display) return output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`);
@@ -188,6 +193,7 @@ const HOLDS = {
   jira: jiraHolds,
   typst: typstHolds,
   textile: textileHolds,
+  bbcode: bbcodeHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -202,7 +208,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

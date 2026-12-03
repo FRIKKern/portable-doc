@@ -34,6 +34,8 @@ export const LINT_RULES = {
   'heading-case': ['A heading is not in the case portable-doc.json lint.headingCase sets, sentence or title', 'Recase the heading; lint --fix does.'],
   'insecure-link': ['An address starts http://, so readers go over an unencrypted connection', 'Use the https:// address if the site serves it.'],
   spelling: ['A word in none of the team\'s dictionaries (portable-doc.json lint.dictionaries) or lint.words', 'Fix the spelling, or add the word to lint.words.'],
+  'footnote-unused': ['A note of the footnote block has no [n] marker in the doc', 'Refer to the note or remove it; --fix-footnotes with --fix removes it and renumbers the rest.'],
+  'footnote-missing': ['A marker [n] has no note n in the footnote block', 'Write the note or remove the marker.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
@@ -95,6 +97,14 @@ export const LINT_EXAMPLES = {
     config: { lint: { dictionaries: ['words.txt'] } },
     fails: [para('Boats recieve fuel at the north dock.')],
     fixed: [para('Boats receive fuel at the north dock.')],
+  },
+  'footnote-unused': {
+    fails: [para('High water is at six.[1]'), { type: 'footnote', notes: [{ text: 'Spring tides run higher.' }, { text: 'Tide tables are printed yearly.' }] }],
+    fixed: [para('High water is at six.[1]'), { type: 'footnote', notes: [{ text: 'Spring tides run higher.' }] }],
+  },
+  'footnote-missing': {
+    fails: [para('High water is at six.[1] Low water is at noon.[2]'), { type: 'footnote', notes: [{ text: 'Spring tides run higher.' }] }],
+    fixed: [para('High water is at six.[1] Low water is at noon.[2]'), { type: 'footnote', notes: [{ text: 'Spring tides run higher.' }, { text: 'Neap tides run lower.' }] }],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
