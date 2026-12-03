@@ -64,7 +64,8 @@ function docAuthors(file) {
 
 /**
  * The authors of the docs under `inputs` (files and folders): { authors: [{ author, emails, words,
- * blocks, docs }], docs: [{ file, author, words, total }] } or { error } outside a git repository.
+ * blocks, docs }], docs: [{ file, author, words, total }], lists } or { error } outside a git repository;
+ * `lists` maps each doc's file name to its ranked authors.
  * `docs` of an author are the docs where they hold the most words; a doc no commit holds is left out.
  */
 export function statsAuthors(inputs, io) {
@@ -76,12 +77,14 @@ export function statsAuthors(inputs, io) {
   if (files.length > MAX_AUTHOR_DOCS) throw new UsageError(`${files.length} docs, more than ${MAX_AUTHOR_DOCS} at once for --authors: give fewer files or folders`);
   const totals = new Map();
   const docs = [];
+  const lists = new Map(); // each doc's ranked authors, for --by folder
   for (const file of files) {
     const list = docAuthors(file);
     if (!list) {
       io.stderr(`${shown(file)}: no commit holds a doc there, left out\n`);
       continue;
     }
+    lists.set(shown(file), list);
     const top = list[0] ?? null;
     docs.push({ file: shown(file), author: top?.author ?? null, words: top?.words ?? 0, total: list.reduce((n, a) => n + a.words, 0) });
     for (const a of list) {
@@ -93,7 +96,7 @@ export function statsAuthors(inputs, io) {
     }
     if (top) totals.get(top.author).docs.push(shown(file));
   }
-  return { authors: ranked(totals.values()).map((a) => ({ ...a, emails: [...a.emails].sort() })), docs };
+  return { authors: ranked(totals.values()).map((a) => ({ ...a, emails: [...a.emails].sort() })), docs, lists };
 }
 
 const counted = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;

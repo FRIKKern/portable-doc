@@ -9,6 +9,7 @@ import { csvRow } from '../csv.js';
 import { byName, minutes, stats } from '../doc-stats.js';
 import { readability } from '../readability.js';
 import { sectionStats } from '../section-stats.js';
+import { folderLines, folderSince, folderStats, folderTable } from '../stats-by-folder.js';
 import { statsTable } from '../stats-markdown.js';
 import { authorLines, authorRows, statsAuthors } from '../stats-authors.js';
 import { sinceLines, sinceTable, statsSince } from '../stats-since.js';
@@ -21,7 +22,7 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--authors [--by-doc] [--emails]] [--no-config] [--json | --csv | --markdown]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--authors [--by-doc] [--emails]] [--by folder [--depth N]] [--no-config] [--json | --csv | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -51,6 +52,14 @@ A note is read as import reads it, so block paths in the output are its imported
   --by-doc     with --authors, then one line per doc: its top author and their words of the doc's;
                --json { authors, docs: [{ file, author, words, total }] }
   --emails     with --authors, each author's email addresses too, --json as emails: [...]
+  --by folder  one line per folder instead of per doc: its docs, words, headings, links, images and
+               minutes, most words first, then a total line; a doc counts under its folder --depth
+               levels below the folder given that holds it (a doc higher up, under its own folder);
+               --json { by, depth, folders: [{ folder, docs, words, minutes, headings, links, images }],
+               total }, --markdown a table; with --since each folder's then, now and delta, --json
+               folders: [{ folder, then, now, delta }]; with --authors each folder's top author by words,
+               --json author: { name, words } (not with --csv, --sections, --readability, --top or --near)
+  --depth N    with --by folder, how many folder levels under each folder given to group by (default 1)
   --json       print the same as JSON: one doc's object, or { docs, total }; with --top, { top, total }
   --csv        print a header row, then one row per doc: file, words, minutes, blocks, headings,
                links, images; a total row when more than one doc (not with --json or --sections)
@@ -61,7 +70,7 @@ shows the percent of its limits it uses (budget words 95%, minutes 41%), --json 
 minutes, sections }, --csv as budget_words and budget_minutes; with no budget, nothing is added.
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since or --authors not in a git repository or no such commit.`;
 
-export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails' };
+export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -152,6 +161,51 @@ function runAuthors(files, opts, io) {
   return 0;
 }
 
+// --by folder: the counts summed per folder, now, then and now (--since) or with each folder's top author (--authors).
+async function runByFolder(files, opts, io) {
+  if (opts.by !== 'folder') throw new UsageError(`--by takes folder, not "${shown(opts.by)}"`);
+  const other = ['csv', 'sections', 'readability', 'top', 'near', 'all', 'byDoc', 'emails'].find((k) => opts[k] !== undefined && opts[k] !== false);
+  if (other) throw new UsageError(`--by cannot be used with --${other === 'byDoc' ? 'by-doc' : other}`);
+  if (opts.authors && opts.since !== undefined) throw new UsageError('--authors cannot be used with --since');
+  if (!files.length || files.includes('-')) throw new UsageError('--by reads files and folders, not stdin: give one');
+  const depth = number('--depth', opts.depth, { max: 20, fallback: 1 });
+  const roots = files.filter((f) => isFolder(f));
+  const inputs = files.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]));
+  let result;
+  if (opts.since !== undefined) {
+    const since = await statsSince(opts.since, files, inputs, io, true);
+    if (since.error) {
+      io.stderr(`${since.error}\n`);
+      return 2;
+    }
+    result = { ...folderSince(since, roots, depth), failed: since.failed };
+  } else {
+    let lists;
+    if (opts.authors) {
+      const authors = statsAuthors(files, io);
+      if (authors.error) {
+        io.stderr(`${authors.error}\n`);
+        return 2;
+      }
+      lists = authors.lists;
+    }
+    const read = [];
+    let failed = false;
+    for (const file of inputs) {
+      const input = await load(file, io, { markdown: true });
+      if (input.failure) {
+        failed = true;
+        io.stderr(`${input.name}: ${input.failure.message}\n`);
+      } else read.push({ file: input.name, ...stats(input.doc) });
+    }
+    result = { ...folderStats(read, roots, depth, lists), failed };
+  }
+  const { folders, total } = result;
+  const since = opts.since !== undefined;
+  io.stdout(opts.json ? jsonText({ ...(since ? { since: opts.since } : {}), by: 'folder', depth, folders, total }) : opts.markdown ? folderTable(result, since) : folderLines(result, since));
+  return result.failed ? 2 : 0;
+}
+
 export async function run(args, io) {
   // A bare --near (no number after it) is --near 90; after -- it is a file name.
   const end = args.includes('--') ? args.indexOf('--') : args.length;
@@ -161,6 +215,8 @@ export async function run(args, io) {
   if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
   const top = number('--top', opts.top);
   if (opts.all && opts.since === undefined) throw new UsageError('--all goes with --since <ref>');
+  if (opts.depth !== undefined && opts.by === undefined) throw new UsageError('--depth goes with --by folder');
+  if (opts.by !== undefined) return runByFolder(files, opts, io);
   if ((opts.byDoc || opts.emails) && !opts.authors) throw new UsageError(`${opts.byDoc ? '--by-doc' : '--emails'} goes with --authors`);
   if (opts.authors) return runAuthors(files, opts, io);
   if (opts.since !== undefined) return runSince(files, opts, io);
@@ -306,4 +362,19 @@ notes, \`| File | Change | Words | Headings | Links | Images |\`, with a bold
 \`**Total**\` row. It cannot go with \`--csv\`, \`--sections\`,
 \`--readability\`, \`--top\` or \`--near\`, nor read stdin; outside a git
 repository, or with a ref that is not a commit, it exits 2.
+\`--by folder\` sums the docs per folder instead, to see which area of a
+docs tree grows and which is left behind: a doc counts under its folder
+\`--depth N\` levels (1 unless given, up to 20) below the folder given that
+holds it, so \`stats docs --by folder\` gives one line for \`docs/guides\`
+and one for \`docs/reference\`, a subfolder's docs in its area's; a doc
+nearer the top counts under its own folder. Each line holds the folder's
+docs, words, headings, links, images and reading minutes, most words first,
+then a \`total\` line. \`--json\` prints \`{ by, depth, folders: [{ folder,
+docs, words, minutes, headings, links, images }], total }\` and \`--markdown\`
+a table with a bold \`**Total**\` row. With \`--since <ref>\` each folder
+shows its docs, words, headings, links and images then and now with the
+difference, \`folders: [{ folder, then, now, delta }]\` in JSON; with
+\`--authors\` each folder gains its top author by words, blamed as
+\`--authors\` blames them, \`author: { name, words }\` in JSON. It cannot go
+with \`--csv\`, \`--sections\`, \`--readability\`, \`--top\` or \`--near\`.
 An unreadable file or bad JSON exits 2 and gets no row.`;

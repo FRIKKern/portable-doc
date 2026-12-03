@@ -1615,6 +1615,21 @@ notes, `| File | Change | Words | Headings | Links | Images |`, with a bold
 `**Total**` row. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top` or `--near`, nor read stdin; outside a git
 repository, or with a ref that is not a commit, it exits 2.
+`--by folder` sums the docs per folder instead, to see which area of a
+docs tree grows and which is left behind: a doc counts under its folder
+`--depth N` levels (1 unless given, up to 20) below the folder given that
+holds it, so `stats docs --by folder` gives one line for `docs/guides`
+and one for `docs/reference`, a subfolder's docs in its area's; a doc
+nearer the top counts under its own folder. Each line holds the folder's
+docs, words, headings, links, images and reading minutes, most words first,
+then a `total` line. `--json` prints `{ by, depth, folders: [{ folder,
+docs, words, minutes, headings, links, images }], total }` and `--markdown`
+a table with a bold `**Total**` row. With `--since <ref>` each folder
+shows its docs, words, headings, links and images then and now with the
+difference, `folders: [{ folder, then, now, delta }]` in JSON; with
+`--authors` each folder gains its top author by words, blamed as
+`--authors` blames them, `author: { name, words }` in JSON. It cannot go
+with `--csv`, `--sections`, `--readability`, `--top` or `--near`.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
