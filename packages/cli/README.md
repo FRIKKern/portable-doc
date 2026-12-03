@@ -2449,7 +2449,14 @@ each: `file: rule at /path: fix`. A doc's first heading may be any level.
 `--ignore bare-url,duplicate-anchor` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. `--only image-alt,alt-filename`
 runs just those rules, so a team can turn on one rule at a time; it takes
-the same names, and cannot go with `--ignore`. `--json` prints a list of
+the same names, and cannot go with `--ignore`. `lint.severity` in
+`portable-doc.json` gives a rule a severity, `"error"`, `"warning"` (every
+rule's default) or `"off"` (left out and left unfixed, whatever `--only`
+says), such as `{ "heading-jump": "error", "long-sentence": "warning" }`; with it
+set each problem names its severity, `notes.json: heading-jump (error) at
+/blocks/3: …` in text, `severity` in `--json` and `error` or `warning` in
+`--format compact`, and `check --fail-on error` fails on errors only. An
+unknown rule or value is a config error. `--json` prints a list of
 `{ rule, path, message }`; give a folder, or more than one file, and
 `--json` prints a list of `{ file, problems }`. Exit 1 when any doc has a
 problem, 0 when none; an unreadable file, bad JSON or a file that is not a
@@ -2548,6 +2555,32 @@ every output form (`budget/doc-words` in `--sarif` and `--gitlab`).
 Without a budget the check does not run and prints no count; `--skip budget`
 or `--no-config` leaves it out. An unknown key or a wrong value is a config
 error, exit 2. MCP `check` takes the same limits as its `budget` argument.
+
+```json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning", "bare-url": "off" } } }
+```
+
+```console
+$ npx portable-doc check content/ --fail-on error
+content/notes.json: lint heading-jump (error) at /blocks/3: h2 is followed by h4; make it h3
+content/notes.json: lint long-sentence (warning) at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
+validate: 0 problems
+lint: 2 problems
+links: 0 problems
+```
+
+`lint.severity` in `portable-doc.json` weighs each lint rule: `"error"`,
+`"warning"` (a rule it does not name) or `"off"`, which leaves the rule out
+and unfixed. With it set, each lint problem carries its severity: after the
+rule in text, `severity` in `--json`, the annotation's kind in `--github`, the
+result's `level` in `--sarif`, `major` or `minor` in `--gitlab` and the
+severity in `--format compact`; `lsp` shows an error as one. `--fail-on
+error` then exits 1 only on an error, so a heading jump fails the build and a
+long sentence is advice that is still listed; validate, links and budget
+problems always count as errors there. `--fail-on warning`, the default, fails on any
+problem, as before. An unknown rule or severity is a config error, exit 2. MCP
+`lint` and `check` take `lint.severity` in their `config` and give each lint
+row its `severity`.
 
 ```console
 $ npx portable-doc check content/ --fix

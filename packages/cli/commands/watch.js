@@ -12,7 +12,7 @@ import { fixDoc } from '../lint-fix.js';
 import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, readWords, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
-import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
+import { maxSentenceWords, maxWords, skipOf } from './lint.js';
 import { MAX_DOCS, baselineFor, reportData, reportPage } from './report.js';
 import { findToc, writeToc } from './toc.js';
 import { upgraded } from './upgrade.js';
@@ -66,7 +66,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
-  const lintOptions = { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
+  const lintOptions = { ignore: skipOf(o), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
   const checks = CHECKS.filter((c) => !skip.has(c));
   const excluded = excluder(config);
   if (opts.reportRefresh && opts.report === undefined) throw new UsageError('--report-refresh needs --report <file>');

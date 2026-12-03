@@ -4,7 +4,7 @@
     "type": "object", "additionalProperties": false, "required": ["file", "check", "rule", "path", "message"],
     "properties": {
       "file": {"type": "string"}, "check": {"type": "string", "enum": ["read", "validate", "lint", "links", "budget"]},
-      "rule": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "number"},
+      "rule": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}, "severity": {"type": "string", "enum": ["error", "warning"]}, "line": {"type": "number"},
       "column": {"type": "number"}
     }
   }

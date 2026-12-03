@@ -5,6 +5,7 @@ import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES } from '../cli/lint-core.js';
 import { fixDoc } from '../cli/lint-fix.js';
 import { HEADING_CASES } from '../cli/lint-case.js';
+import { offRules, withSeverity } from '../cli/lint-severity.js';
 import { termsWrong } from '../cli/lint-terms.js';
 import { closest } from '../cli/shared.js';
 import { lintRows } from './check-core.js';
@@ -41,6 +42,8 @@ function skipped(args) {
 // The rules to leave out, the long-paragraph and long-sentence limits, the team's terms and heading case `args` asks for.
 function options(args) {
   const skip = skipped(args);
+  // config's lint.severity (lint-config.js): its off rules are left out, fixes too.
+  for (const rule of offRules(args.severity)) skip.add(rule);
   const maxWords = Object.hasOwn(args, 'max_words') ? args.max_words : MAX_WORDS;
   if (!Number.isInteger(maxWords) || maxWords < MIN_WORDS) throw bad(`max_words must be a whole number from ${MIN_WORDS}`);
   const maxSentenceWords = Object.hasOwn(args, 'max_sentence_words') ? args.max_sentence_words : MAX_SENTENCE_WORDS;
@@ -50,14 +53,15 @@ function options(args) {
   if (wrong) throw bad(`terms ${[...wrong].slice(0, 200).join('')}`);
   const headingCase = Object.hasOwn(args, 'heading_case') ? args.heading_case : undefined;
   if (headingCase !== undefined && !HEADING_CASES.includes(headingCase)) throw bad('heading_case must be "sentence" or "title"');
-  return { skip, maxWords, maxSentenceWords, terms, headingCase };
+  return { skip, maxWords, maxSentenceWords, terms, headingCase, severity: args.severity };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
 export const lintOptions = options;
 
 // The rows come from check-core.js, so the lint and check tools and the playground's Check tab list the same problems.
-const problems = lintRows;
+// With config's lint.severity, each row has its severity.
+const problems = (doc, opts) => withSeverity(lintRows(doc, opts), opts.severity);
 
 /** The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at `max_sentence_words`. */
 export function lintProblems(args) {

@@ -50,7 +50,7 @@ export function checkRows(doc, run = ['validate', 'lint', 'links'], rows = {}) {
   const skipped = {};
   const add = (check, found) => {
     counts[check] = found.length;
-    for (const p of found) problems.push({ check, rule: p.rule, path: p.path, message: p.message });
+    for (const p of found) problems.push({ check, rule: p.rule, path: p.path, message: p.message, ...(p.severity ? { severity: p.severity } : {}) });
   };
   let valid;
   if (run.includes('validate')) {
