@@ -71,3 +71,34 @@ export const formatNames = ({ mcp = false } = {}) => FORMATS.filter((row) => !mc
 
 /** words as "a, b or c". */
 export const orList = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`);
+
+/**
+ * The formats get and section print a block or section in: html and each row that writes text with its own writer, in the
+ * table's order. A binary row (docx) and slides make a file of a whole doc, so render alone writes them.
+ */
+export const pieceNames = () => FORMATS.filter((row) => !row.binary && (row.write !== null || row.name === 'html')).map((row) => row.name);
+
+/** The usage error for --format `name` when it is a row render alone writes, naming render; else null. */
+export function renderOnly(name) {
+  const row = formatRow(name);
+  if (row === undefined || pieceNames().includes(name)) return null;
+  return `--format ${name} makes a file of a whole doc, so render writes it: render <file> --format ${name} --section <name>${row.binary ? ` -o out.${row.ending}` : ''}`;
+}
+
+/** `doc` (a block or section as a doc of its own) as row `name` writes it, printed as render prints it; `o` as render gives a row's write. */
+export function pieceText(name, doc, o = {}) {
+  const row = formatRow(name);
+  const value = row.write(doc, o);
+  return row.print ? row.print(value) : value;
+}
+
+/** words as "a, b or c", wrapped to lines of at most 100 cells, each `indent` spaces in, for a usage's help. */
+export function wrapList(words, indent) {
+  const lines = [];
+  let line = '';
+  for (const word of orList(words).split(' ')) {
+    if (line && indent + line.length + 1 + word.length > 100) lines.push(line), (line = '');
+    line = line ? `${line} ${word}` : word;
+  }
+  return [...lines, line].map((l) => `${' '.repeat(indent)}${l}`).join('\n');
+}
