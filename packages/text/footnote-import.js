@@ -59,6 +59,23 @@ export function takeFootnotes(markdown) {
   return notes.length ? { markdown: lines.join('\n'), notes, numbers, kept } : { markdown, notes, numbers };
 }
 
+// A numbered marker as numberMarkers writes it: [n], n a note's place from 1.
+const NUMBERED = /\[(\d{1,9})\]/gu;
+
+/** Each numbered marker [n] in `text` as numberMarkers writes it: { n, start, end }, its place in the string. */
+export function numberedMarkers(text) {
+  if (typeof text !== 'string' || !text.includes('[')) return [];
+  const out = [];
+  for (const m of text.matchAll(NUMBERED)) if (Number(m[1]) >= 1) out.push({ n: Number(m[1]), start: m.index, end: m.index + m[0].length });
+  return out;
+}
+
+/** Where a doc's [n] markers point: the index of its first top-level footnote block, which import writes at the end, and that block's notes; null when it has none. */
+export function footnoteNotes(blocks) {
+  const at = Array.isArray(blocks) ? blocks.findIndex((b) => isMap(b) && b.type === 'footnote') : -1;
+  return at < 0 ? null : { at, notes: Array.isArray(blocks[at].notes) ? blocks[at].notes : [] };
+}
+
 /**
  * `value` (imported blocks) with each [^name] in a text node's value that `numbers` holds written
  * [n], and, when `kept`, each escaped marker's ^ back as typed. Code, inline or a block, is a
