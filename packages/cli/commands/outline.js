@@ -6,7 +6,7 @@ import { anchors } from '../anchors.js';
 import { outline } from '../doc-anchors.js';
 import { isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { UsageError, jsonText, number, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 import { runFolder } from '../outline-folder.js';
 
@@ -89,7 +89,7 @@ export async function run(args, io) {
   if (opts.json && opts.markdown) throw new UsageError('give --json or --markdown, not both');
   if (opts.anchors && opts.markdown) throw new UsageError('--markdown already links each anchor; give --anchors or --markdown, not both');
   if (files.length > 1) throw new UsageError('outline takes one file or folder');
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
+  number('--depth', opts.depth, { max: 6 });
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   if (files.length && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], opts, io);
   const input = await loadDoc(files[0] ?? '-', io, { markdown: true });
