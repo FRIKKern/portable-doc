@@ -32,7 +32,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
-| [`new [file] [--title T] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
+| [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
@@ -264,6 +264,20 @@ team keeps itself: a doc whose strings may hold `{{title}}` and `{{date}}`
 (today, `YYYY-MM-DD`), each filled. The filled doc must pass `validate`, or
 the first error is printed, nothing is written and it exits 2; so does a file
 that cannot be read.
+
+```console
+$ npx portable-doc new failover.json --template runbook --title "DB failover"
+```
+
+A team with page shapes of its own (a runbook, an RFC, a postmortem) keeps
+them in one folder and names it in `portable-doc.json`, from that file's
+folder: `{ "templates": "templates" }`. Then `--template runbook` uses
+`templates/runbook.json`, filled and checked as a template file is; a team's
+name wins over a built-in one. `--list` prints every name with where it
+comes from, its file or `built-in`, and its `meta.description` or first
+heading. An unknown name exits 2 with the closest one, a team's own too. A
+folder that cannot be read or holds over 200 templates, or a template over 32
+MiB, exits 2 naming it.
 
 ```console
 $ npx portable-doc new release-2.json --from release-1.json --title "Release 2"
