@@ -3,7 +3,8 @@
 // each doc's problems (check's validate, lint and links), its size (stats) and links (graph), the dead links and orphans.
 
 import fs from 'node:fs';
-import { budgetUse, limitsFor } from '../budget.js';
+import { budgetUse } from '../budget.js';
+import { limitsFor } from '../budget-paths.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { readConfig } from '../config.js';
 import { esc } from '../diff-html.js';
