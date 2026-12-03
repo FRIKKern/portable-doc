@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org and XML readers below for those, JSON.parse for search chunks, a DocBook article's text), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, XML and OPML readers below for those, JSON.parse for search chunks, a DocBook article's text), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -90,6 +90,10 @@ const xmlWords = (xml) =>
       .replace(/<[^>]*\bac:alt="([^"]*)"[^>]*>/g, ' $1 ')
       .replace(/<[^>]*>/g, ' '),
   );
+
+/** An OPML outline's words: its <title>, and each outline's text and _note attribute, references read. */
+const opmlWords = (xml) =>
+  [...xml.matchAll(/<title>([^<]*)<\/title>| (?:text|_note)="([^"]*)"/g)].map((m) => decode((m[1] ?? m[2]).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))))).join(' ');
 
 // A roff escape as the words it shows; any escape not named here shows as no word of the doc.
 const ROFF = { '\\[rs]': '\\', '\\[dq]': '"', '\\[bu]': '•', '\\[em]': '—', '\\-': '-', '\\&': '', '\\e': '\\' };
@@ -233,6 +237,7 @@ const READERS = {
   xml: xmlWords,
   // DocBook: its text, tags as spaces and entities read, an image's alt its <alt> element's text.
   docbook: docbookText,
+  opml: opmlWords,
   roff: roffWords,
   wikitext: wikitextWords,
   rst: rstWords,

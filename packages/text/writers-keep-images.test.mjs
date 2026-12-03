@@ -27,6 +27,7 @@ const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its images are pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its images are pinned there first",
   'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its images are read where plain text's are, and each address is in its line's links",
+  OPML: 'an outline has no image form: an image is an outline of its plain text, written by toPlainText as the plain text row is',
 };
 // Shared-case folders whose images this test does not read, each with why.
 const FOLDERS_UNREAD = {

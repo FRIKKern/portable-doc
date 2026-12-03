@@ -30,8 +30,8 @@ const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 const CHAT = ['Slack messages', 'Discord messages'];
 // Search chunks write each section's plain text.
 const CHUNKS = 'search chunks';
-// LaTeX, Confluence, Slack Block Kit, the chat messages, search chunks, the man page, wikitext, reStructuredText, Org, AsciiDoc and DocBook read each of these fields as plain text does, so they lose them where plain text does.
-const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', SLACK_KIT.name, ...CHAT, CHUNKS, ...HTML, 'editor export'];
+// LaTeX, Confluence, Slack Block Kit, the chat messages, search chunks, the man page, wikitext, reStructuredText, Org, AsciiDoc, DocBook and OPML read each of these fields as plain text does, so they lose them where plain text does.
+const READABLE = ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', SLACK_KIT.name, ...CHAT, CHUNKS, ...HTML, 'editor export'];
 const PLAIN_STRING = 'the schema types it as a plain string, so the test cannot tell its kind';
 // The fields a writer may write short or not at all, each with the writers it excuses and why.
 // This list only shrinks, but for a field no case held words in before (tex, by the equation round-trip cases; a diff's header lines, by the diff one). A row's fourth item, when there, narrows it to the words it holds true for. Each row must excuse a word in this run, so a stale row turns the test red.
@@ -50,7 +50,7 @@ const LISTED = [
   ['href', HTML, 'an address, written in an attribute; the schema does not specify inline fields'],
   ['src', HTML, `an address, written in an attribute; ${PLAIN_STRING}`],
   ['posterAt', READABLE, 'a setting, the frame a player shows before it plays; the schema does not name it'],
-  ['tex', ['plain text', ...CHAT, CHUNKS, ...HTML], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>; the Markdown writers keep the TeX as written'],
+  ['tex', ['plain text', 'OPML', ...CHAT, CHUNKS, ...HTML], 'math, written as math: mc^2 as mc², each letter of a MathML row its own <mi>, an OPML outline as plain text writes it; the Markdown writers keep the TeX as written'],
   ['style', READABLE,'a field the schema does not name: blocks are open, and writers read only what it names'],
   // A diff's git header lines first held words in a case when diffs came to round-trip through Markdown.
   ['diff', HTML, "a git header line (diff --git, index, ---): the renderer draws a diff as its golden does, without them; +++ shows as the file's name", (w, value) => gitHeaderWords(value).has(w)],

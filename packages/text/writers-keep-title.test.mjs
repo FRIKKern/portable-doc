@@ -54,6 +54,7 @@ const UNREAD = {
   'Slack messages': "chat messages post a doc's blocks in a channel, which has no title or language of a doc",
   'Discord messages': "chat messages post a doc's blocks in a channel, which has no title or language of a doc",
   'search chunks': "an index's chunks are a doc's sections, each with its heading path; a chunk has no field for the doc's title or language",
+  OPML: 'the title is <head><title>, outside the outlines, and OPML has no field for a language; packages/text/opml.test.mjs pins the title',
 };
 // Checks a writer fails today, each with why. This list only shrinks: an excuse whose check passes fails the test.
 const BODY = 'a body to place in a page of your own, which holds the title';
