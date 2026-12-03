@@ -122,6 +122,11 @@ const ROWS = {
     params: (u) => ({ textDocument: { uri: u.main }, range: { start: { line: 0, character: 0 }, end } }),
     shape: some(fields({ position, label: (v, w) => (typeof v === 'string' ? true : some(fields({ value: string }))(v, w)), paddingLeft: optional(bool) })),
   },
+  semanticTokensProvider: {
+    method: 'textDocument/semanticTokens/full',
+    params: (u) => ({ textDocument: { uri: u.main } }),
+    shape: fields({ resultId: optional(string), data: (v, w) => (some(uint)(v, w), v.length % 5 === 0 || bad(w, 'is not in groups of five')) }),
+  },
   'workspace.fileOperations.willRename': { method: 'workspace/willRenameFiles', params: (u) => ({ files: [{ oldUri: u.other, newUri: u.renamed }] }), shape: workspaceEdit },
 };
 
