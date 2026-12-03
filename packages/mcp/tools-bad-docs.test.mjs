@@ -21,6 +21,7 @@ const named = (count) => Array.from({ length: count }, (_, i) => ({ name: `${Str
 // What a tool needs beside its doc to reach the doc check; a tool that needs only doc has no row.
 const BASE = {
   apply_ops: { doc: DOC, ops: [] },
+  cite: { docs: named(1) },
   concat: { docs: [DOC, DOC] },
   diff: { a: DOC, b: DOC },
   explain: { errors: [{ code: 'not_a_doc', path: '' }] },

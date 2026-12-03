@@ -57,6 +57,10 @@ export const EXAMPLES = {
   blocks: { type: 'heading' },
   book: { docs: DOCS, title: 'Harbour book' },
   check: { doc: TIDES },
+  cite: {
+    docs: [{ name: 'tides.json', doc: { blocks: [{ type: 'paragraph', content: [words('Tides follow the moon '), { type: 'code', value: '[@darwin1898; @kelvn1882]' }, words('.')] }] } }],
+    references: { title: 'References', blocks: ['darwin1898', 'kelvin1882', 'airy1845'].map((id) => para(id, id)) },
+  },
   concat: { docs: [TIDES, MOORINGS] },
   convert: { text: '# Tides\n\nTides turn **twice** a day.\n', from: 'markdown', to: 'latex' },
   diff: { a: MOORINGS, b: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } },
