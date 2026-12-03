@@ -99,6 +99,7 @@ const SAMPLES = {
       man_section: { format: 'man' },
     },
   },
+  report: { base: { docs: NAMED } },
   replace: { base: { doc: DOC, old: 'water', new: 'juice' }, args: { type: ['paragraph'] } },
   search: { base: { docs: NAMED, query: 'water' } },
   section: { base: { doc: DOC, id: 'start' } },
