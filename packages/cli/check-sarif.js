@@ -169,10 +169,11 @@ export function pointerOffsets(text) {
   return at;
 }
 
-/** The line and column `pointer` (or the nearest value above it) starts at in `file`; null when the file cannot be read again. */
+/** The line and column `pointer` (or the nearest value above it) starts at in `file`; null when the file cannot be read again or is null (stdin). */
 export function placer() {
   const files = new Map();
   return (file, pointer) => {
+    if (file === null) return null;
     if (!files.has(file)) {
       try {
         const text = readUtf8(file).replace(/^\uFEFF/, '');
