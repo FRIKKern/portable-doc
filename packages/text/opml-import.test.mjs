@@ -80,7 +80,7 @@ test('hostile OPML is cut by the work meter: 10,000 deep and a 500 kB line each 
   assert.ok(validate(cut.doc).ok);
   const codes = cut.notices.map((n) => n.code);
   assert.ok(codes.includes('import_work_spent'), codes.join());
-  assert.ok(codes.includes('opml_nesting_flattened'), codes.join());
+  assert.ok(codes.includes('nesting_flattened'), codes.join());
 
   const long = underBudget(1000, () => fromOpml(`<opml><body><outline text="${'word '.repeat(100_000)}"/></body></opml>`));
   assert.ok(validate(long.doc).ok);

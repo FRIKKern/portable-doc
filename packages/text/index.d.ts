@@ -487,7 +487,9 @@ export function readHtml(html: string, options?: ReadHtmlOptions): {
 
 /** What fromOrg dropped or kept as text: a drawer, a #+KEYWORD, #+INCLUDE, an unknown #+BEGIN block, a [-] box. */
 export interface OrgNotice {
-  code: 'org_drawer_dropped' | 'org_keyword_dropped' | 'org_include_kept' | 'org_block_kept_as_code' | 'org_checkbox_partial';
+  code: 'org_drawer_dropped' | 'org_keyword_dropped' | 'include_not_followed' | 'org_block_kept_as_code' | 'org_checkbox_partial';
+  /** On include_not_followed, a code other importers share (notice-codes.js). */
+  importer?: 'org';
   path: string;
   line: number;
   lines?: number;
@@ -509,7 +511,8 @@ export function fromOrg(org: string, limits?: Partial<ImportLimits>): {
 
 /** What fromLatex kept as words or did not follow: a command or environment with no doc form (one per name), \input, deep nesting. */
 export interface LatexNotice {
-  code: 'latex_command_kept_as_text' | 'latex_environment_unwrapped' | 'latex_input_not_followed' | 'latex_nesting_kept_as_text';
+  code: 'markup_kept_as_text' | 'include_not_followed' | 'nesting_kept_as_text';
+  importer: 'latex';
   path: string;
   line: number;
   fix: string;
@@ -529,7 +532,9 @@ export function fromLatex(latex: string, limits?: Partial<ImportLimits>): {
 
 /** What fromConfluence kept as words or as a relative path: a macro with no doc form (one per name), an attachment image, deep nesting. */
 export interface ConfluenceNotice {
-  code: 'confluence_macro_kept_as_text' | 'confluence_attachment_relative' | 'confluence_nesting_kept_as_text';
+  code: 'markup_kept_as_text' | 'confluence_attachment_relative' | 'nesting_kept_as_text';
+  /** On every code but confluence_attachment_relative: codes other importers share (notice-codes.js). */
+  importer?: 'confluence';
   path: string;
   line: number;
   fix: string;
@@ -635,10 +640,10 @@ export function fromOutliner(text: string, limits?: Partial<ImportLimits>): {
  */
 export function fromOpml(text: string, limits?: Partial<ImportLimits>): {
   doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] } | null;
-  notices: ({ code: 'opml_nesting_flattened'; path: string; line: number; fix: string } | ImportNotice)[];
+  notices: ({ code: 'nesting_flattened'; importer: 'opml'; path: string; line: number; fix: string } | ImportNotice)[];
   failure?: { kind: 'opml'; message: string };
 };
-export const OPML_NESTING_FLATTENED: 'opml_nesting_flattened';
+export const OPML_NESTING_FLATTENED: 'nesting_flattened';
 
 /**
  * A Quarto document (.qmd) as a doc: front matter title, author, date and lang its title and meta; each
@@ -670,8 +675,9 @@ export const QUARTO_ECHO_FALSE: 'quarto_echo_false';
 export function fromDocBook(text: string, limits?: Partial<ImportLimits>): {
   doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] } | null;
   notices: (
-    | { code: 'docbook_element_kept'; path: string; line: number; element: string; fix: string }
-    | { code: 'docbook_image_dropped' | 'docbook_nesting_flattened' | 'docbook_doctype_ignored' | 'docbook_entity_kept'; path: string; line: number; fix: string }
+    | { code: 'markup_kept_as_text'; importer: 'docbook'; path: string; line: number; element: string; fix: string }
+    | { code: 'nesting_flattened'; importer: 'docbook'; path: string; line: number; fix: string }
+    | { code: 'docbook_image_dropped' | 'docbook_doctype_ignored' | 'docbook_entity_kept'; path: string; line: number; fix: string }
     | ImportNotice
   )[];
   failure?: { kind: 'docbook'; message: string };
@@ -961,13 +967,15 @@ export interface LiquidTagKeptAsTextNotice {
 /** The code of the notice that a MyST directive the import does not read kept its content as a code block. */
 export const MYST_DIRECTIVE_KEPT_AS_CODE: 'myst_directive_kept_as_code';
 /** The code of the notice that a MyST {include} or {literalinclude} was not followed: its lines stay as text. */
-export const MYST_INCLUDE_NOT_FOLLOWED: 'myst_include_not_followed';
+export const MYST_INCLUDE_NOT_FOLLOWED: 'include_not_followed';
 /** The code of the notice that a MyST {toctree} became a toc block of the doc's own headings, its entries left out. */
 export const MYST_TOCTREE_PLACEHOLDER: 'myst_toctree_placeholder';
 
 /** A MyST directive read with a notice, one per directive `name`, at its first `line`; `lines` its lines. `path` is '/blocks'. A toctree's names how many `entries` it left out. */
 export interface MystDirectiveNotice {
-  code: 'myst_directive_kept_as_code' | 'myst_include_not_followed' | 'myst_toctree_placeholder';
+  code: 'myst_directive_kept_as_code' | 'include_not_followed' | 'myst_toctree_placeholder';
+  /** On include_not_followed, a code other importers share (notice-codes.js). */
+  importer?: 'myst';
   path: string;
   line: number;
   lines: number;
