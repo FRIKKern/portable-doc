@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 192 changes · render --format mjml writes a doc as MJML for newsletters: sections, mj-text, mj-button for actions, mj-image, mj-divider and mj-table, every piece of text escaped ([#1846](https://github.com/FRIKKern/portable-doc/pull/1846))
+- **Today** · 193 changes · portable-doc lsp shows each lint problem at the severity portable-doc.json's lint.severity gives its rule, leaving out rules set to off, pinned by a stdio test ([#1847](https://github.com/FRIKKern/portable-doc/pull/1847))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
