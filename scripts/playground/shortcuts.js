@@ -29,6 +29,8 @@ export const SHORTCUTS = [
   { pane: 'editor', keys: 'Escape', action: 'leave', does: 'Then Tab leaves the editor' },
   { pane: 'outline', keys: 'Alt+ArrowUp', action: 'up', does: 'Moves the heading’s section up' },
   { pane: 'outline', keys: 'Alt+ArrowDown', action: 'down', does: 'Moves the heading’s section down' },
+  { pane: 'outline', keys: 'Alt+Shift+ArrowLeft', action: 'promote', does: 'Promotes the heading and its section’s headings one level' },
+  { pane: 'outline', keys: 'Alt+Shift+ArrowRight', action: 'demote', does: 'Demotes the heading and its section’s headings one level' },
   { pane: 'tabs', keys: 'ArrowLeft', action: 'previous', does: 'Opens the tab before' },
   { pane: 'tabs', keys: 'ArrowRight', action: 'next', does: 'Opens the tab after' },
   { pane: 'tabs', keys: 'Home', action: 'first', does: 'Opens the first tab' },
