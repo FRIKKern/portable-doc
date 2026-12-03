@@ -576,6 +576,26 @@ export function fromOpml(text: string, limits?: Partial<ImportLimits>): {
 };
 export const OPML_NESTING_FLATTENED: 'opml_nesting_flattened';
 
+/**
+ * A DocBook 5 article, book, chapter or section as a doc: <info><title> its title, author and pubdate
+ * meta.author and meta.date; sections and chapters headings by depth (h2 first), xml:id their id; para,
+ * emphasis (role="strong" bold), literal and links (xlink:href, or linkend as a #link); lists, tables
+ * (thead its head), programlisting and screen as code, note/tip/warning/caution/important as callouts,
+ * figures as images (fileref kept as a relative address, never read), footnotes as markers and one
+ * footnote block. Any other element keeps its words, one notice per name. A DOCTYPE is never read and
+ * no entity but the five XML ones is expanded. Its parse and read draw on the import's one meter. Any
+ * other root gives { doc: null, failure }. Never throws.
+ */
+export function fromDocBook(text: string, limits?: Partial<ImportLimits>): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] } | null;
+  notices: (
+    | { code: 'docbook_element_kept'; path: string; line: number; element: string; fix: string }
+    | { code: 'docbook_image_dropped' | 'docbook_nesting_flattened' | 'docbook_doctype_ignored' | 'docbook_entity_kept'; path: string; line: number; fix: string }
+    | ImportNotice
+  )[];
+  failure?: { kind: 'docbook'; message: string };
+};
+
 /** True when Markdown reads as an outliner page: a key:: value line leads it, or it opens with a bullet, more than half its lines are bullets and it has a key:: line, a ((ref)), a # heading bullet or a TODO/DONE. */
 export function isOutliner(text: string): boolean;
 
