@@ -1,0 +1,5 @@
+$ portable-doc images docs
+docs/guide.json:
+  ./img/pier.png  (no alt)  (no size)  /blocks/4
+docs/tides.json: no images
+[exit 0]

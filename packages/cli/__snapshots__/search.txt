@@ -1,0 +1,4 @@
+$ portable-doc search tide docs
+docs/tides.json#tide-table  1.11  Tide table
+docs/guide.json#top  0.65  Harbour guide  …t the the north pier. See the **tide** table (./tides.json) and the fuel dock (./missing.json).
+[exit 0]
