@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 99 changes · lsp warns on overdue checklist items: an unchecked item due before today is an overdue Warning naming the days late, with a Check this item quick fix; one due today an Information ([#1612](https://github.com/FRIKKern/portable-doc/pull/1612))
+- **Today** · 102 changes · publish --to antora writes a folder of docs as an Antora component: AsciiDoc pages, xrefs, images, nav.adoc and antora.yml ([#1621](https://github.com/FRIKKern/portable-doc/pull/1621))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change

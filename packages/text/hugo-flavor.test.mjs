@@ -77,7 +77,7 @@ test("frontMatter 'yaml' writes ---, false writes none, and a doc with no title 
 
 test('a bad flavor, callouts beside it, hugo options without it, and round-trip mode with it are TypeErrors', () => {
   for (const options of [
-    { flavor: 'jekyll' },
+    { flavor: 'pelican' },
     { flavor: 'hugo', callouts: 'github' },
     { hugoNotice: 'notice' },
     { flavor: 'hugo', hugoNotice: 'box' },

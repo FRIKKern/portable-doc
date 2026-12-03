@@ -41,7 +41,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -62,7 +62,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --flavor <f>          with --format markdown: a Hugo page, +++ TOML front matter, and figures,
                         videos, callouts and links to .json docs as Hugo shortcodes (hugo), or an
                         Obsidian note with callouts, [[wikilinks]], ![[embeds]], ^ids and $$ maths,
-                        or MyST for Jupyter Book and Sphinx with directives and roles (myst)
+                        or MyST for Jupyter Book and Sphinx with directives and roles (myst),
+                        or a Jekyll page: kramdown callouts and ids, Liquid highlight (jekyll)
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
@@ -408,6 +409,13 @@ $ cat notes.json | npx portable-doc render --format text
   the TeX in quotes), \`#figure(image(…))\` for an image file beside the doc,
   \`#footnote\` at each marker and callouts as a stroked \`#block\`. Text Typst
   would read as markup gets a backslash. \`-o\` and \`--section\` work as for html.
+- \`--format dita\` prints the doc as a DITA topic for DITA-OT: an \`id\` from
+  the title, \`<title>\` and a \`<shortdesc>\` of the first words, each heading a
+  \`<section>\` (a deeper one inside it a bold \`<p>\`), \`<b>\`, \`<i>\`, \`<codeph>\`
+  and \`<xref>\` links, \`<ul>\` and \`<ol>\` lists, steps as an \`<ol>\`, \`<table>\`
+  with a \`<thead>\`, \`<codeblock>\`, callouts as \`<note type>\` led by their title
+  in \`<b>\`, \`<fig>\` and \`<image>\` with \`<alt>\`, and footnotes as \`<fn>\`. Every
+  piece of text is XML-escaped. \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
