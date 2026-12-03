@@ -187,7 +187,12 @@ as \`portable-doc types <type>\` lists them. In an \`href\` value it offers,
 after \`#\`, the doc's heading anchors with their text and its block ids; after
 \`./\`, \`../\` or a name, the relative path of each \`.json\` doc under the workspace
 folder (at most 5,000 listed); after \`other.json#\`, that doc's anchors, read from
-disk. At a new element of a blocks array (a doc's \`blocks\`, a callout's
+disk. After \`#\` in a \`text\` or \`value\` string, and inside \`meta.tags\`, it offers
+the tags the folder's docs use, most used first with how many docs use each, a
+nested tag such as \`ops/oncall\` right after its parent; hover on a tag node's name
+or a \`meta.tags\` entry shows how many docs use it, up to ten as links, and the
+tags that differ from it only by case, a plural s or a hyphen.
+At a new element of a blocks array (a doc's \`blocks\`, a callout's
 \`slots.body\`, a tab's \`blocks\` or a list item's \`children\`), or in a \`{}\`
 just typed there, it offers a snippet for each common block type (paragraph,
 heading, list, checklist, callout, code, table, image, figure, toc, divider):
