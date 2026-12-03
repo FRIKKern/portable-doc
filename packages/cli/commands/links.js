@@ -11,7 +11,7 @@ import { externalLinks, isWeb } from '../links-external.js';
 import { redirectRun } from '../links-redirects.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
 import { fixRun } from '../links-fix.js';
-import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
+import { UsageError, closest, jsonText, load, number, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
 
@@ -48,7 +48,7 @@ A note is read as import reads it, so block paths in the output are its imported
            link-local address, or a host or redirect that leads to one) is never asked: it prints 'warning'
            with status refused. With --json the dead ones join missing with a status, the warnings
            are listed under warnings, and asked counts the addresses.
-  --timeout <s>  with --external, seconds to wait for each address; default 10.
+  --timeout <s>  with --external, seconds to wait for each address, 0.1 to 600; default 10.
   --fix-redirects  with --external, instead of the check: follow each address's redirects (at most 5, each one
            only when it is public) and, when all are permanent (301, 308) and the last answers 200, rewrite the
            link in place to that address, as relink writes it, its #fragment kept; print '<file>: fixed <from> ->
@@ -243,8 +243,7 @@ export async function run(args, io) {
   if (opts.dryRun && !opts.fix && !opts.fixRedirects) throw new UsageError('--dry-run works only with --fix or --fix-redirects');
   if (opts.fix && opts.external) throw new UsageError('--fix and --external cannot be used together');
   if (opts.timeout !== undefined && !opts.external) throw new UsageError('--timeout works only with --external');
-  const timeout = opts.timeout === undefined ? 10 : Number(opts.timeout);
-  if (!(timeout > 0) || !Number.isFinite(timeout)) throw new UsageError(`--timeout ${shown(opts.timeout)} is not a number of seconds above 0`);
+  const timeout = number('--timeout', opts.timeout, { min: 0.1, max: 600, integer: false, fallback: 10 });
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
