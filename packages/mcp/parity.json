@@ -50,7 +50,7 @@
       "--to": "to", "--orphans": "orphans", "--root-doc": "root",
       "--json": { "none": "format" }, "--dot": { "none": "format" }, "--mermaid": { "none": "format" },
       "--doc": { "none": "gap" }, "--html": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
-      "--from": { "none": "gap" }, "--max-depth": { "none": "gap" }, "--check": { "none": "gap" } } },
+      "--from": "from", "--max-depth": "max_depth", "--check": { "none": "format" } } },
     "ids": { "tool": "ids", "flags": {
       "--check": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--dedupe": { "none": "gap" }, "--rename": { "none": "gap" } } },
