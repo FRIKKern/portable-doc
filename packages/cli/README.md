@@ -2780,6 +2780,32 @@ CI cache step. It cannot go with `--staged` or `--since`. Add
 `.portable-doc-cache.json` to `.gitignore`: it is a local file, not one to
 commit.
 
+```console
+$ npx portable-doc check content/ --profile
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+profile: 41.2 ms over 20 docs
+  10.1 ms  validate
+  23.0 ms  lint
+   8.1 ms  links
+slowest docs:
+  6.3 ms  content/guide.json (validate 1.2, lint 4.0, links 1.1)
+slowest rules:
+  9.4 ms  spelling
+  3.1 ms  long-sentence
+```
+
+`--profile` says where a slow run's time went, so a docs CI that takes minutes
+can be fixed where it costs: after the usual output it prints each check's
+total, the 10 slowest docs with their time per check and the 10 slowest lint
+rules, timed on a monotonic clock in milliseconds. With `--json` the output is
+`{ problems, profile }` (beside `baselined` and `fixed` with a baseline), the
+profile `{ total, checked, checks, docs, rules }`; with `--github`,
+`--format compact` or a report the table goes to stderr. Timing changes no
+problem, count or exit code, and without the flag nothing is printed. With
+`--cache` a doc taken from the cache is timed as read from it.
+
 ```yaml
 - run: npx portable-doc check content/ --sarif -o check.sarif
 - uses: github/codeql-action/upload-sarif@v3
@@ -2956,7 +2982,11 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as `format` writes it and is offered only when the
-doc it gives validates. Completion offers
+doc it gives validates. On a link to a relative `.json` doc in its
+folder, Convert to wikilink puts `[[Title#Heading]]` in its place (the file
+name when titles clash), the link's words as its alias; on a wikilink that
+resolves, Convert to relative link puts `./page.json#anchor` there with the
+same words. Completion offers
 every block type and alias with its tier inside a `"type"` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as `portable-doc types <type>` lists them. In an `href` value it offers,
