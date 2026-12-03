@@ -80,11 +80,12 @@ export function handler(args, size) {
     const pattern = patternOf(args.old, { regex, word: args.word === true, ignoreCase: args.ignore_case === true });
     const seen = places(Array.isArray(doc) ? doc : doc.blocks, pattern, args.type);
     // The changes are built only while they could still fit in one reply; past that the reply would be refused anyway.
+    // The refusal names what was counted when they stopped: at least that many bytes, since a character is one or more.
     const budget = { chars: MAX_REPLY_BYTES, over: false };
     const rows = [];
     for (const p of seen.out) {
       for (const c of changes(p.text, pattern, args.new, regex, budget)) rows.push({ path: p.path, ...c });
-      if (budget.over) throw bad(`not replaced: the changes alone would be over the ${MAX_REPLY_BYTES} bytes one reply may carry; send fewer blocks or match less`);
+      if (budget.over) throw bad(`not replaced: the changes alone would be at least ${MAX_REPLY_BYTES - budget.chars} bytes, over the ${MAX_REPLY_BYTES} bytes one reply may carry; send fewer blocks or match less`);
     }
     for (const p of seen.out) p.set(rewrite(p.text, pattern, args.new, regex));
     return { seen, rows };
