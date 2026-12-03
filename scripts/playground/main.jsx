@@ -29,6 +29,7 @@ import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
+import { imageDrop, isImageFile } from './image-drop.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
 
 const explain = explainWith(readCodes(codesMarkdown));
@@ -205,8 +206,16 @@ function App({ examples, initial }) {
   const fileInput = useRef(null);
   const editor = useRef(null);
   const download = useRef(null);
+  // The path of an image just added, whose alt field takes the focus once the Fields pane shows it.
+  const altPrompt = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+  useEffect(() => {
+    const input = altPrompt.current && altPrompt.current === fieldsPath ? document.getElementById('pg-field-alt') : null;
+    if (!input) return;
+    altPrompt.current = null;
+    input.focus();
+  }, [view, fieldsPath]);
 
   // Each pause in typing Markdown reads it back into the doc, so the render, checks and outline follow.
   // `modeText` is the JSON the mode itself last put in the editor; any other change (an example, a
@@ -275,11 +284,27 @@ function App({ examples, initial }) {
   const dragOver = (event) => {
     if (hasFiles(event)) event.preventDefault();
   };
+  // An image file (png, jpeg, gif, webp) goes in as an image block after the block the caret is in,
+  // through the browser's own edit so Undo takes it back, and its alt field takes the focus.
+  const addImage = async (area, file) => {
+    const before = area.value;
+    const added = await imageDrop(before, area.selectionStart, file);
+    if (added.error) return setStatus(`Cannot add the image: ${added.error}.`);
+    if (area.value !== before) return setStatus('Cannot add the image: the doc changed while it was read. Try again.');
+    replaceRange(area, 0, area.value.length, added.text);
+    const range = rangeOfPointer(area.value, added.at);
+    if (range) area.setSelectionRange(range.start, range.start); // the caret at the image, not the whole doc selected
+    setExampleId('');
+    altPrompt.current = added.at;
+    setFieldsPath(added.at);
+    setStatus(added.status);
+  };
   const dropFile = (event) => {
     const [file] = event.dataTransfer?.files ?? [];
     if (!file) return;
     event.preventDefault();
-    openFile(file);
+    if (isImageFile(file)) addImage(event.currentTarget, file);
+    else openFile(file);
   };
   const format = () => {
     const parsed = parseJson(text);
@@ -357,6 +382,11 @@ function App({ examples, initial }) {
     const plain = plainPaste.current;
     plainPaste.current = false;
     const area = event.currentTarget;
+    const image = plain ? null : [...(event.clipboardData?.files ?? [])].find(isImageFile);
+    if (image) {
+      event.preventDefault();
+      return addImage(area, image);
+    }
     const html = plain ? '' : (event.clipboardData?.getData('text/html') ?? '');
     const pasted = pastedHtml(html, area.value, area.selectionStart, undefined, event.clipboardData?.getData('text/plain') ?? '');
     if (!pasted) return;
@@ -602,7 +632,7 @@ function App({ examples, initial }) {
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, or drop or paste a PNG, JPEG, GIF or WebP image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>

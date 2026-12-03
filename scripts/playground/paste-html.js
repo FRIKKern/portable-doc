@@ -129,6 +129,20 @@ export function pastedHtml(html, current, caret = null, limit = MAX_DOC_BYTES, p
   eachBlock(list, (b) => typeof b.id === 'string' && taken.add(b.id));
   const { blocks, notices } = blocksFromClipboard(html, taken);
   if (!blocks.length) return null;
+  const { text, at } = placeAfterCaret(current, doc, blocks, caret);
+  if (overCap(text, limit)) return { error: `the pasted blocks make the doc too big for the editor (over ${limit / 1_000_000} MB)` };
+  const [first] = notices;
+  const noted = first ? ` ${plural(notices.length, 'notice')}, the first ${first.code}${first.line ? ` at line ${first.line}` : ''}.` : '';
+  return { text, at, status: `Pasted ${plural(blocks.length, 'block')} from the clipboard at ${at}.${noted} Shift+paste pastes plain text.` };
+}
+
+/**
+ * The text `current` (whose parsed doc is `doc`, a blocks array or { blocks }) with `blocks` put after
+ * the top block the caret is in, laid out as `current` was: { text, at }, `at` the first new block's
+ * pointer. A null caret puts them at the end.
+ */
+export function placeAfterCaret(current, doc, blocks, caret) {
+  const list = Array.isArray(doc) ? doc : doc.blocks;
   const pointer = (i) => (Array.isArray(doc) ? `/${i}` : `/blocks/${i}`);
   // How many top blocks start before the caret, found by halves: the new ones go after them.
   let [lo, hi] = [caret === null ? list.length : 0, list.length];
@@ -140,9 +154,5 @@ export function pastedHtml(html, current, caret = null, limit = MAX_DOC_BYTES, p
   }
   const next = list.slice(0, lo).concat(blocks, list.slice(lo));
   const out = Array.isArray(doc) ? next : { ...doc, blocks: next };
-  const text = JSON.stringify(out, null, indentOf(current)) + (/\n\s*$/.test(current) ? '\n' : '');
-  if (overCap(text, limit)) return { error: `the pasted blocks make the doc too big for the editor (over ${limit / 1_000_000} MB)` };
-  const [first] = notices;
-  const noted = first ? ` ${plural(notices.length, 'notice')}, the first ${first.code}${first.line ? ` at line ${first.line}` : ''}.` : '';
-  return { text, at: pointer(lo), status: `Pasted ${plural(blocks.length, 'block')} from the clipboard at ${pointer(lo)}.${noted} Shift+paste pastes plain text.` };
+  return { text: JSON.stringify(out, null, indentOf(current)) + (/\n\s*$/.test(current) ? '\n' : ''), at: pointer(lo) };
 }
