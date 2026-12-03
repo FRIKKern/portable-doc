@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 158 changes · MCP split takes max_words and max_minutes and cuts a doc into parts under the budget, as split --max-words does ([#1749](https://github.com/FRIKKern/portable-doc/pull/1749))
+- **Today** · 159 changes · portable-doc lsp shows each footnote's text as an inlay hint after its [n] marker, go to definition on a marker opens its note, and references on a note list its markers ([#1776](https://github.com/FRIKKern/portable-doc/pull/1776))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
