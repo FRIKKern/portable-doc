@@ -606,6 +606,28 @@ export function fromWikitext(wikitext: string, limits?: Partial<ImportLimits>): 
   notices: (WikitextNotice | ImportWorkNotice)[];
 };
 
+/** A ~~macro~~ (page setting) fromDokuWiki left out, one per `name`, at its first `line`. */
+export interface DokuWikiNotice {
+  code: 'dokuwiki_macro_dropped';
+  name: string;
+  path: string;
+  line: number;
+  fix: string;
+}
+
+/**
+ * A DokuWiki page (a .txt file under data/pages/) as a doc: `======` to `==` headings (six `=` level 1),
+ * a lone first level 1 the title; `**` `//` `__` `''` `<del>` marks; `[[ns:page#part|words]]` a link to
+ * `./ns/page.json#part`, relative to the namespace of `options.page` (`ns:sub:name`); `[[https://x|w]]`
+ * a web link; `{{ns:x.png?200|alt}}` an image with its width, never read; `<code lang>` code and
+ * `<file lang name>` a figure of it; indented `*` `-` lists nested by indent; `^` `|` tables; `>`
+ * quotes; `----` dividers; `~~macros~~` dropped. Never throws.
+ */
+export function fromDokuWiki(dokuwiki: string, limits?: Partial<ImportLimits>, options?: { page?: string }): {
+  doc: { title?: string; blocks: Block[] };
+  notices: (DokuWikiNotice | ImportWorkNotice)[];
+};
+
 /** A ((uuid)) ref fromOutliner kept as text (`id` the ref's), or the block properties it left out (`keys`). */
 export type OutlinerNotice =
   | { code: 'outliner_ref_kept_as_text'; path: string; line: number; id: string; fix: string }
