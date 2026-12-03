@@ -1,0 +1,4 @@
+$ portable-doc excerpt docs
+docs/guide.json: Harbour guide Boats come in at the the north pier. See the tide table and the fuel dock. Moorings Ask at the office. click here for rates. Book a berth Pay the harbour fee
+docs/tides.json: Tide table High water is near noon. Back to the harbour guide. Spring tides Twice a month the range is widest.
+[exit 0]

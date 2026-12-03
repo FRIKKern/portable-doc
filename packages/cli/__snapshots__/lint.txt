@@ -1,0 +1,6 @@
+$ portable-doc lint docs --no-config
+docs/guide.json: heading-jump at /blocks/2: h1 is followed by h3; make it h2
+docs/guide.json: image-alt at /blocks/4: the image has no alt text; say what it shows in alt
+docs/guide.json: link-vague at /blocks/3: the link to https://example.com/rates says only "click here"; give it words that say where it goes
+docs/guide.json: repeated-word at /blocks/1: "the the" has the word twice in a row; remove one
+[exit 1]
