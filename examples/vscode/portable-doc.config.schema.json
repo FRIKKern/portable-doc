@@ -203,6 +203,7 @@
           "link-words",
           "empty-paragraph",
           "duplicate-anchor",
+          "linked-heading-id",
           "bare-url",
           "long-paragraph",
           "alt-filename",

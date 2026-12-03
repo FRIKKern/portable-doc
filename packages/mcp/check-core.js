@@ -19,9 +19,9 @@ export function validateRows(doc) {
   return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
 }
 
-/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case and dictionary. */
-export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, dictionary } = {}) =>
-  lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary }).filter((p) => !skip.has(p.rule));
+/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms, heading case, dictionary and the links that reach each #name. */
+export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors } = {}) =>
+  lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase, dictionary, linkedAnchors }).filter((p) => !skip.has(p.rule));
 
 /** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
 export function ownLinks(doc) {
