@@ -29,7 +29,9 @@ whose id or heading anchor it names; references list every link in the doc to a 
 on a block's "id" value or a #link to it changes the id and each #link to it, as ids --rename
 does, and refuses an id already used or not a valid one. Formatting lays the doc out as
 portable-doc format writes it (--canonical when portable-doc.json's format.canonical is true),
-or one whole selected block; JSON that does not parse gets no edit. Folding gives a range per
+or one whole selected block; JSON that does not parse gets no edit. With portable-doc.json's
+lsp.onSave (any of "format", "toc" and "fix"), a save first applies lint --fix's fixes, a fresh
+toc when the doc has a toc block and the format layout, as watch --fix does on disk. Folding gives a range per
 block over more than one line and per heading's section; selection grows from a value to its
 field, its block, the parent block and the heading's section. Each link mark, link node and
 block href is a document link (a #anchor to its block's line, a relative .json path to that file,
@@ -110,6 +112,12 @@ one. Formatting replaces the doc with what \`portable-doc format\` writes
 indented as the request's \`tabSize\` and \`insertSpaces\` ask (a tab, or that many
 spaces; two when it names none), and range formatting lays out a selection that is one whole block; JSON that
 does not parse, or a doc a rewrite would change a value of, gets no edit.
+With \`"lsp": { "onSave": ["format", "toc", "fix"] }\` (any of them) in
+\`portable-doc.json\`, a save tidies the doc as \`watch --fix\` does on disk:
+the fixes \`lint --fix\` makes, a fresh toc when the doc has a toc block, and
+the \`format\` layout, as one edit before it is written (willSaveWaitUntil,
+offered only while a workspace folder's file asks). A doc that does not parse,
+is over 32 MiB or would lose a value in a rewrite gets none.
 Folding gives a range per block over more than one line, nested ones too, and
 per top-level heading's section, from the heading to the block before the next
 heading of its level or higher. Selection ranges grow from a value to its field,

@@ -5,7 +5,7 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
 // Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
-// folding (lsp-fold.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
+// folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) each live in their own module;
 // the server only routes to them.
@@ -29,6 +29,7 @@ import { inlayHints } from './lsp-inlay.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
+import { onSaveAsked, onSaveFor, willSaveEdits } from './lsp-on-save.js';
 import { fileOperations, willRenameFiles, workspaceRoots } from './lsp-rename-file.js';
 import { selectionRanges } from './lsp-select.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
@@ -166,6 +167,18 @@ export function server(send, version) {
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
   const workspace = workspaceDiagnostics({ check: docDiagnostics, isOpen: (uri) => docs.has(uri), publish, message });
   let watch = false;
+  // Tidy on save: advertised in initialize when a workspace folder's portable-doc.json asks; else, after a
+  // config change, registered (and unregistered) when the editor takes that, so it follows the file.
+  let advertised = false;
+  let registered = false;
+  let registerSaving = false;
+  const followSaving = () => {
+    if (!registerSaving || advertised || onSaveAsked(roots) === registered) return;
+    registered = !registered;
+    const one = { id: 'portable-doc-save', method: 'textDocument/willSaveWaitUntil' };
+    if (registered) send(frame({ jsonrpc: '2.0', id: 'portable-doc-save-on', method: 'client/registerCapability', params: { registrations: [{ ...one, registerOptions: { documentSelector: [{ pattern: '**/*.json' }] } }] } }));
+    else send(frame({ jsonrpc: '2.0', id: 'portable-doc-save-off', method: 'client/unregisterCapability', params: { unregisterations: [one] } }));
+  };
   const addresses = linkCompleter(() => roots);
   // An async answer: its result, or its failure as an internal error.
   const later = (id, work) => work.then((result) => id !== undefined && reply(id, result), (error) => id !== undefined && send(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: String(error?.message ?? error) } })));
@@ -176,8 +189,10 @@ export function server(send, version) {
         roots = workspaceRoots(p);
         workspace.start(roots, p.capabilities);
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
+        registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
+        advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -189,7 +204,10 @@ export function server(send, version) {
         return reply(m.id, workspace.document(p.textDocument?.uri));
       case 'workspace/didChangeWatchedFiles':
         // A changed portable-doc.json may move a budget or lint choice: open docs are checked again.
-        if (configChanged(p)) for (const uri of docs.keys()) check(uri);
+        if (configChanged(p)) {
+          for (const uri of docs.keys()) check(uri);
+          followSaving();
+        }
         addresses.forget();
         return later(undefined, workspace.changed(p));
       case 'shutdown':
@@ -247,6 +265,12 @@ export function server(send, version) {
       case 'textDocument/formatting': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : formatting(text, canonicalFor(fileOf(p.textDocument.uri)), unitFor(p.options)));
+      }
+      case 'textDocument/willSaveWaitUntil': {
+        // The config is read again on each save, so a changed lsp.onSave counts from the next one.
+        const text = docs.get(p.textDocument?.uri);
+        const file = text === undefined ? null : fileOf(p.textDocument.uri);
+        return reply(m.id, file === null ? [] : willSaveEdits(text, onSaveFor(file), { lint: lintOptions(file), ordered: canonicalFor(file) }));
       }
       case 'textDocument/rangeFormatting': {
         const text = docs.get(p.textDocument?.uri);

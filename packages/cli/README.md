@@ -2447,6 +2447,12 @@ one. Formatting replaces the doc with what `portable-doc format` writes
 indented as the request's `tabSize` and `insertSpaces` ask (a tab, or that many
 spaces; two when it names none), and range formatting lays out a selection that is one whole block; JSON that
 does not parse, or a doc a rewrite would change a value of, gets no edit.
+With `"lsp": { "onSave": ["format", "toc", "fix"] }` (any of them) in
+`portable-doc.json`, a save tidies the doc as `watch --fix` does on disk:
+the fixes `lint --fix` makes, a fresh toc when the doc has a toc block, and
+the `format` layout, as one edit before it is written (willSaveWaitUntil,
+offered only while a workspace folder's file asks). A doc that does not parse,
+is over 32 MiB or would lose a value in a rewrite gets none.
 Folding gives a range per block over more than one line, nested ones too, and
 per top-level heading's section, from the heading to the block before the next
 heading of its level or higher. Selection ranges grow from a value to its field,
@@ -2779,7 +2785,8 @@ named on the command line is still read. A flag wins over the file: `--ignore`
 or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` their numbers, and
 `--no-config` on `lint`, `check` or `validate` leaves the file out.
 `"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`
-does. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
+does. `"lsp": { "onSave": ["format", "toc", "fix"] }`, any of the three, makes
+`lsp` tidy each doc as it is saved; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
 limits `check` holds each doc and top-level section to, with `paths` for a
 folder's own; see Check above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
