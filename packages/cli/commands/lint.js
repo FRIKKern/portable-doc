@@ -13,7 +13,7 @@ import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
-import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, configFrom, isNote, isRenderable, jsonText, load, parseArgs, withStdinFilename } from '../shared.js';
 import { shown } from '../words.js';
 
 export { RULES };
@@ -21,7 +21,7 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write | --dry-run] [--diff[=json]]] [--no-config]
+export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--stdin-filename <path>]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
 
@@ -62,6 +62,8 @@ A note is read as import reads it, so block paths in the output are its imported
   --diff[=json]   with --dry-run; or with -o or --write, after writing, print the same; =json (with
              --dry-run) prints diff --json's object, a list of them for more than one doc
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
+  --stdin-filename <path>  read the doc from stdin and name it by path, with the portable-doc.json found from
+             its folder; the file there is never read or written
   --rules    list every rule instead: its name, --fix when lint --fix repairs it, and what it flags
   --explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
 Then the fixed doc is linted, so the exit says what is left.
@@ -69,7 +71,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
+export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -107,8 +109,10 @@ export function only(value) {
 
 const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
 
-export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, bareDiff(args));
+export async function run(args, given) {
+  const parsed = parseArgs(flags, bareDiff(args));
+  const { opts } = parsed;
+  const { files, io } = withStdinFilename(parsed.files, opts, given, { rules: '--rules', explain: '--explain' });
   if (opts.rules || opts.explain !== undefined) {
     const asked = opts.rules ? '--rules' : '--explain';
     if (opts.rules && opts.explain !== undefined) throw new UsageError('give --rules or --explain, not both');
@@ -120,7 +124,7 @@ export async function run(args, io) {
   if (compact && opts.json) throw new UsageError('--format cannot be used with --json');
   const diff = diffMode(opts);
   if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
-  const config = opts.noConfig ? null : readConfig();
+  const config = opts.noConfig ? null : readConfig(configFrom(io));
   const o = withLint(opts, config);
   const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
   const max = maxWords(o.maxWords);
