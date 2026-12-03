@@ -31,20 +31,15 @@ function docsUnder(folder) {
 const mdEscape = (s) => s.replace(/[!-/:-@[-`{-~]/g, '\\$&');
 
 /**
- * Compare two folders of docs. `folders` is how many of `files` are folders; `load(file)` resolves to
- * { doc } or { error }, as diff loads one side. Resolves to the exit code: 0 the same docs, 1 they differ, 2 an error.
+ * Compare two sets of docs paired by name, as diff on two folders pairs them by path. `olds` and `news` map a
+ * name to what `load` takes; `load(x)` resolves to { doc } or { error }. A doc only in `olds` and one only in
+ * `news` pair as a move (./diff-moved.js). Resolves { out: { added, removed, moved, changed }, same, errors,
+ * diffs, lines }, names in order: what diffFolders prints, and what MCP diff gives for two lists of docs.
  */
-export async function diffFolders(files, folders, opts, io, load) {
-  if (folders !== 2) {
-    const folder = files.find((f) => f !== '-' && isFolder(f));
-    throw new UsageError(`give two folders or two files, not a folder and a file: ${shown(folder)} is a folder`);
-  }
-  const refused = opts.git ? '--git' : opts.text ? '--text' : null;
-  if (refused) throw new UsageError(`${refused} cannot go with folders`);
-  const [olds, news] = files.map(docsUnder);
-  if (!olds.size && !news.size) throw new UsageError(`no .json doc or note in ${shown(files[0])} or ${shown(files[1])}`);
+export async function compareSets(olds, news, ignoreIds, load) {
   const paths = [...new Set([...olds.keys(), ...news.keys()])].sort();
   const out = { added: [], removed: [], moved: [], changed: [] };
+  const same = [];
   const errors = [];
   // For --html: each changed doc's diff, by path.
   const diffs = new Map();
@@ -62,9 +57,12 @@ export async function diffFolders(files, folders, opts, io, load) {
       for (const e of bad) errors.push(e);
       continue;
     }
-    const [a, b] = sides.map((s) => (opts.ignoreIds ? withoutIds(s.doc) : s.doc));
+    const [a, b] = sides.map((s) => (ignoreIds ? withoutIds(s.doc) : s.doc));
     const result = diffDocs(a, b);
-    if (result.equal) continue;
+    if (result.equal) {
+      same.push(rel);
+      continue;
+    }
     diffs.set(rel, { result, a, b });
     out.changed.push({ path: rel, summary: result.summary });
     lines.push({ kind: 'changed', rel, counts: countsLine(result.summary) });
@@ -72,15 +70,32 @@ export async function diffFolders(files, folders, opts, io, load) {
   // Docs only on one side load to pair the moves; one that cannot load stays removed or added.
   const loaded = async (kind, docs) => (await Promise.all(out[kind].map(async (rel) => ({ rel, ...(await load(docs.get(rel))) })))).filter((d) => d.doc);
   const [gone, fresh] = [await loaded('removed', olds), await loaded('added', news)];
-  for (const m of pairMoved(gone, fresh, opts.ignoreIds)) {
+  for (const m of pairMoved(gone, fresh, ignoreIds)) {
     const [x, y] = [gone.find((d) => d.rel === m.from).doc, fresh.find((d) => d.rel === m.to).doc];
-    diffs.set(m.from, { result: m.result, ...(opts.ignoreIds ? { a: withoutIds(x), b: withoutIds(y) } : { a: x, b: y }) });
+    diffs.set(m.from, { result: m.result, ...(ignoreIds ? { a: withoutIds(x), b: withoutIds(y) } : { a: x, b: y }) });
     out.moved.push({ from: m.from, to: m.to, summary: m.result.summary });
     lines.push({ kind: 'moved', rel: m.from, to: m.to, counts: m.result.equal ? '' : countsLine(m.result.summary) });
   }
   const paired = new Set(out.moved.flatMap((m) => [m.from, m.to]));
   for (const kind of ['removed', 'added']) out[kind] = out[kind].filter((rel) => !paired.has(rel));
   lines = lines.filter((l) => l.kind === 'moved' || !paired.has(l.rel)).sort((x, y) => (x.rel < y.rel ? -1 : x.rel > y.rel ? 1 : 0));
+  return { out, same, errors, diffs, lines };
+}
+
+/**
+ * Compare two folders of docs. `folders` is how many of `files` are folders; `load(file)` resolves to
+ * { doc } or { error }, as diff loads one side. Resolves to the exit code: 0 the same docs, 1 they differ, 2 an error.
+ */
+export async function diffFolders(files, folders, opts, io, load) {
+  if (folders !== 2) {
+    const folder = files.find((f) => f !== '-' && isFolder(f));
+    throw new UsageError(`give two folders or two files, not a folder and a file: ${shown(folder)} is a folder`);
+  }
+  const refused = opts.git ? '--git' : opts.text ? '--text' : null;
+  if (refused) throw new UsageError(`${refused} cannot go with folders`);
+  const [olds, news] = files.map(docsUnder);
+  if (!olds.size && !news.size) throw new UsageError(`no .json doc or note in ${shown(files[0])} or ${shown(files[1])}`);
+  const { out, errors, diffs, lines } = await compareSets(olds, news, opts.ignoreIds, load);
   const code = errors.length ? 2 : lines.length ? 1 : 0;
   if (opts.json) return io.stdout(jsonText(errors.length ? { ...out, errors } : out)), code;
   if (errors.length) io.stderr(errors.map((e) => `${e.file}: ${e.message}\n`).join(''));
