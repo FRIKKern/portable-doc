@@ -315,6 +315,17 @@ export function toDita(doc: Doc | unknown): string;
  */
 export function toTextile(doc: Doc | unknown): string;
 
+/**
+ * The document as BBCode for phpBB, vBulletin, XenForo, Steam and game forums: the title and
+ * headings as [size=] and [b] by level, or [h1] to [h3] with flavor steam; [b], [i], [u], [s]
+ * ([strike] on Steam) and [code] inline; [url=address]words[/url] for http and https links only;
+ * [list] and [list=1] ([olist] on Steam) with [*] items, nested; [quote] for quotes and callouts,
+ * a callout's label in [b]; [code] blocks; [table] on Steam, else a table as aligned text in [code];
+ * [img] for http and https images only; the doc's footnotes as a numbered list at the end. A [ of
+ * the text that could open a tag has a zero-width space after it. An unknown flavor is a RangeError.
+ */
+export function toBBCode(doc: Doc | unknown, options?: { flavor?: 'phpbb' | 'steam' }): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 
