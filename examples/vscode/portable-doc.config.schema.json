@@ -226,6 +226,11 @@
       "type": "string",
       "minLength": 1,
       "description": "The path, from this file's folder, of the index file search reads as --index: one portable-doc index wrote."
+    },
+    "references": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The path, from this file's folder, of the doc check resolves [@key] citations against: a block with that id, as import refs.bib writes them."
     }
   },
   "additionalProperties": false,
