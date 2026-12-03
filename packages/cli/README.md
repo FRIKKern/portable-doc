@@ -2389,6 +2389,19 @@ mean ./harbour/tides.json?)`. URLs and `/paths` are not looked up. With
 `--json` they are one more entry, `{ warnings: [{ file, to, near }] }`,
 `near` null when nothing is close. The exit codes stay the same.
 
+When `anchors --since <ref> --redirects map.json` names headings that were
+renamed, `--redirects map.json` (instead of the old and new address) moves
+the repo's own links to them too. For each `{ doc, from, to }` it moves
+`#from` inside that doc, and `./doc.json#from` (relative to each linking
+doc) or `[[Doc#from]]` (resolved as `links --check` resolves wikilinks) in
+the other docs given, to the new anchor, rewrites each doc and names each
+place as `content/notes.json: /blocks/3: ./guide.json#install ->
+./guide.json#installation`. `--dry-run` names them and writes nothing (exit
+1 when there is one). An entry whose old anchor is still in its doc is stale:
+it is skipped and named on stderr. A doc that would not validate after the
+change is left as it is (exit 2). `--json` gives the places as
+`{ file, path, from, to }`, then `{ skipped: [{ doc, from, to, why }] }`.
+
 ## Rename
 
 ```console
