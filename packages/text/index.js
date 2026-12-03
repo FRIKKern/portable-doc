@@ -15,6 +15,7 @@ import { HUGO_NOTICES, hugoRef, hugoText } from './hugo-flavor.js';
 import { linkedIdsOf, notesOf } from './obsidian-flavor.js';
 import { targetIdsOf, mystLineStart, mystLink } from './myst-flavor.js';
 import { isLayout, jekyllFront, jekyllLineStart, jekyllText } from './jekyll-flavor.js';
+import { gitlabLineStart } from './gitlab-flavor.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -46,6 +47,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const myst = md && isMap(options) && options.flavor === 'myst' ? state.myst ?? { ids: new Set() } : null;
   // flavor: 'jekyll': the words escaped for kramdown (jekyll-flavor.js).
   const jekyll = md && isMap(options) && options.flavor === 'jekyll';
+  // flavor: 'gitlab': the words escaped for GitLab (gitlab-flavor.js).
+  const gitlab = md && isMap(options) && options.flavor === 'gitlab';
   const ctx = {
     md,
     options,
@@ -54,12 +57,12 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab }),
     // An already-rendered string placed at a line start.
-    start: (s) => (md ? s.replace(/^[^\n]*/, myst ? mystLineStart : jekyll ? jekyllLineStart : escLineStart) : s),
+    start: (s) => (md ? s.replace(/^[^\n]*/, myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
     list: (items, o) =>
       bare
@@ -208,10 +211,10 @@ function frontMatterFlagOf(options, flavor) {
   return v === undefined ? (flavor === 'hugo' ? 'toml' : false) : v;
 }
 
-/** Markdown's `flavor` option and the options only it takes: absent, 'jekyll', 'hugo', 'myst' or 'obsidian', else a TypeError. */
+/** Markdown's `flavor` option and the options only it takes: absent, 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian', else a TypeError. */
 function flavorOf(options) {
   const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds, jekyllLayout } = isMap(options) ? options : {};
-  if (flavor !== undefined && !['jekyll', 'hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'jekyll', 'hugo', 'myst' or 'obsidian'");
+  if (flavor !== undefined && !['gitlab', 'jekyll', 'hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian'");
   if (jekyllLayout !== undefined && (flavor !== 'jekyll' || !isLayout(jekyllLayout))) throw new TypeError("toMarkdown: jekyllLayout is for flavor 'jekyll', a layout name such as 'post'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
@@ -386,6 +389,11 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * the meta's, else page) and the meta (`frontMatter: false` for none). Each {{ and {% of the doc's
  * text is in {% raw %}, so Liquid runs none. fromMarkdown reads each back. It takes no `callouts`;
  * round-trip mode refuses it.
+ * With `{ flavor: 'gitlab' }` the Markdown is GitLab Flavored Markdown (gitlab-flavor.js): a toc block
+ * [[_TOC_]], a callout > [!note] Title (tip, important, caution or warning by tone), an equation
+ * $`tex`$ or ```math, and an expandable <details><summary>, its summary HTML-escaped. $, ::include and
+ * line-start ;;; and +++ in the words are escaped. fromMarkdown reads the callout, maths and
+ * expandable back. It takes no `callouts`; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
