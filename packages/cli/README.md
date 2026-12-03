@@ -2582,6 +2582,17 @@ Content-Security-Policy `render --standalone` uses, so it opens offline.
 It exits 0 whatever the docs hold, as a report; `--fail-on problems` exits
 1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.
 
+A repo that took up lint with `check --baseline` gets the same view here:
+`--baseline <file>` (or the `baseline` key of `portable-doc.json`, as
+`check` reads it) leaves each problem the baseline holds out of the lists,
+matched by `check`'s own fingerprints. Each row says how many it left out,
+the summary line counts new problems and baselined ones apart, and
+`--fail-on problems` fails only on new ones. `--show-baselined` lists
+them too, in their own section, closed until clicked. In JSON the summary
+and each doc gain `baselined`, a count, and `--show-baselined` adds a
+top-level `baselined` list. The baseline file is never reported as a doc,
+and one it cannot read is exit 2.
+
 ## Watch
 
 ```console
@@ -2618,7 +2629,11 @@ nothing leaves the file alone and a reload extension does not flicker. Its
 own write is never checked, even inside the watched folder, and it never
 overwrites a doc. `--report-refresh` gives the page a meta refresh of 5
 seconds, so a browser tab left open on it reloads by itself. At most 10,000
-docs, as `report`.
+docs, as `report`. With `--baseline <file>` (or `portable-doc.json`'s
+`baseline`) the page leaves the baseline's problems out and counts them
+apart, and `--show-baselined` lists them in their own section, as
+`report` does; the lines `watch` prints still name every problem. The
+baseline is read once, at the start, and never checked as a doc.
 
 ## Lsp
 
