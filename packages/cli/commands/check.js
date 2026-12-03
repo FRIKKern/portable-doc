@@ -25,7 +25,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix [--dry-run]] [--ignore rule[,rule]] [--max-words n] [--no-config]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
 
@@ -60,6 +60,8 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            file it changed (file: fixed 3 (upgrade 1, lint 2)) and each link it mended, then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named;
            with --skip links, links are left as written
+  --dry-run  with --fix, write nothing and run no check: print what each doc's upgrade and lint fixes
+           would change as diff prints it, and each link it would mend; exit 1 when anything would change, else 0
   --staged the staged version of each added, copied, modified or renamed .json doc, as validate
            --staged reads it; the files given are git pathspecs. Cannot go with --fix
   --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
@@ -69,7 +71,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o or job summary file it cannot write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--dry-run': 'dryRun', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -138,6 +140,8 @@ export async function run(args, io) {
   const options = { ...lintOptions, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null };
   const changed = opts.staged || opts.since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
+  if (opts.dryRun && !opts.fix) throw new UsageError('--dry-run shows what --fix would change, so it goes with --fix');
+  if (opts.dryRun && (forms.length || compact)) throw new UsageError(`--dry-run prints a diff, so it cannot go with ${forms.length ? `--${forms[0]}` : '--format'}`);
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
   // budget runs only when portable-doc.json sets one.
@@ -162,7 +166,9 @@ export async function run(args, io) {
   const unread = []; // under --json, --sarif, --junit, --gitlab or --format compact, a file it cannot read or parse, as a row
   const summaryRead = []; // under --github, those rows for the job summary only
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
-  let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report || compact ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
+  const fixed = opts.fix ? await fixFiles(inputs, io, opts.json || report || compact ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase, opts.dryRun) : null;
+  if (opts.dryRun) return fixed.failed ? 2 : fixed.changed ? 1 : 0;
+  let failed = fixed ? fixed.failed : false;
   for (const [i, file] of inputs.entries()) {
     const input = preloaded ? preloaded[i] : await load(file, io);
     sources.set(input.name, file);
@@ -294,7 +300,10 @@ checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With \`--skip links\` the links are left as written.
 With \`--json\` the fixed files are named on stderr;
-with \`--github\` what is left is still annotated.
+with \`--github\` what is left is still annotated. \`--fix --dry-run\` writes
+nothing and runs no check: it prints what each doc's fixes would change as
+\`diff\` prints it, names each link it would mend, and exits 1 when anything
+would change, 0 when nothing would.
 
 \`\`\`console
 $ npx portable-doc check --github --since origin/main -- 'docs/*.json'
