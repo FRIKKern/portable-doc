@@ -69,7 +69,7 @@ test('without lint.tags the rule reports nothing, and an empty lint.tags is a us
 
 test('MCP lint with lint.tags in its config gives what the CLI gives, and fix renames the same tags', async () => {
   const { problems } = (await callTool({}, 'lint', { doc: doc(), config: policy })).structuredContent;
-  assert.deepEqual(problems, JSON.parse((await cli(policy, ['lint', 'doc.json', '--json'])).stdout));
+  assert.deepEqual(problems.map(({ severity, ...p }) => p), JSON.parse((await cli(policy, ['lint', 'doc.json', '--json'])).stdout), 'MCP adds each row its severity');
   const reply = (await callTool({}, 'lint', { doc: doc(), config: policy, fix: true })).structuredContent;
   assert.deepEqual(reply.fixed, [
     { rule: 'tag-unknown', path: '/meta/tags', before: 'Ops', after: 'ops' },
