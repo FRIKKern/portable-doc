@@ -38,6 +38,7 @@ import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } fr
 import { draftAge, pageStorage } from './draft.js';
 import { EDIT_SNAPSHOT_MS, keepVersion, readVersions, restoreEdit, versionDoc } from './versions.js';
 import { VersionsPane } from './versions-pane.jsx';
+import { GotoPalette } from './goto-pane.jsx';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
 const DRAG_TYPE = 'application/x-portable-doc-heading';
@@ -299,6 +300,7 @@ function App({ examples, initial, startSettings }) {
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
   const [showKeys, setShowKeys] = useState(false);
+  const [showGoto, setShowGoto] = useState(false);
   const [fieldsPath, setFieldsPath] = useState(null);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
@@ -340,6 +342,11 @@ function App({ examples, initial, startSettings }) {
   // ? opens the Shortcuts panel from anywhere but a text field, where it types a ?.
   useEffect(() => {
     const onKey = (event) => {
+      // Ctrl+P (Cmd+P on a Mac) opens Go to from anywhere, the editor too, in place of the browser's Print.
+      if (!event.defaultPrevented && actionOf('everywhere', event, MAC) === 'goto') {
+        event.preventDefault();
+        return setShowGoto(true);
+      }
       if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
       event.preventDefault();
       setShowKeys(true);
@@ -768,6 +775,7 @@ function App({ examples, initial, startSettings }) {
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
       {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
+      {showGoto ? <GotoPalette view={view} lintOptions={lintOptions} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
         <div className="pg-column">
