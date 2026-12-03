@@ -3,7 +3,7 @@
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
-// Code actions (lsp-actions.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
+// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
@@ -22,6 +22,7 @@ import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
 import { budgetDiagnostics, configChanged } from './lsp-budget.js';
 import { completion } from './lsp-complete.js';
+import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -212,7 +213,8 @@ export function server(send, version) {
       }
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : codeActions(text, p, lintOptions(fileOf(p.textDocument.uri))));
+        const file = text === undefined ? null : fileOf(p.textDocument.uri);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
