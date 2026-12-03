@@ -126,6 +126,10 @@ A problem recorded in check's baseline (portable-doc.json's "baseline", or --bas
 ending "(baseline)", matched by check's fingerprint with the doc's path from portable-doc.json's
 folder (from the folder the server starts in, with --baseline), so the editor warns only on what
 check --baseline fails on; the file is read again when it changes, and not at all at 5 MiB or more.
+With portable-doc.json's "references" doc, a [@key] citation completes after [@ from its block ids,
+each with its entry's first words, filtered as typed; hover on a key shows its entry's full line; and a
+key with no entry gets a Warning, code citation-missing, with a quick fix to the closest key. The doc
+is read under 32 MiB, again only when it changes on disk; keys are read as check's links check reads them.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
   --baseline <file>  hold every doc's problems against this baseline instead of portable-doc.json's
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
@@ -280,5 +284,12 @@ match the headings. A doc over 32 MiB gets neither. A typed doc is checked
 once from its text and its last diagnostics; a doc gets at most 500
 diagnostics, the most severe, after one Information at its top giving the
 total. \`"lsp": { "debounceMs": 300, "maxProblems": 500 }\` in
-\`portable-doc.json\` sets both; a \`debounceMs\` of 0 checks at each change. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+\`portable-doc.json\` sets both; a \`debounceMs\` of 0 checks at each change.
+With \`"references": "refs.json"\` in \`portable-doc.json\`, typing \`[@\` in a
+citation offers each key of that doc with its entry's first words (\`Lamport, L.
+(1994). LaTeX…\`), filtered as typed; hover on a cited key shows its entry's full
+line; and a key with no entry gets a Warning, code \`citation-missing\`, with a
+quick fix to the closest key (\`lamprt1994\` to \`lamport1994\`). Keys are read as
+\`check\`'s links check reads them; the doc is read only under 32 MiB, and again
+only when it changes on disk. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;
