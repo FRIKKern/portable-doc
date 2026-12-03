@@ -12,7 +12,8 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-const KEYS = ['lint', 'exclude', 'format', 'budget'];
+const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp'];
+const ON_SAVE = ['format', 'toc', 'fix'];
 const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
@@ -43,10 +44,11 @@ function globRegex(glob) {
 }
 
 /**
- * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase? }, exclude: [glob], format: { canonical? }, budget }, or null
+ * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase? }, exclude: [glob], format: { canonical? }, budget, lsp: { onSave? } }, or null
  * when there is no file. lint.terms is the team's words, given as { "e-mail": "email" } or as the path, from the
  * file's folder, of a JSON file holding them; it comes back as the words. budget is check's size limits
- * ({ docWords?, docMinutes?, sectionWords?, sectionMinutes?, paths? }, as budget.js reads them), null when unset. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * ({ docWords?, docMinutes?, sectionWords?, sectionMinutes?, paths? }, as budget.js reads them), null when unset.
+ * lsp.onSave is what portable-doc lsp does to a doc as it is saved: any of "format", "toc" and "fix". Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
 export function readConfig(from = process.cwd()) {
   const file = findConfig(from);
@@ -62,7 +64,7 @@ export function readConfig(from = process.cwd()) {
 }
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp },
  * or a UsageError starting `name: `. A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {
@@ -101,9 +103,15 @@ export function parseConfig(data, name = 'config', file = null) {
   const budget = data.budget ?? null;
   const budgetBad = budget === null ? null : budgetWrong(budget, true);
   if (budgetBad) throw bad(shown(budgetBad));
+  const lsp = data.lsp ?? {};
+  if (!isMap(lsp)) throw bad('"lsp" must be an object such as { "onSave": ["format"] }');
+  for (const key of Object.keys(lsp)) if (key !== 'onSave') throw bad(`unknown key "lsp.${shown(key)}"; the lsp keys: onSave`);
+  if (lsp.onSave !== undefined && !(Array.isArray(lsp.onSave) && lsp.onSave.every((s) => ON_SAVE.includes(s)) && new Set(lsp.onSave).size === lsp.onSave.length)) {
+    throw bad(`"lsp.onSave" must be a list of ${ON_SAVE.map((s) => `"${s}"`).join(', ')}, each at most once`);
+  }
   const exclude = data.exclude ?? [];
   if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]');
-  return { lint: data.lint ?? lint, exclude, format, budget };
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp };
 }
 
 /**
