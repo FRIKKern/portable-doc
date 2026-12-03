@@ -10,19 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { escapeHtml, headingAnchors, renderPortableDocument } from '@portable-doc/react';
 import { toPlainText } from '@portable-doc/text';
 import { pageLang } from './page-lang.js';
+import { slideCut } from './slide-cut.js';
 
 /** Words past which a slide likely runs off the screen; it is kept whole and named, never cut. */
 export const MAX_WORDS = 150;
-
-const blocksOf = (doc) => (Array.isArray(doc) ? doc : Array.isArray(doc?.blocks) ? doc.blocks : []);
-const isHeading = (b) => typeof b?.type === 'string' && /^(heading|h[1-6])$/.test(b.type);
-// The section option's levelOf: h1..h6 by name, else a whole number 1 to 6, else 2.
-function levelOf(b) {
-  const named = /^h([1-6])$/.exec(b.type);
-  if (named) return Number(named[1]);
-  const n = typeof b.level === 'string' && /^[0-9]+$/.test(b.level) ? Number(b.level) : b.level;
-  return Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
-}
 
 const STYLE = `html,body{margin:0}
 .slide{box-sizing:border-box;min-height:100vh;padding:6vh 8vw;display:flex;flex-direction:column;justify-content:center}
@@ -53,19 +44,13 @@ const wordsIn = (blocks) => toPlainText(blocks).split(/\s+/).filter(Boolean).len
  * block renderers; `long` the slides over MAX_WORDS.
  */
 export function deck(doc, { css = readCss(), level, blocks: renderers } = {}) {
-  const blocks = blocksOf(doc);
-  const heads = blocks.flatMap((b, i) => (isHeading(b) ? [i] : []));
-  let top = level ?? 6;
-  if (level == null) for (const i of heads) top = Math.min(top, levelOf(blocks[i]));
-  const starts = heads.filter((i) => levelOf(blocks[i]) <= top);
-  const anchors = headingAnchors(starts.map((i) => blocks[i]));
+  const { before, sections } = slideCut(doc, level);
+  const anchors = headingAnchors(sections.map((cut) => cut[0]));
   const render = (list) => renderPortableDocument(list, renderers ? { blocks: renderers } : {});
-  const slides = starts.map((i, k) => {
-    const cut = blocks.slice(i, k + 1 < starts.length ? starts[k + 1] : blocks.length);
-    const named = anchors.length === starts.length;
+  const slides = sections.map((cut, k) => {
+    const named = anchors.length === sections.length;
     return { anchor: (named && anchors[k].id) || `slide-${k + 1}`, text: named ? anchors[k].text.trim() : '', html: render(cut), words: wordsIn(cut) };
   });
-  const before = blocks.slice(0, starts.length ? starts[0] : blocks.length);
   const own = typeof doc?.title === 'string' ? doc.title.trim() : '';
   if (before.length) slides.unshift({ anchor: null, text: own, html: render(before), words: wordsIn(before) });
   const title = own || slides.find((s) => s.text)?.text || 'PortableDoc slides';
