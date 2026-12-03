@@ -505,6 +505,15 @@ $ cat notes.json | npx portable-doc render --format text
   `footnote:[…]` notes, `stem:[…]` and `[stem]` equations, and `'''`. Text
   AsciiDoc would read as markup gets a backslash, or `{empty}` at a line start.
   `-o` and `--section` work as for html.
+- `--format docbook` prints the doc as a DocBook 5 article for DocBook XSL,
+  Oxygen and publishing pipelines: `xml:lang` and an `<info>` title,
+  headings as nested `<section>`s with their id as `xml:id`, `<link>`s,
+  `<itemizedlist>` and `<orderedlist>` (checklists with a role),
+  `<informaltable>` with a `<thead>`, `<programlisting>`, callouts as
+  `<note>`, `<tip>`, `<warning>` and the other admonitions with a
+  `<title>`, `<figure>` and `<mediaobject>` images, `<footnote>`s at their
+  markers and `<equation>`s of the TeX. Every piece of text is XML-escaped.
+  `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
