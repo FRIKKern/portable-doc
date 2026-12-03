@@ -31,6 +31,7 @@ import { folderIndex, searchFolder } from './folder-search.js';
 import { folderLinks, linkedHere } from './folder-links.js';
 import { moveAcross, undoMove } from './folder-move.js';
 import { pickTag, shownDocs, tagsPanel } from './tags-panel.js';
+import { renameTag, undoRename } from './tags-rename.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
 import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
@@ -396,6 +397,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
   const tagsKept = useRef(null);
   const tagsView = useMemo(() => (tagsKept.current = folder ? tagsPanel(folder, tagsKept.current) : null), [folder]);
   const [pickedTag, setPickedTag] = useState(null);
+  const [renamingTag, setRenamingTag] = useState(null);
   const listedDocs = useMemo(() => (tagsView ? new Set(shownDocs(folder, tagsView, pickedTag)) : null), [folder, tagsView, pickedTag]);
   // lint's options with an Open folder: linked-heading-id counts the links of every doc in it, as lint <folder> does.
   const lintHere = useMemo(() => (folderLinkView ? { ...lintOptions, linkedAnchors: linkedHere(folder, folderLinkView.read) } : lintOptions), [lintOptions, folder, folderLinkView]);
@@ -614,6 +616,23 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
     setFolder(back.folder);
     take('typed', back.text);
     setStatus('Took the move back in every doc it changed.');
+  };
+  // Rename…: a tag renamed in every doc of the folder, as tags --rename renames it (tags-rename.js); Undo rename takes it back in every doc.
+  const renameTagNow = (from, to) => {
+    const renamed = renameTag(folder, from, to, text);
+    if (renamed.error) return setStatus(`Cannot rename #${from}: ${renamed.error}.`);
+    setFolder(renamed.folder);
+    take('typed', renamed.text);
+    setRenamingTag(null);
+    setPickedTag((picked) => (picked === from ? to.trim().replace(/^#/, '') : picked));
+    setStatus(renamed.message);
+  };
+  const undoLastRename = () => {
+    const back = undoRename(folder);
+    if (!back) return setStatus('No rename to undo: a doc it changed was edited since.');
+    setFolder(back.folder);
+    take('typed', back.text);
+    setStatus('Took the rename back in every doc it changed.');
   };
   const isHeadingDrag = (event) => [...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE);
   const downloadAll = async () => {
@@ -975,6 +994,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
                 <button type="button" title="Every doc as JSON in one zip" onClick={downloadAll}>Download all</button>
                 <button type="button" title="Step back one edit in this doc" onClick={undoInDoc}>Undo in this doc</button>
                 {folder.lastMove ? <button type="button" data-state="undo-move" title="Take the last section move back in every doc it changed" onClick={undoLastMove}>Undo move</button> : null}
+                {folder.lastRename ? <button type="button" data-state="undo-rename" title="Take the last tag rename back in every doc it changed" onClick={undoLastRename}>Undo rename</button> : null}
                 <button type="button" onClick={() => setFolder(null)}>Close folder</button>
               </h2>
               {folder.message ? <p className="pg-hint" data-state="folder-left-out">{folder.message}</p> : null}
@@ -997,7 +1017,16 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
                       <li key={row.tag} data-depth={row.depth} style={{ paddingInlineStart: `${row.depth * 1.25}em` }}>
                         <button type="button" className="pg-show" aria-pressed={pickedTag === row.tag} title={pickedTag === row.tag ? 'Show every doc again' : `Show only the docs tagged ${row.tag}`} onClick={() => setPickedTag((picked) => pickTag(picked, row.tag))}>{pickedTag === row.tag ? <strong>#{row.name}</strong> : `#${row.name}`}</button>{' '}
                         <span className="pg-hint">{row.count}</span>
-                        {row.similar[0] ? <span className="pg-hint" data-state="tag-similar" title="portable-doc tags --similar groups these: they differ only by case, a plural s or a hyphen"> · similar: {row.similar.map((t) => `#${t}`).join(', ')}</span> : null}
+                        {row.similar[0] ? <span className="pg-hint" data-state="tag-similar" title="portable-doc tags --similar groups these: they differ only by case, a plural s or a hyphen"> · similar: {row.similar.map((t) => `#${t}`).join(', ')}</span> : null}{' '}
+                        {renamingTag === row.tag ? (
+                          <form style={{ display: 'inline' }} data-state="tag-rename" onSubmit={(e) => { e.preventDefault(); renameTagNow(row.tag, e.currentTarget.elements.to.value); }}>
+                            <input name="to" defaultValue={row.tag} aria-label={`New name for #${row.tag}`} autoFocus />{' '}
+                            <button type="submit">Rename</button>{' '}
+                            <button type="button" onClick={() => setRenamingTag(null)}>Cancel</button>
+                          </form>
+                        ) : (
+                          <button type="button" className="pg-show" disabled={editingMarkdown} title={`Rename #${row.tag} in every doc of the folder, nested tags too, as portable-doc tags --rename does`} onClick={() => setRenamingTag(row.tag)}>Rename…</button>
+                        )}
                       </li>
                     ))}
                   </ul>
