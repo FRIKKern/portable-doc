@@ -29,6 +29,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <file.docx> -o <file> [--json] [--ids]
        portable-doc import <book.xlsx> [-o <file>] [--sheet <name> | --all-sheets] [--no-head] [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
+       portable-doc import <outline-export.zip> -o <folder> [--archived] [--json] [--ids]
        portable-doc import <note.textbundle> -o <file> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--drafts] [--from github-wiki] [--report [--strict] [--verbose]]
        portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
@@ -114,6 +115,10 @@ A BookStack book export (its .zip, holding a data.json) imports too, -o a folder
 name>.json, under a folder per chapter, in the book's order (meta.order, and index.json listing them); Markdown pages as
 Markdown, others as HTML, tags and dates as meta.tags, meta.date and meta.updated; links between pages become the target
 doc's path, and images in the zip are copied to <doc>-images/ beside it. Addresses stay as written; nothing is fetched.
+An Outline wiki export (a .zip of collection folders of .md documents) imports too, -o a folder: a folder per collection,
+a doc per document at its nesting path (one with children as <it>/index.json), metadata.json's titles and dates as title,
+meta.date and meta.updated; /doc/<slug>-<id> and relative .md links become the target doc's path, files of the zip a doc
+points at are copied to <doc>-files/. Archived and deleted documents are skipped, counted, unless --archived.
 A Google Keep folder from Takeout (note .json files with Keep's keys) imports too, -o a folder: one doc per note,
 <slug of its title or first words>.json; text as paragraphs with bare addresses as links, lists as checklists, labels
 as meta.tags, stamps as meta.date and meta.updated, attachments copied to <doc>-files/. Trashed notes are skipped.
@@ -178,6 +183,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --from github-wiki    with a folder: read it as a GitHub or GitLab wiki clone, though it has no Home.md and _Sidebar.md
   --published-only      with a WordPress or Ghost export: leave out drafts and every item not published
   --base-url <url>      with a Ghost export: the site's address, written where the export says __GHOST_URL__
+  --archived            with an Outline wiki export: import its archived and deleted documents too
   --research            with a Scrivener .scriv project: import its Research folder too
   --watch               with a folder: after importing, watch it and re-import each note as it is saved (a burst
                         within 150 ms once), one line each, file -> doc: n notices, written or unchanged; a doc
@@ -224,7 +230,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--archived': 'archived' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -424,6 +430,8 @@ export async function run(args, io) {
     if (notes.isNotesJson(files[0])) return notes.importNotesJsonExport(files[0], output, opts, io);
   }
   if (/\.zip$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+    const outline = await import('../outline-wiki-import.js');
+    if (outline.isOutline(files[0])) return outline.importOutlineExport(files[0], output, opts, io);
     const bookstack = await import('../bookstack-import.js');
     if (bookstack.isBookStack(files[0])) return bookstack.importBookStackExport(files[0], output, opts, io);
   }
@@ -432,6 +440,7 @@ export async function run(args, io) {
     if (wxr.isWxr(files[0])) return wxr.importWxrExport(files[0], output, opts, io);
   }
   if (opts.publishedOnly) throw new UsageError('--published-only goes with a WordPress export (.xml holding a <wp:wxr_version>) or a Ghost export');
+  if (opts.archived) throw new UsageError('--archived goes with an Outline wiki export (a .zip of collection folders of .md documents)');
   if (opts.baseUrl !== undefined) throw new UsageError('--base-url goes with a Ghost export (.json holding db[0].data.posts)');
   // Each row Node reads (import-formats.js), its module loaded only now: the first whose `is` takes the file runs; a folder row only for a folder, not with --notion.
   const folderGiven = files[0] !== undefined && files[0] !== '-' && isFolder(files[0]);
