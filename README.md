@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 31 changes · main's check is green again: the reply-size test holds the new terms tool, and the 10,000-repeat OPML import gets a 2 s CPU budget ([#1430](https://github.com/FRIKKern/portable-doc/pull/1430))
+- **Today** · 33 changes · Each read-only command's terminal output is pinned by a snapshot on sample docs, and a change fails naming the command with a line diff ([#1427](https://github.com/FRIKKern/portable-doc/pull/1427))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change

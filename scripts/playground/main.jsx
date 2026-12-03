@@ -13,7 +13,7 @@ import { blocksOf, lineColumn, offsetOf, parseJson, rangeOfPointer } from './par
 import { isExampleHash, shareHashOf } from './share.js';
 import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortcutOf } from './editing.js';
-import { blockPathOf, setBlock, setField } from './block-form.js';
+import { blockAt, blockPathOf, setBlock, setField } from './block-form.js';
 import { nameOf, outputsOf } from './outputs.js';
 import { EXPORT_FORMATS, exportFileOf, isExportable, sectionDoc } from './section-export.js';
 import { headingsOf, moveSection } from './outline.js';
@@ -29,6 +29,7 @@ import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
+import { droppedImage, imageFileIn, imageRefusal } from './image-drop.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
 import { draftAge, pageStorage } from './draft.js';
 import { EDIT_SNAPSHOT_MS, keepVersion, readVersions, restoreEdit, versionDoc } from './versions.js';
@@ -267,8 +268,15 @@ function App({ examples, initial }) {
   const editor = useRef(null);
   const download = useRef(null);
   const compare = useRef(null);
+  // The path of an image block just added, until the Fields pane shows it and its alt box takes the focus.
+  const altFor = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+  useEffect(() => {
+    if (!altFor.current || altFor.current !== fieldsPath || blockAt(view.doc, fieldsPath)?.type !== 'image') return;
+    altFor.current = null;
+    document.getElementById('pg-field-alt')?.focus();
+  }, [view, fieldsPath]);
 
   // Versions: a snapshot on each download and share link, and ten minutes after the first edit since the last one.
   const [versions, setVersions] = useState(() => readVersions(pageStorage()));
@@ -378,8 +386,35 @@ function App({ examples, initial }) {
   const dragOver = (event) => {
     if (hasFiles(event)) event.preventDefault();
   };
+  // An image file dropped or pasted goes in as an image block after the block the caret is in, through
+  // the browser's own edit so Undo takes it back; the Fields pane opens on it with its alt box focused.
+  const addImage = async (area, file) => {
+    const refused = imageRefusal(file);
+    if (refused) return setStatus(`Cannot add the image: ${refused}.`);
+    let bytes;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      return setStatus(`Cannot add the image: ${file.name || 'the file'} could not be read.`);
+    }
+    const added = droppedImage(file, bytes, area.value, area.selectionStart);
+    if (added.error) return setStatus(`Cannot add the image: ${added.error}.`);
+    replaceRange(area, 0, area.value.length, added.text);
+    const range = rangeOfPointer(area.value, added.at);
+    if (range) area.setSelectionRange(range.start, range.start);
+    setExampleId('');
+    altFor.current = added.at;
+    setFieldsPath(added.at);
+    setStatus(added.status);
+  };
   const dropFile = (event) => {
-    const [file] = event.dataTransfer?.files ?? [];
+    const files = event.dataTransfer?.files;
+    const image = imageFileIn(files);
+    if (image) {
+      event.preventDefault();
+      return addImage(event.currentTarget, image);
+    }
+    const [file] = files ?? [];
     if (!file) return;
     event.preventDefault();
     openFile(file);
@@ -461,6 +496,11 @@ function App({ examples, initial }) {
     const plain = plainPaste.current;
     plainPaste.current = false;
     const area = event.currentTarget;
+    const image = plain ? undefined : imageFileIn(event.clipboardData?.files);
+    if (image) {
+      event.preventDefault();
+      return addImage(area, image);
+    }
     const html = plain ? '' : (event.clipboardData?.getData('text/html') ?? '');
     const pasted = pastedHtml(html, area.value, area.selectionStart, undefined, event.clipboardData?.getData('text/plain') ?? '');
     if (!pasted) return;
@@ -723,7 +763,7 @@ function App({ examples, initial }) {
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
