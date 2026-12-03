@@ -135,6 +135,8 @@ const CASES = [
   ['terms', 'terms', { docs: [{ name: 'doc.json', doc: DOC }], min: 1 }],
   // The 2 MiB doc alone: report lints every doc it is sent, and the 50 docs are 15 MB of lint.
   ['report', 'report', { docs: [{ name: 'doc.json', doc: DOC }] }],
+  // The 2 MiB doc as the references doc: every block id is an unused reference.
+  ['cite', 'cite', { docs: docs('cite'), references: DOC }],
 ];
 
 /** 'complete' for a reply under the cap whose content is the whole JSON, 'refused' for a size-naming refusal; anything else fails, naming the call. */
