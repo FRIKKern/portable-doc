@@ -3,9 +3,11 @@
 // writes) as a doc. A small XML reader, in a root that declares the ac and ri namespaces, gives a
 // tree, and the tree becomes blocks (README, "From Confluence"). Any other macro keeps its body's
 // words, one notice per name. Linear in the text; past LIMIT nested elements a tag is dropped and
-// its words stay in the one above, with one notice.
+// its words stay in the one above, with one notice. Its work is charged on the import's meter
+// (import-work.js): from where it passes the budget, the rest of the page is one paragraph of its words.
 
 import { merge, parser, text } from './from-markdown-inline.js';
+import { budgetNotice, meterFor } from './import-work.js';
 import { barePath, safeImageUrl, safeUrl } from './util.js';
 
 const LIMIT = 32;
@@ -36,7 +38,9 @@ const lines = (s, from, to) => {
 };
 
 /** The storage XHTML, wrapped in a root with the ac and ri namespaces, as the root's children: each
- * element { name, attrs, children, line }, text decoded, CDATA as written. */
+ * element { name, attrs, children, line }, text decoded, CDATA as written. Each step (a tag and the
+ * text before it) is charged its bytes on c.meter; once the work passes the budget the read stops
+ * and c.cut is { line, words }: the source line it stopped at (from 1) and the rest's words. */
 function parse(xml, c) {
   const s = `<root ${NS}>${xml}</root>`;
   const root = { name: '#root', attrs: new Map(), children: [], line: 1 };
@@ -48,7 +52,18 @@ function parse(xml, c) {
     line += lines(s, i, k);
     i = k;
   };
+  let charged = 0;
   while (i < s.length) {
+    if (!c.meter.spend(i - charged)) {
+      let k = i;
+      while (k < s.length && ' \t\n\r\f'.includes(s[k])) k++;
+      to(k);
+      // The rest, without the wrapper's close: its tags and CDATA marks out, every word kept.
+      const rest = s.slice(i, Math.max(i, s.length - '</root>'.length));
+      if (rest) c.cut = { line, words: decode(rest.replace(/<!\[CDATA\[|\]\]>/g, ' ').replace(/<[^<>]*>/g, ' ')).replace(WS, ' ').trim() };
+      break;
+    }
+    charged = i;
     const top = stack.at(-1);
     const lt = s.indexOf('<', i);
     const stop = lt === -1 ? s.length : lt;
@@ -361,11 +376,20 @@ function block(n, c) {
 /**
  * Confluence storage format as { doc, notices }: the doc { blocks } and one notice
  * { code, path, line, fix } for each macro name kept as its words, each attachment image kept as
- * a relative path, and nesting past the limit. Never throws.
+ * a relative path, and nesting past the limit. `limits` are readMarkdown's (merged over
+ * IMPORT_WORK), or the import's meter: the read is charged its bytes, and from where it passes the
+ * budget the rest of the page is one paragraph of its words with one
+ * { code: 'import_work_spent', rule: 'budget', path, line, lines } notice. Never throws.
  */
-export function fromConfluence(xml) {
-  const c = { notices: [], seen: new Set(), top: 0 };
+export function fromConfluence(xml, limits) {
+  const c = { notices: [], seen: new Set(), top: 0, meter: meterFor(limits), cut: null };
   const src = (typeof xml === 'string' ? xml : '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const blocks = flow(parse(src, c), c, true);
+  // A final newline adds no line; a cut that keeps no words is the doc's.
+  const counted = src.split('\n').length - (src.endsWith('\n') ? 1 : 0);
+  if (c.cut && c.cut.line <= counted) {
+    c.notices.push(budgetNotice(c.meter, c.cut.words ? `/blocks/${blocks.length}` : '/blocks', c.cut.line, counted - c.cut.line + 1));
+    if (c.cut.words) blocks.push({ type: 'paragraph', content: [text(c.cut.words)] });
+  }
   return { doc: { blocks }, notices: c.notices };
 }
