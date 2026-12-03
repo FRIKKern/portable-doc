@@ -7,7 +7,7 @@
 // notice-codes.test.mjs fails on a code not here and on a stale README.
 // The Markdown readers (mdx, quarto, opml, outliner) may also emit any `markdown` code.
 
-const ALL = ['markdown', 'mdx', 'quarto', 'html', 'org', 'latex', 'confluence', 'asciidoc', 'rst', 'wikitext', 'outliner', 'opml', 'docbook', 'text'];
+const ALL = ['markdown', 'mdx', 'quarto', 'html', 'org', 'latex', 'confluence', 'asciidoc', 'rst', 'wikitext', 'outliner', 'opml', 'docbook', 'text', 'rtf'];
 const row = (code, importers, meaning) => Object.freeze({ code, importers: Object.freeze(importers), meaning });
 
 /** The table: { code, importers, meaning } per code, by kind, in the order the README lists them. */
@@ -63,6 +63,7 @@ export const NOTICE_CODES = Object.freeze([
   row('rst_kept_as_text', ['rst'], 'reStructuredText with no doc form keeps its words (`kind`)'),
   row('wikitext_template_kept', ['wikitext'], 'a template keeps its name and plain arguments as text (`name`)'),
   row('outliner_ref_kept_as_text', ['outliner'], 'a block reference with no block to link is kept as text (`id`)'),
+  row('rtf_object_skipped', ['rtf'], 'a picture or embedded object is left out, never run (`kind`, `count`)'),
   row('outliner_properties_dropped', ['outliner'], 'block properties other than id, heading and collapsed are left out (`keys`)'),
 ]);
 
