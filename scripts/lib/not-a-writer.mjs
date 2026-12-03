@@ -7,10 +7,17 @@
  * This module imports nothing, so the pin runs with no React build (`npm run fences`).
  */
 export const NOT_A_WRITER = {
+  '@portable-doc/cli bm25': "scores one word's BM25 share of a section for search; writes no text",
   '@portable-doc/cli closestCommand': 'names the command closest to a mistyped one',
   '@portable-doc/cli deck': "writes a slide deck page by running renderPortableDocument, the HTML writer above, on each slide's blocks",
+  '@portable-doc/cli fold': 'folds a word for search matching; writes no document',
   '@portable-doc/cli main': 'runs the CLI; its render and preview call the writers above',
   '@portable-doc/cli mainUsage': "writes the CLI's usage text",
+  '@portable-doc/cli matchOf': "picks a search hit's snippet and block paths from a section; writes no document",
+  '@portable-doc/cli queryWords': 'lists the folded words of a search query',
+  '@portable-doc/cli searchFile': 'ranks the sections of a search index file by a query, as search does; returns rows, writes no document',
+  '@portable-doc/cli snippet': 'writes a one-line search snippet of one block with the matched words marked, not a document',
+  '@portable-doc/cli wordsOf': 'lists the folded words of a text with where each sits',
   '@portable-doc/code escapeHtml': 'escapes a string for HTML, not a document',
   '@portable-doc/code highlightHtml': "writes one code block's source as highlighted HTML, not a document",
   '@portable-doc/code highlightPre': 'paints highlighting into a page element in place',
