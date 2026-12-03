@@ -22,7 +22,7 @@
       "--title": "title", "--author": "author", "--cover": "cover", "--lang": "lang", "--date": "date", "--output": { "none": "file" }, "-o": { "none": "file" },
       "--check": { "none": "file" }, "--verify": { "none": "format" }, "--force": { "none": "gap" } } },
     "check": { "tool": "check", "flags": {
-      "--skip": "skip", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix",
+      "--skip": "skip", "--only": "only_checks", "--rule": "rule", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix",
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--sarif": { "none": "format" }, "--junit": { "none": "format" }, "--gitlab": { "none": "format" }, "--format": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" },
       "--baseline": "baseline", "--write-baseline": { "none": "file" }, "--prune-baseline": { "none": "file" }, "--dry-run": { "none": "gap" }, "--diff": { "none": "gap" },
@@ -33,7 +33,8 @@
       "--json": { "none": "format" }, "--stat": { "none": "format" }, "--color": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--rev": { "none": "git" }, "--git": { "none": "git" },
       "--outputs": { "none": "file" }, "--verbose": { "none": "format" } } },
-    "excerpt": { "tool": "excerpt", "flags": { "--words": "words", "--chars": "chars", "--section": "section", "--json": { "none": "format" } } },
+    "excerpt": { "tool": "excerpt", "flags": { "--words": "words", "--chars": "chars", "--section": "section", "--json": { "none": "format" },
+      "--index": { "none": "file" }, "--drafts": { "none": "file" }, "--by-tag": { "none": "file" } } },
     "explain": { "tool": "explain", "flags": {
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--markdown": { "none": "format" }, "--summary": { "none": "format" }, "--quiet": { "none": "format" },
       "--max-errors": { "none": "gap" } } },
