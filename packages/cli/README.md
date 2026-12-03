@@ -30,6 +30,9 @@ written: `format` prints to stdout, and `--write` is a usage error. At most
 
 `portable-doc --help` (or `-h`) lists the commands and `--version` (or `-v`)
 prints the version. `portable-doc help <command>` is `<command> --help`.
+Each command's usage is also a man page, `man/portable-doc-<command>.1`, with
+`man/portable-doc.1` for the whole; `package.json`'s `man` field lists them, so
+`man portable-doc-check` works once the package is installed globally.
 
 <!-- commands:start -->
 <!-- Built from commands/*.js by `node packages/cli/readme.mjs`; `npm run check` fails when this part is stale. -->
@@ -3971,7 +3974,8 @@ built-in usage: a `help.js` there stops every command from loading, with an
 error naming the file. `portable-doc --help`, the dispatch and the sections above are
 built from that folder, so there is no other list to update. After adding or
 changing a command, run `node packages/cli/readme.mjs` to rewrite the
-sections; `npm run check` fails while they differ. A command whose usage names
+sections, and `node scripts/generate-cli-man.mjs` to rewrite the man pages;
+`npm run check` fails while either differs. A command whose usage names
 `--json` also needs its output's shape in [`json-shapes/`](json-shapes/).
 
 `node --test packages/cli/*.test.mjs` runs the bin against the fixtures and a live preview.

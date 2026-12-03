@@ -1,0 +1,41 @@
+.\" Generated from packages/cli/commands/set.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-SET" "1" "" ""
+.SH NAME
+portable\-doc\-set \- change fields of one block, by its block path or id, if the doc still validates
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc set <file> <path\-or\-id> <key=value>... [\-o file | \-\-write]
+portable\-doc set <file> <path\-or\-id> \-\-block <block.json> [\-o file | \-\-write]
+portable\-doc set \-\-type <type> <file\-or\-folder>... <key=value>... [\-\-write]
+portable\-doc set \-\-doc <file> <key=value>... [\-o file | \-\-write]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Finds the block as get finds it (a block path such as /blocks/3, else its id; nested blocks count) and sets each key to its value. A value that parses as JSON is that JSON (level=3, ordered=true, items=[...]); anything else is a string (text=Hello there). A dotted key sets a field inside the block: action.href=... (objects are made when missing), items.2.checked=true (a whole\-number step is an existing list item; a step past the end or through a string exits 2). key= with nothing after it removes the field; type and id cannot be removed. The changed doc must validate, else its errors are listed and nothing is written. Without \-o or \-\-write it prints the doc.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-o, \-\-output <file>   write the doc to this file, not stdout; never the input
+  \-\-write               rewrite the file itself, laid out as format lays it out
+  \-\-block <file>        replace the whole block with the JSON object in this file ("\-" reads
+                        stdin); it keeps the old id when it has none, and a new id must not
+                        clash with another block's; no key=value or \-\-type with it
+  \-\-type <type>         set the fields on every block of this type, nested ones too, in each
+                        file (a folder reads every .json under it); lists each change, file,
+                        block path, key: old \-> new, and exits 1 when there is any; \-\-write
+                        rewrites each changed doc that still validates (no \-o)
+  \-\-doc                 set keys on the doc itself, not a block: title=..., meta.<key>=...
+                        (meta is made when missing); blocks cannot be set, nor a bare
+                        blocks array, which has no keys (exit 2)
+.fi
+.EE
+.SH "EXIT STATUS"
+.PP
+0 set, 1 no such block (names the nearest path or id) or the changed doc does not validate, 2 usage error, unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would change, or a file that cannot be written.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)

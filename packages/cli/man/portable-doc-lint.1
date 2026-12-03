@@ -1,0 +1,60 @@
+.\" Generated from packages/cli/commands/lint.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-LINT" "1" "" ""
+.SH NAME
+portable\-doc\-lint \- list what a valid doc does that readers suffer from
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc lint [file...] [\-\-json | \-\-format compact] [\-\-ignore rule[,rule] | \-\-only rule[,rule]] [\-\-max\-words n] [\-\-max\-sentence\-words n] [\-\-fix [\-\-fix\-footnotes] [\-o file | \-\-write | \-\-dry\-run] [\-\-diff[=json]]] [\-\-no\-config] [\-\-stdin\-filename <path>]
+portable\-doc lint \-\-rules [\-\-json]
+portable\-doc lint \-\-explain <rule> [\-\-json]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Each authoring problem the schema accepts, nested blocks too: a heading level that skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph, two headings with the same anchor, a heading with no id that #anchor links reach (linked\-heading\-id; over a folder, the links of every doc in it count), a link whose words are its address, a paragraph of more than \-\-max\-words words, alt text that is a file name (IMG_1234.jpg, ./img/hero.png), a link whose words say nothing of where it goes (click here, read more, les mer), a table of more than one row with no head row, a sentence of prose of more than \-\-max\-sentence\-words words, a word twice in a row (the the), two links with the same words to different places, a heading with no words, a heading not in the case portable\-doc.json's lint.headingCase sets (sentence or title), an http:// address (insecure\-link; not localhost), alt text of more than 150 characters, a word portable\-doc.json's lint.terms replaces (e\-mail for email), a word in none of lint.dictionaries' files nor lint.words (spelling, with up to three words within two edits), outside code and maths, a note of the footnote block no [n] marker uses (footnote\-unused), a marker [n] with no note n (footnote\-missing), a tag in meta.tags or a #tag node outside lint.tags (tag\-unknown, named with the closest allowed tag) and an http or https address on a host outside lint.domains (link\-domain; nothing fetched). One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule portable\-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as \-\-ignore. A folder stands for every .json doc and .md or .markdown note under it (with \-\-fix, .json only). A note is read as import reads it, so block paths in the output are its imported doc's.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-\-json     print the problems as a JSON list of { rule, path, message, severity? }; more than one doc as a list of { file, problems }
+  \-\-format compact   print one line per problem, file:line:col: severity lint/rule: message, at the
+             block's line and column (1:1 for a note or stdin), sorted by file and line, as check \-\-format compact
+  \-\-ignore   leave these rules out, comma\-separated: heading\-jump, image\-alt, link\-words,
+             empty\-paragraph, duplicate\-anchor, linked\-heading\-id, bare\-url, long\-paragraph,
+             alt\-filename, link\-vague, table\-head, long\-sentence, repeated\-word, link\-ambiguous,
+             heading\-empty, heading\-case, insecure\-link, spelling, footnote\-unused,
+             footnote\-missing, tag\-unknown, link\-domain, alt\-long, terms
+  \-\-only     run just these rules, comma\-separated; with \-\-fix, fix just these
+  \-\-max\-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
+  \-\-max\-sentence\-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
+  \-\-fix      first fix heading jumps (the heading and those under it move up), remove empty
+             paragraphs, put in the team's terms, take out a word twice in a row,
+             recase headings to lint.headingCase, give a linked heading its anchor as its id and
+             rename a tag outside lint.tags when one allowed tag is within two edits,
+             naming each fix on stderr; print the
+             fixed doc (problems go to stderr)
+  \-\-fix\-footnotes   with \-\-fix, also remove each footnote no marker uses and renumber the notes
+             after it and their markers; off by default, as a note may be wanted
+  \-o, \-\-output <file>   with \-\-fix, write the fixed doc to this file; never the input
+  \-\-write    with \-\-fix, rewrite each file that had a fix; files only, not stdin
+  \-\-dry\-run  with \-\-fix, write nothing and lint nothing: print what each fix would change as
+             diff prints it, block by block with changed words marked; exit 1 when a doc would change
+  \-\-diff[=json]   with \-\-dry\-run; or with \-o or \-\-write, after writing, print the same; =json (with
+             \-\-dry\-run) prints diff \-\-json's object, a list of them for more than one doc
+  \-\-no\-config  leave portable\-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
+  \-\-stdin\-filename <path>  read the doc from stdin and name it by path, with the portable\-doc.json found from
+             its folder; the file there is never read or written
+  \-\-rules    list every rule instead: its name, \-\-fix when lint \-\-fix repairs it, and what it flags
+  \-\-explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
+.fi
+.EE
+.PP
+Then the fixed doc is linted, so the exit says what is left.
+.SH "EXIT STATUS"
+.PP
+0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON or a file that is not a doc; with \-\-fix also a doc whose repeated key or inexact number a rewrite would change (left as it is), or an output that cannot be written.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1), \f[B]portable\-doc\-diff\f[R](1), \f[B]portable\-doc\-check\f[R](1)

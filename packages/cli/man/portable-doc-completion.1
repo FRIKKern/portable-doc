@@ -1,0 +1,30 @@
+.\" Generated from packages/cli/commands/completion.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-COMPLETION" "1" "" ""
+.SH NAME
+portable\-doc\-completion \- print a shell completion script for bash, zsh, fish or PowerShell
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc completion <bash|zsh|fish|powershell>
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Prints a script that completes the command names, each command's long options, the values a flag's usage names as a|b|c (diff \-\-color, render \-\-format), the block types after types and \-\-type, the reason codes after codes, and files otherwise.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  bash        eval "$(portable\-doc completion bash)" in ~/.bashrc
+  zsh         portable\-doc completion zsh > "${fpath[1]}/_portable\-doc", then restart zsh
+  fish        portable\-doc completion fish > ~/.config/fish/completions/portable\-doc.fish
+  powershell  portable\-doc completion powershell | Out\-String | Invoke\-Expression in $PROFILE
+.fi
+.EE
+.SH "EXIT STATUS"
+.PP
+0 printed, 2 usage error.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1), \f[B]portable\-doc\-render\f[R](1), \f[B]portable\-doc\-diff\f[R](1)

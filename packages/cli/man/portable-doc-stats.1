@@ -1,0 +1,63 @@
+.\" Generated from packages/cli/commands/stats.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-STATS" "1" "" ""
+.SH NAME
+portable\-doc\-stats \- count a doc's blocks by type, words, headings, links and reading time
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc stats [file...] [\-\-sections] [\-\-readability] [\-\-top N] [\-\-near percent] [\-\-since ref [\-\-all]] [\-\-by folder [\-\-depth N]] [\-\-authors [\-\-by\-doc] [\-\-emails]] [\-\-no\-config] [\-\-json | \-\-csv | \-\-markdown]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+One line per doc: its blocks by type (nested ones too), the words in its plain text, its headings, links and images, and a reading time at 230 words a minute. A folder stands for every .json doc and .md or .markdown note under it; more than one doc adds a total line. A note is read as import reads it, so block paths in the output are its imported doc's.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-\-sections   after each doc's line, one line per top\-level section: words, minutes, blocks
+  \-\-readability  add the prose's sentences, words a sentence on average, the longest sentence
+               (its words and block path) and a reading ease score: Flesch for English (meta.lang
+               absent or en), else LIX; code, terminal, tables and equations are left out
+  \-\-near percent  only the docs at or over this percent (90 when no number follows) of the size
+               budget in portable\-doc.json, as check counts it, highest first: words, minutes and
+               each section's; text or \-\-json { near, docs: [{ file, percent, budget }] } only
+  \-\-no\-config  leave portable\-doc.json out: no budget percents
+  \-\-top N      only the N docs with the most words, most first (ties by file name):
+               file, words, minutes and blocks, then the total line of every doc
+  \-\-since ref  each doc's words, headings, links and images at that git commit and now, with the
+               difference, then a total line; a doc renamed since (git's rename detection) is compared
+               under its new name; docs added and removed are named; \-\-json { since, docs: [{ file,
+               was, then, now, delta }], total }, \-\-markdown a table for release notes (not with
+               \-\-csv, \-\-sections, \-\-readability, \-\-top or \-\-near; up to 10000 docs a side)
+  \-\-all        with \-\-since, list the docs that did not change too
+  \-\-by folder  one line per folder instead of per doc, most words first: its docs, words, headings,
+               links, images and minutes, then a total line; \-\-json { by, depth, folders: [{ folder,
+               docs, words, ... }], total }, \-\-markdown a table; with \-\-since each folder's then, now
+               and delta (not with \-\-csv, \-\-sections, \-\-readability, \-\-top, \-\-near or \-\-authors)
+  \-\-depth N    with \-\-by folder, the folders N levels under each folder given (1 when not given);
+               a doc nearer the top counts under the deepest folder it has
+  \-\-authors    who wrote how much: each doc's top\-level blocks are blamed as blame blames them and each
+               block's words go to its last commit's author (git's author name), so a reformat\-only
+               commit gives nothing; one line per author, most words first: words, blocks and the
+               docs where they hold the most; \-\-json [{ author, words, blocks, docs }]; a doc no
+               commit holds is left out; over 2000 docs, 500 commits a doc or 32 MiB a version stops
+  \-\-by\-doc     with \-\-authors, then one line per doc: its top author and their words of the doc's;
+               \-\-json { authors, docs: [{ file, author, words, total }] }
+  \-\-emails     with \-\-authors, each author's email addresses too, \-\-json as emails: [...]
+  \-\-json       print the same as JSON: one doc's object, or { docs, total }; with \-\-top, { top, total }
+  \-\-csv        print a header row, then one row per doc: file, words, minutes, blocks, headings,
+               links, images; a total row when more than one doc (not with \-\-json or \-\-sections)
+  \-\-markdown   print the same counts as a Markdown table, a bold Total row for more than one doc;
+               with \-\-sections, each doc's sections as indented rows under it (not with \-\-json or \-\-csv)
+.fi
+.EE
+.PP
+With a budget in portable\-doc.json (as check reads it, paths folders included), each doc and section shows the percent of its limits it uses (budget words 95%, minutes 41%), \-\-json as budget: { words, minutes, sections }, \-\-csv as budget_words and budget_minutes; with no budget, nothing is added.
+.SH "EXIT STATUS"
+.PP
+0 counted, 2 usage error, unreadable file or bad JSON, or with \-\-since or \-\-authors not in a git repository or no such commit.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)

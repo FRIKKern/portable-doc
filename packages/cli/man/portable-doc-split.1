@@ -1,0 +1,38 @@
+.\" Generated from packages/cli/commands/split.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-SPLIT" "1" "" ""
+.SH NAME
+portable\-doc\-split \- write one doc per top\-level heading into a folder
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc split [file] \-o <folder> [\-\-level n] [\-\-max\-words n] [\-\-max\-minutes n] [\-\-index] [\-\-keep\-links] [\-\-force] [\-\-dry\-run [\-\-json]]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Cuts the doc's top\-level blocks at each heading of the level and writes one doc per part, named NN\-<slug of the heading>.json; blocks before the first heading go to 00\-intro.json. Each part keeps the doc's other keys, and its title is the doc's title and the heading's text. One line per file. A #link whose heading or block went to another part becomes ./NN\-<slug>.json#<its anchor there>, and one whose anchor changes in its own part follows it; one line each on stderr: <part>: <path>: link <old> \-> <new>.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-o, \-\-output <folder>   the folder to write into, created if missing
+  \-\-level <n>             the heading level to cut at, 1 to 6 (default 2)
+  \-\-max\-words <n>         group consecutive sections into parts of at most n words, counted as
+                          stats \-\-sections counts them; a section over it is cut at its subheadings,
+                          and one with none is kept whole, with a line on stderr naming it
+  \-\-max\-minutes <n>       the same, at n minutes of reading (230 words a minute)
+  \-\-index                 also write index.json: the doc's title and a list linking each part
+  \-\-keep\-links            leave every address as it was
+  \-\-force                 replace files that are already there
+  \-\-dry\-run               list the files it would write, with blocks and words, and count the links
+                          it would move; write nothing
+  \-\-json                  with \-\-dry\-run, print [{ file, blocks, words, exists }]
+.fi
+.EE
+.SH "EXIT STATUS"
+.PP
+0 written or listed, 2 usage error, unreadable file, bad JSON, not a doc, a doc with no blocks, a file already there (without \-\-force or \-\-dry\-run; nothing is written), a file that cannot be written, or a doc whose repeated key or inexact number a rewrite would change (nothing is written).
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1), \f[B]portable\-doc\-stats\f[R](1)

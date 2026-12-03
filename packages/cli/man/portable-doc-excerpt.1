@@ -1,0 +1,36 @@
+.\" Generated from packages/cli/commands/excerpt.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-EXCERPT" "1" "" ""
+.SH NAME
+portable\-doc\-excerpt \- print a doc's first words on one line, for meta descriptions, feeds and search snippets
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc excerpt [file...] [\-\-words N] [\-\-chars N] [\-\-section <name>] [\-\-json] [\-\-index <file>] [\-\-drafts] [\-\-by\-tag]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+The first 40 words of a doc's readable text on one line, ending in … when it cut. Code, tables, the toc, images and dividers are left out; a link keeps its words, a list its items' words. A folder stands for every .json doc and .md or .markdown note under it; more than one doc prints one "file: excerpt" line each. A note is read as import reads it, so block paths in the output are its imported doc's.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-\-words N         at most N words, 1 to 500 (40 when neither \-\-words nor \-\-chars is given)
+  \-\-chars N         at most N characters, … included, 20 to 1000, cut after a whole word and
+                    never inside an emoji; given both, the shorter cut wins
+  \-\-section <name>  only the blocks under the top\-level heading with that id or anchor (#anchor too)
+  \-\-json            print a JSON list of { file, excerpt }
+  \-\-index <file>    write one JSON listing of the docs instead, for a site's index and tag pages:
+                    { docs: [{ path, title, excerpt, date, updated, tags, words, minutes, draft }] },
+                    newest meta.date first (undated last), then by path; \- prints it
+  \-\-drafts          with \-\-index, keep the docs whose meta.draft is true (left out by default)
+  \-\-by\-tag          with \-\-index, add { tags: { tag: [paths] } }, tags sorted by name
+.fi
+.EE
+.SH "EXIT STATUS"
+.PP
+0 printed (a doc with no words prints an empty excerpt), 2 usage error, unreadable file, bad JSON, not a doc, a \-\-section the doc has not, over 10,000 docs or 32 MB a doc for \-\-index, or an \-\-index file that cannot be written.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)

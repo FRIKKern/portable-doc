@@ -1,0 +1,44 @@
+.\" Generated from packages/cli/commands/watch.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-WATCH" "1" "" ""
+.SH NAME
+portable\-doc\-watch \- run check over a folder, then recheck each doc as it is saved
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc watch [folder] [\-\-skip check[,check]] [\-\-ignore rule[,rule]] [\-\-max\-words n] [\-\-no\-config] [\-\-fix] [\-\-json]
+                   [\-\-report <file> [\-\-report\-refresh] [\-\-baseline <file> [\-\-show\-baselined]]]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Runs check over every .json doc under the folder (default: the working folder), printing each problem as check does and a total, then watches it. Each time a doc is saved (a burst of saves within 150 ms counts once) it checks that doc again and prints only what changed: its problems when they differ from before, file: clean now when they went away, and the new total. A save that changes nothing prints nothing. Dot folders, node_modules and editor temp files are left out.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-\-skip, \-\-ignore, \-\-max\-words and \-\-no\-config work as for check, portable\-doc.json included.
+  \-\-fix  first tidy each saved doc in place, as upgrade \-\-write, lint \-\-fix (not with \-\-skip lint,
+         \-\-ignore rules left), toc \-\-write (a doc with a toc block) and format \-\-write do, writing it
+         back only when its bytes change and naming it (file: fixed lint 1, toc, layout); then check
+         it. Its own write is not checked again. Docs are tidied only when saved.
+  \-\-report <file>   also write report's HTML page of the folder after the first check, and again
+         after a save only when the report's data changed; never a doc, and its own write is not
+         checked. At most 10,000 docs, as report.
+  \-\-report\-refresh  give that page a meta refresh of 5 seconds, so an open browser tab reloads it.
+  \-\-baseline <file>, \-\-show\-baselined  as for report: the page leaves the baseline's problems out
+         and counts them apart (default: portable\-doc.json's baseline); the lines watch prints do not.
+  \-\-json  print one JSON object per line instead: an initial line per doc after the first check,
+         then a changed line for each save that changes its problems, fixes it or rewrites the
+         report, and a removed line for each doc that goes away: { event, file, problems, fixed
+         (with \-\-fix), report (when written), time }, its problems the rows check \-\-json prints.
+.fi
+.EE
+.PP
+Runs until Ctrl\-C. Not for stdin.
+.SH "EXIT STATUS"
+.PP
+0 stopped, 2 usage error or a folder that cannot be watched.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1), \f[B]portable\-doc\-format\f[R](1), \f[B]portable\-doc\-toc\f[R](1), \f[B]portable\-doc\-lint\f[R](1), \f[B]portable\-doc\-check\f[R](1), \f[B]portable\-doc\-upgrade\f[R](1)

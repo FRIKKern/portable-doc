@@ -1,0 +1,56 @@
+.\" Generated from packages/cli/commands/diff.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-DIFF" "1" "" ""
+.SH NAME
+portable\-doc\-diff \- compare two docs block by block
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc diff <a> <b> [\-\-json | \-\-markdown | \-\-stat | \-\-text | \-\-html [\-o out]] [\-\-ignore\-ids] [\-\-outputs] [\-\-verbose] [\-\-color auto|always|never]
+portable\-doc diff <file> \-\-rev <ref> [\-\-json | \-\-markdown | \-\-stat | \-\-text | \-\-html [\-o out]] [\-\-ignore\-ids] [\-\-outputs] [\-\-verbose]
+portable\-doc diff <old\-folder> <new\-folder> [\-\-json | \-\-markdown | \-\-stat | \-\-html [\-o out]] [\-\-ignore\-ids] [\-\-outputs] [\-\-verbose]
+portable\-doc diff \-\-git <path> <old\-file> <old\-hex> <old\-mode> <new\-file> <new\-hex> <new\-mode>
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Compares two docs block by block. A .json file (or stdin) is a doc; a Markdown note (.md, .markdown, .mdx), an HTML page (.html, .htm), a notebook (.ipynb), or an .org, .tex, .csv, .tsv, .adoc or .rst file is first imported as import reads it, so a re\-wrapped paragraph or a renumbered list is no change; a .json side may face an imported one. A notebook's outputs are left out, and execution counts and cell ids never count. One line per block that differs:
+.PP
+.EX
+.nf
+  + added   \- removed   > moved   ~ changed
+.fi
+.EE
+.PP
+with a word diff ([\-old\-]{+new+}) inside changed text and "old → new" for other fields.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-\-json            print the changes as JSON (never colored)
+  \-\-markdown        print the changes as a Markdown list for a review comment (never colored)
+  \-\-stat            print only the counts, as one line: "2 added, 1 moved" ("no changes" when the same)
+  \-\-text            print a unified line diff of the two docs' plain text, as a reader sees it; prints
+                    nothing when the text is the same; each side at most 20,000 lines
+  \-\-html            write one HTML page (inline CSS, no script, light and dark): a summary line, then each
+                    added, removed, moved and changed block, changed text marked word by word
+  \-o, \-\-output <file>  write the \-\-html page there instead of stdout ("\-" is stdout); never an input
+  \-\-ignore\-ids      match and compare blocks without their ids (nested blocks too), for a doc whose ids
+                    were regenerated; not with \-\-git
+  \-\-rev <ref>       compare the one file with the same path at a git commit; not there: all added
+  \-\-outputs         compare a notebook's text and error outputs too (image outputs stay left out)
+  \-\-verbose         list each import notice on stderr, as import prints it; else one line counts a side's notices
+  \-\-color <when>    auto (the default: only on a terminal and NO_COLOR unset), always or never
+  \-\-git             the seven arguments git passes an external diff driver; exits 0 when the docs differ
+                    and when a side cannot be read, is bad JSON, is nested deeper than 1,000 levels
+                    or is not a doc, so git goes on to the next file
+.fi
+.EE
+.PP
+Two folders: one line per doc or note added (+), removed (\-), moved (>, old → new) or changed (~), by path.
+.SH "EXIT STATUS"
+.PP
+0 the docs are the same, 1 they differ, 2 usage error, unreadable file, unknown ref, bad JSON, JSON nested deeper than 1,000 levels, or not a doc.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)

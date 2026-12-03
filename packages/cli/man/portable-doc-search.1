@@ -1,0 +1,33 @@
+.\" Generated from packages/cli/commands/search.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-SEARCH" "1" "" ""
+.SH NAME
+portable\-doc\-search \- rank the heading sections of docs by how well they answer the words, with a snippet and #anchor
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc search <words> <file | folder...> [\-\-limit N] [\-\-json] [\-\-index <f> [\-\-update\-index]]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Splits each doc into its heading sections and ranks them by BM25 over their words: a word in the heading counts three times, case and accents fold (cafe finds Café, ø reads as o), and common English and Norwegian words such as "how", "the" and "og" are left out. Prints the best sections first, one line each: file#anchor, score, heading and a snippet with the matched words as **word**. Blocks before a doc's first heading make a section of their own, shown as the file alone. A folder stands for every .json doc and .md or .markdown note under it. A note is read as import reads it, so block paths in the output are its imported doc's.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-\-limit N  print at most N sections (default 10)
+  \-\-json     print a JSON list of { file, anchor, heading, path, score, snippet, blocks }:
+             path the heading's block path, blocks the paths of the blocks that hold a word
+  \-\-index <f>       answer from the file portable\-doc index wrote for the same files (the index key of
+                    portable\-doc.json gives it too) while it is current: each doc's size and time, or
+                    else its bytes, as stamped there. Stale, missing or not an index: every doc is read
+  \-\-update\-index    rewrite that file when it is stale, as index writes it, keeping its page addresses
+.fi
+.EE
+.SH "EXIT STATUS"
+.PP
+0 found, 1 nothing found, 2 usage error, unreadable file, bad JSON, a file that is not a doc or an index that cannot be rewritten.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1), \f[B]portable\-doc\-index\f[R](1)

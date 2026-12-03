@@ -1,0 +1,32 @@
+.\" Generated from packages/cli/commands/types.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-TYPES" "1" "" ""
+.SH NAME
+portable\-doc\-types \- list the block types, or show one type's fields
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc types [type] [\-\-tier element|widget|section] [\-\-field name] [\-\-json | \-\-markdown] [\-\-example]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+With no type, every block type with its tier, then the aliases and what they stand for. With a type (or an alias such as h2), its fields: name, JSON type, required or optional, allowed values.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-\-tier T    with no type, list only the types of tier T and the aliases of them
+  \-\-field F   with no type, list each block type that has field F, with its JSON type, required or optional,
+              allowed values; an alias comes under its type, and \-\-tier narrows the list
+  \-\-json      print the same as JSON
+  \-\-markdown  print the list, or the type's fields, as a Markdown table
+  \-\-example   with a type, print its smallest block as JSON, required fields only, that passes validate
+.fi
+.EE
+.SH "EXIT STATUS"
+.PP
+0 listed, 1 no example can be built or no type has the field (with the closest field name), 2 usage error, unknown tier or unknown type (with the closest name).
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)

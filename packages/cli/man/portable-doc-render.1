@@ -1,0 +1,101 @@
+.\" Generated from packages/cli/commands/render.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-RENDER" "1" "" ""
+.SH NAME
+portable\-doc\-render \- print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc render [file] [\-\-format html|markdown|text|email|latex|confluence|man|wikitext|rst|org|asciidoc|docbook|opml|jira|typst|dita|textile|bbcode|ssml|mjml|revealjs|docx|ipynb|slack\-blocks|slack|discord|chunks|slides|pptx] [\-\-standalone [\-\-print [\-\-break\-level n]] | \-\-template page.html [\-\-social]] [\-\-base\-url url] [\-\-heading\-ids] [\-\-width n] [\-\-links inline|reference|notes] [\-\-images inline|alt|none] [\-\-front\-matter] [\-\-callouts github|mkdocs|docusaurus] [\-\-flavor hugo|obsidian|myst|jekyll|gitlab|notion] [\-\-round\-trip] [\-\-section name] [\-\-wikilinks folder] [\-\-heading\-level n] [\-\-man\-section n] [\-\-name tool] [\-\-language lang] [\-\-max\-words n] [\-\-bbcode\-flavor phpbb|steam] [\-\-fragments] [\-\-cite numeric|author\-year [\-\-references doc] [\-\-latex\-bib]] [\-o out] [\-\-force]
+.fi
+.EE
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-\-format <f>          html (the reader's HTML), markdown (the default, Markdown), text (plain
+                        text), email (an email body, HTML styled inline for mail apps), latex (a
+                        LaTeX article; build one you did not write with pdflatex \-no\-shell\-escape,
+                        openin_any=p and openout_any=p, in an empty folder, never lualatex),
+                        confluence (Confluence storage format), man (a roff man page), wikitext
+                        (MediaWiki markup), rst (reStructuredText for Sphinx), org (an Emacs Org
+                        file), asciidoc (AsciiDoc for Asciidoctor and Antora), docbook (a DocBook 5
+                        article for DocBook XSL, Oxygen and publishing pipelines), opml (an OPML
+                        outline for Workflowy, Dynalist, OmniOutliner and other outliners), jira
+                        (Jira wiki markup to paste into an issue or a comment), typst (Typst markup
+                        for papers and reports, to compile with typst compile), dita (a DITA topic
+                        for DITA\-OT and other DITA publishing tools), textile (Textile for Redmine
+                        issues and wikis and other Textile wikis), bbcode (BBCode for phpBB,
+                        vBulletin, Steam and game forums), ssml (SSML for text\-to\-speech services
+                        such as Azure, Google and Polly), mjml (MJML for newsletters, which mjml and
+                        email platforms compile to responsive email), revealjs (reveal.js slides, a
+                        section per top\-level section and vertical slides for subsections, with
+                        speaker notes), docx (a Word file; needs \-o), ipynb (a Jupyter notebook),
+                        slack\-blocks (Slack Block Kit messages as JSON, for a bot to send; nothing
+                        is sent), slack (Slack mrkdwn chat messages, each under 4000 characters, as
+                        a JSON list), discord (Discord Markdown chat messages, each under 2000
+                        characters, as a JSON list), chunks (JSON lines for a search or embedding
+                        index, one a section with its heading path, anchor, plain text, words and
+                        links), slides (one offline HTML page, a slide per top\-level section, keys
+                        to move and a slide per printed page) or pptx (a PowerPoint deck, a slide
+                        per top\-level section as slides cuts them, for PowerPoint and Keynote;
+                        needs \-o)
+  \-\-standalone          with \-\-format html: one whole page, title and stylesheet inline, that opens
+                        offline in any browser, light or dark; with revealjs: a page loading reveal.js
+  \-\-print               with \-\-standalone: also print\-ready: a cover (title, author, date), a page
+                        break before each h1 and h2, page numbers and link addresses after links
+  \-\-break\-level <n>     with \-\-print: break before each heading of level n or higher, 1 to 6; else 2
+  \-\-template <file>     with \-\-format html: fill your own page's {{title}}, {{body}}, {{contents}},
+                        {{lang}}, {{dir}}, {{description}}, {{date}}, {{social}} and {{meta.key}}
+  \-\-social              with \-\-template: write the og: and twitter: tags into <head> when the
+                        template has no {{social}}
+  \-\-base\-url <url>      with \-\-standalone or \-\-template: the http(s) address the page is published
+                        under, for og:url and to make a relative first image a whole address
+  \-\-heading\-ids         with \-\-format html: each heading gets an id anchor, so #install links work
+  \-\-width <n>           with \-\-format text: wrap lines at n cells, 20 to 1000
+  \-\-links <l>           inline (the default); reference for markdown, notes ([1] and a list) for text
+  \-\-images <i>          inline (the default), alt (its alt text alone) or none, for markdown or text
+  \-\-front\-matter        with \-\-format markdown: open with the title and meta as a \-\-\- block
+  \-\-callouts <c>        with \-\-format markdown: callouts and tabs as GitHub alerts (github), or
+                        as MkDocs Material or Docusaurus admonitions and content tabs
+  \-\-flavor <f>          with \-\-format markdown: a Hugo page, +++ TOML front matter, and figures,
+                        videos, callouts and links to .json docs as Hugo shortcodes (hugo), or an
+                        Obsidian note with callouts, [[wikilinks]], ![[embeds]], ^ids and $$ maths,
+                        or MyST for Jupyter Book and Sphinx with directives and roles (myst),
+                        or a Jekyll page: kramdown callouts and ids, Liquid highlight (jekyll),
+                        or GitLab's [[_TOC_]], > [!note] alerts, maths and <details> (gitlab),
+                        or Markdown that pastes into Notion as callouts, toggles and maths (notion)
+  \-\-round\-trip          markdown that import reads back as the same blocks; lists any it cannot keep
+                        and says how many it kept
+  \-\-section <name>      only the top\-level heading with id, slug or anchor name (#anchor too, as
+                        \-\-heading\-ids writes it), and the blocks after it up to the next as high
+  \-\-wikilinks <folder>  with \-\-format html or markdown: each [[Target]] naming a doc in the folder
+                        (title, file name, Target#heading) links to its .html or .md there;
+                        an unmatched one stays as written and is listed on stderr
+  \-\-heading\-level <n>   with \-\-format slides: headings of level n or higher start a slide, 1 to 6;
+                        else the doc's top heading level
+  \-\-man\-section <n>     with \-\-format man: the page's section, 1 (the default) to 9, as 1 or 3p
+  \-\-name <tool>         with \-\-format man: the name in the page's header, else the doc's title
+  \-\-language <lang>     with \-\-format ipynb: the notebook's language, whose code blocks are code
+                        cells; else the doc's most common code language, else python
+  \-\-max\-words <n>       with \-\-format chunks: split a section over n words between blocks into
+                        parts, 1 to 100000; 400 unless given
+  \-\-bbcode\-flavor <f>   with \-\-format bbcode: phpbb (the default, for phpBB, vBulletin and most
+                        forums) or steam, whose [h1] to [h3] headings and [table] it uses
+  \-\-fragments           with \-\-format revealjs: each list item shows one at a time
+  \-\-cite <style>        each [@key] citation as numeric ([1], by first use) or author\-year
+                        ((Knuth 1984)), linked to its entry under a References heading added at
+                        the end, in any format; an unknown key is kept as written, on stderr
+  \-\-references <doc>    with \-\-cite: the references doc, inside the doc's folder; else the one
+                        portable\-doc.json's "references" names
+  \-\-latex\-bib           with \-\-cite and \-\-format latex: \[rs]cite{key} and a \[rs]bibliography line
+  \-o, \-\-output <file>   write there instead of stdout ("\-" is stdout); never the input file
+  \-\-force               render a doc that fails validation
+.fi
+.EE
+.SH "EXIT STATUS"
+.PP
+0 rendered, 1 the doc is invalid (without \-\-force), 2 usage error, unreadable file, bad JSON, html asked for before @portable\-doc/react is built, a \-\-section the doc has not, an unreadable references doc, an unreadable \-\-template or a {{name}} in it the doc has no value for, or an output that cannot be written, 3 rendered with \-\-round\-trip but some blocks not kept (listed on stderr).
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)

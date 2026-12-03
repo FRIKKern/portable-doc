@@ -1,0 +1,38 @@
+.\" Generated from packages/cli/commands/feed.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-FEED" "1" "" ""
+.SH NAME
+portable\-doc\-feed \- write an Atom feed or a JSON Feed of the dated docs in a folder, newest first
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc feed <folder> \-\-base\-url <url> [\-o out] [\-\-format atom|json] [\-\-title T] [\-\-author A] [\-\-limit N] [\-\-ext .html] [\-\-content]
+                  [\-\-per\-tag [\-\-tags a,b]]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Each .json doc under the folder is one entry, newest first (then by path): its title (else its first heading, else its file name), meta.date or meta.published as the date, meta.updated as when it changed, a 160\-character excerpt as the summary and a link to its path under \-\-base\-url with .json replaced by \-\-ext. A doc with meta.draft true is left out; so is one with no ISO date, named on stderr.
+.SH "OPTIONS"
+.PP
+.EX
+.nf
+  \-\-base\-url <url>   the http or https address the pages live under (required)
+  \-o, \-\-output <f>   the file to write (stdout when not given); inside the folder it is not read as a doc
+  \-\-format <f>       atom (the default, Atom 1.0) or json (JSON Feed 1.1)
+  \-\-title <T>        the feed's title (the folder's name when not given)
+  \-\-author <A>       the feed's author (the title when not given)
+  \-\-limit N          at most N entries, the newest
+  \-\-ext <e>          what replaces .json in each link: .html (the default), another .ext or /
+  \-\-content          add each doc's rendered HTML as the entry's content
+  \-\-per\-tag          with \-o, also write feeds/<tag>.xml (.json with \-\-format json) beside it for each
+                     tag in the docs' meta.tags, titled "<title> — <tag>", with the same entry rules
+  \-\-tags <a,b>       with \-\-per\-tag, write only these tags' feeds
+.fi
+.EE
+.SH "EXIT STATUS"
+.PP
+0 written (undated docs only named), 2 usage error, unreadable file, bad JSON, not a doc, \-\-content before @portable\-doc/react is built, or an output that cannot be written.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)
