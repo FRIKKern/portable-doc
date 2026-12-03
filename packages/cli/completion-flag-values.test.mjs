@@ -30,7 +30,7 @@ test('bash, run with portable-doc diff --color, offers auto, always and never; r
   const script = completionScript('bash', await loadCommands());
   assert.deepEqual(bashComplete(script, ['portable-doc', 'diff', '--color', '']), ['auto', 'always', 'never']);
   assert.deepEqual(bashComplete(script, ['portable-doc', 'diff', '--color', 'al']), ['always']);
-  assert.deepEqual(bashComplete(script, ['portable-doc', 'render', '--format', 'te']), ['text']);
+  assert.deepEqual(bashComplete(script, ['portable-doc', 'render', '--format', 'te']), ['text', 'textile']);
   assert.deepEqual(bashComplete(script, ['portable-doc', 'completion', '']), ['bash', 'zsh', 'fish', 'powershell']);
 });
 
@@ -38,10 +38,10 @@ test('zsh and fish hold the same values for diff --color and render --format', a
   const commands = await loadCommands();
   const zsh = completionScript('zsh', commands);
   assert.match(zsh, /\n {4}"diff --color"\) compadd -- auto always never; return ;;\n/);
-  assert.match(zsh, /\n {4}"render --format"\) compadd -- html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst docx ipynb slack-blocks slack discord chunks slides; return ;;\n/);
+  assert.match(zsh, /\n {4}"render --format"\) compadd -- html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst textile docx ipynb slack-blocks slack discord chunks slides; return ;;\n/);
   assert.match(zsh, /\n {4}completion\) vals=\(bash zsh fish powershell\) ;;\n/);
   const fish = completionScript('fish', commands);
   assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from diff' -l color -x -a 'auto always never'\n/);
-  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from render' -l format -x -a 'html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst docx ipynb slack-blocks slack discord chunks slides'\n/);
+  assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from render' -l format -x -a 'html markdown text email latex confluence man wikitext rst org asciidoc docbook opml jira typst textile docx ipynb slack-blocks slack discord chunks slides'\n/);
   assert.match(fish, /\ncomplete -c portable-doc -n '__fish_seen_subcommand_from new' -l template -x -a 'guide changelog meeting list'\n/);
 });

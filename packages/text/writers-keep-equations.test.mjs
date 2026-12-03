@@ -140,6 +140,11 @@ function typstHolds(output, { tex, display }) {
   const math = typstMath(tex) ?? `"${tex.replace(/\s+/g, ' ').replace(/[\\"]/g, '\\$&')}"`;
   return output.split('\n').some((l) => l.trim() === (display ? `$ ${math} $` : `$${math}$`));
 }
+/** Textile: a displayed equation's TeX as written after bc. or in <pre>; an inline one's in @ @, or in <code> with its references read. */
+const textileHolds = (output, { tex, display }) =>
+  display
+    ? `\n${output}\n`.includes(`\nbc. ${tex}\n`) || output.includes(`<pre>${tex}</pre>`)
+    : [...output.matchAll(/@([^@\n]+)@|<code>([^<]*)<\/code>/g)].some(([, at, code]) => (at ?? code.replace(/&(amp|lt|gt);/g, (_, e) => XML_TEXT[e])) === tex);
 /** AsciiDoc: a [stem] passthrough block of the TeX as written, displayed; stem:[TeX] inline, a ] in it as \]. */
 function asciidocHolds(output, { tex, display }) {
   if (!display) return output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`);
@@ -178,6 +183,7 @@ const HOLDS = {
   docbook: docbookHolds,
   jira: jiraHolds,
   typst: typstHolds,
+  textile: textileHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -192,7 +198,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

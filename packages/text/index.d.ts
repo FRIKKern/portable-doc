@@ -284,6 +284,17 @@ export function toJira(doc: Doc | unknown): string;
  */
 export function toTypst(doc: Doc | unknown): string;
 
+/**
+ * The document as Textile for Redmine and older wikis: the title as a bold lead line; h1. to h6.
+ * headings with (#id); *bold*, _italic_, -strike-, +inserted+, @code@ and "words":url links
+ * ("words":#id for a section); * and # lists nested by repeating the marker, checklist items as
+ * ☐ and ☒; |_. head| and |cell| rows; bc., or <pre><code class="lang"> for a language; bq. quotes;
+ * a callout as its label in bold over its body; !src(alt)! images; --- dividers; the doc's
+ * footnotes as fnN. paragraphs at the end. Every markup character of the text is a character
+ * reference, and a paragraph that would open a block opens with p.
+ */
+export function toTextile(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 
