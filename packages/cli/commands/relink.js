@@ -6,6 +6,7 @@ import { notThere } from '../address-there.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { readPairs } from '../relink-map.js';
+import { relinkRedirects } from '../relink-redirects.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -16,6 +17,7 @@ export const synopsis = '<old> <new> [file...] [--write]';
 export const summary = 'rewrite one address to another across docs, for a moved page or image';
 export const usage = `Usage: portable-doc relink <old> <new> [file...] [--write] [--prefix] [--json]
        portable-doc relink --map <file> [file...] [--write] [--prefix] [--json]
+       portable-doc relink --redirects <map.json> <file-or-folder>... [--dry-run] [--json]
 
 Finds each address equal to <old>, or <old>#fragment (the fragment is kept), in the places
 links reads: link marks and link nodes, and the href, src, poster and url of blocks, nested
@@ -27,16 +29,25 @@ A folder stands for every .json file under it.
   --map <file>  move many addresses in one run: one old and new pair per line, separated by
             spaces or a tab (blank and # lines skipped); each address takes the first pair that
             matches, and a pair that moved nothing is named on stderr
+  --redirects <map.json>  the map of { doc, from, to } anchors --since --redirects writes: rewrite
+            each #from link inside that doc, and each link to it with #from from the other docs
+            given (doc.json#from, relative to each, and [[Page#from]] as links --check resolves it),
+            to #to, and name each change; written at once, laid out as format lays it out. An entry
+            whose old anchor is still in its doc is stale and skipped, named on stderr, and so is one
+            whose doc is not given. A doc that would not validate after the change is not written.
+  --dry-run  with --redirects, name each change and write nothing
 A new address that is relative and not there from the doc's folder, or whose #name is not in the doc
 it names, is named on stderr before that doc's places, with the nearest one there when it is close.
   --json    print a JSON list of { file, path, from, to } for each place, with --write of
             { file, relinked } for each file rewritten, then { warnings: [{ file, to, near }] }
             for each new address not there, then { errors: [{ file, message }] }
-            when a file could not be read or was left as it is
+            when a file could not be read or was left as it is; with --redirects, the changes,
+            then { skipped: [{ doc, from, to, why }] } for each entry skipped
 Exit: 0 nothing to relink (with --write: rewritten), 1 without --write: some address to relink,
-2 usage error, unreadable file, bad JSON, a file that is not a doc, or one that cannot be written.`;
+2 usage error, unreadable file, bad JSON, a file that is not a doc, or one that cannot be written.
+With --redirects: 0 relinked (or nothing to relink), 2 as above.`;
 
-export const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=' };
+export const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=', '--redirects': 'redirects=', '--dry-run': 'dryRun' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -85,6 +96,8 @@ export function relinkFile(file, doc, places, refuse = () => undefined) {
 
 export async function run(args, io) {
   const { files: words, opts } = parseArgs(flags, args);
+  if (opts.redirects !== undefined) return relinkRedirects(opts.redirects, words, opts, io);
+  if (opts.dryRun) throw new UsageError('--dry-run goes with --redirects <map.json>');
   const PREFIX_RULE = 'with --prefix, each prefix ends with / or is a whole scheme and host, such as https://docs.example';
   const check = (from, to) => (from === '' || to === '' ? 'an address cannot be empty' : opts.prefix && !(isPrefix(from) && isPrefix(to)) ? PREFIX_RULE : undefined);
   if (!opts.map && words.length < 2) throw new UsageError('give the old address and the new one, or --map <file>');
@@ -225,4 +238,27 @@ it names, as \`links --check\` looks them up, with the nearest one when it
 is close: \`content/notes.json: ./harbour/tide.json is not there (did you
 mean ./harbour/tides.json?)\`. URLs and \`/paths\` are not looked up. With
 \`--json\` they are one more entry, \`{ warnings: [{ file, to, near }] }\`,
-\`near\` null when nothing is close. The exit codes stay the same.`;
+\`near\` null when nothing is close. The exit codes stay the same.
+
+When headings are renamed, \`anchors --since <ref> --redirects redirects.json\`
+writes a map of each old anchor to its new one, \`{ doc, from, to }\`.
+\`--redirects <map.json>\` reads that map and fixes the docs' own links:
+
+\`\`\`console
+$ npx portable-doc relink --redirects redirects.json docs/ --dry-run
+docs/guide.json: /blocks/2: #install -> #installation
+docs/notes.json: /blocks/1: ./guide.json#install -> ./guide.json#installation
+docs/notes.json: /blocks/4: [[Guide#Install]] -> [[Guide#installation]]
+$ npx portable-doc relink --redirects redirects.json docs/
+\`\`\`
+
+Each \`#from\` link inside the doc an entry names, each link to that doc
+with \`#from\` from the other docs given (its path relative to each linking
+doc), and each \`[[Page#from]]\` wikilink that \`links --check\` resolves to
+it, by anchor or by heading, moves to \`#to\`, one line per change. Without
+\`--dry-run\` each doc is rewritten, laid out as \`format\` lays it out. An
+entry whose old anchor is still in its doc is stale: it is skipped, named
+on stderr, and so is one whose doc was not given. A doc that would not
+validate after the change is left as it is (exit 2). \`--json\` lists the
+changes as \`{ file, path, from, to }\`, then \`{ skipped: [{ doc, from, to,
+why }] }\` and \`{ errors }\` when there are any.`;

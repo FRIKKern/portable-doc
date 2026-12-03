@@ -1,11 +1,11 @@
 {
-  "description": "relink <from> <to> <folder> --json: each link it would change; then {warnings} and {errors} rows when there are any",
+  "description": "relink <from> <to> <folder> --json: each link it would change; then {warnings} and {errors} rows when there are any; with --redirects, the changes, then {skipped} and {errors} rows",
   "type": "array",
   "items": {
     "type": "object", "additionalProperties": false, "required": [],
     "properties": {
       "file": {"type": "string"}, "path": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
-      "relinked": {"type": "number"}, "warnings": {"type": "array"},
+      "relinked": {"type": "number"}, "warnings": {"type": "array"}, "skipped": {"type": "array"},
       "errors": {
         "type": "array",
         "items": {
