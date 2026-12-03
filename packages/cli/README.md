@@ -636,6 +636,15 @@ $ cat notes.json | npx portable-doc render --format text
   https://example.org/docs/` adds `og:url` (the base and the `-o` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+- `--standalone --print` makes the page print, or save as PDF, as a
+  document; on screen it looks the same. Printed, it opens with a cover page:
+  the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
+  new page (`--break-level 3` breaks before h3 too, `1` only before h1),
+  no table, code block or figure is cut across pages, each page after the
+  cover is numbered at its foot, and each web link's address follows its
+  words in brackets. The print rules are inline CSS, so the page's
+  Content-Security-Policy is unchanged:
+  `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
