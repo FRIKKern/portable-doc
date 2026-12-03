@@ -63,7 +63,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
-| [`schema [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
+| [`schema [--config] [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
 | [`links [file...]`](#links) | list every link in a doc with its words and block path |
 | [`graph <folder or file...>`](#graph) | map which docs link to which, with backlinks and orphans |
 | [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
@@ -1798,6 +1798,10 @@ guide.json: applied 2 ops
 $ npx portable-doc apply guide.json --ops ops.json --dry-run
 op 0 (set-text): changed paragraph intro
 op 1 (remove-block): removed callout old-note
+$ npx portable-doc apply guide.json --ops ops.json --dry-run --diff
+guide.json → guide.json after ops.json: 0 added, 1 removed, 0 moved, 1 changed
+~ paragraph intro: content: The tide turns at [-noon.-]{+one.+}
+- callout old-note at [3]
 $ npx portable-doc apply guide.json --ops bad.json
 bad.json: op 1 (patch-block) refused: block_not_found intro-paragrap
 Did you mean intro-paragraph?
@@ -1814,7 +1818,14 @@ naming its index (from 0) and why, and a result that would not validate is
 refused with its errors; nothing is written then and it exits 1. Without `-o`
 or `--write` it prints the changed doc; `--write` rewrites the file, laid out
 as `format` lays it out. `--dry-run` prints one line per op with what it
-changed and writes nothing. `--json` prints `{ ok, doc, changes, summary }`,
+changed and writes nothing. `--diff`, with `--dry-run` (in place of
+those lines) or after writing with `-o` or `--write`, prints what the ops
+change as `diff` prints it: one line per added, removed, moved or changed
+block, changed words marked `[-old-]{+new+}`. `--diff=json` prints
+`diff --json`'s object, whose `changes` and `summary` are what MCP
+`apply_ops` gives with `diff: true`, and `--diff=html` writes
+`diff --html`'s page to the file `--diff-out` names. A refused batch prints
+the refusal and no diff. `--json` prints `{ ok, doc, changes, summary }`,
 the changes and summary as `diff --json` gives them, after writing the doc with `-o` or
 `--write`, or `{ ok: false, op, error }` for a
 refused op. Exit 2 for a usage error, an unreadable file, bad JSON, a file that
@@ -1881,6 +1892,11 @@ gives the type it stands for, and an unknown type exits 2 naming the closest.
 `--ts -o portable-doc.d.ts` writes TypeScript instead: `PortableDoc`, `Inline`
 and `Block`, one interface per block type keyed by type, so a misspelt field or
 an unknown type is a type error; with `--type` it prints that interface alone.
+
+`--config -o portable-doc.config.schema.json` writes the schema for
+`portable-doc.json` instead, built from the keys the config reader takes, so
+an editor completes its keys, lint rules and values and flags a misspelt one.
+Map it with `{ "fileMatch": ["**/portable-doc.json"], "url": "./portable-doc.config.schema.json" }`.
 
 ## Links
 
@@ -2486,7 +2502,10 @@ every `validate` error as an Error and every `lint` problem as a Warning, each
 at the line of the block it names, its code the reason code or the rule.
 `portable-doc.json` above the doc sets the lint rules as it does for `lint`.
 A `.json` file that is not a doc (no blocks, such as `package.json`) gets
-none, and closing a doc clears them. Hover on a block's `"type"` value shows
+none, and closing a doc clears them. An open `portable-doc.json` gets the
+config reader's error as it is typed, at the key or list item it names, an
+unknown key or rule with the closest one (`did you mean lint?`); a file of
+1 MiB or more is not read. Hover on a block's `"type"` value shows
 that type's fields, as `portable-doc types <type>` prints them. Hover inside a
 diagnostic shows its full explanation, example and fix, as `portable-doc codes
 <code>` or `lint --explain <rule>` prints it, and each diagnostic links to its
