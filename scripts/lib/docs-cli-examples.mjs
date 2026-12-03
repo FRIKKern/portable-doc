@@ -28,6 +28,7 @@ export const NO_RUN = {
   history: 'it reads the git history of the doc, and the sample folder is no git checkout',
   hook: 'it writes a git pre-commit hook, and the sample folder is no git checkout',
   init: 'it installs a git pre-commit hook, and the sample folder is no git checkout',
+  doctor: "it reports this machine's Node and the repo's git hook, and the sample folder is no git checkout",
   preview: 'it serves the doc, opens a browser and runs until stopped',
   watch: 'it rechecks docs as they are saved and runs until stopped',
   lsp: 'it talks to an editor over stdio, a session rather than one run',
