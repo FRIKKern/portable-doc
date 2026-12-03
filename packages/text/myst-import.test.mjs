@@ -63,7 +63,7 @@ test('a warning over a list, a code-block with a caption, a figure with alt and 
     { type: 'paragraph', content: [t('See '), { type: 'link', href: '#setup', children: [t('setup')] }, t('.')] },
     p('{literalinclude} ../src/app.py'),
   ]);
-  assert.deepEqual(notices, [{ code: MYST_INCLUDE_NOT_FOLLOWED, path: '/blocks', line: 26, lines: 2, name: 'literalinclude' }]);
+  assert.deepEqual(notices, [{ code: MYST_INCLUDE_NOT_FOLLOWED, path: '/blocks', line: 26, lines: 2, name: 'literalinclude', importer: 'myst' }]);
 });
 
 test('the same note in a fence stays code, with no notice', () => {

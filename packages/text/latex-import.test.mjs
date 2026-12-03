@@ -126,8 +126,8 @@ test('an unknown command keeps its words with one notice for its name; \\input i
   const { doc, notices } = fromLatex(['Before \\cite{knuth} and \\cite{lamport}.', '\\input{chapter}', '', 'After.'].join('\n'));
   assert.deepEqual(doc, { blocks: [{ type: 'paragraph', content: [t('Before knuth and lamport.')] }, { type: 'paragraph', content: [t('After.')] }] });
   assert.deepEqual(at(notices), [
-    { code: 'latex_command_kept_as_text', path: '/blocks/0', line: 1 },
-    { code: 'latex_input_not_followed', path: '/blocks/1', line: 2 },
+    { code: 'markup_kept_as_text', path: '/blocks/0', line: 1 },
+    { code: 'include_not_followed', path: '/blocks/1', line: 2 },
   ]);
 });
 

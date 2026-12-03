@@ -24,7 +24,7 @@ import { codeSpans } from './liquid-import.js';
 /** The code of the notice that a MyST directive the import does not read kept its content as a code block. */
 export const MYST_DIRECTIVE_KEPT_AS_CODE = 'myst_directive_kept_as_code';
 /** The code of the notice that a MyST {include} or {literalinclude} was not followed: its lines stay as text. */
-export const MYST_INCLUDE_NOT_FOLLOWED = 'myst_include_not_followed';
+export const MYST_INCLUDE_NOT_FOLLOWED = 'include_not_followed';
 /** The code of the notice that a MyST {toctree} became a toc block of the doc's own headings, its entries left out. */
 export const MYST_TOCTREE_PLACEHOLDER = 'myst_toctree_placeholder';
 
@@ -205,7 +205,7 @@ export function mystToMarkdown(md, meter = null) {
       emit(`{${name}}${arg.trim() ? ` ${arg.trim()}` : ''}`, at);
       for (const l of raw) if (l.s.trim() !== '') emit(l.s.trim(), l.at);
       blank(end);
-      notice(MYST_INCLUDE_NOT_FOLLOWED, name, at, end);
+      notice(MYST_INCLUDE_NOT_FOLLOWED, name, at, end, { importer: 'myst' });
     } else {
       code('', [...(arg.trim() ? [{ s: arg.trim(), at }] : []), ...raw.slice(0, k), ...body], at, end);
       notice(MYST_DIRECTIVE_KEPT_AS_CODE, name, at, end);
