@@ -79,6 +79,7 @@ const LANG = {
   DocBook: 'nb',
   OPML: null,
   Jira: null,
+  Typst: 'nb',
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -154,7 +155,14 @@ function opml(out) {
   return { place: head ? count(head[1]) : 0, body: count(head ? out.replace(head[0], '') : out), lang: null };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
+// A Typst file's #set document holds the title and #set text the language; the rest is its body.
+function typst(out) {
+  const lines = out.split('\n');
+  const set = (l) => l.startsWith('#set document(');
+  return { place: count(lines.filter(set).join('\n')), body: count(lines.filter((l) => !set(l)).join('\n')), lang: /^#set text\(lang: "([^"]*)"/m.exec(out)?.[1] ?? null };
+}
+
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), typst, html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {
