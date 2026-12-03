@@ -127,6 +127,12 @@ const XML_TEXT = { amp: '&', lt: '<', gt: '>', quot: '"' };
 /** DocBook: an <equation> of a TeX <mathphrase>, displayed; an <inlineequation> of one inline. */
 const docbookHolds = (output, { tex, display }) =>
   [...output.matchAll(/<(equation|inlineequation)><mathphrase role="tex">([\s\S]*?)<\/mathphrase>/g)].some(([, tag, inner]) => (tag === 'equation') === display && inner.replace(/&(amp|lt|gt|quot);/g, (_, e) => XML_TEXT[e]) === tex);
+const JIRA_REF = { amp: '&' };
+/** Jira: a displayed equation's TeX as written in {noformat}, an inline one's in {{ }}, its escapes and references read. */
+const jiraHolds = (output, { tex, display }) =>
+  display
+    ? output.includes(`{noformat}\n${tex}\n{noformat}`)
+    : [...output.matchAll(/\{\{((?:\\.|[^\\}])*)\}\}/g)].some(([, s]) => s.replace(/\\([{}[\]|*_\-+^~!])/g, '$1').replace(/&(?:#(\d+)|(amp));/g, (_, n, e) => (n ? String.fromCodePoint(Number(n)) : JIRA_REF[e])) === tex);
 /** AsciiDoc: a [stem] passthrough block of the TeX as written, displayed; stem:[TeX] inline, a ] in it as \]. */
 function asciidocHolds(output, { tex, display }) {
   if (!display) return output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`);
@@ -163,6 +169,7 @@ const HOLDS = {
   org: orgHolds,
   asciidoc: asciidocHolds,
   docbook: docbookHolds,
+  jira: jiraHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -177,7 +184,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, jira: /\{noformat\}|\{\{/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

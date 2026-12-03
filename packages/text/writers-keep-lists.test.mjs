@@ -26,6 +26,7 @@ const UNREAD = {
   AsciiDoc: 'fromAsciiDoc reads no [x] boxes and nests by marker, five deep: packages/text/asciidoc.test.mjs pins its lists (* and . by level, [start=N] on the outer list, * [x] and * [ ] boxes)',
   Org: 'fromOrg reads no [@n] start: packages/text/org.test.mjs pins its lists (- and 1. nested by indent, [ ] and [X] boxes, a start as [@n])',
   wikitext: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its lists (* and # by level, ☐ and ☑ boxes; a start other than 1 is not kept)',
+  Jira: 'no Jira reader here yet: packages/text/jira.test.mjs pins its lists (* and # by level, (/) and (x) boxes; a start other than 1 is not kept)',
   reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its lists (* and #. items, each start kept, nested lists indented between blank lines)',
   'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (• items, 1. numbered)',
   'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (- items, 1. numbered)',
