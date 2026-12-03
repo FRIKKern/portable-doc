@@ -7,7 +7,7 @@ import { isHeading, levelOf } from './block-walk.js';
 import { stats } from './doc-stats.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isTopHeading = (b) => isMap(b) && typeof b.type === 'string' && isHeading(b);
+export const isTopHeading = (b) => isMap(b) && typeof b.type === 'string' && isHeading(b);
 
 /** The doc's top-level blocks in parts, cut at each heading of `level`: [{ heading, blocks }], heading null for the intro. */
 export function parts(blocks, level) {
