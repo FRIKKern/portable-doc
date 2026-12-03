@@ -168,6 +168,14 @@ its target instead.
   kramdown would read as a table, maths or an attribute list are escaped.
   `fromMarkdown` reads the callouts, code and ids back. It takes no
   `callouts`, and round-trip mode refuses it.
+  `toMarkdown(doc, { flavor: 'gitlab' })` writes GitLab Flavored Markdown: a
+  toc block as `[[_TOC_]]`, a callout as `> [!note] Title` (`tip`,
+  `important`, `caution` or `warning` by tone), an equation as a `$`-wrapped
+  code span or a `math` fence, and an expandable as `<details><summary>` with
+  its body as Markdown inside. The summary is HTML-escaped, and `$`,
+  `::include` and a line opening with `;;;` or `+++` in the doc's words are
+  escaped. `fromMarkdown` reads the callout, maths and expandable back. It
+  takes no `callouts`, and round-trip mode refuses it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up
@@ -522,6 +530,26 @@ callouts as a `#block` with a stroke, the tone's label in bold. Text Typst would
 read as markup gets a backslash before it (`\ # * _ $ @ < [ ] ~ "`, a backtick,
 `//`, `--` and the like, and a line-start `= - + /` or `1.`); a string escapes
 `\` and `"`. Nothing is fetched or read. `portable-doc render --format typst`
+prints it.
+
+## DITA
+
+`toDita(doc)` writes the doc as a DITA topic for DITA-OT: the topic DOCTYPE, an
+`id` from the title's slug, `xml:lang` from `meta.lang`, the `<title>` and a
+`<shortdesc>` of the doc's excerpt (headings and footnotes left out), then a
+`<body>`. Each heading opens a `<section>` with its id; DITA nests none, so a
+deeper heading inside one is a bold `<p>`. Inline: `<b>`, `<i>`, `<u>`,
+`<line-through>`, `<codeph>`, `<xref scope="external">` for an address and
+`<xref href="#topic/id">` for a link to a section of the doc. `<ul>` and `<ol>`
+(DITA's `<ol>` has no start), a checklist as `<ul outputclass="checklist">` with
+items `checked` or `unchecked`; a steps block as an `<ol>` of each step's title
+over its blocks, since a generic topic has no `<steps>`; `<table>` with a
+`<tgroup>`, `<thead>` and `<tbody>`; `<codeblock outputclass="language-x">`;
+callouts as `<note type>` by tone, the title as a `<b>` lead; images as
+`<image>` with `<alt>` and a size in px, in a `<fig>` titled by a caption; the
+doc's notes as `<fn>` at their markers; equations as `<equation-block>` and
+`<equation-inline>` of the TeX. Every piece of text and every attribute is
+XML-escaped; nothing is fetched or read. `portable-doc render --format dita`
 prints it.
 
 ## Chat

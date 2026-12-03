@@ -38,7 +38,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs or docusaurus> -o <folder>`](#publish) | write a folder of docs as a MkDocs or Docusaurus site source: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus or antora> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -556,6 +556,13 @@ $ cat notes.json | npx portable-doc render --format text
   the TeX in quotes), `#figure(image(…))` for an image file beside the doc,
   `#footnote` at each marker and callouts as a stroked `#block`. Text Typst
   would read as markup gets a backslash. `-o` and `--section` work as for html.
+- `--format dita` prints the doc as a DITA topic for DITA-OT: an `id` from
+  the title, `<title>` and a `<shortdesc>` of the first words, each heading a
+  `<section>` (a deeper one inside it a bold `<p>`), `<b>`, `<i>`, `<codeph>`
+  and `<xref>` links, `<ul>` and `<ol>` lists, steps as an `<ol>`, `<table>`
+  with a `<thead>`, `<codeblock>`, callouts as `<note type>` led by their title
+  in `<b>`, `<fig>` and `<image>` with `<alt>`, and footnotes as `<fn>`. Every
+  piece of text is XML-escaped. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
@@ -586,6 +593,16 @@ $ cat notes.json | npx portable-doc render --format text
   gives one slide per page. A slide of more than 150 words is kept whole and
   named on stderr with its word count, to split by hand. `lang` and `dir` come
   from `meta` as for `--standalone`. `-o` and `--section` work as for html.
+- `--format pptx -o talk.pptx` writes the same slides as a PowerPoint deck for
+  PowerPoint and Keynote: each slide's heading is its title, and its blocks fill
+  the body: paragraphs, lists as bullets (a nested list one level in), bold,
+  italic and code text, code blocks in a shaded monospace box, tables with a
+  header row, callouts in a shaded box led by their label, and local or data:
+  png, jpeg and gif images packed in, scaled to fit. A web image is never
+  fetched, and an image outside the doc's folder is never read: each is its alt
+  text, named on stderr. A section's notes blocks are its speaker notes. The
+  file holds no clock, so the same doc writes the same bytes. `-o` is needed,
+  and `--section` works as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
@@ -635,7 +652,10 @@ $ cat notes.json | npx portable-doc render --format text
   writes an Obsidian note: callouts as `> [!tip]- Title`, links to `./x.json`
   as `[[x]]`, vault images as `![[img.png|300]]`, maths as `$$`, footnotes as
   `[^1]` and a linked paragraph's id as `^id`, so an imported vault is
-  written back as one. Each is a usage error where it does not apply (exit 2).
+  written back as one. `--flavor gitlab` writes GitLab's own forms: a toc as
+  `[[_TOC_]]`, callouts as `> [!warning] Title`, maths as a `$`-wrapped code
+  span or a `math` fence, and expandables as `<details><summary>`. Each is a
+  usage error where it does not apply (exit 2).
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on
@@ -712,6 +732,7 @@ $ npx portable-doc book docs/ -o handbook.epub --cover cover.png --author "Ada" 
 ```console
 $ npx portable-doc publish content --to mkdocs -o site
 $ npx portable-doc publish content --to docusaurus -o website --dry-run
+$ npx portable-doc publish content --to antora -o component --name harbour
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -727,6 +748,14 @@ $ npx portable-doc publish content --to docusaurus -o website --dry-run
   title: MkDocs gets `nav:` in `mkdocs.yml`, its other keys (`theme`,
   `plugins`) kept as written; Docusaurus gets `sidebars.js`, one category
   per folder.
+- `--to antora` writes an Antora component: each doc as
+  `modules/ROOT/pages/<name>.adoc` by `render --format asciidoc`, a link to
+  a doc of the folder as `xref:<name>.adoc#anchor[words]` (each heading gets
+  the anchor such a link names), each local image copied to
+  `modules/ROOT/images/` with its `image::` target set to match,
+  `modules/ROOT/nav.adoc` as nested `* xref:` lines, and `antora.yml` with
+  `name` (`--name`, or the folder's name), `version` (`--version`, default
+  `~`) and `nav`, its other keys kept as written.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder. `--dry-run` lists the

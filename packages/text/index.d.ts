@@ -60,9 +60,11 @@ export interface TextOptions {
    * 'jekyll' writes a Jekyll page: callouts as quotes with {: .note } under them, code with a
    * filename as {% highlight lang %}, a heading's id as {: #id } under it, --- YAML front matter
    * with a layout, and each {{ and {% of the doc's text in {% raw %}.
+   * 'gitlab' writes GitLab Flavored Markdown: a toc as [[_TOC_]], callouts as `> [!note] Title`,
+   * equations as $`tex`$ or a math fence, and expandables as <details><summary>.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo' | 'obsidian' | 'myst' | 'jekyll';
+  flavor?: 'hugo' | 'obsidian' | 'myst' | 'jekyll' | 'gitlab';
   /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
   blockIds?: 'linked' | 'all';
   /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */
@@ -291,6 +293,16 @@ export function toJira(doc: Doc | unknown): string;
  * marker; callouts as a stroked #block with the tone in bold. Every piece of text is escaped.
  */
 export function toTypst(doc: Doc | unknown): string;
+
+/**
+ * The document as a DITA topic for DITA-OT: an id from the title's slug, xml:lang, <title>, a
+ * <shortdesc> of the doc's excerpt, then a <body> where each heading opens a <section> (a deeper
+ * one inside it a bold <p>); <b>, <i>, <codeph> and <xref>; <ul> and <ol>, a checklist's items
+ * outputclass checked or unchecked; steps as an <ol>; <table> with <thead>; <codeblock>; a
+ * callout as <note type> led by its title in <b>; <fig> with <image> and <alt>; footnotes as <fn>.
+ * Every piece of text is XML-escaped.
+ */
+export function toDita(doc: Doc | unknown): string;
 
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;

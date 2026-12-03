@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 101 changes · toMarkdown flavor jekyll and render --flavor jekyll write a Jekyll page: callouts as quotes with {: .note } under them, code with a filename as {% highlight %}, heading ids as {: #id }, YAML front matter with a layout, and Liquid in the doc's text kept inert in {% raw %} ([#1604](https://github.com/FRIKKern/portable-doc/pull/1604))
+- **Today** · 107 changes · render --format pptx writes a doc as a PowerPoint deck, a slide per top-level section as the HTML slides cut them ([#1637](https://github.com/FRIKKern/portable-doc/pull/1637))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
