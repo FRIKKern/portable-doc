@@ -78,6 +78,9 @@ the query (case and accents folded, as search folds them), with its file and lin
 folder is read once, at most 5,000 docs each at most 32 MiB, then kept per file from edits and
 file changes. A lens above each top-level heading shows its section's words and reading time
 ("120 words · 1 min"), counted as stats --sections counts them and refreshed as the doc is typed.
+A lens above each checklist (a list with task: true, at any depth) shows "3 of 5 done", counted as
+tasks counts items; on a checklist, Check all and Uncheck all set every item's checked field, and
+Check this item checks the item under the cursor. At most 500 checklists a doc, none over 32 MiB.
 A problem recorded in check's baseline (portable-doc.json's "baseline", or --baseline) is a Hint
 ending "(baseline)", matched by check's fingerprint with the doc's path from portable-doc.json's
 folder (from the folder the server starts in, with --baseline), so the editor warns only on what
@@ -204,5 +207,10 @@ read once, at most 5,000 docs each at most 32 MiB, and then kept per file from t
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
 (\`120 words · 1 min\`), counted as \`stats --sections\` counts them and
-refreshed with the diagnostics as the doc is typed. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+refreshed with the diagnostics as the doc is typed. A lens above each checklist
+(a list with \`task: true\`, at any depth) shows \`3 of 5 done\`, counted as
+\`tasks\` counts its items; on a checklist the actions Check all and Uncheck all
+set every item's \`checked\` field, and Check this item checks the item under
+the cursor, each laid out as \`format\` writes it. At most 500 checklists a doc
+are counted, and a doc over 32 MiB gets none. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;
