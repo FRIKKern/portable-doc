@@ -51,6 +51,7 @@ const invalid = put('invalid.json', { blocks: [5] });
 const jump = put('jump.json', { blocks: [{ type: 'heading', level: 2, text: 'Tides' }, { type: 'heading', level: 4, text: 'Times' }] });
 const deadLink = put('dead-link.json', { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'see', marks: [{ type: 'link', href: './gone.json' }] }] }] });
 const deadImage = put('dead-image.json', { blocks: [{ type: 'image', src: './gone.png', alt: 'A picture' }] });
+const cites = put('cites.json', { blocks: [{ type: 'paragraph', content: [{ type: 'code', value: '[@nobody2001]' }] }] });
 const open = put('open.json', { blocks: [{ type: 'list', ordered: false, task: true, items: [{ checked: false, text: 'Pack the boat' }] }] });
 
 // Words that name each cause in an Exit: line; the code is the one whose words hold them.
@@ -84,6 +85,8 @@ const CASES = [
   ...read('excerpt'),
   ...read('tasks'),
   ['tasks', 'open item', ['--check', open], /item is open/],
+  ...read('cite'),
+  ['cite', 'missing citation', ['--check', cites, '--references', clean], /citation is missing/],
   ...read('find', ['tide']),
   ['find', 'nothing found', ['zebra', clean], /nothing found/],
   ...read('search', ['tide']),

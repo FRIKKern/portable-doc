@@ -67,6 +67,8 @@ const FILES = {
   'guide.nb.xlf': { run: ['strings', 'export', 'guide.json', '--to', 'nb', '-o', 'guide.nb.xlf'] },
   'book.epub': { run: ['book', 'guide.json', '-o', 'book.epub'] },
   'note.textbundle/': { 'text.md': NOTE, 'info.json': '{"version":2,"type":"net.daringfireball.markdown"}' },
+  'papers/': { 'intro.json': { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'As in ' }, { type: 'code', value: '[@knuth1984]' }] }] }, 'method.json': { blocks: [{ type: 'paragraph', content: [{ type: 'code', value: '[@knuth1984; @lamprt1994]' }] }] } },
+  'refs.json': { title: 'References', blocks: ['knuth1984', 'lamport1994', 'unused2001'].map((id) => para(id, id)) },
   'notes.enex': '<?xml version="1.0" encoding="UTF-8"?>\n<en-export><note><title>Notes</title><content><![CDATA[<en-note><div>The fox jumps.</div></en-note>]]></content></note></en-export>\n',
 };
 

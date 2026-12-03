@@ -22,8 +22,8 @@ export function blockIds(doc) {
   return ids;
 }
 
-/** Each [@key] in `doc` whose key is not in `ids`: { key, path }, path its block's, in document order. */
-export function missingCitations(doc, ids) {
+/** Each [@key] in `doc`: { key, path }, path its block's, in document order. */
+export function citations(doc) {
   const blocks = blocksOf(doc);
   const paths = new Set();
   eachBlock(blocks, (_, path) => paths.add(path));
@@ -34,7 +34,7 @@ export function missingCitations(doc, ids) {
       if (depth >= MAX_VALUE_DEPTH || (depth > 0 && paths.has(at))) return;
       if (depth > 0 && isMap(v) && v.type === 'code' && typeof v.value === 'string') {
         const cite = CITE.exec(v.value.trim());
-        for (const [, key] of cite ? cite[1].matchAll(KEY) : []) if (!ids.has(key)) out.push({ key, path });
+        for (const [, key] of cite ? cite[1].matchAll(KEY) : []) out.push({ key, path });
         return;
       }
       if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${at}/${i}`, depth + 1));
@@ -43,4 +43,9 @@ export function missingCitations(doc, ids) {
     walk(block, path, 0);
   });
   return out;
+}
+
+/** Each [@key] in `doc` whose key is not in `ids`: { key, path }, path its block's, in document order. */
+export function missingCitations(doc, ids) {
+  return citations(doc).filter((c) => !ids.has(c.key));
 }

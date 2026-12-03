@@ -64,6 +64,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
+| [`cite <file or folder...>`](#cite) | list the citations across docs: each key with the docs citing it, keys with no reference and references nobody cites |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
@@ -1948,6 +1949,35 @@ a spelling only its first capital apart and a word `lint.terms` names already
 are left out. `--json` prints a list of `{ uses, spellings, added }`.
 Exit 0 when listed, 2 for an unreadable file, bad JSON, a file that is not a doc
 or a `portable-doc.json` that cannot be written.
+
+## Cite
+
+```console
+$ npx portable-doc cite papers --references refs.json
+cited:
+  knuth1984  2  papers/intro.json, papers/method.json
+missing:
+  lamprt1994  1  papers/method.json  closest lamport1994
+unused:
+  unused2001
+```
+
+A research folder with a references doc needs to know which references are
+used, which citations point at nothing and which entries could go. `cite` reads
+every `[@key]` citation in the docs, as the Pandoc and Quarto imports keep them
+(inline code such as `[@knuth1984, p. 4]`), and the references doc
+`portable-doc.json`'s `references` names (or `--references`): a block per
+entry, its id the citation key, as `import refs.bib` writes it. It lists each
+cited key with its count and the docs citing it, most cited first; then missing,
+each key cited that no reference has, with the closest key within 2 edits; then
+unused, each reference no doc cites (one that is a missing key's closest is taken
+as meant, so not listed). Without a references doc it lists the cited
+keys only. A folder stands for every `.json` doc under it; at most 10,000 docs
+are read, each at most 32 MiB.
+
+`--check` exits 1 when a citation is missing, for CI. `--json` prints
+`{ references, cited, missing, unused }`. Exit 0 when listed, 2 for an
+unreadable file, bad JSON or a file that is not a doc.
 
 ## Strings
 
