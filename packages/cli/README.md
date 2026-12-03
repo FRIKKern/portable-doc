@@ -2549,6 +2549,13 @@ chain of titles (`Home → Guide → Tides`), marks the docs more than three cli
 deep as beyond, and lists the docs no path reaches at all; `--check` exits 1
 when there is one of either, so CI can hold a folder to "everything within three
 clicks of the index".
+`--clusters` finds the islands orphans miss: groups of docs that link to each
+other and never to the rest (links taken both ways, wikilinks resolved as above).
+It lists each group largest first with its docs, marks the one holding the root
+doc (`--root-doc`, else the top index or README) as main, and for every other
+group names a bridge: the doc in main whose title shares the most words with one
+of the group's docs, the place a link would join them. `--check` exits 1 when
+there is more than one group.
 `--dot` writes Graphviz (`graph docs/ --dot | dot -Tsvg > docs.svg`) and
 `--json` prints `{ nodes, edges }`. `--mermaid` writes a Mermaid flowchart that
 GitHub and every PortableDoc renderer draw: a node per doc named by its title,
@@ -3383,7 +3390,13 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as `format` writes it and is offered only when the
-doc it gives validates. Promote section and Demote section, on a top-level
+doc it gives validates. Convert to table makes a list whose items all hold one
+separator (—, –, : or |) a table with a column per part, marks and links kept,
+the first item its head when it reads as labels or when asked (Convert to table
+with head); Convert to list makes a table of two to four columns a list of its
+rows, the first cell in bold and the rest joined by " — ". Both keep the block
+id and must validate; a list with nested items gets neither. Promote section
+and Demote section, on a top-level
 heading, move it and every heading in its section one level up or down,
 ids kept, offered only when every level stays 1 to 6 and lint's
 heading-jump rule finds no new jump. On a link to a relative `.json` doc in its

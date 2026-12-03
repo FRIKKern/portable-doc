@@ -192,7 +192,13 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as \`format\` writes it and is offered only when the
-doc it gives validates. Promote section and Demote section, on a top-level
+doc it gives validates. Convert to table makes a list whose items all hold one
+separator (—, –, : or |) a table with a column per part, marks and links kept,
+the first item its head when it reads as labels or when asked (Convert to table
+with head); Convert to list makes a table of two to four columns a list of its
+rows, the first cell in bold and the rest joined by " — ". Both keep the block
+id and must validate; a list with nested items gets neither. Promote section
+and Demote section, on a top-level
 heading, move it and every heading in its section one level up or down,
 ids kept, offered only when every level stays 1 to 6 and lint's
 heading-jump rule finds no new jump. On a link to a relative \`.json\` doc in its
