@@ -1,0 +1,125 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "title": "SARIF 2.1.0, the parts check --sarif writes",
+  "$comment": "Source: the OASIS SARIF 2.1.0 JSON Schema (errata01), https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json, also at https://github.com/oasis-tcs/sarif-spec/blob/main/sarif-2.1/schema/sarif-schema-2.1.0.json. Copyright OASIS Open; licensed under the OASIS IPR Policy (RF on RAND Terms Mode), whose copyright notice lets derivative works that assist in implementing the standard be copied and distributed. Kept: only the properties check --sarif writes, and only the keywords @portable-doc/validate's compile takes. Left out: description, default, format, minItems and uniqueItems; additionalProperties false is kept as x-additionalProperties, which packages/cli/check-sarif-schema.test.mjs checks itself.",
+  "type": "object",
+  "x-additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "enum": ["2.1.0"], "type": "string" },
+    "runs": { "type": ["array", "null"], "items": { "$ref": "#/definitions/run" } }
+  },
+  "required": ["version", "runs"],
+  "definitions": {
+    "run": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": {
+        "tool": { "$ref": "#/definitions/tool" },
+        "results": { "type": "array", "items": { "$ref": "#/definitions/result" } },
+        "columnKind": { "enum": ["utf16CodeUnits", "unicodeCodePoints"], "type": "string" }
+      },
+      "required": ["tool"]
+    },
+    "tool": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": { "driver": { "$ref": "#/definitions/toolComponent" } },
+      "required": ["driver"]
+    },
+    "toolComponent": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "rules": { "type": "array", "items": { "$ref": "#/definitions/reportingDescriptor" } }
+      },
+      "required": ["name"]
+    },
+    "reportingDescriptor": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "shortDescription": { "$ref": "#/definitions/multiformatMessageString" },
+        "help": { "$ref": "#/definitions/multiformatMessageString" },
+        "defaultConfiguration": { "$ref": "#/definitions/reportingConfiguration" }
+      },
+      "required": ["id"]
+    },
+    "reportingConfiguration": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "level": { "enum": ["none", "note", "warning", "error"], "type": "string" },
+        "rank": { "type": "number", "minimum": -1, "maximum": 100 }
+      }
+    },
+    "multiformatMessageString": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": { "text": { "type": "string" }, "markdown": { "type": "string" } },
+      "required": ["text"]
+    },
+    "message": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": { "text": { "type": "string" }, "markdown": { "type": "string" }, "id": { "type": "string" } },
+      "anyOf": [{ "required": ["text"] }, { "required": ["id"] }]
+    },
+    "result": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": {
+        "ruleId": { "type": "string" },
+        "ruleIndex": { "type": "integer", "minimum": -1 },
+        "level": { "enum": ["none", "note", "warning", "error"], "type": "string" },
+        "message": { "$ref": "#/definitions/message" },
+        "locations": { "type": "array", "items": { "$ref": "#/definitions/location" } },
+        "partialFingerprints": { "type": "object", "x-additionalProperties": { "type": "string" } }
+      },
+      "required": ["message"]
+    },
+    "location": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": {
+        "physicalLocation": { "$ref": "#/definitions/physicalLocation" },
+        "logicalLocations": { "type": "array", "items": { "$ref": "#/definitions/logicalLocation" } }
+      }
+    },
+    "physicalLocation": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": {
+        "artifactLocation": { "$ref": "#/definitions/artifactLocation" },
+        "region": { "$ref": "#/definitions/region" }
+      },
+      "anyOf": [{ "required": ["address"] }, { "required": ["artifactLocation"] }]
+    },
+    "artifactLocation": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": { "uri": { "type": "string" }, "uriBaseId": { "type": "string" }, "index": { "type": "integer", "minimum": -1 } }
+    },
+    "region": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": {
+        "startLine": { "type": "integer", "minimum": 1 },
+        "startColumn": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 },
+        "endColumn": { "type": "integer", "minimum": 1 }
+      },
+      "anyOf": [{ "required": ["startLine"] }, { "required": ["charOffset"] }, { "required": ["byteOffset"] }]
+    },
+    "logicalLocation": {
+      "type": "object",
+      "x-additionalProperties": false,
+      "properties": { "name": { "type": "string" }, "fullyQualifiedName": { "type": "string" }, "kind": { "type": "string" } }
+    }
+  }
+}

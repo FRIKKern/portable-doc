@@ -38,6 +38,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
+| [`publish <folder> --to <mkdocs or docusaurus> -o <folder>`](#publish) | write a folder of docs as a MkDocs or Docusaurus site source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -708,6 +709,33 @@ $ npx portable-doc book docs/ -o handbook.epub --cover cover.png --author "Ada" 
   XML. Each problem is named with its file inside the book and the exit is 1.
   `--verify` runs the same check on the book just written. It is a structural
   check, not epubcheck.
+
+## Publish
+
+```console
+$ npx portable-doc publish content --to mkdocs -o site
+$ npx portable-doc publish content --to docusaurus -o website --dry-run
+```
+
+- Writes a folder of docs as a site source: each `.json` doc becomes
+  `docs/<name>.md` at the same path, written by `render --format markdown
+  --front-matter` with the site's callouts (`--callouts mkdocs` or
+  `--callouts docusaurus`).
+- A link to a doc of the folder points at its page: `./page.md#anchor` for
+  MkDocs, the doc id (`./page#anchor`) for Docusaurus. A link to a `.json`
+  file that is no doc of the folder stays as written and is named on stderr.
+- Each local image a doc shows is copied beside its page, so its `src` still
+  holds; one outside the folder is named on stderr and not copied.
+- The nav follows the folder's outline, file-name order, each page by its
+  title: MkDocs gets `nav:` in `mkdocs.yml`, its other keys (`theme`,
+  `plugins`) kept as written; Docusaurus gets `sidebars.js`, one category
+  per folder.
+- It never overwrites a file it did not write, or one edited since: it names
+  each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
+  wrote in `.portable-doc-publish` in the site folder. `--dry-run` lists the
+  files it would write.
+- An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
+  the folder is read, and docs under the site folder are not published.
 
 ## Post
 
@@ -2626,6 +2654,17 @@ Content-Security-Policy `render --standalone` uses, so it opens offline.
 It exits 0 whatever the docs hold, as a report; `--fail-on problems` exits
 1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.
 
+A repo that took up lint with `check --baseline` gets the same view here:
+`--baseline <file>` (or the `baseline` key of `portable-doc.json`, as
+`check` reads it) leaves each problem the baseline holds out of the lists,
+matched by `check`'s own fingerprints. Each row says how many it left out,
+the summary line counts new problems and baselined ones apart, and
+`--fail-on problems` fails only on new ones. `--show-baselined` lists
+them too, in their own section, closed until clicked. In JSON the summary
+and each doc gain `baselined`, a count, and `--show-baselined` adds a
+top-level `baselined` list. The baseline file is never reported as a doc,
+and one it cannot read is exit 2.
+
 ## Watch
 
 ```console
@@ -2662,7 +2701,11 @@ nothing leaves the file alone and a reload extension does not flicker. Its
 own write is never checked, even inside the watched folder, and it never
 overwrites a doc. `--report-refresh` gives the page a meta refresh of 5
 seconds, so a browser tab left open on it reloads by itself. At most 10,000
-docs, as `report`.
+docs, as `report`. With `--baseline <file>` (or `portable-doc.json`'s
+`baseline`) the page leaves the baseline's problems out and counts them
+apart, and `--show-baselined` lists them in their own section, as
+`report` does; the lines `watch` prints still name every problem. The
+baseline is read once, at the start, and never checked as a doc.
 
 ## Lsp
 
