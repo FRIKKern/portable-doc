@@ -29,7 +29,8 @@ const isFile = (at) => fs.lstatSync(at, { throwIfNoEntry: false })?.isFile() ===
 // A page's name as a link names it: Install Guide, install-guide and Install-Guide.md are one page.
 const key = (name) => name.replace(PAGE, '').trim().replace(/\s/g, '-').toLowerCase();
 const docOf = (page) => page.replace(PAGE, '.json');
-const docHref = (from, to) => {
+/** The link from the doc of page `from` to the doc `to`, both paths with /: ./a.json, ../a.json. */
+export const docHref = (from, to) => {
   const rel = path.posix.relative(path.posix.dirname(from), to);
   return rel.startsWith('../') ? rel : `./${rel}`;
 };
@@ -44,7 +45,7 @@ export function isWiki(folder) {
 }
 
 /** The Markdown files under `folder` as paths with /, sorted; each entry is charged on `meter`, and the walk stops when it runs out. */
-function pagesUnder(folder, meter) {
+export function pagesUnder(folder, meter) {
   const found = [];
   const dirs = [''];
   while (dirs.length && !meter.over) {
