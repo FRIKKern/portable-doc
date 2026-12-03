@@ -6,13 +6,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { filesUnder, isFolder } from '../check.js';
+import { INPUT_FORMATS } from '../import-formats.js';
 import { UsageError, jsonText, parseArgs, sameFile } from '../shared.js';
 import { shown } from '../words.js';
 import * as importCommand from './import.js';
 import * as renderCommand from './render.js';
 
-// The formats each side takes, and the endings that name them.
-const FROM = { markdown: ['.md', '.markdown'], html: ['.html', '.htm'], ipynb: ['.ipynb'], csv: ['.csv', '.tsv'], epub: ['.epub'], org: ['.org'], json: ['.json'] };
+// The formats each side takes, and the endings that name them: the way in is import's table (import-formats.js),
+// a folder export's rows aside, each by convert's name for it, then .json, a doc not imported.
+const FROM = { ...Object.fromEntries(INPUT_FORMATS.filter((row) => !row.folder).map((row) => [row.from ?? row.id, row.ends.map((end) => `.${end}`)])), json: ['.json'] };
+// The formats a folder converts by default: those import tells by the name alone.
+const FOLDER_FROM = INPUT_FORMATS.filter((row) => row.text).map((row) => row.from ?? row.id);
 const TO = { markdown: ['.md', '.markdown'], text: ['.txt'], html: ['.html', '.htm'], email: [], latex: ['.tex'], confluence: ['.xml'], man: ['.1', '.2', '.3', '.4', '.5', '.6', '.7', '.8', '.9'], docx: ['.docx'], ipynb: ['.ipynb'], json: ['.json'] };
 
 // Each option convert passes on: its flag, the side that takes it, whether it takes a value, and the formats it is for (all when none).
@@ -28,13 +32,13 @@ export const flags = { '--from': 'from=', '--to': 'to=', '--report': 'report', '
 export const order = 6.5;
 export const synopsis = '<input> <output>';
 export const summary = 'import a file and render it in another format, by the file endings';
-export const usage = `Usage: portable-doc convert <input> <output> [--from markdown|html|ipynb|csv|epub|org|json] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [--report [--json] [--strict]] [import and render options]
+export const usage = `Usage: portable-doc convert <input> <output> [--from ${Object.keys(FROM).join('|')}] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [--report [--json] [--strict]] [import and render options]
        portable-doc convert <folder> <folder> --to <format> [--report [--json] [--strict]] [import and render options]
 
 Imports the input as import does, then renders the doc as render does, into the output: convert notes.md notes.tex.
-The formats come from the endings: .md and .markdown, .html and .htm, .ipynb, .csv and .tsv, .epub, .org (Emacs Org)
-and .json (a doc, not imported) on the way in; .md, .txt, .html, .tex, .xml (Confluence), .1 to .9 (a man page in
-that section), .docx, .ipynb and .json (the doc, not rendered) on the way out. --from and --to name them instead.
+The formats come from the endings: each ending import reads (a .xml file by its root) and .json (a doc, not imported)
+on the way in; .md, .txt, .html, .tex, .xml (Confluence), .1 to .9 (a man page in that section), .docx, .ipynb and
+.json (the doc, not rendered) on the way out. --from and --to name them instead.
   --from <f>            the input's format, whatever its ending
   --to <f>              the output's format, whatever its ending; needed for a folder or "-" (stdout)
   --report              then print one table of what each file lost: its import notices, its render losses
@@ -90,7 +94,7 @@ async function one(input, output, from, to, args, io) {
     let doc = input;
     if (from !== 'json') {
       let source = input;
-      if (formatOf(FROM, input) !== from) fs.symlinkSync(path.resolve(input), (source = path.join(tmp, `${path.basename(input, path.extname(input))}${FROM[from][0]}`)));
+      if (!FROM[from].includes(path.extname(input).toLowerCase())) fs.symlinkSync(path.resolve(input), (source = path.join(tmp, `${path.basename(input, path.extname(input))}${FROM[from][0]}`)));
       doc = path.join(tmp, `${stem}.json`);
       // Names under the temporary folder are said as the input, so each line on stderr names the file given.
       const named = { ...io, stderr: (t) => io.stderr(t.split(shown(source)).join(shown(input))) };
@@ -152,7 +156,7 @@ async function folder(input, outFolder, opts, io, rows) {
   const inside = path.relative(path.resolve(input), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('the output folder cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('the output must be a folder when converting a folder');
-  const kinds = opts.from === undefined ? Object.keys(FROM).filter((f) => f !== 'json' && f !== 'epub') : [pick('from', opts.from)];
+  const kinds = opts.from === undefined ? FOLDER_FROM : [pick('from', opts.from)];
   if (kinds[0] === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
   const files = filesUnder(input, kinds.flatMap((f) => FROM[f]), kinds.join(', '));
   const ending = TO[to][0] ?? '.html';
@@ -161,7 +165,7 @@ async function folder(input, outFolder, opts, io, rows) {
   if (twice) throw new UsageError(`${shown(twice)} and another file would both write ${shown(target(twice))}`);
   let worst = 0;
   for (const file of files) {
-    const from = formatOf(FROM, file);
+    const from = kinds.find((f) => FROM[f].includes(path.extname(file).toLowerCase()));
     const args = passed(opts, from, to);
     fs.mkdirSync(path.dirname(target(file)), { recursive: true });
     const code = await converted(file, target(file), from, to, args, io, rows);
@@ -208,9 +212,9 @@ Goes from one format to another in one step: it imports the input as
 [\`import\`](#import) does and renders the doc as [\`render\`](#render) does,
 through the same code, so \`convert a.md a.tex\` writes what \`import a.md -o
 a.json\` and then \`render a.json --format latex -o a.tex\` would. The formats
-come from the endings: \`.md\` and \`.markdown\`, \`.html\` and \`.htm\`,
-\`.ipynb\`, \`.csv\` and \`.tsv\`, \`.epub\`, \`.org\` (Emacs Org) and \`.json\`
-(a doc, rendered as it is) on the way in; \`.md\`, \`.txt\`, \`.html\`, \`.tex\`, \`.xml\`
+come from the endings: each one [\`import\`](#import) reads (a \`.xml\` file by
+its root, as import tells it) and \`.json\` (a doc, rendered as it is) on the
+way in; \`.md\`, \`.txt\`, \`.html\`, \`.tex\`, \`.xml\`
 (Confluence storage format), \`.1\` to \`.9\` (a man page in that section),
 \`.docx\`, \`.ipynb\` and \`.json\` (the doc, not rendered) on the way out.
 \`--from\` and \`--to\` name a format instead; an ending neither knows is a

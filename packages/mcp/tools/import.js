@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // The import MCP tool: text in any format portable-doc import reads, as the doc and notices
 // `portable-doc import <name>.<ext> -o <name>.json --json` gives, plus the images that import writes
-// beside the doc. FORMATS is the one table: a format the CLI learns to import is one row here.
+// beside the doc. FORMATS comes from import's table (import-formats.js): a format read from text there is one here.
 // tools.js lists this file as the tool import; see tools.js. Nothing is fetched.
 
 import { eachBlock } from '../../cli/block-walk.js';
 import { importText } from '../../cli/commands/import.js';
 import { dataImages } from '../../cli/data-images.js';
+import { INPUT_FORMATS } from '../../cli/import-formats.js';
 import { fullAddresses } from '../../cli/import-url.js';
 import { MAX_MESSAGE_BYTES } from '../stdio.js';
 import { LOCAL, bad, isMap, result } from '../tool-kit.js';
@@ -14,20 +15,8 @@ import { LOCAL, bad, isMap, result } from '../tool-kit.js';
 // The base64 text of all images one reply sends; an image past it is named in a notice instead.
 export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 
-/** Each format by name: the file ending portable-doc import tells it by (importText reads the text as that file). */
-export const FORMATS = {
-  markdown: { ext: 'md' },
-  html: { ext: 'html' },
-  notebook: { ext: 'ipynb' },
-  asciidoc: { ext: 'adoc' },
-  rst: { ext: 'rst' },
-  mdx: { ext: 'mdx' },
-  csv: { ext: 'csv' },
-  tsv: { ext: 'tsv' },
-  org: { ext: 'org' },
-  latex: { ext: 'tex' },
-  confluence: { ext: 'confluence' },
-};
+/** Each format by name, every row of import's table read from text: the file ending portable-doc import tells it by (importText reads the text as that file). */
+export const FORMATS = Object.fromEntries(INPUT_FORMATS.filter((row) => !row.cli).map((row) => [row.id, { ext: row.ends[0] }]));
 const NAMES = Object.keys(FORMATS).join(', ');
 
 export const order = 257;
