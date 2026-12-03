@@ -24,7 +24,7 @@ test('get is listed after section, local, read-only and idempotent, and takes do
   const tool = TOOLS.find((t) => t.name === 'get');
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
   assert.deepEqual(tool.inputSchema.required, ['doc']);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'key', 'keys']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'key', 'keys', 'format']);
 });
 
 test('a JSON pointer gives the nested block there and its path', async () => {

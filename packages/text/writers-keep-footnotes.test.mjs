@@ -4,7 +4,8 @@
 // marker as [n] and write the notes numbered where the block is; LaTeX writes \footnote[n],
 // \footnotemark[n] and \footnotetext[n]; wikitext a <ref>; reStructuredText [#note-n]_; Org
 // [fn:n]; AsciiDoc footnote:fn-n[text], then footnote:fn-n[] where it comes again; DocBook a
-// <footnote xml:id="fn-n">, then a <footnoteref linkend="fn-n"/>; Jira keeps the marker as
+// <footnote xml:id="fn-n">, then a <footnoteref linkend="fn-n"/>; Typst #footnote[…]<fn-n>, then
+// #footnote(<fn-n>); Jira keeps the marker as
 // typed and writes the notes as a # list at the doc's end. A marker
 // that names no note stays as typed. The docs: each golden and shared case (fixtures/) with a
 // footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs),
@@ -156,6 +157,12 @@ const FORMATS = {
     plain: unJira,
     markers: (o) => typed(unJira(o)),
     note: (o, n) => /(?:^|\n\n)((?:# .*(?:\n|$))+)$/.exec(o)?.[1].split('\n')[n - 1]?.slice(2) ?? null,
+  },
+  // A note no marker placed is an n. item where the block is.
+  typst: {
+    plain: unBackslash,
+    markers: (o) => own(o, /<fn-(\d+)>|\\\[(\d+)\\\]/g),
+    note: (o, n) => first(new RegExp(`#footnote\\[((?:\\\\.|[^\\]\\\\])*)\\]<fn-${n}>`), o) ?? first(new RegExp(`^${n}\\. (.*)$`, 'm'), o),
   },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
