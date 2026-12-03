@@ -71,7 +71,10 @@ http and https as they are); each #anchor naming no heading or block id and each
 not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. The source
 action Fix dead links in folder (portable-doc.fixLinksInFolder) sends one workspace edit with the fixes
 links --check --fix would make in every doc under the workspace folder (at most 2,000) and lists the
-dead links it left, with no single match. Inlay
+dead links it left, with no single match. The source action Fix all in folder
+(portable-doc.fixAllInFolder) sends one workspace edit with every fix lint --fix would make in
+the docs under the workspace folder (at most 2,000), with portable-doc.json's lint rules, and
+counts the fixes by rule; a doc that would not validate once fixed is left as it is, and named. Inlay
 hints, in the range asked, follow each #anchor link with the heading it names ("→ Set up") or
 "→ nothing", and each block id with how many links in the doc point at it ("2 links"). Semantic
 tokens colour a doc by meaning: each "type" value (deprecated when its block holds an old field
