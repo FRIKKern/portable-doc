@@ -581,6 +581,20 @@ export interface ImportLimits {
 export const IMPORT_WORK: ImportLimits;
 
 /**
+ * The work meter one import draws from (import-work.js): `spend(n)` adds n and says whether the work is
+ * still within `limits.budget`. A caller that reads a container (a TextBundle) charges its own passes
+ * here and hands the meter to readMarkdown, so the import as a whole stays within one budget.
+ */
+export interface WorkMeter {
+  readonly limits: ImportLimits;
+  readonly spent: number;
+  spend(n: number): boolean;
+  readonly over: boolean;
+}
+/** The meter for one import from `limits` merged over IMPORT_WORK (`limits` itself when it is a meter); never throws. */
+export function meterFor(limits?: Partial<ImportLimits> | WorkMeter): WorkMeter;
+
+/**
  * The most 'line' run notices a text gets (import-work.js gives the value and its reason). Past
  * them, one LineNoticesCappedNotice stands for every later run.
  */
