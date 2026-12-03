@@ -313,6 +313,7 @@ export { toTextile } from './textile.js';
 export { toBBCode } from './bbcode.js';
 export { toSsml } from './ssml.js';
 export { toMjml } from './mjml.js';
+export { toRevealJs } from './revealjs.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';
 export { SLACK_BLOCK_LIMITS, toSlackBlocks } from './slack-blocks.js';
 export { toChunks } from './chunks.js';

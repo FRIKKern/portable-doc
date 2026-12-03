@@ -2,13 +2,13 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile, BBCode, SSML, MJML and XML readers below for those, JSON.parse for search chunks, SSML's text, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Typst, Textile, BBCode, SSML, MJML, reveal.js and XML readers below for those, JSON.parse for search chunks, SSML's text, a DocBook article's or a DITA topic's text, an OPML outline's attributes), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WRITERS, chunkText, docbookText, opmlText, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, docbookText, opmlText, revealText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { fromAsciiDoc, fromHtml, fromMarkdown, toEmailHtml, toMarkdown } from './index.js';
 import { inlineText } from './inline.js';
 
@@ -319,6 +319,8 @@ const READERS = {
   // SSML: its text, tags left out and references read; its table cells are lost (said as the table's size).
   ssml: ssmlText,
   mjml: mjmlWords,
+  // reveal.js slides: their text, each block a line, an image its alt, references read.
+  revealjs: revealText,
   asciidoc: (output) => blocksText(fromAsciiDoc(output).doc.blocks),
   html: (output) => blocksText(fromHtml(output)),
 };
@@ -379,7 +381,7 @@ test('no HTML or XML writer writes an element or an attribute the doc did not as
   const hostileDoc = hostile().blocks;
   const plainDoc = hostile(plainWords).blocks;
   let seen = 0;
-  for (const writer of ALL.filter((w) => w.writes === 'html' || w.writes === 'xml' || w.writes === 'docbook' || w.writes === 'dita' || w.writes === 'opml' || w.writes === 'ssml' || w.writes === 'mjml')) {
+  for (const writer of ALL.filter((w) => w.writes === 'html' || w.writes === 'xml' || w.writes === 'docbook' || w.writes === 'dita' || w.writes === 'opml' || w.writes === 'ssml' || w.writes === 'mjml' || w.writes === 'revealjs')) {
     const { output } = writer.write(hostileDoc);
     const { output: plain } = writer.write(plainDoc);
     assert.deepEqual(elements(output), elements(plain), `${writer.name}: elements the words made`);
@@ -387,10 +389,10 @@ test('no HTML or XML writer writes an element or an attribute the doc did not as
     assert.ok(made.length > 10, `${writer.name}: ${made.length} elements`);
     assert.deepEqual(made.filter((e) => /^(?:script|h)\[|[[ ]on\w*[ \]]/.test(e)), [], `${writer.name}: a script, an <h> or an on* attribute`);
     // The doc's one image is the only <img>, and its src is the doc's.
-    if (writer.writes === 'html') assert.deepEqual([...output.matchAll(/<img\b[^>]*?\bsrc="([^"]*)"/g)].map((m) => m[1]), ['https://example.com/a.png'], `${writer.name}: images`);
+    if (writer.writes === 'html' || writer.writes === 'revealjs') assert.deepEqual([...output.matchAll(/<img\b[^>]*?\bsrc="([^"]*)"/g)].map((m) => m[1]), ['https://example.com/a.png'], `${writer.name}: images`);
     seen++;
   }
-  assert.equal(seen, 10, 'the HTML writers, the email writer, Confluence, DocBook, DITA, OPML, SSML and MJML');
+  assert.equal(seen, 11, 'the HTML writers, the email writer, Confluence, DocBook, DITA, OPML, SSML, MJML and reveal.js');
 });
 
 test('readable Markdown of a paragraph "1. not a list *not em*" imports back as that paragraph', () => {

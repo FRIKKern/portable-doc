@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WRITERS, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, revealText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toDocx } from '../cli/docx.js';
 import { unzip } from '../cli/zip.js';
 import { toLatex } from './index.js';
@@ -85,6 +85,7 @@ const LANG = {
   BBCode: null,
   SSML: 'nb',
   MJML: 'nb',
+  'reveal.js': 'nb',
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -180,7 +181,7 @@ function mjml(out) {
   return { place: title ? count(title[1]) : 0, body: count(textOf(at === -1 ? out : out.slice(at))), lang: /^<mjml lang="([^"]*)"/.exec(out)?.[1] ?? null };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, dita, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), typst, textile: (out) => ({ place: 0, body: count(out), lang: null }), bbcode: (out) => ({ place: 0, body: count(out), lang: null }), ssml: (out) => ({ place: 0, body: count(ssmlText(out)), lang: /<speak\b[^>]*\bxml:lang="([^"]*)"/.exec(out)?.[1] ?? null }), mjml, html, docx, epub };
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, dita, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), typst, textile: (out) => ({ place: 0, body: count(out), lang: null }), bbcode: (out) => ({ place: 0, body: count(out), lang: null }), ssml: (out) => ({ place: 0, body: count(ssmlText(out)), lang: /<speak\b[^>]*\bxml:lang="([^"]*)"/.exec(out)?.[1] ?? null }), mjml, revealjs: (out) => ({ place: 0, body: count(revealText(out)), lang: /<div class="slides"[^>]*\slang="([^"]*)"/.exec(out)?.[1] ?? null }), html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {

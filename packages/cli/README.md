@@ -618,6 +618,15 @@ $ cat notes.json | npx portable-doc render --format text
   end. Every piece of text is escaped; a link or button keeps only an http,
   https or mailto address, an image an http or https one, any other its words.
   `-o` and `--section` work as for html.
+- `--format revealjs` prints the doc as reveal.js slides, cut as `--format slides`
+  cuts them: a title `<section>`, then one per top-level heading, each
+  subheading a vertical slide nested in its section; blocks as HTML, code as
+  `<pre><code class="language-x" data-trim>`, and a `notes` block or a callout
+  titled Notes as the slide's `<aside class="notes">`. It is the
+  `<div class="slides">` for a page of your own; `--standalone` writes a whole
+  page that loads reveal.js 5.1.0 from a CDN, and `--fragments` shows each list
+  item one step at a time. Every piece of text is escaped, and links and images
+  keep only safe addresses. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
