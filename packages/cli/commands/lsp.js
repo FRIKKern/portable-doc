@@ -52,10 +52,11 @@ A heading with no id reworded since the doc was opened or saved gets an Informat
 naming the links still on its old anchor (#old in the doc, ./doc.json#old in the docs under the
 workspace folder, at most 5,000 read); Update links rewrites them as relink does, and Keep the
 old anchor sets it as the heading's id.
-Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
-time, laid out as format writes it, give a block with no type the type its fields suggest, and
-fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
-"type" value, and at a block's key the fields its type has and it lacks, required ones first.
+Each problem of a rule lint --fix repairs gets a quick fix, Fix: and the rule, that rewrites
+its block as lint --fix would, laid out as format writes it; quick fixes also give a block
+with no type the type its fields suggest, and fix all of a doc at once. Completion offers
+every block type and alias, with its tier, in a "type" value, and at a block's key the
+fields its type has and it lacks, required ones first.
 At a new element of a blocks array (a callout body, a tab, a list item's children too) it
 offers a snippet per common block type: its types --example block, tab stops on the text.
 The outline lists the headings, each under the heading above it, as portable-doc outline does.
@@ -182,11 +183,13 @@ diagnostic shows its full explanation, example and fix, as \`portable-doc codes
 <code>\` or \`lint --explain <rule>\` prints it, and each diagnostic links to its
 section on the docs site.
 
-Code actions fix what \`lint --fix\` fixes: a heading that jumps a level, an
-empty paragraph and a word the terms list replaces each get a quick fix that
-rewrites that block as \`format\` lays it out (or removes the paragraph), and
-one fix-all action fixes the whole doc. A block with no \`"type"\` gets the type
-its fields suggest, as \`validate\`'s explanation guesses it. Refactors on the
+Code actions fix what \`lint --fix\` fixes: each problem of a rule \`lint --rules\`
+marks \`--fix\` (a heading that jumps a level, an empty paragraph, a word the
+terms list replaces, a word twice in a row and the rest) gets a quick fix, Fix:
+and the rule, that rewrites its block as \`lint --fix\` would and \`format\` lays
+it out (or removes the paragraph), and one fix-all action fixes the whole doc. A
+block with no \`"type"\` gets the type its fields suggest, as \`validate\`'s
+explanation guesses it. Refactors on the
 block under the cursor make a paragraph an info callout (Make callout) or,
 when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a

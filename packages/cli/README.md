@@ -3403,11 +3403,13 @@ diagnostic shows its full explanation, example and fix, as `portable-doc codes
 <code>` or `lint --explain <rule>` prints it, and each diagnostic links to its
 section on the docs site.
 
-Code actions fix what `lint --fix` fixes: a heading that jumps a level, an
-empty paragraph and a word the terms list replaces each get a quick fix that
-rewrites that block as `format` lays it out (or removes the paragraph), and
-one fix-all action fixes the whole doc. A block with no `"type"` gets the type
-its fields suggest, as `validate`'s explanation guesses it. Refactors on the
+Code actions fix what `lint --fix` fixes: each problem of a rule `lint --rules`
+marks `--fix` (a heading that jumps a level, an empty paragraph, a word the
+terms list replaces, a word twice in a row and the rest) gets a quick fix, Fix:
+and the rule, that rewrites its block as `lint --fix` would and `format` lays
+it out (or removes the paragraph), and one fix-all action fixes the whole doc. A
+block with no `"type"` gets the type its fields suggest, as `validate`'s
+explanation guesses it. Refactors on the
 block under the cursor make a paragraph an info callout (Make callout) or,
 when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
