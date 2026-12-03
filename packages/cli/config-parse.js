@@ -11,7 +11,7 @@ import { shown } from './shown.js';
 import { UsageError } from './usage-error.js';
 
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
-export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references'];
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index', 'references', 'journal'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
 export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity'];
 // lint.severity: a rule to "error", "warning" (every rule's default) or "off".
@@ -35,7 +35,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
 
 /**
- * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references },
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal },
  * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
  * with no `readTerms` (the playground) lint.terms must be the words.
  * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
@@ -112,5 +112,7 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (index !== null && !(typeof index === 'string' && index !== '')) throw bad('"index" must be the path, from this file\'s folder, of the index file search reads, such as "search.json"', ['index']);
   const references = data.references ?? null;
   if (references !== null && !(typeof references === 'string' && references !== '')) throw bad('"references" must be the path, from this file\'s folder, of the doc check reads [@key] citations against, such as "references.json"', ['references']);
-  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references };
+  const journal = data.journal ?? null;
+  if (journal !== null && !(typeof journal === 'string' && journal !== '')) throw bad('"journal" must be the folder, from this file\'s folder, new --daily writes the day\'s note into, such as "journal"', ['journal']);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp, baseline, templates, index, references, journal };
 }
