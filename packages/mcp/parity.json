@@ -74,7 +74,7 @@
       "--by-address": "by_address", "--json": { "none": "format" }, "--csv": { "none": "format" },
       "--check": { "none": "file" }, "--root": { "none": "file" }, "--fix": { "none": "file" }, "--dry-run": { "none": "file" },
       "--external": { "none": "network" }, "--timeout": { "none": "network" }, "--fix-redirects": { "none": "network" },
-      "--by-domain": { "none": "gap" }, "--fold-www": { "none": "gap" }, "--top": { "none": "gap" } } },
+      "--by-domain": "by_domain", "--fold-www": "fold_www", "--top": { "none": "gap" } } },
     "lint": { "tool": "lint", "flags": {
       "--ignore": "ignore", "--only": "only", "--max-words": "max_words", "--max-sentence-words": "max_sentence_words", "--fix": "fix", "--fix-footnotes": "fix_footnotes",
       "--json": { "none": "format" }, "--format": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" }, "--no-config": { "none": "file" },
