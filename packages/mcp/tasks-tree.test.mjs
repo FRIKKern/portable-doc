@@ -48,12 +48,12 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('tasks and tree are listed, local, read-only and idempotent, and take doc', () => {
+test('tasks and tree are listed, local, read-only and idempotent, and take doc (tasks: doc or docs)', () => {
   for (const name of ['tasks', 'tree']) {
     const tool = TOOLS.find((t) => t.name === name);
     assert.ok(tool, name);
     assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-    assert.deepEqual(tool.inputSchema.required, ['doc']);
+    assert.deepEqual(tool.inputSchema.required, name === 'tasks' ? [] : ['doc']);
   }
 });
 
