@@ -64,7 +64,7 @@ Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since or 
 export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails' };
 
 /** The sum of `list`'s counts, with the number of docs. */
-function total(list) {
+export function total(list) {
   const types = Object.create(null); // no prototype: a block type may be named __proto__
   const sum = { docs: list.length, blocks: 0, types, words: 0, headings: 0, links: 0, images: 0 };
   for (const s of list) {
@@ -111,7 +111,7 @@ const nearLines = (d, near) =>
   `${d.file}: ${peak(d)}% of its budget${percents(d.budget) ? `: ${percents(d.budget)}` : ''}\n` +
   d.budget.sections.filter((b) => peakOf(b) >= near).map((b) => `  ${headingOf(b)} at ${b.path}: ${percents(b)}\n`).join('');
 /** The `n` docs with the most words, most first; ties keep file-name order. */
-const longest = (list, n) =>
+export const longest = (list, n) =>
   [...list].sort((a, b) => b.words - a.words || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)).slice(0, n);
 const COLUMNS = ['words', 'minutes', 'blocks', 'headings', 'links', 'images'];
 const READABILITY = ['sentences', 'average_words', 'longest_words', 'longest_path', 'measure', 'score'];
