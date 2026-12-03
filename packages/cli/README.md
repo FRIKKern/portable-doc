@@ -514,6 +514,14 @@ $ cat notes.json | npx portable-doc render --format text
   `<title>`, `<figure>` and `<mediaobject>` images, `<footnote>`s at their
   markers and `<equation>`s of the TeX. Every piece of text is XML-escaped.
   `-o` and `--section` work as for html.
+- `--format opml` prints the doc as an OPML 2.0 outline for Workflowy,
+  Dynalist, OmniOutliner and other outliners: the title and `meta.date` in
+  `<head>`, each heading an `<outline>` holding what is under it, list items
+  as nested outlines, checklist items with `_status="checked"` or
+  `"unchecked"`, a paragraph under a heading as its `_note`, one link's
+  address in `url` with `type="link"`, and code, tables and other blocks as
+  an outline of their plain words. Every attribute is XML-escaped. `-o` and
+  `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
@@ -2522,7 +2530,13 @@ Code actions fix what `lint --fix` fixes: a heading that jumps a level, an
 empty paragraph and a word the terms list replaces each get a quick fix that
 rewrites that block as `format` lays it out (or removes the paragraph), and
 one fix-all action fixes the whole doc. A block with no `"type"` gets the type
-its fields suggest, as `validate`'s explanation guesses it. Completion offers
+its fields suggest, as `validate`'s explanation guesses it. Refactors on the
+block under the cursor make a paragraph an info callout (Make callout) or,
+when its hard breaks cut it into two lines or more, a list (Split into list);
+make a list a checklist and back (Make checklist, Make plain list); and put a
+callout's content and body blocks in its place (Unwrap callout). Each keeps
+the block id, is laid out as `format` writes it and is offered only when the
+doc it gives validates. Completion offers
 every block type and alias with its tier inside a `"type"` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as `portable-doc types <type>` lists them. In an `href` value it offers,

@@ -35,6 +35,7 @@ const UNREAD = {
   'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence, closed and reopened between messages, never cut)',
   'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence with its language, closed and reopened between messages, never cut)',
   'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its code is read where plain text's is; packages/text/chunks.test.mjs pins code kept",
+  OPML: 'an outline is one line of words: a code block is an outline of its plain text, its lines joined; the word test holds its words',
 };
 // The formats that write a code block's language as written; LaTeX's listings and Confluence's
 // code macro name only languages from their own closed lists, and plain text and roff have no place.

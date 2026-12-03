@@ -28,6 +28,9 @@ names, its level and the first 30 words of its section, or "no such heading" and
 anchor; another doc is read only when it is open or on disk and at most 32 MiB.
 Insert contents (a doc with headings and no toc block) and Refresh contents (a toc block
 toc --check calls out of date) rewrite the doc as toc --write does.
+Refactors on the block under the cursor turn a paragraph into an info callout or, cut at its
+hard breaks, a list; a list into a checklist and back; and a callout into its content and body
+blocks. Each keeps the block id and is offered only when the doc it gives validates.
 Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
@@ -109,7 +112,13 @@ Code actions fix what \`lint --fix\` fixes: a heading that jumps a level, an
 empty paragraph and a word the terms list replaces each get a quick fix that
 rewrites that block as \`format\` lays it out (or removes the paragraph), and
 one fix-all action fixes the whole doc. A block with no \`"type"\` gets the type
-its fields suggest, as \`validate\`'s explanation guesses it. Completion offers
+its fields suggest, as \`validate\`'s explanation guesses it. Refactors on the
+block under the cursor make a paragraph an info callout (Make callout) or,
+when its hard breaks cut it into two lines or more, a list (Split into list);
+make a list a checklist and back (Make checklist, Make plain list); and put a
+callout's content and body blocks in its place (Unwrap callout). Each keeps
+the block id, is laid out as \`format\` writes it and is offered only when the
+doc it gives validates. Completion offers
 every block type and alias with its tier inside a \`"type"\` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as \`portable-doc types <type>\` lists them. In an \`href\` value it offers,
