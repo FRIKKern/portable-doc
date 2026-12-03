@@ -51,6 +51,15 @@ export function spots(blocks) {
   return out;
 }
 
+/**
+ * Is the use of `hit` at `index` in `text` already part of `word`, the word put in its place: Node in
+ * Node.js when { "Node": "Node.js" }. It is left as it is, so a second --fix changes nothing.
+ */
+function inOwnWord(text, index, hit, word) {
+  for (let k = word.indexOf(hit); k !== -1; k = word.indexOf(hit, k + 1)) if (index >= k && text.startsWith(word, index - k)) return true;
+  return false;
+}
+
 /** Each use of a key of `terms` under `blocks`, outside code, maths and addresses: { rule: 'terms', path, message }. */
 export function termProblems(blocks, terms, show = String) {
   const pattern = termsPattern(terms);
@@ -58,7 +67,10 @@ export function termProblems(blocks, terms, show = String) {
   const words = new Map(Object.entries(terms));
   const out = [];
   for (const { path, holder, key } of spots(blocks)) {
-    for (const [hit] of holder[key].matchAll(pattern)) out.push({ rule: 'terms', path, message: `"${show(hit)}" is not the word the team uses; write "${show(words.get(hit))}"` });
+    for (const m of holder[key].matchAll(pattern)) {
+      const hit = m[0];
+      if (!inOwnWord(holder[key], m.index, hit, words.get(hit))) out.push({ rule: 'terms', path, message: `"${show(hit)}" is not the word the team uses; write "${show(words.get(hit))}"` });
+    }
   }
   return out;
 }
@@ -73,7 +85,8 @@ export function fixTerms(blocks, terms) {
   const words = new Map(Object.entries(terms));
   const fixes = [];
   for (const { path, holder, key } of spots(blocks)) {
-    holder[key] = holder[key].replace(pattern, (hit) => {
+    holder[key] = holder[key].replace(pattern, (hit, index, text) => {
+      if (inOwnWord(text, index, hit, words.get(hit))) return hit;
       fixes.push({ rule: 'terms', path, message: `${hit} -> ${words.get(hit)}` });
       return words.get(hit);
     });

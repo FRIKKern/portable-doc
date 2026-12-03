@@ -93,20 +93,25 @@ export function repeatProblems(blocks, show = String) {
 export function fixRepeats(blocks) {
   const fixes = [];
   for (const { path, parts } of runs(blocks)) {
-    const found = doubles(parts);
-    // Last first, so each cut leaves the offsets before it as they were.
-    for (const d of [...found].reverse()) {
-      let at = 0;
-      for (const p of parts) {
-        const value = p.holder[p.key];
-        const from = Math.max(d.cut[0] - at, 0);
-        const to = Math.min(d.cut[1] - at, value.length);
-        if (from < to) p.holder[p.key] = value.slice(0, from) + value.slice(to);
-        at += value.length;
-      }
-    }
-    for (const d of found) fixes.push({ rule: 'repeated-word', path, message: `${d.words} -> ${d.word}` });
+    // Again until no pair is left, so "the the the" becomes "the" in one fix and a second changes nothing.
+    for (let found = doubles(parts); found.length; found = doubles(parts)) fixRun(path, parts, found, fixes);
     for (const p of parts) if (p.list && p.holder[p.key] === '') p.list.splice(p.list.indexOf(p.holder), 1);
   }
   return fixes;
+}
+
+// Takes one word of each pair `found` out of one run's `parts`, adding a fix for each to `fixes`.
+function fixRun(path, parts, found, fixes) {
+  // Last first, so each cut leaves the offsets before it as they were.
+  for (const d of [...found].reverse()) {
+    let at = 0;
+    for (const p of parts) {
+      const value = p.holder[p.key];
+      const from = Math.max(d.cut[0] - at, 0);
+      const to = Math.min(d.cut[1] - at, value.length);
+      if (from < to) p.holder[p.key] = value.slice(0, from) + value.slice(to);
+      at += value.length;
+    }
+  }
+  for (const d of found) fixes.push({ rule: 'repeated-word', path, message: `${d.words} -> ${d.word}` });
 }
