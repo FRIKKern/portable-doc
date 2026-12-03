@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import { blockSchema } from '@portable-doc/validate';
+import { configSchema } from '../config-schema.js';
 import { tsFor } from '../schema-ts.js';
 import { UsageError, closest, jsonText, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -20,10 +21,12 @@ types and field names and flag unknown types.
   --type <type>         the schema for one block of that type instead, for a CMS
                         field or a form (an alias such as h2 gives its type)
   --ts                  TypeScript declarations instead (with --type, one interface)
+  --config              the schema for portable-doc.json instead, built from the keys
+                        its reader takes, so an editor completes and checks that file
   -o, --output <file>   write there instead of stdout ("-" is stdout)
 Exit: 0 printed or written, 2 usage error, unknown type or file cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--type': 'type=', '--ts': 'ts' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--type': 'type=', '--ts': 'ts', '--config': 'config' };
 
 // The block schema sits under definitions.block; its other definitions move to the top, so
 // their refs still resolve, and its "#" refs (a nested block) point at definitions.block.
@@ -98,6 +101,10 @@ function typeFor(name) {
 }
 
 function textFor(opts) {
+  if (opts.config) {
+    if (opts.type !== undefined || opts.ts) throw new UsageError('--config prints the portable-doc.json schema; give it without --type or --ts');
+    return jsonText(configSchema());
+  }
   const type = opts.type === undefined ? undefined : typeFor(opts.type);
   if (opts.ts) return tsFor(blockDefinitions(), type);
   return jsonText(type === undefined ? docSchema() : blockTypeSchema(type));
@@ -146,4 +153,10 @@ gives the type it stands for, and an unknown type exits 2 naming the closest.
 
 \`--ts -o portable-doc.d.ts\` writes TypeScript instead: \`PortableDoc\`, \`Inline\`
 and \`Block\`, one interface per block type keyed by type, so a misspelt field or
-an unknown type is a type error; with \`--type\` it prints that interface alone.`;
+an unknown type is a type error; with \`--type\` it prints that interface alone.
+
+\`--config\` prints the schema for \`portable-doc.json\` instead, built from the
+keys its reader takes, so an editor completes its keys, lint rule names and
+heading cases and flags a misspelt key as it is typed. Map it in \`settings.json\`
+with \`{ "fileMatch": ["portable-doc.json"], "url": "./portable-doc.config.schema.json" }\`;
+\`portable-doc lsp\` also checks the open file as the commands read it.`;

@@ -1815,6 +1815,12 @@ gives the type it stands for, and an unknown type exits 2 naming the closest.
 and `Block`, one interface per block type keyed by type, so a misspelt field or
 an unknown type is a type error; with `--type` it prints that interface alone.
 
+`--config` prints the schema for `portable-doc.json` instead, built from the
+keys its reader takes, so an editor completes its keys, lint rule names and
+heading cases and flags a misspelt key as it is typed. Map it in `settings.json`
+with `{ "fileMatch": ["portable-doc.json"], "url": "./portable-doc.config.schema.json" }`;
+`portable-doc lsp` also checks the open file as the commands read it.
+
 ## Links
 
 ```console
@@ -2419,7 +2425,10 @@ every `validate` error as an Error and every `lint` problem as a Warning, each
 at the line of the block it names, its code the reason code or the rule.
 `portable-doc.json` above the doc sets the lint rules as it does for `lint`.
 A `.json` file that is not a doc (no blocks, such as `package.json`) gets
-none, and closing a doc clears them. Hover on a block's `"type"` value shows
+none, and closing a doc clears them. An open `portable-doc.json` (under 1 MB)
+is read as the commands read it, each change, and its error is an Error at the
+key it names: an unknown key with the closest one, a wrong value or a bad rule
+name. Hover on a block's `"type"` value shows
 that type's fields, as `portable-doc types <type>` prints them.
 
 Code actions fix what `lint --fix` fixes: a heading that jumps a level, an

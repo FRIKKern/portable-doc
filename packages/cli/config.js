@@ -12,9 +12,12 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp'];
-const ON_SAVE = ['format', 'toc', 'fix'];
-const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
+/** The keys the reader takes, at the top and in lint, format and lsp; config-schema.js builds the JSON Schema from them. */
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
+export const FORMAT_KEYS = ['canonical'];
+export const LSP_KEYS = ['onSave'];
+export const ON_SAVE = ['format', 'toc', 'fix'];
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -98,14 +101,14 @@ export function parseConfig(data, name = 'config', file = null) {
   }
   const format = data.format ?? {};
   if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }');
-  for (const key of Object.keys(format)) if (key !== 'canonical') throw bad(`unknown key "format.${shown(key)}"; the format keys: canonical`);
+  for (const key of Object.keys(format)) if (!FORMAT_KEYS.includes(key)) throw bad(`unknown key "format.${shown(key)}"; the format keys: ${FORMAT_KEYS.join(', ')}`);
   if (format.canonical !== undefined && typeof format.canonical !== 'boolean') throw bad('"format.canonical" must be true or false');
   const budget = data.budget ?? null;
   const budgetBad = budget === null ? null : budgetWrong(budget, true);
   if (budgetBad) throw bad(shown(budgetBad));
   const lsp = data.lsp ?? {};
   if (!isMap(lsp)) throw bad('"lsp" must be an object such as { "onSave": ["format"] }');
-  for (const key of Object.keys(lsp)) if (key !== 'onSave') throw bad(`unknown key "lsp.${shown(key)}"; the lsp keys: onSave`);
+  for (const key of Object.keys(lsp)) if (!LSP_KEYS.includes(key)) throw bad(`unknown key "lsp.${shown(key)}"; the lsp keys: ${LSP_KEYS.join(', ')}`);
   if (lsp.onSave !== undefined && !(Array.isArray(lsp.onSave) && lsp.onSave.every((s) => ON_SAVE.includes(s)) && new Set(lsp.onSave).size === lsp.onSave.length)) {
     throw bad(`"lsp.onSave" must be a list of ${ON_SAVE.map((s) => `"${s}"`).join(', ')}, each at most once`);
   }

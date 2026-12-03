@@ -23,6 +23,11 @@ version you run and point `url` at it:
 $ npx portable-doc schema -o portable-doc.schema.json
 ```
 
+The second entry maps `portable-doc.json` to
+[portable-doc.config.schema.json](portable-doc.config.schema.json), what
+`portable-doc schema --config` prints, so the config's keys, lint rule names and heading cases
+complete and a misspelt key is underlined as you type.
+
 [scripts/example-vscode.test.mjs](../../scripts/example-vscode.test.mjs) checks the committed
 schema equals what the command prints, so it cannot drift, and that the sample validates.
 
