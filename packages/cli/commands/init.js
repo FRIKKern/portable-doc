@@ -4,7 +4,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG_FILE } from '../config.js';
+import { CONFIG_FILE, parseConfig } from '../config.js';
+import { PROFILES, loadProfile, mergeUnder, profileKeys } from '../profiles.js';
 import { UsageError, jsonText, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { hookFile, isOurs, writeHook } from './hook.js';
@@ -12,9 +13,9 @@ import { starter } from './new.js';
 import { docSchema } from './schema.js';
 
 export const order = 1.1;
-export const synopsis = '[folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]';
+export const synopsis = '[folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]';
 export const summary = 'set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc';
-export const usage = `Usage: portable-doc init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes] [--json]
+export const usage = `Usage: portable-doc init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes] [--json]
 
 Sets the folder (default the working one) up for PortableDoc, one step at a time; each prints
 what it wrote, or why it skipped: already there.
@@ -25,16 +26,24 @@ what it wrote, or why it skipped: already there.
            schema, kept beside the file's other keys; a file that is not plain JSON is refused
   doc      a starter doc, index.json, when the docs folder is missing or empty
   --docs <folder>   the docs folder, inside the folder (default docs)
+  --profile <name>  config from a profile, merged under the keys a portable-doc.json there has,
+                    then each key it sets and what that does: relaxed (the defaults, every lint
+                    rule a warning), strict (heading-jump, image-alt, link-words and table-head as
+                    errors, heading-case in sentence case and long-sentence as warnings, 800 words
+                    a section, and a hook refusing only the problems a commit adds), or a team's
+                    own profile file, a portable-doc.json the config reader takes
+  --force           with --profile, the profile's value wins over a key the file has
   --no-hook         skip the hook
   --no-editor       skip the schema and the editor setting
-  --yes             overwrite portable-doc.json and the schema file, and add our lines to the
-                    end of a pre-commit hook that is not ours
-  --json            print { steps: [{ step, file, done, why }] }, done wrote, skipped or refused
+  --yes             overwrite portable-doc.json (with --profile it is merged instead) and the
+                    schema file, and add our lines to the end of a pre-commit hook that is not ours
+  --json            print { steps: [{ step, file, done, why }] }, done wrote, skipped or refused;
+                    with --profile also profile: { name, keys: [{ key, value, does }] }
 Exit: 0 each step wrote or skipped, 1 a step was refused, 2 usage error or a file that cannot be written.`;
 
-export const flags = { '--docs': 'docs=', '--no-hook': 'noHook', '--no-editor': 'noEditor', '--yes': 'yes', '--json': 'json' };
+export const flags = { '--docs': 'docs=', '--profile': 'profile=', '--force': 'force', '--no-hook': 'noHook', '--no-editor': 'noEditor', '--yes': 'yes', '--json': 'json' };
 
-export const DEFAULTS = { lint: {}, exclude: [], format: { canonical: false } };
+export const DEFAULTS = PROFILES.relaxed.config;
 const SCHEMA_FILE = 'portable-doc.schema.json';
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -46,13 +55,36 @@ function writeOnce(file, text, yes) {
   return { done: 'wrote' };
 }
 
-function hookStep(dir, yes) {
+/** --profile's config step: the profile merged under the file's own keys (`force`: the profile's win), checked by the config reader. */
+function profileStep(file, profile, force) {
+  let own = {};
+  if (fs.existsSync(file)) {
+    try {
+      own = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      return { done: 'refused', why: 'not plain JSON; fix it, or merge the profile by hand' };
+    }
+    if (!isMap(own)) return { done: 'refused', why: 'not an object; fix it, or merge the profile by hand' };
+  }
+  const { config, kept } = mergeUnder(own, profile.config, force);
+  try {
+    parseConfig(config, CONFIG_FILE, file);
+  } catch (error) {
+    return { done: 'refused', why: `merged with the profile it would not be read: ${error.message}` };
+  }
+  const keptWhy = kept.length ? `kept its own ${kept.join(', ')}; --force takes the profile's` : null;
+  if (fs.existsSync(file) && JSON.stringify(config) === JSON.stringify(own)) return { done: 'skipped', why: keptWhy ?? 'already there' };
+  fs.writeFileSync(file, jsonText(config));
+  return { done: 'wrote', why: keptWhy };
+}
+
+function hookStep(dir, yes, newOnly = false) {
   const file = hookFile(dir);
   if (file === undefined) return { file: null, done: 'skipped', why: 'not in a git checkout' };
   const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
   if (isOurs(text)) return { file, done: 'skipped', why: 'already there' };
   if (text !== undefined && !yes) return { file, done: 'skipped', why: 'a pre-commit hook not ours is there; --yes adds ours to its end' };
-  writeHook(file, text, 'check');
+  writeHook(file, text, 'check', false, 'pre-commit', newOnly);
   return { file, done: 'wrote' };
 }
 
@@ -90,10 +122,13 @@ export async function run(args, io) {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UsageError(`${shown(files[0])} is not a folder`);
   const docs = path.relative(dir, path.resolve(dir, opts.docs ?? 'docs')).split(path.sep).join('/');
   if (docs === '' || docs === '..' || docs.startsWith('../') || path.isAbsolute(docs)) throw new UsageError('--docs names a folder inside the folder set up');
+  if (opts.force && opts.profile === undefined) throw new UsageError('--force goes with --profile');
+  const profile = opts.profile === undefined ? null : loadProfile(opts.profile);
+  const configFile = path.join(dir, CONFIG_FILE);
   const steps = [];
   const plan = [
-    ['config', () => ({ file: path.join(dir, CONFIG_FILE), ...writeOnce(path.join(dir, CONFIG_FILE), jsonText(DEFAULTS), opts.yes) })],
-    ...(opts.noHook ? [] : [['hook', () => hookStep(dir, opts.yes)]]),
+    ['config', () => ({ file: configFile, ...(profile ? profileStep(configFile, profile, opts.force) : writeOnce(configFile, jsonText(DEFAULTS), opts.yes)) })],
+    ...(opts.noHook ? [] : [['hook', () => hookStep(dir, opts.yes, profile?.newOnly)]]),
     ...(opts.noEditor ? [] : [
       ['schema', () => ({ file: path.join(dir, SCHEMA_FILE), ...writeOnce(path.join(dir, SCHEMA_FILE), jsonText(docSchema()), opts.yes) })],
       ['editor', () => ({ file: path.join(dir, '.vscode', 'settings.json'), ...editorStep(path.join(dir, '.vscode', 'settings.json'), docs) })],
@@ -111,8 +146,12 @@ export async function run(args, io) {
     }
     steps.push({ step, file: named(result.file), done: result.done, why: result.why ?? null });
   }
-  if (opts.json) io.stdout(`${JSON.stringify({ steps }, null, 2)}\n`);
-  else for (const s of steps) (s.done === 'refused' ? io.stderr : io.stdout)(`${s.step}: ${s.done}${s.file === null ? '' : ` ${s.file}`}${s.why ? ` (${s.why})` : ''}\n`);
+  const keys = profile && [...profileKeys(profile.config), ...(profile.newOnly ? [{ key: 'hook', value: 'check --staged --new-since HEAD', does: 'The pre-commit hook refuses only the problems a commit adds.' }] : [])];
+  if (opts.json) io.stdout(`${JSON.stringify({ steps, ...(profile ? { profile: { name: profile.name, keys } } : {}) }, null, 2)}\n`);
+  else {
+    for (const s of steps) (s.done === 'refused' ? io.stderr : io.stdout)(`${s.step}: ${s.done}${s.file === null ? '' : ` ${s.file}`}${s.why ? ` (${s.why})` : ''}\n`);
+    if (profile) io.stdout(`profile ${shown(profile.name)} sets:\n${keys.map((k) => `  ${k.key} ${JSON.stringify(k.value)}${k.does ? `: ${k.does}` : ''}\n`).join('')}`);
+  }
   return steps.some((s) => s.done === 'refused') ? 1 : 0;
 }
 
@@ -144,4 +183,19 @@ pre-commit hook that is not ours. An existing \`.vscode/settings.json\` keeps
 its other keys; one that is not plain JSON (VS Code also reads comments) is
 refused, saying so on stderr, and \`init\` exits 1. Outside git the hook step
 skips. \`--no-hook\` and \`--no-editor\` leave those steps out; \`--json\`
-prints \`{ steps: [{ step, file, done, why }] }\`.`;
+prints \`{ steps: [{ step, file, done, why }] }\`.
+
+\`--profile <name>\` starts the repo with a ready set of checks: the
+profile's keys are merged under the ones a \`portable-doc.json\` there
+already has, which are kept (\`--force\` lets the profile's win), the result
+is checked by the config reader before it is written, and \`init\` then prints
+each key the profile sets and what it does. \`relaxed\` is the defaults above,
+every lint rule a warning. \`strict\` makes heading-jump, image-alt,
+link-words and table-head errors, holds headings to sentence case
+(heading-case, a warning) and long-sentence as a warning, sets a budget of 800
+words a top-level section, and writes the pre-commit hook in its
+\`--new-only\` form, refusing only the problems a commit adds; dead links fail
+\`check\` as errors under both. A path names a team's own profile, a
+\`portable-doc.json\` the config reader takes; an unknown key in it is a usage
+error naming the key. \`--json\` then adds \`profile: { name, keys: [{ key,
+value, does }] }\`.`;
