@@ -1995,6 +1995,14 @@ shows it next to the block's (`fileWidth` and `fileHeight` with `--json`);
 `--sizes --write` sets `width` and `height` from the file on each image block
 that sets neither, in place, and leaves a block that sets either as it is.
 
+Docs that hold their pictures inline as `data:` addresses grow to megabytes.
+`--extract` names each `data:image` src (png, jpeg, gif or webp; svg too
+with `--allow-svg`) it would write to `<doc>-images/<hash>.<ext>` beside the
+doc; `--extract --write` writes each picture once, as import does, and points
+each image, figure and field-image at its file, with width and height when the
+block sets neither. One that does not decode or is over 20 MB is left with a
+message and the run exits 1; at most 1000 are moved a run.
+
 ## Relink
 
 ```console

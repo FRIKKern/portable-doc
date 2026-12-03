@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { eachBlock } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
+import { dataImageFile, writeDataImages } from '../data-images.js';
 import { fileImageSize } from '../image-size.js';
 import { lossyAt } from '../json.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, writeWords } from '../shared.js';
@@ -14,7 +15,7 @@ import { isRelative, target } from './links.js';
 export const order = 8.55;
 export const synopsis = '[file...]';
 export const summary = 'list every image in docs; name missing files, read and fill in width and height';
-export const usage = `Usage: portable-doc images [file...] [--check | --sizes [--write]] [--root <folder>] [--json]
+export const usage = `Usage: portable-doc images [file...] [--check | --sizes [--write] | --extract [--write] [--allow-svg]] [--root <folder>] [--json]
 
 Each image, figure and field-image in a doc, nested blocks too: its src, alt (a field-image's
 label), the width and height the block sets, and the block path it sits in.
@@ -25,13 +26,22 @@ A folder stands for every .json file under it; each doc's images are listed unde
   --sizes  also read each local file's real width and height from its PNG, JPEG, GIF or WebP header
   --write  with --sizes, set width and height on each image block that sets neither, in place;
            a block that sets either is left alone. Needs files, not stdin.
+  --extract  print each data:image src (png, jpeg, gif, webp) that would be written to
+           <doc>-images/<hash>.<ext> beside the doc; with --write, write each picture once and
+           point each image at its file, with width and height when the block sets neither.
+           One that does not decode or is over 20 MB is left with a message; at most 1000 a run.
+  --allow-svg  with --extract, write data: svg images out too (an svg can carry script)
   --root <folder>  with --check or --sizes, look up each /path (/img/a.png) from that folder
   --json   print rows of { file, path, type, src, alt, width, height }, with --sizes also
            fileWidth and fileHeight (null when not read); --check prints { missing: [{ file, src, path }], checked, skipped }
-Exit: 0 listed or nothing missing, 1 a local image file is missing, 2 usage error, unreadable file,
+Exit: 0 listed or nothing missing, 1 a local image file is missing or --extract left one, 2 usage error, unreadable file,
 bad JSON or not a doc.`;
 
-export const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--root': 'root=', '--json': 'json' };
+export const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--extract': 'extract', '--allow-svg': 'allowSvg', '--root': 'root=', '--json': 'json' };
+
+// --extract's work limit: data: images moved per doc in one run, and the largest one decoded.
+const MAX_EXTRACT = 1000;
+const MAX_EXTRACT_BYTES = 20 * 1024 * 1024;
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
@@ -166,10 +176,83 @@ function write(loaded, io, root) {
   return code;
 }
 
+// Point the image `r` at `rel`: a block's src, or a field-image's value in the form it holds.
+function pointAt(r, rel, size) {
+  const b = r.block;
+  if (r.type !== 'field-image') {
+    b.src = rel;
+    if (size && unset(b.width) && unset(b.height)) Object.assign(b, { width: size.width, height: size.height });
+  } else if (isMap(b.value)) b.value[typeof b.value.url === 'string' ? 'url' : 'src'] = rel;
+  else if (b.value.trim().startsWith('{') && fieldSrc(b.value) !== b.value.trim()) b.value = JSON.stringify({ ...JSON.parse(b.value), url: rel });
+  else b.value = rel;
+}
+
+/** --extract: each data:image src written to <doc>-images/ beside the doc; with --write the files and the doc written. */
+function extract(loaded, io, { write: save, allowSvg }) {
+  let code = 0;
+  for (const d of loaded) {
+    if (d.failure) {
+      code = 2;
+      continue;
+    }
+    const stem = path.basename(d.file, path.extname(d.file));
+    const found = images(blocksOf(d.doc)).filter((r) => /^data:image\//i.test(r.src));
+    const files = new Map();
+    let moved = 0;
+    for (const r of found.slice(0, MAX_EXTRACT)) {
+      const got = dataImageFile(r.src, stem, { allowSvg, max: MAX_EXTRACT_BYTES });
+      if (got.why) {
+        io.stderr(`${d.name}: ${shown(r.path)}: ${got.why}\n`);
+        code = Math.max(code, 1);
+        continue;
+      }
+      files.set(got.name, got.data);
+      pointAt(r, `./${got.name}`, got.size);
+      moved++;
+    }
+    if (found.length > MAX_EXTRACT) {
+      io.stderr(`${d.name}: ${found.length - MAX_EXTRACT} more data: images left for the next run (at most ${MAX_EXTRACT} a run)\n`);
+      code = Math.max(code, 1);
+    }
+    if (!moved) continue;
+    const what = `${moved} ${moved === 1 ? 'image' : 'images'} to ${files.size} ${files.size === 1 ? 'file' : 'files'} in ${shown(`${stem}-images/`)}`;
+    if (!save) {
+      io.stdout(`${d.name}: would move ${what} (--write to do it)\n`);
+      continue;
+    }
+    const lossy = lossyAt(d.text);
+    if (lossy) {
+      io.stderr(`${d.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`);
+      code = 2;
+      continue;
+    }
+    // The pictures first, so the doc never points at a file that is not there.
+    const failed = writeDataImages([...files].map(([name, data]) => ({ name, data })), path.dirname(path.resolve(d.file)));
+    if (failed) {
+      io.stderr(`${d.name}: ${shown(failed.message)}\n`);
+      code = 2;
+      continue;
+    }
+    try {
+      fs.writeFileSync(d.file, jsonText(d.doc));
+    } catch (error) {
+      io.stderr(`${d.name}: cannot write: ${writeWords(error)}\n`);
+      code = 2;
+      continue;
+    }
+    io.stdout(`${d.name}: moved ${what}\n`);
+  }
+  return code;
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.check && opts.sizes) throw new UsageError('--check and --sizes cannot be used together');
-  if (opts.write && !opts.sizes) throw new UsageError('--write works only with --sizes');
+  if (opts.extract && (opts.check || opts.sizes)) throw new UsageError('--extract cannot be used with --check or --sizes');
+  if (opts.extract && opts.json) throw new UsageError('--extract and --json cannot be used together');
+  if (opts.allowSvg && !opts.extract) throw new UsageError('--allow-svg works only with --extract');
+  if (opts.write && !opts.sizes && !opts.extract) throw new UsageError('--write works only with --sizes or --extract');
+  if (opts.extract && (!files.length || files.includes('-'))) throw new UsageError('--extract writes images beside the doc, so it needs files, not stdin');
   if (opts.write && opts.json) throw new UsageError('--write and --json cannot be used together');
   if (opts.root !== undefined && !opts.check && !opts.sizes) throw new UsageError('--root works only with --check or --sizes');
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
@@ -178,6 +261,7 @@ export async function run(args, io) {
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const all = await docs(inputs, io);
+  if (opts.extract) return extract(all, io, opts);
   if (opts.check) return check(all, io, opts.json, opts.root);
   if (opts.write) return write(all, io, opts.root);
   const rows = [];
@@ -230,4 +314,12 @@ Pages jump while an image loads when it has no width and height. \`--sizes\`
 reads each local file's real size from its PNG, JPEG, GIF or WebP header and
 shows it next to the block's (\`fileWidth\` and \`fileHeight\` with \`--json\`);
 \`--sizes --write\` sets \`width\` and \`height\` from the file on each image block
-that sets neither, in place, and leaves a block that sets either as it is.`;
+that sets neither, in place, and leaves a block that sets either as it is.
+
+Docs that hold their pictures inline as \`data:\` addresses grow to megabytes.
+\`--extract\` names each \`data:image\` src (png, jpeg, gif or webp; svg too
+with \`--allow-svg\`) it would write to \`<doc>-images/<hash>.<ext>\` beside the
+doc; \`--extract --write\` writes each picture once, as import does, and points
+each image, figure and field-image at its file, with width and height when the
+block sets neither. One that does not decode or is over 20 MB is left with a
+message and the run exits 1; at most 1000 are moved a run.`;

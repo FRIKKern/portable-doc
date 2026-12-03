@@ -2,7 +2,8 @@
 // parity.json maps each flag of each CLI command that has a matching MCP tool to the tool's
 // argument, to { tool, argument } when another tool takes it, or to none with a reason. This
 // holds it to the commands' usage texts and the tools' schemas, so a new flag, a renamed
-// argument or a removed flag turns it red until a row says so.
+// argument or a removed flag turns it red until a row says so. Its config rows map a portable-doc.json
+// key the command reads to the tool argument that takes it, held to the tool schemas too.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
@@ -48,6 +49,12 @@ export function problems(table, usages, schemas) {
       } else if (!Object.hasOwn(table.reasons, to?.none)) out.push(`${command} ${flag}: neither an argument nor { none: <one of ${Object.keys(table.reasons).join(', ')}> }`);
     }
   }
+  for (const [command, keys] of Object.entries(table.config ?? {})) {
+    if (command === 'about') continue;
+    const tool = table.commands[command]?.tool;
+    if (!tool) out.push(`config ${command}: no command row`);
+    else for (const [key, to] of Object.entries(keys)) if (!Object.hasOwn(schemas[tool]?.properties ?? {}, to)) out.push(`config ${command} ${key}: ${tool} takes no argument ${to}`);
+  }
   return out;
 }
 
@@ -79,5 +86,9 @@ test('a flag with no row, a mapped argument the schema lacks (its own tool or an
   assert.deepEqual(problems(other, { find: usage }, { ...schema, search: { properties: { format: {} } } }), []);
   assert.deepEqual(problems(other, { find: usage }, { ...schema, search: { properties: {} } }), ['find --json: search takes no argument format']);
   assert.deepEqual(problems(other, { find: usage }, schema), ['find --json: search takes no argument format']);
+  const config = (keys) => ({ ...table, config: { about: 'keys', ...keys } });
+  assert.deepEqual(problems(config({ find: { type: 'type' } }), { find: usage }, schema), []);
+  assert.deepEqual(problems(config({ find: { budget: 'budget' } }), { find: usage }, schema), ['config find budget: find takes no argument budget']);
+  assert.deepEqual(problems(config({ lost: { budget: 'budget' } }), { find: usage }, schema), ['config lost: no command row']);
   assert.deepEqual(flagsOf('Usage: x [-o out] [--a | --b-c]\n\nWords about --not-this.\n  -o, --output <f>  out\n  --d N    d'), ['--a', '--b-c', '--d', '--output', '-o']);
 });
