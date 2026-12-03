@@ -36,6 +36,9 @@ On a top-level heading, Move section to new doc (for a client that takes file cr
 <anchor>.json beside the doc (-2, -3 when taken) with the section, as move-section cuts it, leaves
 a link to it in its place and rewrites each #link to it there and in every doc under the workspace
 folder; at most 5,000 docs are read, and it is offered only when every doc it changes validates.
+On a heading, Copy link to this heading runs the command portable-doc.copyLink, which returns
+./<path from the workspace folder>#<anchor> (the anchor render --heading-ids writes) to copy; on
+a heading with no id, Give this heading an id sets the id ids writes, so its links outlive a reword.
 Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
