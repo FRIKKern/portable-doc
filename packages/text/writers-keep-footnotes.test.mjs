@@ -188,6 +188,8 @@ const FORMATS = {
     note: (o, n) => /\[list=1\]\n((?:\[\*\].*\n)+)\[\/list\]\n$/.exec(o)?.[1].split('\n')[n - 1]?.slice(3) ?? null,
   },
   // SSML: the markers as typed; note n the last <s> reading n. and its words, as the doc's notes come at its end.
+  // reveal.js: the markers as typed; note n the <li value="n"> of the notes where the block is.
+  revealjs: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => first(new RegExp(`<li value="${n}">([\\s\\S]*?)</li>`), o) },
   ssml: { typed: true, plain: ssmlText, markers: (o) => typed(ssmlText(o)), note: (o, n) => [...o.matchAll(new RegExp(`<s>${n}\\. (.*?)</s>`, 'g'))].at(-1)?.[1] ?? null },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },

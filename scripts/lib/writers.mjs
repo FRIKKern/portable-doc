@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writer registry. Every function a package exports that turns a document into Markdown, text,
-// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, DocBook, OPML, Jira wiki markup, Typst, DITA, Textile, BBCode, SSML, chat messages, search chunks or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
+// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, DocBook, OPML, Jira wiki markup, Typst, DITA, Textile, BBCode, SSML, reveal.js slides, chat messages, search chunks or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/, as the list test (packages/text/writers-keep-lists.test.mjs)
 // does over every list in them, the code test (packages/text/writers-keep-code.test.mjs) over every code block,
 // the equation test (packages/text/writers-keep-equations.test.mjs) over every equation, and the
@@ -14,7 +14,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toAsciiDoc, toBBCode, toChatMessages, toChunks, toConfluence, toDita, toDocBook, toJira, toLatex, toMan, toMarkdown, toOpml, toOrg, toPlainText, toRst, toSsml, toTextile, toTypst, toWikitext } from '../../packages/text/index.js';
+import { fromMarkdown, toAsciiDoc, toBBCode, toChatMessages, toChunks, toConfluence, toDita, toDocBook, toJira, toLatex, toMan, toMarkdown, toOpml, toOrg, toPlainText, toRevealJs, toRst, toSsml, toTextile, toTypst, toWikitext } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -60,6 +60,8 @@ export const WRITERS = [
   // SSML for text-to-speech, read through ssmlText below. It says a table's size and head row, not its
   // body cells, and a code block's size, not its source: those paths are listed as lost.
   { name: 'SSML', package: '@portable-doc/text', export: 'toSsml', writes: 'ssml', write: (blocks) => ({ output: toSsml(blocks), lost: ssmlSummarised(blocks) }) },
+  // reveal.js slides: HTML sections, read through revealText below (an image as its alt, addresses left out).
+  { name: 'reveal.js', package: '@portable-doc/text', export: 'toRevealJs', writes: 'revealjs', write: (blocks) => ({ output: toRevealJs(blocks) }) },
   // The messages a doc posts as, in Slack's mrkdwn and Discord's Markdown, read as one text with a
   // blank line between messages: a message's cut falls between words, never inside one.
   { name: 'Slack messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'slack', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'slack' }).join('\n\n') }) },
@@ -135,6 +137,17 @@ export const ssmlText = (ssml) =>
     .map((l) => l.trim())
     .filter(Boolean)
     .join('\n');
+const HTML_REFS = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+// The elements that part one block of reveal.js slides from the next.
+const REVEAL_BLOCK = /<\/?(?:section|div|aside|p|h[1-6]|ul|ol|li|pre|blockquote|table|thead|tbody|tr|th|td|figure|figcaption)\b[^>]*>|<(?:br|hr)\b[^>]*>/g;
+/** reveal.js slides as their text: an image its alt, each block a line, other tags left out, references read. */
+export const revealText = (html) =>
+  html
+    .replace(/<img\b[^>]*?\balt="([^"]*)"[^>]*>/g, '\n$1\n')
+    .replace(REVEAL_BLOCK, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => HTML_REFS[e]);
+
 // The fields toSsml summarises in words, under any name a code block's source has.
 const CODE_FIELDS = ['value', 'code', 'text', 'content'];
 /** The paths of the parts toSsml says only the size of: each table's rows, each code block's, code tab's and diff's source. */

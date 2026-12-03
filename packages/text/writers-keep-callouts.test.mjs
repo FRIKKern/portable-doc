@@ -68,6 +68,8 @@ const SHOWS = {
   BBCode: LABEL,
   // SSML: its label as the first sentence, as plain text's.
   SSML: LABEL,
+  // reveal.js: its label in bold over the content, as plain text's.
+  'reveal.js': LABEL,
   Confluence: {
     read: (xml) => /<ac:structured-macro ac:name="([\w-]+)"/.exec(xml)?.[1],
     kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },
@@ -157,7 +159,7 @@ function markupWords(writer, b) {
   if (!bare.has(key)) {
     const empty = { type: 'callout', ...(b.tone !== undefined && { tone: b.tone }), ...(b.collapsible === true && { collapsible: true }) };
     const { output } = writer.write([empty]);
-    bare.set(key, new Set(wordsIn(writer.writes === 'html' || writer.writes === 'xml' || writer.writes === 'ssml' ? markupText(output) : output)));
+    bare.set(key, new Set(wordsIn(writer.writes === 'html' || writer.writes === 'xml' || writer.writes === 'ssml' || writer.writes === 'revealjs' ? markupText(output) : output)));
   }
   return bare.get(key);
 }
@@ -178,7 +180,7 @@ function wrongs(writer, b) {
     if (titleOf(read) !== titleOf(b)) found.push('title');
     return found;
   }
-  const words = wordsIn(writer.writes === 'html' || writer.writes === 'xml' || writer.writes === 'ssml' ? markupText(output) : output);
+  const words = wordsIn(writer.writes === 'html' || writer.writes === 'xml' || writer.writes === 'ssml' || writer.writes === 'revealjs' ? markupText(output) : output);
   const head = shows === LABEL ? [TONE_LABELS[tone], ...title] : title;
   if (shows !== LABEL) {
     if (!shows.kinds[tone].includes(shows.read(output))) found.push(wrongTone);
