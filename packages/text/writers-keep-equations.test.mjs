@@ -123,6 +123,10 @@ const flat = (s) => [...s].map((c) => UNSCRIPT[c] ?? c).join('').replace(/[\s(){
 const wikitextHolds = (output, { tex, display }) => [...output.matchAll(/<math( display="block")?>([\s\S]*?)<\/math>/g)].some(([, block, inner]) => Boolean(block) === display && inner === tex);
 /** Org: \[TeX\] displayed, \(TeX\) inline, the TeX as written. */
 const orgHolds = (output, { tex, display }) => output.includes(display ? `\\[${tex}\\]` : `\\(${tex}\\)`);
+const XML_TEXT = { amp: '&', lt: '<', gt: '>', quot: '"' };
+/** DocBook: an <equation> of a TeX <mathphrase>, displayed; an <inlineequation> of one inline. */
+const docbookHolds = (output, { tex, display }) =>
+  [...output.matchAll(/<(equation|inlineequation)><mathphrase role="tex">([\s\S]*?)<\/mathphrase>/g)].some(([, tag, inner]) => (tag === 'equation') === display && inner.replace(/&(amp|lt|gt|quot);/g, (_, e) => XML_TEXT[e]) === tex);
 /** AsciiDoc: a [stem] passthrough block of the TeX as written, displayed; stem:[TeX] inline, a ] in it as \]. */
 function asciidocHolds(output, { tex, display }) {
   if (!display) return output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`);
@@ -158,6 +162,7 @@ const HOLDS = {
   rst: rstHolds,
   org: orgHolds,
   asciidoc: asciidocHolds,
+  docbook: docbookHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -172,7 +177,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

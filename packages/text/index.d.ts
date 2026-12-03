@@ -240,6 +240,17 @@ export function toOrg(doc: Doc | unknown): string;
  */
 export function toAsciiDoc(doc: Doc | unknown): string;
 
+/**
+ * The document as a DocBook 5 article: the DocBook namespace, xml:lang from meta.lang and an
+ * <info><title>; headings as nested <section>s with their id as xml:id (a <bridgehead> inside a
+ * block); <emphasis>, <literal> and <link xlink:href> or <link linkend>; <itemizedlist>,
+ * <orderedlist startingnumber> and checklists with a role; <informaltable> with <thead>;
+ * <programlisting language>; <note>, <tip>, <important>, <warning> and <caution> with a <title>;
+ * <mediaobject> images with <alt>, a <figure> when captioned; <footnote> at its marker; <equation>
+ * and <inlineequation> of a TeX <mathphrase>. Every piece of text and attribute is XML-escaped.
+ */
+export function toDocBook(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 
