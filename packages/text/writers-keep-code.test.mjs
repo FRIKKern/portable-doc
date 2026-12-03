@@ -35,6 +35,7 @@ const UNREAD = {
   Jira: 'no Jira reader here yet: packages/text/jira.test.mjs pins its code ({code:lang} with a language Jira names, else {noformat})',
   Textile: 'no Textile reader here yet: packages/text/textile.test.mjs pins its code (<pre><code class="lang"> with a language, else bc. or <pre>, the source as written)',
   BBCode: 'no BBCode reader here yet: packages/text/bbcode.test.mjs pins its code ([code] with the source as written, a zero-width space in each [/code; no language)',
+  MJML: 'no MJML reader here yet: packages/text/mjml.test.mjs pins its code (an <mj-text> in a monospace font round a <pre> of the source, escaped; no language)',
   reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its code (.. code-block:: with a lang Pygments knows, else text, the body indented)',
   'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence, closed and reopened between messages, never cut)',
   'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence with its language, closed and reopened between messages, never cut)',

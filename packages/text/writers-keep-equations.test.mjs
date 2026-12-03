@@ -153,6 +153,9 @@ function bbcodeHolds(output, { tex, display }) {
   const code = `[code]${tex.replace(/\[(?=\/code)/gi, '[\u200b')}[/code]`;
   return display ? `\n${output}\n`.includes(`\n${code}\n`) : output.includes(code);
 }
+/** MJML: a displayed equation's TeX in a <pre> of its own, an inline one's in <code>, its references read. */
+const mjmlHolds = (output, { tex, display }) =>
+  [...output.matchAll(display ? /<pre\b[^>]*>([^<]*)<\/pre>/g : /<code>([^<]*)<\/code>/g)].some(([, inner]) => inner.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => (e === '#39' ? "'" : XML_TEXT[e])) === tex);
 /** AsciiDoc: a [stem] passthrough block of the TeX as written, displayed; stem:[TeX] inline, a ] in it as \]. */
 function asciidocHolds(output, { tex, display }) {
   if (!display) return output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`);
@@ -194,6 +197,7 @@ const HOLDS = {
   typst: typstHolds,
   textile: textileHolds,
   bbcode: bbcodeHolds,
+  mjml: mjmlHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -208,7 +212,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, mjml: /<pre\b|<code>/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

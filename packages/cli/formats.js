@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toJira, toOpml, toSlackBlocks, toTextile, toTypst } from '@portable-doc/text';
+import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toJira, toMjml, toOpml, toSlackBlocks, toTextile, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { toPptx } from './pptx.js';
@@ -64,6 +64,11 @@ export const FORMATS = [
     // Not a playground tab yet. MCP writes the default flavour, phpBB's.
     name: 'bbcode', writer: '@portable-doc/text toBBCode', about: 'BBCode for phpBB, vBulletin, Steam and game forums', key: 'bbcode', ending: 'txt', mcp: true, options: [], flags: ['--bbcode-flavor'],
     write: (doc, o = {}) => toBBCode(doc, { flavor: o.bbcodeFlavor ?? 'phpbb' }),
+  },
+  {
+    // Not a playground tab yet. Nothing is fetched: an image keeps its address for the mail app to load.
+    name: 'mjml', writer: '@portable-doc/text toMjml', about: 'MJML for newsletters, which mjml and email platforms compile to responsive email', key: 'mjml', ending: 'mjml', mcp: true, options: [], flags: [],
+    write: (doc) => toMjml(doc),
   },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.

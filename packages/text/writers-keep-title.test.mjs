@@ -83,6 +83,7 @@ const LANG = {
   DITA: 'nb',
   Textile: null,
   BBCode: null,
+  MJML: 'nb',
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -171,7 +172,14 @@ function typst(out) {
   return { place: count(lines.filter(set).join('\n')), body: count(lines.filter((l) => !set(l)).join('\n')), lang: /^#set text\(lang: "([^"]*)"/m.exec(out)?.[1] ?? null };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, dita, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), typst, textile: (out) => ({ place: 0, body: count(out), lang: null }), bbcode: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
+// MJML's <mj-title> holds the title and its root's lang the language; its body is all after </mj-head>.
+function mjml(out) {
+  const title = /<mj-title>([\s\S]*?)<\/mj-title>/.exec(out);
+  const at = out.indexOf('</mj-head>');
+  return { place: title ? count(title[1]) : 0, body: count(textOf(at === -1 ? out : out.slice(at))), lang: /^<mjml lang="([^"]*)"/.exec(out)?.[1] ?? null };
+}
+
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, dita, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), typst, textile: (out) => ({ place: 0, body: count(out), lang: null }), bbcode: (out) => ({ place: 0, body: count(out), lang: null }), mjml, html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {

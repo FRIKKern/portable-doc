@@ -331,6 +331,17 @@ export function toTextile(doc: Doc | unknown): string;
  */
 export function toBBCode(doc: Doc | unknown, options?: { flavor?: 'phpbb' | 'steam' }): string;
 
+/**
+ * The document as MJML for newsletters, which mjml and email platforms compile to responsive email:
+ * <mj-title> and <mj-preview> from the title and excerpt; one <mj-section> and <mj-column> per
+ * top-level section; headings, paragraphs, lists and quotes as <mj-text>; code as <mj-text> in a
+ * monospace font; a callout as an <mj-text> with a left border in its tone's colour and its label;
+ * card actions and action blocks as <mj-button>; images as <mj-image> with alt and size; dividers
+ * as <mj-divider>; tables as <mj-table>; the footnotes as a numbered list at the end. Every piece
+ * of text is escaped; links keep only http, https and mailto addresses, images http and https.
+ */
+export function toMjml(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 
