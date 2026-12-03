@@ -2335,6 +2335,16 @@ linted, so the exit says what is left: alt text, link words and splitting a
 long paragraph or sentence need a person. `--ignore` leaves a rule unfixed too, and `--only` fixes just the rules it names. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.
 
+`--fix --dry-run` writes nothing: it prints what each fix would change the
+way `portable-doc diff` prints it, file by file (`notes.json → notes.json (fixed)`,
+then a line per changed block, changed words marked `[-e-mail-]{+email+}`),
+names each fix on stderr as `would fix`, and exits 1 when anything would
+change and 0 when nothing would, so CI can say "run lint --fix". It takes
+files and folders, as `--write` does. `--diff=json` prints `diff --json`'s
+object instead (a list of them for more than one file). `--diff` with
+`--write` or `-o` prints the same after writing, and the problems left go
+to stderr.
+
 ## Check
 
 ```console
@@ -2422,6 +2432,12 @@ key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With `--skip links` the links are left as written.
 With `--json` the fixed files are named on stderr;
 with `--github` what is left is still annotated.
+`--fix --dry-run` writes nothing and runs no check: it prints what each
+doc's fixes would change as `portable-doc diff` prints it
+(`content/old.json → content/old.json (fixed)`, then a line per changed
+block), then each link it would mend (`would fix`), and exits 1 when
+anything would change, 0 when nothing would. `--diff=json` prints a list of
+`diff --json`'s objects, one per doc that would change.
 
 ```console
 $ npx portable-doc check --github --since origin/main -- 'docs/*.json'

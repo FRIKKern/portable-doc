@@ -9,7 +9,8 @@ import { validate } from '@portable-doc/validate';
 import { overBudget } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
-import { fixFiles } from '../check-fix.js';
+import { dryRunFiles, fixFiles } from '../check-fix.js';
+import { bareDiff, diffForm } from '../lint-fix.js';
 import { gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
@@ -24,7 +25,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--no-config]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
 
@@ -56,6 +57,10 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            file it changed (file: fixed 3 (upgrade 1, lint 2)) and each link it mended, then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named;
            with --skip links, links are left as written
+  --dry-run  with --fix, write nothing and check nothing: print what each doc's fixes would change
+           as diff prints it, file by file, then each link it would mend (a would fix line each); exit 1
+           when anything would change, 0 when nothing would
+  --diff=json  with --dry-run, print diff --json's object for each doc that would change, in a list
   --staged the staged version of each added, copied, modified or renamed .json doc, as validate
            --staged reads it; the files given are git pathspecs. Cannot go with --fix
   --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
@@ -65,7 +70,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o or job summary file it cannot write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--dry-run': 'dryRun', '--diff': 'diff=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -119,7 +124,12 @@ const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
 const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
 
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  const { files, opts } = parseArgs(flags, bareDiff(args));
+  const diff = diffForm(opts);
+  if (opts.dryRun && !opts.fix) throw new UsageError('--dry-run shows what --fix changes, so it goes with --fix');
+  if (opts.diff !== undefined && !opts.dryRun) throw new UsageError('--diff goes with --fix --dry-run');
+  const form = ['json', 'github', 'sarif', 'junit', 'gitlab'].find((f) => opts[f]);
+  if (opts.dryRun && (form || opts.output !== undefined)) throw new UsageError(`--dry-run prints the changes, so it cannot go with ${form ? `--${form}` : '-o'}; give --diff=json`);
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
   const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
@@ -151,6 +161,7 @@ export async function run(args, io) {
     if (opts.fix) preloaded = undefined;
   } else inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
+  if (opts.dryRun) return dryRunFiles(inputs, io, diff, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase);
   const docs = [];
   const sources = new Map(); // under --sarif, --junit or --gitlab, each shown name's file
   const unread = []; // under --json, --sarif, --junit or --gitlab, a file it cannot read or parse, as a row
@@ -288,6 +299,12 @@ key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With \`--skip links\` the links are left as written.
 With \`--json\` the fixed files are named on stderr;
 with \`--github\` what is left is still annotated.
+\`--fix --dry-run\` writes nothing and runs no check: it prints what each
+doc's fixes would change as \`portable-doc diff\` prints it
+(\`content/old.json → content/old.json (fixed)\`, then a line per changed
+block), then each link it would mend (\`would fix\`), and exits 1 when
+anything would change, 0 when nothing would. \`--diff=json\` prints a list of
+\`diff --json\`'s objects, one per doc that would change.
 
 \`\`\`console
 $ npx portable-doc check --github --since origin/main -- 'docs/*.json'
