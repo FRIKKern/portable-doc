@@ -52,6 +52,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`index <file or folder...>`](#index) | write the search index of a folder as one JSON file a static site loads, ranked as search ranks |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
@@ -1509,6 +1510,36 @@ score, snippet, blocks }`: `path` the heading's block path and `blocks` the
 paths of the section's blocks that hold a word. Exit 0 when a section holds a
 word, 1 when none does, 2 for an unreadable file, bad JSON or a file that is not
 a doc.
+
+## Index
+
+```console
+$ npx portable-doc index docs -o search.json --base-url https://example.org/docs/
+search.json: 2 docs, 7 sections
+```
+
+The search index of a folder as one compact JSON file, so a static docs site
+(a Hugo, Next.js or plain HTML one) can search its pages with no server and no
+index of its own. It holds what `search` builds: each doc split at its
+headings, nested ones too, each section's heading, `#anchor`, block paths and
+texts, and each folded word with the sections that hold it and its weight there,
+a heading word three times. The reader `@portable-doc/cli/search-reader` is one
+file with no imports, so a browser loads it as is, and `searchFile(index,
+words, { limit })` answers with the sections `search --json` gives, in the
+same order with the same scores and snippets, plus each doc's `url`:
+
+```js
+import { searchFile } from './search-reader.js';
+const index = await (await fetch('/search.json')).json();
+searchFile(index, 'install windows', { limit: 5 }); // [{ file, url, heading, anchor, score, snippet, ... }]
+```
+
+`--base-url` gives each doc a page address, its path under the folder with
+`.json`, `.md` or `.markdown` replaced by `--ext` (`.html` by default,
+or `/` for folder-style addresses); with no `-o` the index goes to stdout.
+At most 10,000 docs, and an index over 20 MB stops with a message. Exit 0
+when written, 2 for a usage error, an unreadable file, bad JSON, a file that is
+not a doc or an index too big to write.
 
 ## Tasks
 
