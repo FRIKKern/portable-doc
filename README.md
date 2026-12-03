@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 173 changes · report --new-since &lt;ref> lists only the problems a branch added, beside the folder's totals then and now ([#1813](https://github.com/FRIKKern/portable-doc/pull/1813))
+- **Today** · 174 changes · publish --to hugo writes a folder of docs as a Hugo content tree: pages in the hugo flavour with front matter, links as ref shortcodes and menu weights from the outline ([#1814](https://github.com/FRIKKern/portable-doc/pull/1814))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
