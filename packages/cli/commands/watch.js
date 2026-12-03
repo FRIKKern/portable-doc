@@ -9,7 +9,7 @@ import { isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { lossyAt } from '../json.js';
 import { fixDoc } from '../lint-fix.js';
-import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, readWords, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
 import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
@@ -167,7 +167,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   try {
     watcher = watch(folder, { recursive: true }, saved);
   } catch (error) {
-    io.stderr(`portable-doc watch: cannot watch ${shown(folder)} for changes: ${shown(error?.message ?? error)}\n`);
+    io.stderr(`portable-doc watch: cannot watch ${shown(folder)} for changes: ${readWords(error)}\n`);
     return 2;
   }
   io.stderr(`Watching ${shown(folder)} (Ctrl-C stops)\n`);

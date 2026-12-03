@@ -106,7 +106,7 @@ export async function run(args, io) {
     try {
       result = act();
     } catch (error) {
-      io.stderr(`portable-doc init: ${step}: ${writeWords(error)}\n`);
+      io.stderr(`portable-doc init: ${step}: ${error?.path ? `cannot write ${shown(error.path)}: ` : ''}${writeWords(error)}\n`);
       return 2;
     }
     steps.push({ step, file: named(result.file), done: result.done, why: result.why ?? null });
