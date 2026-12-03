@@ -3,24 +3,15 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromOrg } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
-import { isDocx, runDocx } from '../docx-import.js';
-import { isEnex, runEnex } from '../enex-import.js';
-import { isEpub, runEpub } from '../epub-import.js';
-import { isFeed, runFeed } from '../feed-import.js';
-import { isJoplin, runJoplin } from '../joplin-import.js';
-import { isKeep, runKeep } from '../keep-import.js';
-import { isMedium, runMedium } from '../medium-import.js';
-import { isMhtml, runMhtml } from '../mhtml-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
+import { INPUT_FORMATS, TEXT_READS, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
-import { isTextBundle, runTextBundle } from '../textbundle-import.js';
-import { isXlsx, runXlsx } from '../xlsx-import.js';
 import { relinkDoc } from '../import-links.js';
 import { isNotion, notionDoc, notionLinks, notionTargets } from '../import-notion.js';
 import { watchNotes } from '../import-watch.js';
@@ -187,20 +178,13 @@ const outImages = (doc, notices, output, opts) =>
  * A Logseq or Roam page (isOutliner, or any with `outliner`) reads as fromOutliner reads it. `limits`: the import's limits or work meter.
  */
 export function convert(text, ids = false, mdx = false, outliner = false, limits = undefined) {
-  if (!mdx && (outliner || isOutliner(text))) return convertOrg(text, ids, (t) => fromOutliner(t, limits));
-  const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text, limits);
-  if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
-  const { title, ...meta } = front?.keys ?? {};
-  const doc = importMeta({ ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks });
-  return ids ? withIds(doc, notices) : { doc, notices };
+  return convertOrg(text, ids, (t) => markdownDoc(t, { mdx, outliner, limits }));
 }
 
 export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(file);
 export const isOrg = (file) => typeof file === 'string' && /\.org$/i.test(file);
 export const isTex = (file) => typeof file === 'string' && /\.tex$/i.test(file);
 export const isMdx = (file) => typeof file === 'string' && /\.mdx$/i.test(file);
-/** A .xml or .confluence file whose text holds ac: or ri: elements: Confluence storage format. */
-export const isConfluence = (file, text) => typeof file === 'string' && /\.(?:xml|confluence)$/i.test(file) && /<(?:ac|ri):[a-z]/i.test(text);
 
 /** An Org file's text as { doc, notices }: fromOrg (or `read`, such as fromLatex); with `ids`, withIds. */
 export function convertOrg(text, ids = false, read = fromOrg) {
@@ -210,64 +194,29 @@ export function convertOrg(text, ids = false, read = fromOrg) {
 
 /** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title and its head's lang, author, date and keywords its meta (htmlMeta); with `ids`, withIds; with `wholePage`, all of the page. */
 export function convertHtml(text, ids = false, wholePage = false) {
-  const { blocks, notices, title } = readHtml(text, { wholePage });
-  const meta = htmlMeta(text);
-  const doc = importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks });
-  return ids ? withIds(doc, notices) : { doc, notices };
+  return convertOrg(text, ids, (t) => htmlDoc(t, { wholePage }));
 }
 
-/**
- * The formats import reads from a file, one row each: `name`, its file `ends` (no dot) and `text` when
- * importText tells it by the name alone (TEXT_ENDINGS). The docs site's Formats page lists every row.
- */
-export const IMPORT_FORMATS = [
-  { name: 'Markdown (GFM)', ends: ['md', 'markdown'], text: true },
-  { name: 'MDX', ends: ['mdx'], text: true },
-  { name: 'Quarto document', ends: ['qmd'], text: true },
-  { name: 'Jupyter notebook', ends: ['ipynb'], text: true },
-  { name: 'HTML page', ends: ['html', 'htm'], text: true },
-  { name: 'Emacs Org', ends: ['org'], text: true },
-  { name: 'LaTeX article', ends: ['tex'], text: true },
-  { name: 'CSV or TSV table', ends: ['csv', 'tsv'], text: true },
-  { name: 'AsciiDoc', ends: ['adoc', 'asciidoc'], text: true },
-  { name: 'reStructuredText', ends: ['rst'], text: true },
-  { name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true },
-  { name: 'OPML outline', ends: ['opml'], text: true },
-  { name: 'Plain text note', ends: ['txt'] },
-  { name: 'Confluence storage format', ends: ['xml', 'confluence'] },
-  { name: 'DocBook 5', ends: ['dbk', 'xml'] },
-  { name: 'EPUB book', ends: ['epub'] },
-  { name: 'Word file', ends: ['docx'] },
-  { name: 'Evernote export', ends: ['enex'] },
-  { name: 'TextBundle or TextPack', ends: ['textbundle', 'textpack'] },
-];
+/** The formats import reads from a file (import-formats.js, less the folder ones); the docs site's Formats page lists every row. */
+export const IMPORT_FORMATS = INPUT_FORMATS.filter((row) => !row.folder);
 /** The endings of the text formats importText tells by a file's name (any other file imports as Markdown). */
 export const TEXT_ENDINGS = IMPORT_FORMATS.filter((row) => row.text).flatMap((row) => row.ends.map((end) => `.${end}`));
 /** True for a file of one of those formats. */
 export const importsText = (file) => typeof file === 'string' && TEXT_ENDINGS.some((end) => file.toLowerCase().endsWith(end));
+const MARKDOWN = TEXT_READS.find((row) => row.id === 'markdown');
 
 /**
- * One file's text as import reads it, its format told by its name (`file`, undefined for stdin: Markdown):
- * { doc, notices } (a notebook's with `images` to write beside the doc), or { failure } for a notebook it cannot read.
- * `opts`: ids, wholePage, allCells, outliner, and `images`, the file name start for a notebook's images.
+ * One file's text as import reads it, its format told by its name and, for a shared ending such as .xml,
+ * its root (formatOf; `file` undefined for stdin, or a name no row takes: Markdown): { doc, notices } (a
+ * notebook's with `images` to write beside the doc), or { failure } for a file it cannot read.
+ * `opts`: ids, wholePage, allCells, outliner, and `images`, the file name start for a notebook's images; `rows`, the table's rows it reads by.
  */
-export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images } = {}) {
-  if (isNotebook(file)) return readNotebook(text, { ids, images, allCells });
-  if (isCsv(file)) return readCsv(text, file, ids);
-  if (isHtml(file)) return convertHtml(text, ids, wholePage);
-  if (isOrg(file)) return convertOrg(text, ids);
-  if (isTex(file)) return convertOrg(text, ids, fromLatex);
-  if (isConfluence(file, text)) return convertOrg(text, ids, fromConfluence);
-  if (/\.(?:adoc|asciidoc)$/i.test(file ?? '')) return convertOrg(text, ids, fromAsciiDoc);
-  if (/\.rst$/i.test(file ?? '')) return convertOrg(text, ids, fromRst);
-  if (/\.(?:wiki|mediawiki)$/i.test(file ?? '')) return convertOrg(text, ids, fromWikitext);
-  if (/\.opml$/i.test(file ?? '')) return convertOrg(text, ids, fromOpml);
-  if (/\.qmd$/i.test(file ?? '')) return convertOrg(text, ids, fromQuarto);
-  // A .xml file whose root is not DocBook's imports as before; a .dbk file that is not DocBook fails.
-  const docbook = /\.(?:dbk|xml)$/i.test(file ?? '') && convertOrg(text, ids, fromDocBook);
-  if (docbook && (!docbook.failure || /\.dbk$/i.test(file))) return docbook;
-  if (/\.txt$/i.test(file ?? '')) return convertOrg(text, ids, fromPlainText);
-  return convert(text, ids, isMdx(file), outliner);
+export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images } = {}, rows = TEXT_READS) {
+  const row = formatOf(file, text, rows) ?? MARKDOWN;
+  const out = row.read(text, { name: file, wholePage, allCells, outliner, images });
+  if (out.failure) return out;
+  const done = ids ? withIds(out.doc, out.notices) : { doc: out.doc, notices: out.notices };
+  return out.images ? { ...done, images: out.images.map(({ name, base64 }) => ({ name, data: Buffer.from(base64, 'base64') })) } : done;
 }
 
 export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : n.code === 'notion_renamed' ? `${name}: notion_renamed: ${n.from} -> ${n.to}\n` : `${name}${[n.cell && `cell ${n.cell}`, n.line].filter(Boolean).map((x) => `:${x}`).join('')}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;
@@ -402,19 +351,15 @@ export async function run(args, io) {
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
-  if (isEpub(files[0])) return runEpub(files[0], output, opts, io);
-  if (opts.split) throw new UsageError('--split goes with an EPUB book');
-  if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
-  if (isXlsx(files[0])) return runXlsx(files[0], output, opts, io);
-  if (opts.sheet !== undefined || opts.allSheets || opts.noHead) throw new UsageError('--sheet, --all-sheets and --no-head go with an Excel .xlsx workbook');
-  if (isMhtml(files[0])) return runMhtml(files[0], output, opts, io);
-  if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
-  if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
-  if (isFeed(files[0])) return runFeed(files[0], output, opts, io);
-  if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isJoplin(files[0])) return runJoplin(files[0], output, opts, io);
-  if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isKeep(files[0])) return runKeep(files[0], output, opts, io);
-  if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isMedium(files[0])) return runMedium(files[0], output, opts, io);
-  if (opts.drafts) throw new UsageError('--drafts goes with a Medium export folder');
+  // Each row Node reads (import-formats.js), its module loaded only now: the first whose `is` takes the file runs; a folder row only for a folder, not with --notion.
+  const folderGiven = files[0] !== undefined && files[0] !== '-' && isFolder(files[0]);
+  for (const row of INPUT_FORMATS) {
+    if (!row.module || (row.folder && (opts.notion || !folderGiven))) continue;
+    const loaded = await import(`../${row.module}`);
+    if (loaded[row.is](files[0])) return loaded[row.run](files[0], output, opts, io);
+  }
+  const owner = INPUT_FORMATS.find((row) => row.owns?.flags.some((flag) => opts[flag] !== undefined && opts[flag] !== false));
+  if (owner) throw new UsageError(owner.owns.said);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
