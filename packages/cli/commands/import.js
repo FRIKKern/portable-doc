@@ -77,6 +77,10 @@ A Bear backup (.bear2bk, a zip of TextBundles) imports too, -o a folder: each no
 per note, <slug of its title>.json (-2, -3 for a clash), its #tags as meta.tags, Bear's dates as meta.date and
 meta.updated, meta.pinned and meta.archived set; trashed notes are left out (bear_trashed_left_out, counted). A [[link]]
 to another note of the backup becomes ./<its doc>.json. The zip is read with the EPUB's limits.
+A Roam Research JSON export (a .json array of pages) imports too, -o a folder: one doc per page, <slug of its title>.json,
+create-time and edit-time as meta.date and meta.updated; top-level blocks as headings (heading 1 to 3) and paragraphs,
+their uids as ids, children as nested lists, {{[[TODO]]}} and {{[[DONE]]}} as checklist items; ((uid)) becomes a link to
+the doc and block that holds it, or stays as written (roam_ref_kept_as_text). Nothing is fetched.
 A saved RSS or Atom feed (.rss, .atom, or .xml whose root is <rss> or <feed>; a blog's export) imports too, -o a
 folder: one doc per item or entry, <slug of its slug or title>.json (-2, -3 for a clash), its title, author, date
 (ISO 8601), categories and link as title, meta.author, meta.date, meta.tags and meta.source; its content:encoded,
@@ -367,6 +371,10 @@ export async function run(args, io) {
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
+  if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+    const roam = await import('../roam-import.js');
+    if (roam.isRoam(files[0])) return roam.importRoamExport(files[0], output, opts, io);
+  }
   // Each row Node reads (import-formats.js), its module loaded only now: the first whose `is` takes the file runs; a folder row only for a folder, not with --notion.
   const folderGiven = files[0] !== undefined && files[0] !== '-' && isFolder(files[0]);
   for (const row of INPUT_FORMATS) {

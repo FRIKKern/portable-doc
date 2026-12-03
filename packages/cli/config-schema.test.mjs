@@ -24,6 +24,7 @@ const every = {
   lsp: { onSave: ['format'], overdue: 'off' },
   baseline: 'check-baseline.json',
   templates: 'templates',
+  index: 'search.json',
 };
 const keys = (o) => Object.keys(o).sort();
 

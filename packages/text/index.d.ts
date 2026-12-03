@@ -149,6 +149,11 @@ export interface LostBlock {
 
 /** Every block type, aliases included, that has its own text handler. */
 export const BLOCK_TYPES: readonly string[];
+/**
+ * The Markdown flavours toMarkdown writes, in picker order: each its name (github, gitlab, mkdocs,
+ * docusaurus, obsidian, hugo, myst, jekyll), a label, and the toMarkdown options that give it.
+ */
+export const MARKDOWN_FLAVORS: readonly Readonly<{ name: string; label: string; options: Readonly<Pick<TextOptions, 'callouts' | 'flavor'>> }>[];
 
 /** The block types a ```portabledoc fence may hold, sorted: at the top and nested anywhere the schema puts blocks. */
 export const FENCE_TYPES: readonly string[];

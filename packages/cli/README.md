@@ -1678,9 +1678,17 @@ shown as the file alone. `find` lists every block that holds the exact words in
 file order; `search` puts the best sections first. `--limit 3` prints at most
 three (default 10). `--json` prints a list of `{ file, anchor, heading, path,
 score, snippet, blocks }`: `path` the heading's block path and `blocks` the
-paths of the section's blocks that hold a word. Exit 0 when a section holds a
-word, 1 when none does, 2 for an unreadable file, bad JSON or a file that is not
-a doc.
+paths of the section's blocks that hold a word.
+
+`--index search.json` answers from the file `portable-doc index` wrote for the
+same files, named as search is given them, so a large folder answers at once:
+while every doc keeps the size and time stamped there, or else the same bytes,
+no doc is read, and the ranking and snippets are those a fresh build gives. When
+a doc was added, removed or edited since, every doc is read as without it, and
+`--update-index` rewrites the file, keeping each doc's page address. The
+`index` key of `portable-doc.json` gives the file too. Exit 0 when a section
+holds a word, 1 when none does, 2 for an unreadable file, bad JSON, a file that
+is not a doc or an index that cannot be rewritten.
 
 ## Index
 
