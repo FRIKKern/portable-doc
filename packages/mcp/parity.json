@@ -86,7 +86,7 @@
       "--doc": { "none": "tool" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--block": { "none": "gap" }, "--type": { "none": "gap" } } },
     "split": { "tool": "split", "flags": {
-      "--level": "level", "--index": "index", "--keep-links": "keep_links", "--json": { "none": "format" },
+      "--level": "level", "--index": "index", "--keep-links": "keep_links", "--max-words": { "none": "gap" }, "--max-minutes": { "none": "gap" }, "--json": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--force": { "none": "file" }, "--dry-run": { "none": "file" } } },
     "stats": { "tool": "stats", "flags": {
       "--sections": "sections", "--readability": "readability",
