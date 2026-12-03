@@ -9,7 +9,8 @@
 // then an <xref type="fn"> to it; Jira keeps the marker as
 // typed and writes the notes as a # list at the doc's end; Textile keeps the marker as typed and
 // writes each note as an fnN. paragraph at the end; BBCode keeps the marker as typed and writes the
-// notes as a [list=1] at the end. A marker
+// notes as a [list=1] at the end; MJML keeps the marker as typed and writes the notes as an
+// <ol class="footnotes"> at the end. A marker
 // that names no note stays as typed. The docs: each golden and shared case (fixtures/) with a
 // footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs),
 // the chat messages too, and the email writer.
@@ -189,6 +190,8 @@ const FORMATS = {
   },
   // SSML: the markers as typed; note n the last <s> reading n. and its words, as the doc's notes come at its end.
   ssml: { typed: true, plain: ssmlText, markers: (o) => typed(ssmlText(o)), note: (o, n) => [...o.matchAll(new RegExp(`<s>${n}\\. (.*?)</s>`, 'g'))].at(-1)?.[1] ?? null },
+  // MJML: note n is the nth <li> of its <ol class="footnotes">.
+  mjml: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'footnotes', n) },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
   email: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, null, n) },

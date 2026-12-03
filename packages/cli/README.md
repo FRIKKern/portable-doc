@@ -609,6 +609,16 @@ $ cat notes.json | npx portable-doc render --format text
   each list item an `<s>` read with its number, code and tables said as their
   size (a table's head row read), images as their alt text and links as their
   words. Every piece of text is XML-escaped. `-o` and `--section` work as for html.
+- `--format mjml` prints the doc as MJML for a newsletter, which mjml or an
+  email platform compiles to responsive email: the title as `<mj-title>` and
+  the excerpt as `<mj-preview>`, one `<mj-section>` per top-level section,
+  headings, paragraphs, lists and quotes as `<mj-text>`, code in a monospace
+  font, a callout with a left border in its tone's colour and its label, card
+  actions as `<mj-button>`, images as `<mj-image>` with alt and size,
+  `<mj-divider>` and `<mj-table>`, and the footnotes as a numbered list at the
+  end. Every piece of text is escaped; a link or button keeps only an http,
+  https or mailto address, an image an http or https one, any other its words.
+  `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

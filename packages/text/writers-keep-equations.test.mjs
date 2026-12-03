@@ -148,6 +148,10 @@ const textileHolds = (output, { tex, display }) =>
   display
     ? `\n${output}\n`.includes(`\nbc. ${tex}\n`) || output.includes(`<pre>${tex}</pre>`)
     : [...output.matchAll(/@([^@\n]+)@|<code>([^<]*)<\/code>/g)].some(([, at, code]) => (at ?? code.replace(/&(amp|lt|gt);/g, (_, e) => XML_TEXT[e])) === tex);
+/** MJML: a displayed equation's TeX in a <pre> of its own, an inline one's in <code>, its references read. */
+const mjmlHolds = (output, { tex, display }) =>
+  [...output.matchAll(display ? /<pre\b[^>]*>([^<]*)<\/pre>/g : /<code>([^<]*)<\/code>/g)].some(([, inner]) => inner.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => (e === '#39' ? "'" : XML_TEXT[e])) === tex);
+
 /** BBCode: the TeX as written in [code], a displayed one's on a line of its own; a [/code in it gets a zero-width space. */
 function bbcodeHolds(output, { tex, display }) {
   const code = `[code]${tex.replace(/\[(?=\/code)/gi, '[\u200b')}[/code]`;
@@ -196,6 +200,7 @@ const HOLDS = {
   bbcode: bbcodeHolds,
   // SSML: the symbols plain text writes, a sentence or paragraph of their own.
   ssml: (output, { tex }) => ownLine(ssmlText(output), texText(tex)),
+  mjml: mjmlHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -210,7 +215,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, mjml: /<pre\b|<code>/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();
