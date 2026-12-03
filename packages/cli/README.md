@@ -2186,6 +2186,16 @@ each image, figure and field-image at its file, with width and height when the
 block sets neither. One that does not decode or is over 20 MB is left with a
 message and the run exits 1; at most 1000 are moved a run.
 
+Docs repos gather screenshots no doc uses any more. `images docs/ --unused`
+walks the folder for png, jpg, jpeg, gif, webp, svg and avif files (dot folders
+and `portable-doc.json`'s excludes left out), reads every image, figure, card
+media, field-image and link address in every doc under it, each resolved from
+its doc's folder, and lists the image files none of them names, largest first,
+with their size and a total. It deletes nothing: remove them with `git rm`.
+`--json` prints rows of `{ file, bytes }`. At most 10000 docs and 50000
+files are walked; a doc that cannot be read is named and the run exits 2, as
+the images only it names may then be listed.
+
 ## Relink
 
 ```console
