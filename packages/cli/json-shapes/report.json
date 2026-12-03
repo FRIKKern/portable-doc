@@ -1,12 +1,20 @@
 {
-  "description": "report <folder> --json: the health summary, each doc, dead links and orphans (with --baseline, baselined counts; with --show-baselined, the baselined list)", "type": "object",
+  "description": "report <folder> --json: the health summary, each doc, dead links and orphans (with --baseline, baselined counts; with --show-baselined, the baselined list; with --new-since, only the changed docs and their new problems, the summary with since, new and totals)", "type": "object",
   "additionalProperties": false, "required": ["summary", "docs", "deadLinks", "orphans"],
   "properties": {
     "summary": {
       "type": "object", "required": ["docs", "problems", "orphans", "deadLinks"],
       "properties": {
         "docs": {"type": "number"}, "problems": {"type": "object"}, "orphans": {"type": "number"},
-        "deadLinks": {"type": "number"}, "baselined": {"type": "number"}
+        "deadLinks": {"type": "number"}, "baselined": {"type": "number"}, "since": {"type": "string"},
+        "new": {
+          "type": "object", "required": ["problems", "docs"],
+          "properties": {"problems": {"type": "number"}, "docs": {"type": "number"}}
+        },
+        "totals": {
+          "type": "object", "required": ["then", "now"],
+          "properties": {"then": {"type": "number"}, "now": {"type": "number"}}
+        }
       }
     },
     "docs": {
