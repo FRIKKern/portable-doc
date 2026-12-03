@@ -1,7 +1,8 @@
 {
-  "description": "stats <folder> --json: each doc's counts and the total", "type": "object",
+  "description": "stats <folder> --json: each doc's counts and the total; with --since, each doc's then, now and delta", "type": "object",
   "additionalProperties": false, "required": ["docs", "total"],
   "properties": {
+    "since": {"type": "string"},
     "docs": {
       "type": "array",
       "items": {

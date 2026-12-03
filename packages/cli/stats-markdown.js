@@ -4,7 +4,7 @@
 import { shown } from './words.js';
 
 // A table cell: one line, no column break.
-const cell = (text) => String(text).replace(/\s+/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+export const cell = (text) => String(text).replace(/\s+/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 const row = (cells) => `| ${cells.join(' | ')} |\n`;
 const COLUMNS = ['words', 'minutes', 'blocks', 'headings', 'links', 'images'];
 const counts = (s) => COLUMNS.map((k) => s[k]);
