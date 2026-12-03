@@ -14,6 +14,7 @@ import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
+import { isTextBundle, runTextBundle } from '../textbundle-import.js';
 import { relinkDoc } from '../import-links.js';
 import { isNotion, notionDoc, notionLinks, notionTargets } from '../import-notion.js';
 import { watchNotes } from '../import-watch.js';
@@ -30,6 +31,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
+       portable-doc import <note.textbundle> -o <file> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--report [--strict] [--verbose]]
        portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
 
@@ -67,6 +69,11 @@ written under <doc>-files/ by its file name, else its hash, and its en-media is 
 or a link to the file; one over 25 MB is left out (enex_resource_too_large). A link to another note of the export
 (evernote:///view/…, matched by its text, the note's title) becomes ./<its doc>.json, else stays (enex_note_link_kept).
 The export is read a note at a time, never whole.
+A TextBundle (.textbundle, from Bear, Ulysses or iA Writer) or a TextPack (.textpack, the same zipped, read with the
+EPUB's limits) imports too, -o required: its text.md as a Markdown note, info.json's creatorIdentifier as meta.generator,
+each assets/ file the note references copied to <doc>-assets/ beside the doc and its address pointed there; assets it
+does not reference are left out (textbundle_assets_left_out). Nothing outside the bundle is read: an address leaving
+assets/ stays as written, and a symlink in the bundle is not followed.
 An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, headings, lists with checkboxes,
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
 A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
@@ -146,11 +153,11 @@ const outImages = (doc, notices, output, opts) =>
 
 /**
  * A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc; with `ids`, withIds.
- * A Logseq or Roam page (isOutliner, or any with `outliner`) reads as fromOutliner reads it.
+ * A Logseq or Roam page (isOutliner, or any with `outliner`) reads as fromOutliner reads it. `limits`: the import's limits or work meter.
  */
-export function convert(text, ids = false, mdx = false, outliner = false) {
-  if (!mdx && (outliner || isOutliner(text))) return convertOrg(text, ids, fromOutliner);
-  const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text);
+export function convert(text, ids = false, mdx = false, outliner = false, limits = undefined) {
+  if (!mdx && (outliner || isOutliner(text))) return convertOrg(text, ids, (t) => fromOutliner(t, limits));
+  const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text, limits);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
   const doc = importMeta({ ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks });
@@ -198,6 +205,7 @@ export const IMPORT_FORMATS = [
   { name: 'EPUB book', ends: ['epub'] },
   { name: 'Word file', ends: ['docx'] },
   { name: 'Evernote export', ends: ['enex'] },
+  { name: 'TextBundle or TextPack', ends: ['textbundle', 'textpack'] },
 ];
 /** The endings of the text formats importText tells by a file's name (any other file imports as Markdown). */
 export const TEXT_ENDINGS = IMPORT_FORMATS.filter((row) => row.text).flatMap((row) => row.ends.map((end) => `.${end}`));
@@ -359,6 +367,7 @@ export async function run(args, io) {
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
   if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
+  if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
