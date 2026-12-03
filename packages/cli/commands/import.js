@@ -106,6 +106,11 @@ post or page, posts/ or pages/<its wp:post_name>.json (drafts/ when not publishe
 status, categories, tags and excerpt as title and meta; its content read as an HTML page is, block comments left out,
 [caption] as a figure and [gallery] as a list of images, addresses as written. Attachments and menu items are left
 out, counted (wxr_items_left_out). Nothing is fetched; entities are never resolved; at most 10000.
+A Ghost export (a .json holding db[0].data.posts) imports too, -o a folder: one doc per post or page, posts/ or
+pages/<its slug>.json (drafts/ when not published), its title, published_at and updated_at (ISO 8601), tags and
+authors from the join tables, status and custom_excerpt as title, meta.date, meta.updated, meta.tags, meta.author,
+meta.status and meta.excerpt; its html read as an HTML page is, images keeping their addresses, __GHOST_URL__
+replaced by --base-url when given, else dropped (a path from the site's root, noticed). Nothing is fetched; at most 10000.
 A Google Keep folder from Takeout (note .json files with Keep's keys) imports too, -o a folder: one doc per note,
 <slug of its title or first words>.json; text as paragraphs with bare addresses as links, lists as checklists, labels
 as meta.tags, stamps as meta.date and meta.updated, attachments copied to <doc>-files/. Trashed notes are skipped.
@@ -163,7 +168,8 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --no-notion           with a folder: never read it as a Notion export
   --drafts              with a Medium export folder: import its draft_ posts too
   --from github-wiki    with a folder: read it as a GitHub or GitLab wiki clone, though it has no Home.md and _Sidebar.md
-  --published-only      with a WordPress export: leave out drafts and every item not published
+  --published-only      with a WordPress or Ghost export: leave out drafts and every item not published
+  --base-url <url>      with a Ghost export: the blog's address, put where its html says __GHOST_URL__
   --research            with a Scrivener .scriv project: import its Research folder too
   --watch               with a folder: after importing, watch it and re-import each note as it is saved (a burst
                         within 150 ms once), one line each, file -> doc: n notices, written or unchanged; a doc
@@ -210,7 +216,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -402,6 +408,8 @@ export async function run(args, io) {
     if (tiddlywiki.isTiddlyWiki(files[0])) return tiddlywiki.importTiddlyWikiFile(files[0], output, opts, io);
   }
   if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+    const ghost = await import('../ghost-import.js');
+    if (ghost.isGhost(files[0])) return ghost.importGhostExport(files[0], output, opts, io);
     const roam = await import('../roam-import.js');
     if (roam.isRoam(files[0])) return roam.importRoamExport(files[0], output, opts, io);
     const notes = await import('../notes-json-import.js');
@@ -411,7 +419,8 @@ export async function run(args, io) {
     const wxr = await import('../wxr-import.js');
     if (wxr.isWxr(files[0])) return wxr.importWxrExport(files[0], output, opts, io);
   }
-  if (opts.publishedOnly) throw new UsageError('--published-only goes with a WordPress export (.xml holding a <wp:wxr_version>)');
+  if (opts.publishedOnly) throw new UsageError('--published-only goes with a WordPress export (.xml holding a <wp:wxr_version>) or a Ghost export (.json)');
+  if (opts.baseUrl !== undefined) throw new UsageError('--base-url goes with a Ghost export (.json holding db[0].data.posts)');
   // Each row Node reads (import-formats.js), its module loaded only now: the first whose `is` takes the file runs; a folder row only for a folder, not with --notion.
   const folderGiven = files[0] !== undefined && files[0] !== '-' && isFolder(files[0]);
   for (const row of INPUT_FORMATS) {
