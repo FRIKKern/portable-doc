@@ -6,7 +6,7 @@ import path from 'node:path';
 import { eachBlock } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { dataImageFile, writeDataImages } from '../data-images.js';
-import { fileImageSize } from '../image-size.js';
+import { fileImageSize } from '../image-file.js';
 import { lossyAt } from '../json.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, writeWords } from '../shared.js';
 import { shown } from '../words.js';

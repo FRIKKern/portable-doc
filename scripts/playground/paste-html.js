@@ -121,14 +121,33 @@ function inString(text, caret) {
 export function pastedHtml(html, current, caret = null, limit = MAX_DOC_BYTES, plain = '') {
   if (!hasHtml(html) || looksLikeJson(plain)) return null;
   if (String(current ?? '').trim() === '') return blocksFromClipboard(html).blocks.length ? { newDoc: true } : null;
+  const open = openDoc(current);
+  if (!open || inString(current, caret)) return null;
+  const { blocks, notices } = blocksFromClipboard(html, open.taken);
+  if (!blocks.length) return null;
+  const { text, at } = afterCaret(current, caret, open, blocks);
+  if (overCap(text, limit)) return { error: `the pasted blocks make the doc too big for the editor (over ${limit / 1_000_000} MB)` };
+  const [first] = notices;
+  const noted = first ? ` ${plural(notices.length, 'notice')}, the first ${first.code}${first.line ? ` at line ${first.line}` : ''}.` : '';
+  return { text, at, status: `Pasted ${plural(blocks.length, 'block')} from the clipboard at ${at}.${noted} Shift+paste pastes plain text.` };
+}
+
+/** The editor's text `current` as a doc blocks can go into: { doc, list, taken } (`taken` its block ids, nested ones too), or null when it does not parse to a blocks list. */
+export function openDoc(current) {
   const parsed = parseJson(current);
   const doc = parsed.ok ? parsed.value : null;
   const list = Array.isArray(doc) ? doc : doc && typeof doc === 'object' && Array.isArray(doc.blocks) ? doc.blocks : null;
-  if (!list || inString(current, caret)) return null;
+  if (!list) return null;
   const taken = new Set();
   eachBlock(list, (b) => typeof b.id === 'string' && taken.add(b.id));
-  const { blocks, notices } = blocksFromClipboard(html, taken);
-  if (!blocks.length) return null;
+  return { doc, list, taken };
+}
+
+/**
+ * `blocks` put in the doc `openDoc(current)` gave, after the top block the caret (offset `caret`,
+ * null: at the end) is in or after: { text, at }, laid out as `current` was, `at` the first one's path.
+ */
+export function afterCaret(current, caret, { doc, list }, blocks) {
   const pointer = (i) => (Array.isArray(doc) ? `/${i}` : `/blocks/${i}`);
   // How many top blocks start before the caret, found by halves: the new ones go after them.
   let [lo, hi] = [caret === null ? list.length : 0, list.length];
@@ -140,9 +159,5 @@ export function pastedHtml(html, current, caret = null, limit = MAX_DOC_BYTES, p
   }
   const next = list.slice(0, lo).concat(blocks, list.slice(lo));
   const out = Array.isArray(doc) ? next : { ...doc, blocks: next };
-  const text = JSON.stringify(out, null, indentOf(current)) + (/\n\s*$/.test(current) ? '\n' : '');
-  if (overCap(text, limit)) return { error: `the pasted blocks make the doc too big for the editor (over ${limit / 1_000_000} MB)` };
-  const [first] = notices;
-  const noted = first ? ` ${plural(notices.length, 'notice')}, the first ${first.code}${first.line ? ` at line ${first.line}` : ''}.` : '';
-  return { text, at: pointer(lo), status: `Pasted ${plural(blocks.length, 'block')} from the clipboard at ${pointer(lo)}.${noted} Shift+paste pastes plain text.` };
+  return { text: JSON.stringify(out, null, indentOf(current)) + (/\n\s*$/.test(current) ? '\n' : ''), at: pointer(lo) };
 }
