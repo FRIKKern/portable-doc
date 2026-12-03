@@ -1393,6 +1393,17 @@ input, output, notices, losses }] }` instead, `notices` a code's count and
 each loss `{ path, reason }`; `--strict` exits 1 when any file has a notice
 or a loss. The conversion itself is the same.
 
+`--watch` keeps the output current while you write: after the first
+conversion it watches the input file, or the input folder, as
+[`watch`](#watch) does (saves within 150 ms count as one, so an editor
+that saves by rename reads as one change), converts only the saved input
+again and writes its output only when the bytes differ, so a viewer that
+reloads on change does not flicker. Each change prints one line,
+`notes/a.md -> out/a.tex: 2 notices, written` (or `unchanged`). An
+input deleted leaves its output, named as orphaned; `--prune` removes it.
+The output is never watched, even beside the input. Ctrl-C stops it with
+exit 0; `--watch` with stdout or `--report` is a usage error.
+
 ## Outline
 
 ```console
@@ -1914,8 +1925,14 @@ named in one stderr line. `--format atom` (the default) writes Atom 1.0, every
 text XML-escaped; `--format json` writes JSON Feed 1.1. `--title` and
 `--author` name the feed (the folder's name by default), `--limit N` keeps
 the newest N and `--content` adds each doc's rendered HTML. `-o` writes a
-file instead of stdout. `--base-url` is required and must be http or https;
-without it, or with an unreadable doc or bad JSON, feed exits 2 and writes nothing.
+file instead of stdout. With `-o`, `--per-tag` also writes
+`feeds/<tag>.xml` (`.json` with `--format json`) beside it for each
+tag in the docs' `meta.tags`, titled `<title> — <tag>`, with the same
+entry rules and `--limit` per feed, each file named on stderr; a tag's
+file name is its slug, `-2` and `-3` added when two tags slug alike,
+and `--tags a,b` writes only those tags' feeds. `--base-url` is required
+and must be http or https; without it, or with an unreadable doc or bad JSON,
+feed exits 2 and writes nothing.
 
 ## Get
 
