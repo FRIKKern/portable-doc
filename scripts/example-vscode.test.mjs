@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { docSchema } from '../packages/cli/commands/schema.js';
+import { configSchema } from '../packages/cli/config-schema.js';
 import { main } from '../packages/cli/index.js';
 
 // The VS Code example: a settings file mapping *.pdoc.json to the schema beside it. The schema is
@@ -13,6 +14,12 @@ const json = (file) => JSON.parse(fs.readFileSync(new URL(file, dir), 'utf8'));
 
 test('the committed schema equals what portable-doc schema prints', () => {
   assert.deepEqual(json('portable-doc.schema.json'), docSchema(), 'run: npx portable-doc schema -o examples/vscode/portable-doc.schema.json');
+});
+
+test('the committed config schema equals what portable-doc schema --config prints, and settings.json maps portable-doc.json to it', () => {
+  assert.deepEqual(json('portable-doc.config.schema.json'), configSchema(), 'run: npx portable-doc schema --config -o examples/vscode/portable-doc.config.schema.json');
+  const entry = json('.vscode/settings.json')['json.schemas'].find((e) => e.fileMatch?.includes('**/portable-doc.json'));
+  assert.equal(entry?.url, './portable-doc.config.schema.json');
 });
 
 test('settings.json maps *.pdoc.json files to the schema beside it', () => {

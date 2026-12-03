@@ -15,13 +15,13 @@ export const BUDGET_RULES = { docWords: 'doc-words', docMinutes: 'doc-minutes', 
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** What is wrong with `limits` (named `at`), or null: a map of BUDGET_KEYS to whole numbers from 1. */
-function limitsWrong(limits, at, also = []) {
+/** What is wrong with `limits` (named `at`), or null: a map of BUDGET_KEYS to whole numbers from 1. A bad key is pushed onto `where`. */
+function limitsWrong(limits, at, also = [], where = []) {
   if (!isMap(limits)) return `"${at}" must be an object such as { "docWords": 3000 }`;
   for (const [key, value] of Object.entries(limits)) {
     if (also.includes(key)) continue;
-    if (!BUDGET_KEYS.includes(key)) return `unknown key "${at}.${key}"; the budget keys: ${[...BUDGET_KEYS, ...also].join(', ')}`;
-    if (!(Number.isInteger(value) && value >= 1)) return `"${at}.${key}" must be a whole number from 1`;
+    if (!BUDGET_KEYS.includes(key)) return where.push(key), `unknown key "${at}.${key}"; the budget keys: ${[...BUDGET_KEYS, ...also].join(', ')}`;
+    if (!(Number.isInteger(value) && value >= 1)) return where.push(key), `"${at}.${key}" must be a whole number from 1`;
   }
   return null;
 }
@@ -29,15 +29,16 @@ function limitsWrong(limits, at, also = []) {
 /**
  * What is wrong with a budget, or null. `withPaths` takes "paths", a map of folder (from the
  * config's folder, such as "reference/") to its own limits, which win over the budget's for the docs under it.
+ * The path, under the budget, to what is wrong is pushed onto `where` (["paths", "reference/", "docWords"]).
  */
-export function budgetWrong(budget, withPaths = false) {
-  const wrong = limitsWrong(budget, 'budget', withPaths ? ['paths'] : []);
+export function budgetWrong(budget, withPaths = false, where = []) {
+  const wrong = limitsWrong(budget, 'budget', withPaths ? ['paths'] : [], where);
   if (wrong || budget.paths === undefined) return wrong;
-  if (!isMap(budget.paths)) return '"budget.paths" must be an object such as { "reference/": { "docWords": 10000 } }';
+  if (!isMap(budget.paths)) return where.push('paths'), '"budget.paths" must be an object such as { "reference/": { "docWords": 10000 } }';
   for (const [folder, limits] of Object.entries(budget.paths)) {
-    if (folderOf(folder) === '') return `"budget.paths" needs a folder name, not "${folder}"`;
-    const bad = limitsWrong(limits, `budget.paths.${folder}`);
-    if (bad) return bad;
+    if (folderOf(folder) === '') return where.push('paths', folder), `"budget.paths" needs a folder name, not "${folder}"`;
+    const bad = limitsWrong(limits, `budget.paths.${folder}`, [], where);
+    if (bad) return where.splice(0, 0, 'paths', folder), bad;
   }
   return null;
 }
