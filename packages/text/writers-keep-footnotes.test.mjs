@@ -5,7 +5,8 @@
 // \footnotemark[n] and \footnotetext[n]; wikitext a <ref>; reStructuredText [#note-n]_; Org
 // [fn:n]; AsciiDoc footnote:fn-n[text], then footnote:fn-n[] where it comes again; DocBook a
 // <footnote xml:id="fn-n">, then a <footnoteref linkend="fn-n"/>; Jira keeps the marker as
-// typed and writes the notes as a # list at the doc's end. A marker
+// typed and writes the notes as a # list at the doc's end; Textile keeps the marker as typed and
+// writes each note as an fnN. paragraph at the end. A marker
 // that names no note stays as typed. The docs: each golden and shared case (fixtures/) with a
 // footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs),
 // the chat messages too, and the email writer.
@@ -84,6 +85,8 @@ const unHtml = (s) => s.replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|#39|n
 const unBackslash = (s) => s.replace(/\\([!-/:-@[-`{-~ ])/g, '$1');
 // Jira: its backslash escapes, then its character references, read.
 const unJira = (s) => unBackslash(s).replace(/&(?:#(\d+)|amp);/g, (_, n) => (n ? String.fromCodePoint(Number(n)) : '&'));
+// Textile: its character references read.
+const unTextile = (s) => s.replace(/&(?:#(\d+)|(amp|lt|gt));/g, (_, n, e) => (n ? String.fromCodePoint(Number(n)) : ENTITY[e]));
 const unNowiki = (s) => s.replace(/<\/?nowiki>/g, '');
 const unLatex = (s) => s.replace(/\\text(?:backslash|asciitilde|asciicircum)\{\}/g, ' ');
 const unRoff = (s) => s.replace(/\\\[rs\]|\\-|\\&/g, (e) => ({ '\\[rs]': '\\', '\\-': '-', '\\&': '' })[e]);
@@ -157,6 +160,8 @@ const FORMATS = {
     markers: (o) => typed(unJira(o)),
     note: (o, n) => /(?:^|\n\n)((?:# .*(?:\n|$))+)$/.exec(o)?.[1].split('\n')[n - 1]?.slice(2) ?? null,
   },
+  // Textile: note n is its fnN. paragraph.
+  textile: { typed: true, plain: unTextile, markers: (o) => typed(unTextile(o)), note: (o, n) => first(new RegExp(`^fn${n}\\. (.*)$`, 'm'), o) },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
   email: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, null, n) },
