@@ -10,6 +10,7 @@
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
+// the doc's words, reading time, problems and budget use on its first line (lsp-doc-lens.js),
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js)
 // and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
@@ -52,6 +53,7 @@ import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { workspaceDiagnostics } from './lsp-workspace.js';
 import { workspaceSymbols } from './lsp-workspace-symbols.js';
 import { codeLenses } from './lsp-lens.js';
+import { docLens } from './lsp-doc-lens.js';
 import { checklistActions, checklistLenses } from './lsp-checklist.js';
 import { msToMidnight, overdueFixes, overdueProblems } from './lsp-overdue.js';
 import { utcToday } from './commands/tasks.js';
@@ -334,7 +336,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
         return later(m.id, headings.query(p));
       case 'textDocument/codeLens': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : [...reportLenses(p.textDocument.uri, roots), ...codeLenses(text), ...checklistLenses(text)]);
+        return reply(m.id, text === undefined ? [] : [...reportLenses(p.textDocument.uri, roots), ...docLens(text, p.textDocument.uri, fileOf(p.textDocument.uri), shown.get(p.textDocument.uri), roots), ...codeLenses(text), ...checklistLenses(text)]);
       }
       case 'textDocument/definition': {
         const text = docs.get(p.textDocument?.uri);
