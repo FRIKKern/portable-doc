@@ -2503,6 +2503,14 @@ doc that has a toc block as `toc --write` does, and lays it out as
 save that write causes is not checked again. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and named.
 
+`--report report.html` keeps `report`'s folder health page up to date
+while you write: it is written after the first check, then rewritten after a
+save only when the report's data changes, so a save that fixes nothing leaves
+the file (and a browser reload extension) alone. The page is never checked,
+even inside the folder. `--report-refresh` gives it a meta refresh of 5
+seconds, so a browser that has it open reloads it. At most 10,000 docs, as
+for `report`.
+
 ## Lsp
 
 ```lua
