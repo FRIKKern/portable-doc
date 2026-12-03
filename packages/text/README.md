@@ -848,7 +848,7 @@ where it was:
   left out.
 - `{include}` and `{literalinclude}` are never followed (nothing is fetched or
   read); their lines stay as text, with one `{ code:
-  'myst_include_not_followed', path, line, lines, name }`
+  'include_not_followed', path, line, lines, name, importer: 'myst' }`
   (`MYST_INCLUDE_NOT_FOLLOWED`).
 - Any other directive keeps its argument, options and body as a `code`
   block, with one `{ code: 'myst_directive_kept_as_code', path, line, lines,
@@ -1370,7 +1370,7 @@ is a list item; deeper outlines are nested list items. `_note` is a paragraph un
 `complete`/`_complete` attribute a checklist item. Entities are decoded and inline HTML in `text`
 (`<b>`, `<i>`, `<a href>`, ...) read as marks. The parse charges each tag its bytes times its depth on
 the import's meter; where it runs out the rest of the outline's words are one paragraph, with the
-`budget` notice. Outlines past 16 levels are read as siblings, one `opml_nesting_flattened` notice.
+`budget` notice. Outlines past 16 levels are read as siblings, one `nesting_flattened` notice.
 A file whose root is not `<opml>` gives `{ doc: null, failure }`. `import outline.opml` reads it.
 
 ## From DocBook
@@ -1383,7 +1383,7 @@ heading's id; `para`, `emphasis` (`role="strong"` bold), `literal` and its kin a
 tables (the `thead` row the head), `programlisting` and `screen` as code with their `language`, `note`,
 `tip`, `warning`, `caution` and `important` as callouts with their title, figures as images (`fileref`
 kept as a relative address, never read) and footnotes as markers with one footnote block. Any other
-element keeps its words, one `docbook_element_kept` notice per name. A DOCTYPE is never read and no
+element keeps its words, one `markup_kept_as_text` notice per name. A DOCTYPE is never read and no
 entity but the five XML ones is expanded, so nothing is fetched. The parse charges each tag its bytes
 times its depth on the import's meter, as `fromOpml` does. Any other root gives `{ doc: null, failure }`.
 `import guide.dbk` reads it, and so does a `.xml` file with one of those roots.
@@ -1414,6 +1414,74 @@ doc. Any other macro keeps its body's words, one notice per macro name. What `to
 writes reads back to the same block types. `fromConfluence(xml, limits)` takes the import limits
 the other importers take: past the work budget the rest of the page is one paragraph of its
 words, with one `import_work_spent` notice.
+
+## Import notices
+
+Every importer here emits notice codes only from one table, `NOTICE_CODES` in
+`notice-codes.js`, so a script reading `import --json` can rely on a code. One
+situation has one code: the notices of `markup_kept_as_text`,
+`include_not_followed` and `nesting_flattened`, and `nesting_kept_as_text`'s
+from Confluence and LaTeX, name their importer in `importer`. The Markdown
+readers (mdx, quarto, opml, outliner) may emit any `markdown` code too. The
+table below is written from that file; `notice-codes.test.mjs` fails when it
+is stale or an importer emits a code not in it.
+
+<!-- notice-codes:start (written from notice-codes.js) -->
+| Code | Meaning | Importers |
+| --- | --- | --- |
+| `import_work_spent` | the import's work meter ran out (`rule`: budget, line or net): the rest is kept as plain text | every importer |
+| `import_line_notices_capped` | past the cap on line notices, one notice covers the rest of the long lines | markdown |
+| `import_fell_back` | the whole text is kept as one code block | markdown |
+| `nesting_kept_as_text` | blocks nested past the limits keep their words in the block above | markdown, html, confluence, latex |
+| `nesting_flattened` | elements or outlines nested past the limit are read one level up; every word is kept | docbook, opml |
+| `markup_kept_as_text` | a command, environment, macro or element with no doc form keeps its words | latex, confluence, docbook |
+| `include_not_followed` | an include is kept as written; the file it names is never read | markdown, latex, org |
+| `list_item_split` | a list item's text is split into a new item | markdown |
+| `old_name_dropped` | a field under an old name is dropped for its current name | markdown |
+| `block_id_used` | a `{#id}` an earlier block has stays as text | markdown |
+| `comments_dropped` | HTML comments are left out; `count` says how many | markdown |
+| `fence_not_json` | a portabledoc fence that is not JSON is kept as code | markdown |
+| `fence_block_count` | a portabledoc fence with no blocks or too many is kept as code | markdown |
+| `fence_too_deep` | a portabledoc fence nested past validate's limits is kept as code | markdown |
+| `fence_block_type` | a portabledoc fence with a block type a fence may not hold is kept as code | markdown |
+| `fence_unsafe_address` | a portabledoc fence with an unsafe address is kept as code | markdown |
+| `fence_invalid` | a portabledoc fence validate refuses is kept as code | markdown |
+| `fence_id_used` | a portabledoc fence with an id an earlier fence uses is kept as code | markdown |
+| `fence_place` | a portabledoc fence where no blocks may sit is kept as code or text | markdown |
+| `html_table_kept_as_text` | an HTML table that cannot be read keeps its words (`why`) | markdown, html |
+| `html_table_spans_spread` | colspan and rowspan cells are spread over empty cells | markdown, html |
+| `iframe_not_embedded` | an `<iframe>` is kept as before, not embedded (`host`) | markdown |
+| `shortcode_kept_as_text` | a Hugo shortcode with no doc form is kept as written | markdown |
+| `shortcode_options_dropped` | a Hugo shortcode is read without some of its arguments (`options`) | markdown |
+| `liquid_tag_kept_as_text` | a Liquid tag with no doc form is kept as written | markdown |
+| `myst_directive_kept_as_code` | a MyST directive with no doc form is kept as code | markdown |
+| `myst_toctree_placeholder` | a MyST `{toctree}` is a toc of the doc's own headings; its entries are not read | markdown |
+| `pandoc_div_unwrapped` | a Pandoc `:::` div with no callout class is unwrapped (`classes`) | markdown |
+| `pandoc_citations_kept` | Pandoc `[@key]` citations are kept as inline code (`keys`) | markdown |
+| `mdx_esm_dropped` | import and export lines are left out (`count`) | mdx |
+| `mdx_component_kept_as_text` | a JSX component with no doc form keeps its words | mdx |
+| `mdx_expression_kept_as_code` | a `{expression}` is kept as inline code (`count`) | mdx |
+| `quarto_options_dropped` | render settings in the front matter are left out (`keys`) | quarto |
+| `quarto_echo_false` | a cell Quarto hides with echo: false is kept as code | quarto |
+| `empty_paragraphs_dropped` | empty paragraphs are left out (`count`) | html |
+| `heading_levels_moved` | heading levels are moved so they start at the top and do not skip | html |
+| `heading_anchors_numbered` | headings with the same anchor get a number after it | html |
+| `page_parts_left_out` | the parts around the article are left out (`left`); --whole-page keeps them | html |
+| `office_html_read` | the page is read as office HTML (`generator`) | html |
+| `org_block_kept_as_code` | a `#+BEGIN_` block with no doc form is kept as code | org |
+| `org_keyword_dropped` | a `#+KEYWORD` line with no place in a doc is left out | org |
+| `org_drawer_dropped` | a `:DRAWER:` is left out | org |
+| `org_checkbox_partial` | a `[-]` checkbox is read as not checked | org |
+| `confluence_attachment_relative` | an attachment is kept as a relative address; copy it beside the doc | confluence |
+| `docbook_image_dropped` | an image whose fileref is not inside the folder is left out; its words are kept | docbook |
+| `docbook_doctype_ignored` | the DOCTYPE is never read: no entity it declares is expanded | docbook |
+| `docbook_entity_kept` | an entity other than the five XML ones is kept as written | docbook |
+| `asciidoc_kept_as_text` | AsciiDoc with no doc form keeps its words (`kind`) | asciidoc |
+| `rst_kept_as_text` | reStructuredText with no doc form keeps its words (`kind`) | rst |
+| `wikitext_template_kept` | a template keeps its name and plain arguments as text (`name`) | wikitext |
+| `outliner_ref_kept_as_text` | a block reference with no block to link is kept as text (`id`) | outliner |
+| `outliner_properties_dropped` | block properties other than id, heading and collapsed are left out (`keys`) | outliner |
+<!-- notice-codes:end -->
 
 ## Import meta
 

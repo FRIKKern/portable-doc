@@ -39,6 +39,13 @@ export function configSchema() {
             anyOf: [{ type: 'string', minLength: 1 }, { type: 'object', additionalProperties: { type: 'string', minLength: 1 } }],
           },
           headingCase: { enum: HEADING_CASES, description: 'The case heading-case holds headings to.' },
+          dictionaries: {
+            type: 'array',
+            minItems: 1,
+            items: { anyOf: [{ type: 'string', minLength: 1 }, { type: 'array', items: { type: 'string', minLength: 1 } }] },
+            description: 'Word lists (one word per line) or Hunspell .dic files, from this file\'s folder and under the git root, or lists of words: spelling names each word in none of them; off without them.',
+          },
+          words: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'The team\'s own words spelling takes as known, such as "portable-doc".' },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },

@@ -33,6 +33,7 @@ export const LINT_RULES = {
   'heading-empty': ['A heading has no words', 'Write the heading or remove it.'],
   'heading-case': ['A heading is not in the case portable-doc.json lint.headingCase sets, sentence or title', 'Recase the heading; lint --fix does.'],
   'insecure-link': ['An address starts http://, so readers go over an unencrypted connection', 'Use the https:// address if the site serves it.'],
+  spelling: ['A word in none of the team\'s dictionaries (portable-doc.json lint.dictionaries) or lint.words', 'Fix the spelling, or add the word to lint.words.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
@@ -47,7 +48,7 @@ const longAlt = 'Six fishing boats moored side by side in the harbour at dawn, t
 /**
  * Each rule's example: `fails` and `fixed` are blocks; `options` are lint's (maxWords as --max-words,
  * maxSentenceWords as --max-sentence-words, terms and headingCase as portable-doc.json lint.terms and
- * lint.headingCase); `flags` and
+ * lint.headingCase, dictionary the Set lint.dictionaries' files make); `flags` and
  * `config` say how to give those options on the command line. The docs site's Lint rules page and
  * lint --explain print them; a test holds each to failing with exactly its rule and its fix to passing.
  */
@@ -89,6 +90,12 @@ export const LINT_EXAMPLES = {
     fixed: [heading(2, 'Check the tide tables')],
   },
   'insecure-link': { fails: [para('See the ', link('http://example.com/tides', 'tide tables'), '.')], fixed: [para('See the ', link(tides, 'tide tables'), '.')] },
+  spelling: {
+    options: { dictionary: new Set(['boats', 'receive', 'fuel', 'at', 'the', 'north', 'dock']) },
+    config: { lint: { dictionaries: ['words.txt'] } },
+    fails: [para('Boats recieve fuel at the north dock.')],
+    fixed: [para('Boats receive fuel at the north dock.')],
+  },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
     fixed: [{ type: 'image', src: 'harbour.jpg', alt: 'Fishing boats moored in the harbour at dawn', caption: longAlt }],
