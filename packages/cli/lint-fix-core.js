@@ -54,11 +54,18 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   // Before empty paragraphs go, so each path is the doc's as given.
   const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case'));
   const before = wording ? anchors(outline(blocks)) : [];
-  const words = [
-    ...(skip.has('terms') ? [] : fixTerms(blocks, terms)),
-    ...(skip.has('repeated-word') ? [] : fixRepeats(blocks)),
-    ...(skip.has('heading-case') ? [] : fixCases(blocks, headingCase, terms)),
-  ];
+  // Again while a pass fixes something, as one fix can make work for another (a heading recased to Node
+  // is a term for Node.js), so a second --fix finds nothing; at most 8 passes.
+  const words = [];
+  for (let pass = 0, found = wording; found && pass < 8; pass++) {
+    const fixed = [
+      ...(skip.has('terms') ? [] : fixTerms(blocks, terms)),
+      ...(skip.has('repeated-word') ? [] : fixRepeats(blocks)),
+      ...(skip.has('heading-case') ? [] : fixCases(blocks, headingCase, terms)),
+    ];
+    for (const fix of fixed) words.push(fix);
+    found = fixed.length > 0;
+  }
   if (words.length) keepAnchors(blocks, before);
   const headings = [];
   const empty = [];
