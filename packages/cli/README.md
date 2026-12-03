@@ -2719,7 +2719,12 @@ read once, at most 5,000 docs each at most 32 MiB, and then kept per file from t
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
 (`120 words · 1 min`), counted as `stats --sections` counts them and
-refreshed with the diagnostics as the doc is typed. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+refreshed with the diagnostics as the doc is typed. The command
+`portable-doc.showReport` (Show folder health, also a `Folder health` lens on
+the first line of an open doc) writes `report`'s page of the workspace folder,
+with `portable-doc.json`'s lint choices, to a file in the temp folder (never
+in the workspace; each call rewrites it) and answers its `{ uri }` for the
+editor to open; at most 10,000 docs, as `report`. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
