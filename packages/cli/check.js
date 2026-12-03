@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
-import { UsageError, errorLine, jsonText, load, moreLine } from './shared.js';
+import { UsageError, errorLine, jsonText, load, moreLine, readWords } from './shared.js';
 import { summary, summaryLines } from './check-summary.js';
 import { markdownReport } from './check-markdown.js';
 import { CONFIG_FILE, excluder, readConfig } from './config.js';
@@ -22,12 +22,19 @@ export const isFolder = (file) => {
 
 /**
  * Every file under `folder` whose name ends in one of `endings`, sorted; dot folders, node_modules
- * and symlinked folders are skipped, and so is a file `skip(path)` holds. None found is a usage error naming `what`.
+ * and symlinked folders are skipped, and so is a file `skip(path)` holds. None found is a usage error naming `what`,
+ * and so is a folder on the way that cannot be read, in plain words rather than the engine's.
  */
 export function filesUnder(folder, endings, what, skip = () => false) {
   const found = [];
   const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      throw new UsageError(`cannot read the folder ${shown(dir)}: ${readWords(error)}`);
+    }
+    for (const e of entries) {
       const at = path.join(dir, e.name);
       if (e.isDirectory()) {
         if (!e.name.startsWith('.') && e.name !== 'node_modules') walk(at);

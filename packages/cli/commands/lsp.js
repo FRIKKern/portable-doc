@@ -17,10 +17,17 @@ A Language Server Protocol server on stdin and stdout, for an editor's LSP clien
 Each open .json doc gets diagnostics as it is typed: bad JSON at its line and column,
 every validate error as an Error and every lint problem as a Warning (with portable-doc.json's
 lint choices, found from the doc's folder), each at the block it names, its code the reason
-code or rule. A file that is not a doc gets none; closing a doc clears them. Hover on a
+code or rule. An open portable-doc.json gets the config reader's error at the key it names (an
+unknown name with the closest one; none at 1 MiB or more). A file that is not a doc gets none;
+closing a doc clears them. Hover on a
 block's "type" value shows that type's fields, as portable-doc types <type> prints them;
 hover inside a diagnostic shows what portable-doc codes <code> or lint --explain <rule>
 prints for it, and each diagnostic links to its section on the docs site.
+Hover on a link value (#anchor, ./other.json#anchor, [[page#heading]]) shows the heading it
+names, its level and the first 30 words of its section, or "no such heading" and the closest
+anchor; another doc is read only when it is open or on disk and at most 32 MiB.
+Insert contents (a doc with headings and no toc block) and Refresh contents (a toc block
+toc --check calls out of date) rewrite the doc as toc --write does.
 Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
@@ -86,7 +93,10 @@ every \`validate\` error as an Error and every \`lint\` problem as a Warning, ea
 at the line of the block it names, its code the reason code or the rule.
 \`portable-doc.json\` above the doc sets the lint rules as it does for \`lint\`.
 A \`.json\` file that is not a doc (no blocks, such as \`package.json\`) gets
-none, and closing a doc clears them. Hover on a block's \`"type"\` value shows
+none, and closing a doc clears them. An open \`portable-doc.json\` gets the
+config reader's error as it is typed, at the key or list item it names, an
+unknown key or rule with the closest one (\`did you mean lint?\`); a file of
+1 MiB or more is not read. Hover on a block's \`"type"\` value shows
 that type's fields, as \`portable-doc types <type>\` prints them. Hover inside a
 diagnostic shows its full explanation, example and fix, as \`portable-doc codes
 <code>\` or \`lint --explain <rule>\` prints it, and each diagnostic links to its

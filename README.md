@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 38 changes · An agent checks the health of the docs it holds in one MCP call: the report tool gives each doc's problems, size and links, the dead links and the orphans ([#1433](https://github.com/FRIKKern/portable-doc/pull/1433))
+- **Today** · 42 changes · portable-doc.json gets a JSON Schema: schema --config prints it, the VS Code example maps the file to it, and portable-doc lsp shows the config reader's error at its key as the file is typed ([#1445](https://github.com/FRIKKern/portable-doc/pull/1445))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
