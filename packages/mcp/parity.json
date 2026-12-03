@@ -83,7 +83,7 @@
       "--format": "format", "--standalone": "standalone", "--width": "width", "--links": "links", "--callouts": "callouts", "--round-trip": "mode", "--section": "section",
       "--template": { "none": "file" }, "--social": { "none": "file" }, "--wikilinks": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
       "--base-url": { "none": "gap" }, "--print": { "none": "gap" }, "--break-level": { "none": "gap" }, "--heading-ids": { "none": "gap" }, "--images": { "none": "gap" }, "--front-matter": { "none": "gap" }, "--flavor": { "none": "gap" },
-      "--man-section": "man_section", "--name": "name", "--language": { "none": "gap" }, "--heading-level": { "none": "gap" }, "--max-words": { "none": "gap" }, "--force": { "none": "gap" } } },
+      "--man-section": "man_section", "--name": "name", "--language": { "none": "gap" }, "--heading-level": { "none": "gap" }, "--max-words": { "none": "gap" }, "--bbcode-flavor": { "none": "gap" }, "--force": { "none": "gap" } } },
     "report": { "tool": "report", "flags": { "--json": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--fail-on": { "none": "gap" }, "--no-config": { "none": "file" }, "--baseline": { "none": "gap" }, "--show-baselined": { "none": "gap" },
       "--markdown": { "none": "format" }, "--since": { "none": "git" } } },
     "search": { "tool": "search", "flags": { "--limit": "limit", "--json": { "none": "format" }, "--index": { "none": "file" }, "--update-index": { "none": "file" } } },

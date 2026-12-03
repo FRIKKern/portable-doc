@@ -579,6 +579,17 @@ $ cat notes.json | npx portable-doc render --format text
   label in bold over its body, `!src(alt)!` images, `---` and the footnotes as
   `fn1.` paragraphs at the end. Text Textile would read as markup is a
   character reference. `-o` and `--section` work as for html.
+- `--format bbcode` prints the doc as BBCode to paste into phpBB, vBulletin,
+  XenForo and game forums: the title and headings as `[size=]` and `[b]` by
+  level, `[b]`, `[i]`, `[u]`, `[s]` and `[code]`, `[url=address]words[/url]`
+  for http and https links only (any other link is its words and its address
+  as text), `[list]` and `[list=1]` with `[*]` items, nested, `[quote]` for
+  quotes and callouts (the label in `[b]`), `[code]` blocks, a table as aligned
+  text in `[code]`, `[img]` for http and https images only, and the footnotes
+  as a numbered list at the end. `--bbcode-flavor steam` writes Steam's
+  `[h1]` to `[h3]`, `[strike]`, `[olist]`, `[table]` and `[hr]`. A `[` of the
+  text that could open a tag has a zero-width space after it, so no forum reads
+  it as a tag. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

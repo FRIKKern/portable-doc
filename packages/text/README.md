@@ -571,6 +571,25 @@ line would open a block (`h1.`, `p.`, `bq.`, `fn1.`) opens with `p.`, and an
 effect that touches a word goes in `[ ]`. Nothing is fetched or read.
 `portable-doc render --format textile` prints it.
 
+## BBCode
+
+`toBBCode(doc, { flavor })` writes the doc as BBCode for phpBB, vBulletin,
+XenForo, Steam and game forums: the title and headings as `[size=200]`,
+`[size=150]` and `[size=120]` round `[b]` by level, `[b]` alone below; `[b]`,
+`[i]`, `[u]`, `[s]` and `[code]` inline; `[url=address]words[/url]` for http
+and https links only, any other safe link its words and its address as text,
+an unsafe one its words alone; `[list]` and `[list=1]` with `[*]` items, a
+nested list inside its item, checklist items as `☐` and `☒`; `[quote]` for
+quotes and callouts, a callout led by its label in `[b]`; `[code]` blocks and
+an equation's TeX as code; a table as aligned text in `[code]`; `[img]` for
+http and https images only, the alt in `[i]` under it; and the doc's footnotes
+as a `[list=1]` at the end. `flavor: 'steam'` writes Steam's `[h1]` to `[h3]`,
+`[strike]`, `[olist]`, `[table]` with `[tr]`, `[th]` and `[td]`, and
+`[hr][/hr]`. A `[` of the text that could open a tag (any but a `[1]` footnote
+marker) has a zero-width space after it, so no forum reads it as a tag, and
+each `[/code` in code has one too. Nothing is fetched or read. `portable-doc
+render --format bbcode` prints it, `--bbcode-flavor steam` for Steam.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
