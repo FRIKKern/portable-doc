@@ -277,7 +277,10 @@ each at most 32 MiB, once, then follows edits and file changes per file. A lens 
 \`tasks\` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's \`checked\` field, and Check this item checks the item under
 the cursor, each laid out as \`format\` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. An unchecked item whose \`due:\` date, read
+are counted, and a doc over 32 MiB gets none. On a list of two or more items the actions
+Sort items A to Z and Sort items Z to A reorder its items by their plain text, folded as
+\`find\` folds it, numbers by value; each item moves with its nested lists, marks and
+\`checked\` state, and an ordered list keeps its \`start\`. An unchecked item whose \`due:\` date, read
 as \`tasks\` reads it, is before today (in UTC) gets an \`overdue\` Warning at its
 line, \`Due 2026-12-01, 2 days ago\`, with the quick fix Check this item; one due
 today gets an Information, and open docs are checked again as the day turns.
