@@ -2535,7 +2535,13 @@ as `portable-doc types <type>` lists them. In an `href` value it offers,
 after `#`, the doc's heading anchors with their text and its block ids; after
 `./`, `../` or a name, the relative path of each `.json` doc under the workspace
 folder (at most 5,000 listed); after `other.json#`, that doc's anchors, read from
-disk. The document outline is the doc's
+disk. At a new element of a blocks array (a doc's `blocks`, a callout's
+`slots.body`, a tab's `blocks` or a list item's `children`), or in a `{}`
+just typed there, it offers a snippet for each common block type (paragraph,
+heading, list, checklist, callout, code, table, image, figure, toc, divider):
+the block `portable-doc types <type> --example` builds, with tab stops on its
+text and its tone or level, laid out as `format` writes it, and valid once
+filled. The document outline is the doc's
 headings, each nested under the heading above it, as `portable-doc outline`
 lists them, each with its block's range. Go to definition on a `#link` (a
 link mark or node, an action, card or toc `href`, a `./other.json#anchor`

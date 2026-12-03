@@ -35,6 +35,8 @@ Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) on
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
 "type" value, and at a block's key the fields its type has and it lacks, required ones first.
+At a new element of a blocks array (a callout body, a tab, a list item's children too) it
+offers a snippet per common block type: its types --example block, tab stops on the text.
 The outline lists the headings, each under the heading above it, as portable-doc outline does.
 Go to definition on a #link (or ./other.json#anchor, or a [[page#heading]]) opens the block
 whose id or heading anchor it names; references list every link in the doc to a block; rename
@@ -125,7 +127,13 @@ as \`portable-doc types <type>\` lists them. In an \`href\` value it offers,
 after \`#\`, the doc's heading anchors with their text and its block ids; after
 \`./\`, \`../\` or a name, the relative path of each \`.json\` doc under the workspace
 folder (at most 5,000 listed); after \`other.json#\`, that doc's anchors, read from
-disk. The document outline is the doc's
+disk. At a new element of a blocks array (a doc's \`blocks\`, a callout's
+\`slots.body\`, a tab's \`blocks\` or a list item's \`children\`), or in a \`{}\`
+just typed there, it offers a snippet for each common block type (paragraph,
+heading, list, checklist, callout, code, table, image, figure, toc, divider):
+the block \`portable-doc types <type> --example\` builds, with tab stops on its
+text and its tone or level, laid out as \`format\` writes it, and valid once
+filled. The document outline is the doc's
 headings, each nested under the heading above it, as \`portable-doc outline\`
 lists them, each with its block's range. Go to definition on a \`#link\` (a
 link mark or node, an action, card or toc \`href\`, a \`./other.json#anchor\`
