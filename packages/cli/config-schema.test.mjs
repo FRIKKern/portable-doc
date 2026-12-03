@@ -25,6 +25,7 @@ const every = {
   baseline: 'check-baseline.json',
   templates: 'templates',
   index: 'search.json',
+  references: 'references.json',
 };
 const keys = (o) => Object.keys(o).sort();
 

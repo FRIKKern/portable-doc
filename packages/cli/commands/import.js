@@ -151,6 +151,8 @@ A .txt file under a data/pages/ folder imports as a DokuWiki page: ====== headin
 import keeps the namespace folders, and ~~macros~~ are dropped with a notice.
 An RTF file (.rtf, from WordPad, TextEdit or Word) imports too: paragraphs, bold, italic, strikethrough and underline,
 heading styles as headings, list paragraphs as lists, tables and HYPERLINK fields as links; pictures and objects noticed.
+A BibTeX or BibLaTeX file (.bib) imports as a References doc: one paragraph per entry, its id the citation key, so
+check resolves [@key] against it (portable-doc.json's references); doi and url kept as links, never fetched.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
