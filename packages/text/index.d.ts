@@ -332,7 +332,7 @@ export function fromHtml(html: string, options?: ReadHtmlOptions): Block[];
 export interface ReadHtmlOptions {
   wholePage?: boolean;
   /** readMarkdown's limits, merged over IMPORT_WORK: past the budget the rest of the page is one paragraph of its words, with an ImportWorkNotice. */
-  limits?: Partial<ImportLimits>;
+  limits?: Partial<ImportLimits> | WorkMeter;
 }
 
 /**
@@ -569,6 +569,16 @@ export interface ImportLimits {
   readonly notice: 'import_work_spent';
 }
 export const IMPORT_WORK: ImportLimits;
+
+/** One import's work, counted as it goes: spend(n) adds n and says whether it is still within the budget. */
+export interface WorkMeter {
+  readonly limits: ImportLimits;
+  readonly spent: number;
+  readonly over: boolean;
+  spend(n: number): boolean;
+}
+/** The meter for one import from `limits` merged over IMPORT_WORK, or `limits` itself when it is a meter; pass it as readHtml's limits to share it. Never throws. */
+export function meterFor(limits?: Partial<ImportLimits> | WorkMeter): WorkMeter;
 
 /**
  * The most 'line' run notices a text gets (import-work.js gives the value and its reason). Past
