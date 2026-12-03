@@ -8,6 +8,7 @@ import path from 'node:path';
 import { readConfig } from './config.js';
 import { parseDoc, readUtf8, readWords } from './shared.js';
 import { TEMPLATES } from './templates.js';
+import { needs } from './template-file.js';
 import { shown } from './words.js';
 
 /** The most template files a folder may hold. */
@@ -49,7 +50,7 @@ export function tooBig(file) {
 
 const plain = (nodes) => (Array.isArray(nodes) ? nodes.map((n) => (typeof n?.value === 'string' ? n.value : plain(n?.content))).join('') : '');
 
-/** A team template's one line: its meta.description, else its first heading's words. */
+/** A team template's one line: its meta.description, else its first heading's words, then the --set names it needs. */
 function about(file) {
   if (tooBig(file)) return '';
   let parsed;
@@ -59,9 +60,11 @@ function about(file) {
     return '';
   }
   const doc = parsed.doc;
-  if (typeof doc?.meta?.description === 'string' && doc.meta.description.trim()) return doc.meta.description.trim();
+  const names = needs(doc);
+  const set = names.length ? ` (--set ${names.join(', ')})` : '';
+  if (typeof doc?.meta?.description === 'string' && doc.meta.description.trim()) return doc.meta.description.trim() + set;
   const heading = Array.isArray(doc?.blocks) ? doc.blocks.find((b) => b?.type === 'heading') : undefined;
-  return plain(heading?.content).trim();
+  return (plain(heading?.content).trim() + set).trim();
 }
 
 /** Every template new knows, a line each: name, where it comes from, and its one line; a team's own first. */

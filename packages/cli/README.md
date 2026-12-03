@@ -274,6 +274,14 @@ team keeps itself: a doc whose strings may hold `{{title}}` and `{{date}}`
 the first error is printed, nothing is written and it exits 2; so does a file
 that cannot be read.
 
+Any other `{{name}}` (a letter or `_`, then letters, digits, `_` or `-`)
+is filled from `--set name=value`, given once for each name, so a runbook
+template can ask for `{{service}}` and `{{owner}}`. A value goes in as
+text, never read as JSON or Markdown, and the filled doc must still pass
+`validate`. A name with no value is a usage error naming each one and the
+template, and nothing is written, unless `--keep-placeholders` keeps them as
+written. `--list` shows the names each team template needs.
+
 ```console
 $ npx portable-doc new failover.json --template runbook --title "DB failover"
 ```

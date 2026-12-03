@@ -83,7 +83,7 @@ const SAMPLES = {
   links: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined, check: true }, fix: { check: true } } },
   lint: { args: { terms: [{ 'e-mail': 'email' }], config: [{ lint: { ignore: ['long-paragraph'], terms: { 'e-mail': 'email' } } }] } },
   move_section: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', section: 'start', to: 'b.json' }, args: { after: ['top'] } },
-  new: { args: { template: ['starter'], title: ['Harbour'], date: ['2026-12-01'] } },
+  new: { args: { template: ['starter'], title: ['Harbour'], date: ['2026-12-01'], set: [{ service: 'billing' }] } },
   outline: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   relink: { base: { doc: DOC, from: 'https://example.com/tides', to: 'https://example.org/tides' }, with: { prefix: { from: 'https://example.com/', to: 'https://example.org/' } } },
   rename_doc: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', to: 'c.json' } },
