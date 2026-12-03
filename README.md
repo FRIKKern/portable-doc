@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 160 changes · check --new-since &lt;ref> fails only on problems the changed docs did not have at the ref, with no baseline file to keep ([#1782](https://github.com/FRIKKern/portable-doc/pull/1782))
+- **Today** · 163 changes · publish --to github-wiki writes a folder of docs as a GitHub wiki: Home.md, pages named as the wiki names them, [[links]] between them, images/ and a _Sidebar.md from the outline ([#1771](https://github.com/FRIKKern/portable-doc/pull/1771))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
