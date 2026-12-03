@@ -41,7 +41,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -62,7 +62,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
   --flavor <f>          with --format markdown: a Hugo page, +++ TOML front matter, and figures,
                         videos, callouts and links to .json docs as Hugo shortcodes (hugo), or an
                         Obsidian note with callouts, [[wikilinks]], ![[embeds]], ^ids and $$ maths,
-                        or MyST for Jupyter Book and Sphinx with directives and roles (myst)
+                        or MyST for Jupyter Book and Sphinx with directives and roles (myst),
+                        or a Jekyll page: kramdown callouts and ids, Liquid highlight (jekyll)
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
