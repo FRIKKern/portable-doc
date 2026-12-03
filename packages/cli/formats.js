@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toChunks, toDocBook, toJira, toOpml, toSlackBlocks, toTypst } from '@portable-doc/text';
+import { toChatMessages, toChunks, toDita, toDocBook, toJira, toOpml, toSlackBlocks, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { TEXT_FORMATS } from './text-formats.js';
@@ -48,6 +48,11 @@ export const FORMATS = [
     // Not a playground tab yet. An image is a path Typst reads beside the .typ file; nothing is read here.
     name: 'typst', writer: '@portable-doc/text toTypst', about: 'Typst markup for papers and reports, to compile with typst compile', key: 'typst', ending: 'typ', mcp: true, options: [], flags: [],
     write: (doc) => toTypst(doc),
+  },
+  {
+    // A topic for DITA-OT; not a playground tab yet.
+    name: 'dita', writer: '@portable-doc/text toDita', about: 'a DITA topic for DITA-OT and other DITA publishing tools', key: 'dita', ending: 'dita', mcp: true, options: [], flags: [],
+    write: (doc) => toDita(doc),
   },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.
