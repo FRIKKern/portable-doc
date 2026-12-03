@@ -86,23 +86,28 @@ export function headings(blocks) {
  * `maxSentenceWords` the most a sentence of prose may (long-sentence); `terms` the team's words,
  * { "e-mail": "email" }, each key flagged where the doc uses it (terms); `headingCase` 'sentence' or
  * 'title', each heading in another case flagged (heading-case, off when unset); `dictionary` a Set of
- * folded words, each other word named with suggestions (spelling, off when unset).
+ * folded words, each other word named with suggestions (spelling, off when unset). `mark(rule)`, when
+ * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, mark = () => {} } = {}) {
   const out = [];
+  mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
   const heads = headings(blocks);
   const linked = links(blocks);
+  mark(null);
   let previous = null;
   for (const h of heads) {
     if (previous !== null && h.level > previous + 1) out.push({ rule: 'heading-jump', path: h.path, message: `h${previous} is followed by h${h.level}; make it h${previous + 1}` });
     previous = h.level;
   }
+  mark('heading-jump');
   const byPath = new Map();
   eachBlock(blocks, (b, path) => {
     byPath.set(path, b);
     if (b.type === 'image' && blank(b.alt)) out.push({ rule: 'image-alt', path, message: 'the image has no alt text; say what it shows in alt' });
   });
+  mark('image-alt');
   for (const l of linked) {
     if (l.text !== '') continue;
     // A block's own address (an image's src, a video's poster) is not a link a reader clicks.
@@ -110,9 +115,11 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     if (b && ADDRESS.some((k) => b[k] === l.href)) continue;
     out.push({ rule: 'link-words', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : show(l.href)} has no words; give it text that says where it goes` });
   }
+  mark('link-words');
   for (const [path, b] of byPath) {
     if (isEmptyParagraph(b)) out.push({ rule: 'empty-paragraph', path, message: 'the paragraph has no words; write some or remove it' });
   }
+  mark('empty-paragraph');
   // Each heading's anchor before anchors() adds -2, -3: a repeat means #anchor reaches the first only.
   const first = new Map();
   for (const h of heads) {
@@ -120,17 +127,21 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     if (!first.has(id)) first.set(id, h.path);
     else out.push({ rule: 'duplicate-anchor', path: h.path, message: `the anchor #${show(id)} is also the heading's at ${show(first.get(id))}, so links reach that one only; give one other words or its own id` });
   }
+  mark('duplicate-anchor');
   for (const l of linked) {
     if (l.href !== '' && l.text === l.href) out.push({ rule: 'bare-url', path: l.path, message: `the link to ${show(l.href)} shows the address as its words; give it words that say where it goes` });
   }
+  mark('bare-url');
   for (const [path, b] of byPath) {
     if (b.type !== 'paragraph') continue;
     const words = wordCount(toPlainText([b]));
     if (words > maxWords) out.push({ rule: 'long-paragraph', path, message: `the paragraph has ${words} words, more than ${maxWords}; split it` });
   }
+  mark('long-paragraph');
   for (const [path, b] of byPath) {
     if (b.type === 'image' && !blank(b.alt) && isFileName(b.alt)) out.push({ rule: 'alt-filename', path, message: `the alt text ${show(b.alt.trim())} is a file name; say what the image shows` });
   }
+  mark('alt-filename');
   for (const l of linked) {
     if (!isVague(l.text)) continue;
     // An image's or a video's own address is not a link a reader clicks.
@@ -138,15 +149,19 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     if (b && (b.src === l.href || b.poster === l.href)) continue;
     out.push({ rule: 'link-vague', path: l.path, message: `the link to ${l.href === '' ? '(no address)' : show(l.href)} says only "${show(l.text.trim())}"; give it words that say where it goes` });
   }
+  mark('link-vague');
   for (const [path, b] of byPath) {
     if (b.type === 'table' && Array.isArray(b.rows) && b.rows.length > 1 && !hasHeadRow(b)) out.push({ rule: 'table-head', path, message: `the table has ${b.rows.length} rows and no head row, so screen readers name no columns; give it a head` });
   }
+  mark('table-head');
   for (const s of proseSentences(blocks)) {
     const n = s.words.length;
     const start = s.words.slice(0, 6).join(' ');
     if (n > maxSentenceWords) out.push({ rule: 'long-sentence', path: s.path, message: `the sentence "${show(start)}…" has ${n} words, more than ${maxSentenceWords}; split it` });
   }
+  mark('long-sentence');
   for (const p of repeatProblems(blocks, show)) out.push(p);
+  mark('repeated-word');
   // Links read alike but going to different places: a screen reader says the words, not the address.
   // Links with no words or vague words are link-words' and link-vague's; a block's own address is no link.
   const seen = new Map();
@@ -161,16 +176,23 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
       out.push({ rule: 'link-ambiguous', path: l.path, message: `the link to ${show(l.href)} reads "${show(l.text)}", as does the link to ${show(first.href)} at ${show(first.path)}; give each words that say where it goes` });
     }
   }
+  mark('link-ambiguous');
   for (const h of heads) {
     if (h.text === '') out.push({ rule: 'heading-empty', path: h.path, message: `the h${h.level} heading has no words; write some or remove it` });
   }
+  mark('heading-empty');
   for (const p of caseProblems(blocks, headingCase, terms, show)) out.push(p);
+  mark('heading-case');
   for (const p of insecureProblems(blocks, show)) out.push(p);
+  mark('insecure-link');
   for (const p of spellingProblems(blocks, dictionary, show)) out.push(p);
+  mark('spelling');
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
   }
+  mark('alt-long');
   for (const p of termProblems(blocks, terms, show)) out.push(p);
+  mark('terms');
   return out;
 }

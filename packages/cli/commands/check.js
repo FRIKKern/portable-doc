@@ -14,6 +14,7 @@ import { applyBaseline, entriesOf, fixedLine, readBaseline } from '../check-base
 import { cachePath, openCache, settingsOf } from '../check-cache.js';
 import { RULE_NAMES, checksOf, isWanted, near, unknownOf, unreached, wantedRules } from '../check-rules.js';
 import { fixFiles } from '../check-fix.js';
+import { openProfile, profileLines } from '../check-profile.js';
 import { fingerprints, gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
@@ -33,7 +34,7 @@ export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
 export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--no-config] [--stdin-filename <path>]
-             [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]]
+             [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
 
@@ -94,6 +95,9 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            of its bytes and one of the config, lint flags and version, and check again only the docs that changed;
            links again when any doc's anchors changed. Cannot go with --staged or --since
   --cache-file <file>  with --cache, keep the cache in this file instead, for a CI cache step
+  --profile  after the output, print where the time went: each check's total, the 10 slowest docs with their
+           time per check and the 10 slowest lint rules (on stdout, or stderr when stdout is a report; with
+           --json, as a profile field: { problems, profile })
   --no-config  leave portable-doc.json out: its lint choices, budget, baseline and exclude globs (a flag given wins over it anyway)
   --stdin-filename <path>  read the doc from stdin and name it by path, with the portable-doc.json found from
            its folder and relative links resolved from there; the file there is never read or written.
@@ -101,7 +105,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -110,14 +114,14 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : 
 
 /**
  * Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase }
- * and budget's `budget`, the config's { budget, dir } (none: budget finds nothing).
+ * (and --profile's `mark`) and budget's `budget`, the config's { budget, dir } (none: budget finds nothing).
  */
 export const RUN = {
   validate: (file, doc) => {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
   links: (file, doc) => missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
   budget: (file, doc, o) => (o.budget ? overBudget(doc, limitsFor(o.budget.budget, o.budget.dir, file)) : []),
 };
@@ -177,6 +181,7 @@ export async function run(args, given) {
   const named = io.stdinFilename;
   if (opts.diff !== undefined && !opts.dryRun) throw new UsageError('--diff goes with --fix --dry-run');
   const diff = diffMode(opts);
+  if (opts.profile && opts.dryRun) throw new UsageError('--profile times the checks, and --dry-run runs none');
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   if (opts.annotationLimit !== undefined && !opts.github) throw new UsageError('--annotation-limit goes with --github');
   const limit = annotationLimit(opts.annotationLimit);
@@ -217,6 +222,8 @@ export async function run(args, given) {
   if (away) throw new UsageError(`--rule ${away.rule} is a ${away.check} rule, and ${away.check} does not run${away.check === 'budget' && !options.budget ? ': portable-doc.json sets no budget' : ''}`);
   const checks = wanted ? ran.filter((c) => checksOf(wanted).has(c)) : ran;
   if (opts.onlyChecks !== undefined && !checks.length) throw new UsageError('--only budget runs nothing: portable-doc.json sets no budget');
+  const profile = opts.profile ? openProfile(checks) : null;
+  if (profile) options.mark = profile.mark;
   let inputs;
   let preloaded; // under --staged or --since, the changed docs as git gave them, read once
   if (changed) {
@@ -274,7 +281,8 @@ export async function run(args, given) {
   for (const check of checks) {
     for (const d of docs) {
       const fresh = () => RUN[check](d.file, d.doc, options);
-      for (const p of cache ? cache.problems(d, check, fresh) : fresh()) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
+      const work = () => (cache ? cache.problems(d, check, fresh) : fresh());
+      for (const p of profile ? profile.time(check, d.name, work) : work()) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
     }
   }
   const unsaved = cache ? cache.write() : '';
@@ -317,6 +325,9 @@ export async function run(args, given) {
     counts.push(`baseline: ${held.hidden} hidden${fixed}${opts.writeBaseline !== undefined ? `, written to ${shown(opts.writeBaseline)}` : ''}`);
   }
   const fixedLines = held ? held.fixed.map(fixedLine).join('') : '';
+  // --profile: after the output, on stdout unless stdout is a report or annotations; in --json's object.
+  const timed = profile ? profile.result() : null;
+  const timedLines = timed ? profileLines(timed) : '';
   if (report) {
     const log = report === 'junit' ? junitXml(problems, checks, sources) : jsonText(report === 'gitlab' ? gitlabIssues(problems, sources) : sarifLog(problems, checks, sources));
     if (held) io.stderr(fixedLines + `${counts.at(-1)}\n`);
@@ -332,7 +343,7 @@ export async function run(args, given) {
   } else if (compact) {
     if (held) io.stderr(fixedLines + `${counts.at(-1)}\n`);
     io.stdout(compactLines(problems, sources));
-  } else if (opts.json) io.stdout(jsonText(held ? { problems, baselined: held.hidden, fixed: held.fixed } : problems));
+  } else if (opts.json) io.stdout(jsonText(held || timed ? { problems, ...(held ? { baselined: held.hidden, fixed: held.fixed } : {}), ...(timed ? { profile: timed } : {}) } : problems));
   else if (opts.github) {
     if (fixedLines) io.stderr(fixedLines);
     const env = io.env ?? process.env;
@@ -342,7 +353,8 @@ export async function run(args, given) {
       io.stderr(`GITHUB_STEP_SUMMARY ${shown(env.GITHUB_STEP_SUMMARY)}: ${writeWords(error)}\n`);
       return 2;
     }
-  } else io.stdout(problems.map(line).join('') + fixedLines + counts.map((c) => `${c}\n`).join(''));
+  } else io.stdout(problems.map(line).join('') + fixedLines + counts.map((c) => `${c}\n`).join('') + timedLines);
+  if (timedLines && (report || compact || opts.github)) io.stderr(timedLines);
   return failed ? 2 : problems.length ? 1 : 0;
 }
 
@@ -527,6 +539,32 @@ never checked as a doc. \`--cache-file <file>\` keeps it in another file, for a
 CI cache step. It cannot go with \`--staged\` or \`--since\`. Add
 \`.portable-doc-cache.json\` to \`.gitignore\`: it is a local file, not one to
 commit.
+
+\`\`\`console
+$ npx portable-doc check content/ --profile
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+profile: 41.2 ms over 20 docs
+  10.1 ms  validate
+  23.0 ms  lint
+   8.1 ms  links
+slowest docs:
+  6.3 ms  content/guide.json (validate 1.2, lint 4.0, links 1.1)
+slowest rules:
+  9.4 ms  spelling
+  3.1 ms  long-sentence
+\`\`\`
+
+\`--profile\` says where a slow run's time went, so a docs CI that takes minutes
+can be fixed where it costs: after the usual output it prints each check's
+total, the 10 slowest docs with their time per check and the 10 slowest lint
+rules, timed on a monotonic clock in milliseconds. With \`--json\` the output is
+\`{ problems, profile }\` (beside \`baselined\` and \`fixed\` with a baseline), the
+profile \`{ total, checked, checks, docs, rules }\`; with \`--github\`,
+\`--format compact\` or a report the table goes to stderr. Timing changes no
+problem, count or exit code, and without the flag nothing is printed. With
+\`--cache\` a doc taken from the cache is timed as read from it.
 
 \`\`\`yaml
 - run: npx portable-doc check content/ --sarif -o check.sarif
