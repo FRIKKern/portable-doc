@@ -7,6 +7,7 @@ import { flavorOf, flavoredCallout } from './callout-flavors.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
 import { inlineText, spaced, unknownPieces } from './inline.js';
+import { mystCallout, mystCode, mystFigure, mystOf, mystTarget } from './myst-flavor.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
@@ -46,7 +47,8 @@ function heading(b, ctx) {
   const level = Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
   // toMarkdown's headingOffset (checked there: 0 to 5) nests the doc deeper, capped at 6.
   const offset = ctx.options.headingOffset ?? 0;
-  return `${'#'.repeat(Math.min(level + offset, 6))} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}${id}`;
+  // flavor: 'myst': its id as an (id)= target on the line before it.
+  return `${mystTarget(ctx, b)}${'#'.repeat(Math.min(level + offset, 6))} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}${id}`;
 }
 
 const headingAt = (level) => (b, ctx) => heading({ ...b, level }, ctx);
@@ -147,6 +149,8 @@ function callout(b, ctx) {
   if (flavorOf(ctx)) return flavoredCallout(b, ctx, tone, content, isMap(b.slots) ? asList(b.slots.body) : []);
   // flavor: 'hugo': a paired notice shortcode around its text and body (hugo-flavor.js).
   if (hugoOf(ctx)) return hugoCallout(b, ctx, tone, content, ctx.blocks(isMap(b.slots) ? asList(b.slots.body) : []));
+  // flavor: 'myst': a {note}, {tip}, {warning}, {danger} or titled {admonition} directive (myst-flavor.js).
+  if (mystOf(ctx)) return mystCallout(b, ctx, tone, content, ctx.blocks(isMap(b.slots) ? asList(b.slots.body) : []));
   // Markdown wraps inside the quote's `> `.
   const within = ctx.md ? ctx.narrow(2) : ctx;
   const rest = within.blocks(isMap(b.slots) ? asList(b.slots.body) : []);
@@ -188,7 +192,7 @@ function code(b, ctx) {
   const source = codeSource(b);
   const lang = str(fieldOf(b, 'lang'));
   if (source.trim() === '') return ctx.md ? fence(source, lang) : '';
-  const titled = hugoOf(ctx) ? hugoHighlight(b, ctx, source, lang) : null;
+  const titled = hugoOf(ctx) ? hugoHighlight(b, ctx, source, lang) : mystOf(ctx) ? mystCode(b, ctx, source, lang) : null;
   if (titled) return titled;
   return ctx.md ? fence(source, lang) : source.replace(/\n+$/, '');
 }
@@ -231,7 +235,9 @@ function caption(b, ctx) {
   return c === '' ? '' : ctx.md ? `*${c}*` : c;
 }
 
-const figure = (b, ctx) => (hugoOf(ctx) && (ctx.options.images ?? 'inline') === 'inline' && hugoFigure(b)) || paras(isMap(b.child) ? ctx.blocks([b.child]) : '', caption(b, ctx));
+const inlineImages = (ctx) => (ctx.options.images ?? 'inline') === 'inline';
+const figure = (b, ctx) =>
+  (hugoOf(ctx) && inlineImages(ctx) && hugoFigure(b)) || (mystOf(ctx) && inlineImages(ctx) && mystFigure(b, ctx)) || paras(isMap(b.child) ? ctx.blocks([b.child]) : '', caption(b, ctx));
 
 function diagram(b, ctx) {
   const source = str(b.source);
