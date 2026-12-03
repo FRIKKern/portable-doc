@@ -320,6 +320,17 @@ export function toDita(doc: Doc | unknown): string;
  */
 export function toTextile(doc: Doc | unknown): string;
 
+/**
+ * The document as BBCode for phpBB, vBulletin, XenForo, Steam and game forums: the title and
+ * headings as [size=] and [b] by level, or [h1] to [h3] with flavor steam; [b], [i], [u], [s]
+ * ([strike] on Steam) and [code] inline; [url=address]words[/url] for http and https links only;
+ * [list] and [list=1] ([olist] on Steam) with [*] items, nested; [quote] for quotes and callouts,
+ * a callout's label in [b]; [code] blocks; [table] on Steam, else a table as aligned text in [code];
+ * [img] for http and https images only; the doc's footnotes as a numbered list at the end. A [ of
+ * the text that could open a tag has a zero-width space after it. An unknown flavor is a RangeError.
+ */
+export function toBBCode(doc: Doc | unknown, options?: { flavor?: 'phpbb' | 'steam' }): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 
@@ -398,6 +409,15 @@ export function currentNames<T>(doc: T, onDrop?: (drop: OldNameDrop) => void): T
 
 /** The alias table: each old name, keyed "<owner>.<name>", with its current name `to` and the `reason` it was renamed. */
 export function aliasTable(): { aliases: Readonly<Record<string, { to: string; reason: string; convert?: string; currentWhitespaceWins: boolean }>> };
+
+/** Each [n] footnote marker in a text node of `blocks`, as the importers number them, in document order: `n` and `at`, the text node's JSON pointer under /blocks; code and the footnote blocks' own notes left out. */
+export function footnoteMarkers(blocks: unknown): Array<{ n: number; at: string }>;
+
+/** `blocks`' first top-level footnote block, with its index, or null when it has none. */
+export function footnoteBlock(blocks: unknown): { block: { type: 'footnote'; notes: unknown[] }; index: number } | null;
+
+/** Writes each [n] marker in a text node of `blocks` whose n `renumber` maps as [renumber.get(n)], in place; footnote blocks and code left alone. */
+export function renumberMarkers(blocks: unknown, renumber: ReadonlyMap<number, number>): void;
 
 /**
  * GFM Markdown as PortableDoc blocks: headings, paragraphs with marks and
