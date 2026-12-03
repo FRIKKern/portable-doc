@@ -1265,6 +1265,16 @@ entity but the five XML ones is expanded, so nothing is fetched. The parse charg
 times its depth on the import's meter, as `fromOpml` does. Any other root gives `{ doc: null, failure }`.
 `import guide.dbk` reads it, and so does a `.xml` file with one of those roots.
 
+## From plain text
+
+`fromPlainText(text)` reads a plain `.txt` note, the shapes `toPlainText` writes and people type, into
+`{ doc, notices }`. A line followed by a line of only `=` (h1) or only `-` (h2), at least half its
+width, is a heading; `- `, `* `, `1. ` and `1) ` lines are list items, one level nested by indent; a
+block indented four spaces or a tab, where no paragraph is open, is code; everything else is
+paragraphs split on blank lines, soft wraps joined by a space. Marks, links and addresses stay text as
+typed; nothing is fetched. Every line is charged to the import's meter; where it runs out the rest is
+one paragraph, with the `budget` notice. `import note.txt` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,

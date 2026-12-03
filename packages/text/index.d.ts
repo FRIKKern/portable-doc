@@ -624,6 +624,18 @@ export function fromDocBook(text: string, limits?: Partial<ImportLimits>): {
 export function isOutliner(text: string): boolean;
 
 /**
+ * A plain .txt note as a doc: a line underlined with = (level 1) or - (level 2), the underline at least
+ * half its width, a heading; `- `, `* `, `1. ` and `1) ` lines list items, one level nested by indent; a
+ * block indented four spaces or a tab, outside a paragraph or list, code; the rest paragraphs split on
+ * blank lines, soft wraps joined by a space. Marks and addresses stay text. Every line is charged to the
+ * import's work meter; past its budget the rest is one plain paragraph and a notice. Never throws.
+ */
+export function fromPlainText(text: string, limits?: Partial<ImportLimits>): {
+  doc: { blocks: Block[] };
+  notices: ImportNotice[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.
