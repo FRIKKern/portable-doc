@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 151 changes · portable-doc lsp converts between a relative .json link and a [[wikilink]]: Convert to wikilink and Convert to relative link keep the words and the #heading ([#1741](https://github.com/FRIKKern/portable-doc/pull/1741))
+- **Today** · 152 changes · render --format bbcode writes a doc as BBCode for phpBB, vBulletin, Steam and game forums: headings, nested lists, quotes, code, tables, and links and images for web addresses only ([#1750](https://github.com/FRIKKern/portable-doc/pull/1750))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
