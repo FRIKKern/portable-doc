@@ -23,11 +23,12 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('outline is listed after blocks, local, read-only and idempotent, and takes doc', () => {
+test('outline is listed after blocks, local, read-only and idempotent, and takes doc or docs', () => {
   assert.equal(TOOLS[TOOLS.findIndex((t) => t.name === 'blocks') + 1]?.name, 'outline');
   const tool = TOOLS.find((t) => t.name === 'outline');
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['doc']);
+  assert.deepEqual(tool.inputSchema.required, []);
+  assert.ok(Object.hasOwn(tool.inputSchema.properties, 'docs'));
 });
 
 test('outline tool lists nested headings with paths', async () => {

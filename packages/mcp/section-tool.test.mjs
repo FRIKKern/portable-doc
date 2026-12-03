@@ -29,7 +29,7 @@ test('section is listed, local, read-only and idempotent, and takes doc and id',
   assert.ok(tool);
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
   assert.deepEqual(tool.inputSchema.required, ['doc', 'id']);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'id']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'id', 'format']);
 });
 
 test('an h2 section stops at the next h2', async () => {
