@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import { upgraded } from './commands/upgrade.js';
 import { lossyAt } from './json.js';
+import { fixDiff } from './lint-fix-diff.js';
 import { fixDoc } from './lint-fix.js';
 import { fixLinks, fixedLine } from './links-fix.js';
 import { isRenderable, jsonText, parseDoc, read, writeWords } from './shared.js';
@@ -21,13 +22,16 @@ import { shown } from './words.js';
  * its heading case. Then, unless
  * `links` is false (check --skip links), each dead link with one clear match is rewritten as
  * links --check --fix does, one line each.
+ * With `preview` ({ diffs: [], links: [] }, check --fix --dry-run) nothing is written or said: each doc
+ * a fix would change goes in preview.diffs as fixDiff gives it, and the links links --fix would mend in preview.links.
  */
-export async function fixFiles(files, io, say, skip = new Set(), terms = undefined, links = true, headingCase = undefined) {
+export async function fixFiles(files, io, say, skip = new Set(), terms = undefined, links = true, headingCase = undefined, preview = null) {
   let failed = false;
   for (const file of files) {
     const input = await read(file, io);
     const parsed = input.failure ? input : parseDoc(input.name, input.text);
     if (parsed.failure || !isRenderable(parsed.doc)) continue;
+    const before = preview && structuredClone(parsed.doc);
     const { doc, changed } = upgraded(parsed.doc);
     const { fixes } = fixDoc(Array.isArray(doc) ? doc : doc.blocks, skip, terms, headingCase);
     const total = changed.length + fixes.length;
@@ -35,6 +39,10 @@ export async function fixFiles(files, io, say, skip = new Set(), terms = undefin
     const lossy = lossyAt(input.text);
     if (lossy) {
       io.stderr(`${input.name}: ${shown(`not fixed, left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`);
+      continue;
+    }
+    if (preview) {
+      preview.diffs.push(fixDiff(before, doc, input.name));
       continue;
     }
     try {
@@ -47,7 +55,8 @@ export async function fixFiles(files, io, say, skip = new Set(), terms = undefin
     say(`${input.name}: fixed ${total} (upgrade ${changed.length}, lint ${fixes.length})\n`);
   }
   if (!links) return failed;
-  const mended = await fixLinks(files, io);
+  const mended = await fixLinks(files, io, { dryRun: Boolean(preview) });
+  if (preview) return (preview.links = mended.fixed), failed || mended.failed;
   for (const f of mended.fixed) say(fixedLine(f));
   return failed || mended.failed;
 }
