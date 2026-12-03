@@ -35,6 +35,9 @@ toc --check calls out of date) rewrite the doc as toc --write does.
 Refactors on the block under the cursor turn a paragraph into an info callout or, cut at its
 hard breaks, a list; a list into a checklist and back; and a callout into its content and body
 blocks. Each keeps the block id and is offered only when the doc it gives validates.
+On a relative .json link to a doc in its folder, Convert to wikilink puts [[Title#Heading]]
+there (the file name when titles clash), the link's words as alias; on a [[page#heading]]
+that resolves, Convert to relative link puts ./page.json#anchor there with the same words.
 On a top-level heading, Move section to new doc (for a client that takes file creation) makes
 <anchor>.json beside the doc (-2, -3 when taken) with the section, as move-section cuts it, leaves
 a link to it in its place and rewrites each #link to it there and in every doc under the workspace
@@ -166,7 +169,11 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as \`format\` writes it and is offered only when the
-doc it gives validates. Completion offers
+doc it gives validates. On a link to a relative \`.json\` doc in its
+folder, Convert to wikilink puts \`[[Title#Heading]]\` in its place (the file
+name when titles clash), the link's words as its alias; on a wikilink that
+resolves, Convert to relative link puts \`./page.json#anchor\` there with the
+same words. Completion offers
 every block type and alias with its tier inside a \`"type"\` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as \`portable-doc types <type>\` lists them. In an \`href\` value it offers,

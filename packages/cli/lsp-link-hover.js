@@ -56,7 +56,7 @@ function excerpt(blocks, section) {
 }
 
 /** A doc's text: the open one, else from disk when at most MAX_DOC_BYTES; else undefined. */
-function textOf(file, open, io) {
+export function textOf(file, open, io = DISK) {
   try {
     return open(pathToFileURL(file).href) ?? (io.size(file) > MAX_DOC_BYTES ? undefined : io.read(file));
   } catch {
@@ -65,7 +65,7 @@ function textOf(file, open, io) {
 }
 
 /** The wikiPages of the docs in `dir` (not portable-doc.json), at most MAX_WIKI_DOCS, kept until forgetWikiPages(). */
-function folderPages(dir, open, io) {
+export function folderPages(dir, open, io = DISK) {
   if (!folders.has(dir)) {
     let names = [];
     try {
