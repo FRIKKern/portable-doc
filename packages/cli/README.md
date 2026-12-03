@@ -2429,7 +2429,11 @@ one fix-all action fixes the whole doc. A block with no `"type"` gets the type
 its fields suggest, as `validate`'s explanation guesses it. Completion offers
 every block type and alias with its tier inside a `"type"` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
-as `portable-doc types <type>` lists them. The document outline is the doc's
+as `portable-doc types <type>` lists them. In an `href` value it offers,
+after `#`, the doc's heading anchors with their text and its block ids; after
+`./`, `../` or a name, the relative path of each `.json` doc under the workspace
+folder (at most 5,000 listed); after `other.json#`, that doc's anchors, read from
+disk. The document outline is the doc's
 headings, each nested under the heading above it, as `portable-doc outline`
 lists them, each with its block's range. Go to definition on a `#link` (a
 link mark or node, an action, card or toc `href`, a `./other.json#anchor`
