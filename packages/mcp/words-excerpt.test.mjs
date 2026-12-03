@@ -32,13 +32,14 @@ async function cli(args, input = doc) {
   return JSON.parse(out);
 }
 
-test('words and excerpt are listed, local, read-only and idempotent, and take doc', () => {
+test('words and excerpt are listed, local, read-only and idempotent; words takes doc or docs, excerpt doc', () => {
   for (const name of ['words', 'excerpt']) {
     const tool = TOOLS.find((t) => t.name === name);
     assert.ok(tool, name);
     assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-    assert.deepEqual(tool.inputSchema.required, ['doc']);
+    assert.deepEqual(tool.inputSchema.required, name === 'words' ? [] : ['doc']);
   }
+  assert.ok(Object.hasOwn(TOOLS.find((t) => t.name === 'words').inputSchema.properties, 'docs'));
 });
 
 test('words gives each word with its count and the pointer of its first block, code left out by default', async () => {
