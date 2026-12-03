@@ -2783,6 +2783,13 @@ JSON each doc gains `budget: { words, minutes, sections }`. It needs no
 script and no outside file and carries the
 Content-Security-Policy `render --standalone` uses, so it opens offline.
 `--json` writes the same data as `{ summary, docs, deadLinks, orphans }`.
+`--markdown` writes it as Markdown to paste into a pull request comment
+or a wiki page: a totals line, a table of problems by check, the 20 docs
+with the most problems (each file a relative link, its title, words and
+problems), and the dead links and orphans, 50 of each at most and then an
+"and N more" line. Every piece of text is escaped as `explain --markdown`
+escapes it. With `--since <ref>` it lists only the docs added or changed
+since the merge base of the ref and `HEAD`; the totals still count them all.
 It exits 0 whatever the docs hold, as a report; `--fail-on problems` exits
 1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.
 
@@ -2938,7 +2945,11 @@ read once, at most 5,000 docs each at most 32 MiB, and then kept per file from t
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
 (`120 words · 1 min`), counted as `stats --sections` counts them and
-refreshed with the diagnostics as the doc is typed. A lens above each checklist
+refreshed with the diagnostics as the doc is typed. A lens on the first line of
+each doc shows its words, reading time and problems (Errors and Warnings),
+`230 words · 1 min · 2 problems`, then `· 115% of budget` when
+`portable-doc.json` sets `budget.docWords`; it follows the diagnostics too, and
+under a workspace folder a click runs Folder health. A lens above each checklist
 (a list with `task: true`, at any depth) shows `3 of 5 done`, counted as
 `tasks` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's `checked` field, and Check this item checks the item under
