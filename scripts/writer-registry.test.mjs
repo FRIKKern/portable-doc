@@ -180,6 +180,7 @@ test('the registry holds these twenty writers, each writing a string of its kind
     'OPML',
     'Jira',
     'Typst',
+    'DITA',
     'Slack messages',
     'Discord messages',
     'search chunks',
@@ -192,7 +193,7 @@ test('the registry holds these twenty writers, each writing a string of its kind
   ]);
   const blocks = [{ type: 'paragraph', content: [{ type: 'text', value: 'one word' }] }];
   for (const w of WRITERS) {
-    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'wikitext', 'rst', 'org', 'asciidoc', 'docbook', 'opml', 'jira', 'typst', 'slack', 'discord', 'jsonl', 'html'].includes(w.writes), w.name);
+    assert.ok(['markdown', 'text', 'latex', 'xml', 'roff', 'wikitext', 'rst', 'org', 'asciidoc', 'docbook', 'opml', 'jira', 'typst', 'dita', 'slack', 'discord', 'jsonl', 'html'].includes(w.writes), w.name);
     const { output } = w.write(blocks);
     assert.equal(typeof output, 'string', w.name);
     assert.match(output, /one word/, w.name);
