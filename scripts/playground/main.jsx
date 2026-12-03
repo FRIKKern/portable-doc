@@ -1,7 +1,7 @@
 // The docs-site playground: a JSON editor, a live render with @portable-doc/react
 // beside its HTML, Markdown and text, live checks with @portable-doc/validate,
 // and Markdown pasted in as a new doc or edited in place (markdown-mode.js). Bundled into one file by build.mjs.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { validate } from '@portable-doc/validate';
 import { renderPortableDocument } from '../../packages/react/src/index.ts';
@@ -10,7 +10,7 @@ import { embedBlocks } from '../../packages/react/src/embed.ts';
 import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, lineColumn, offsetOf, parseJson, rangeOfPointer } from './parse.js';
-import { isExampleHash, shareHashOf } from './share.js';
+import { isExampleHash, overCap, shareHashOf } from './share.js';
 import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortcutOf } from './editing.js';
 import { blockPathOf, setBlock, setField } from './block-form.js';
@@ -21,12 +21,15 @@ import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
 import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
 import { sizeOf } from './size.js';
+import { treeOf } from './tree.js';
+import { gotoEntries, MAX_ENTRIES, opensGoto } from './goto.js';
+import { GotoPalette } from './goto.jsx';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
 import { FindPane, MarkdownBox, Outputs, save } from './panes.jsx';
 import { BlockForm } from './block-form.jsx';
-import { lintFixOf } from './lint.js';
+import { lintFixOf, lintOf } from './lint.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
@@ -197,6 +200,8 @@ function App({ examples, initial }) {
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
   const [fieldsPath, setFieldsPath] = useState(null);
+  // The Go to palette (Ctrl+P, Cmd+P on a Mac): open or not; its entries are read only while it is open.
+  const [goingTo, setGoingTo] = useState(false);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
   const [markdownMode, setMarkdownMode] = useState(null);
@@ -207,6 +212,26 @@ function App({ examples, initial }) {
   const download = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+  useEffect(() => {
+    const onKey = (event) => {
+      if (!opensGoto(event, MAC)) return;
+      event.preventDefault();
+      setGoingTo(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const gotoList = useMemo(() => {
+    if (!goingTo) return [];
+    const doc = view.doc;
+    const readable = doc !== undefined;
+    return gotoEntries({
+      outline: view.outline ?? [],
+      blocks: readable ? treeOf(doc, MAX_ENTRIES).rows : [],
+      checks: view.checks ?? [],
+      problems: readable ? lintOf(doc, MAX_ENTRIES).list : [],
+    });
+  }, [goingTo, view]);
 
   // Each pause in typing Markdown reads it back into the doc, so the render, checks and outline follow.
   // `modeText` is the JSON the mode itself last put in the editor; any other change (an example, a
@@ -378,6 +403,11 @@ function App({ examples, initial }) {
     const range = area ? rangeOfPointer(area.value, path) : null;
     if (range) selectIn(area, range.start, range.end);
   };
+  // The Go to palette's pick: closed, then the block selected as an Outline click selects it.
+  const goTo = (path) => {
+    setGoingTo(false);
+    jump(path);
+  };
   // Export section: the heading at `path` and its blocks saved as their own doc in `format`, links
   // out of it pointing at the doc's own download name; the editor's doc stays as it is.
   const exportSection = (path, format) => {
@@ -536,6 +566,7 @@ function App({ examples, initial }) {
         ) : null}
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
+      {goingTo ? <GotoPalette entries={gotoList} live={!overCap(view.size?.bytes ?? 0)} onPick={goTo} onClose={() => setGoingTo(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
         <div className="pg-column">
@@ -602,7 +633,7 @@ function App({ examples, initial }) {
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link, {MOD}+P goes to a heading, block id or problem.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
