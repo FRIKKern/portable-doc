@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
 import { anchorsOf } from '../doc-anchors.js';
-import { decoded, fragment, links } from '../link-list.js';
+import { fragment, isRelative, links, target } from '../link-list.js';
 import { checkJson, missingRows } from '../links-check-json.js';
 import { externalLinks, isWeb } from '../links-external.js';
 import { redirectRun } from '../links-redirects.js';
@@ -77,12 +77,8 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const line = (indent) => (l) => `${indent}${l.href === '' ? '(no address)' : shown(l.href)}  ${l.text === '' ? '(no text)' : shown(l.text)}  ${shown(l.path)}\n`;
 const listed = (d) => (d.links.length ? `${d.file}:\n${d.links.map(line('  ')).join('')}` : `${d.file}: no links\n`);
 
-// A relative address: no scheme (https:, mailto:, data:), not from the root (/ or //), not only a #fragment.
-export const isRelative = (href) => href !== '' && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('/') && !href.startsWith('#');
-
-
-// The file a relative address names: its ?query and #fragment dropped, %-escapes decoded.
-export const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
+// isRelative and target live in link-list.js, so the playground's folder Links pane bundles them.
+export { isRelative, target };
 
 // Where an address points on disk: a /path from `root` (never above it), else from the folder of `file`.
 export const resolved = (file, href, root) => (href.startsWith('/') ? path.join(path.resolve(root), path.posix.normalize(target(href))) : path.resolve(path.dirname(file), target(href)));
