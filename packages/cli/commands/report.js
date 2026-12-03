@@ -3,13 +3,16 @@
 // each doc's problems (check's validate, lint and links), its size (stats) and links (graph), the dead links and orphans.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { budgetUse } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
+import { changedFiles } from '../changed-docs.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { readConfig } from '../config.js';
 import { esc } from '../diff-html.js';
 import { stats } from '../doc-stats.js';
 import { orphansOf } from '../graph-map.js';
+import { keepDocs, reportMarkdown } from '../report-markdown.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, standalonePage, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, lintOptionsOf } from './check.js';
@@ -18,7 +21,7 @@ import { edges } from './graph.js';
 export const order = 8.82;
 export const synopsis = '<folder or file...>';
 export const summary = "write one HTML page of a docs folder's problems, sizes, links and orphans";
-export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json] [--fail-on problems] [--no-config]
+export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json | --markdown [--since <ref>]] [--fail-on problems] [--no-config]
 
 Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
 portable-doc.json's lint choices and exclude globs included), counts each doc as stats does and links
@@ -30,11 +33,18 @@ percent of its size budget it uses, as stats shows it (JSON: budget { words, min
 Content-Security-Policy, so it opens offline. At most 10,000 docs.
   -o, --output <file>    write the page (or the JSON) to this file, not stdout; never an input
   --json                 write the same data as JSON: { summary, docs, deadLinks, orphans }
+  --markdown             write it as Markdown to paste into a pull request or wiki: the totals line,
+                         a table of problems by check, a table of the 20 docs with the most problems
+                         (file as a relative link, title, words, problems), then the dead links and
+                         orphans, 50 of each at most; every string from a doc is escaped
+  --since <ref>          with --markdown, list and count only the docs added, copied, modified or
+                         renamed since the merge base of <ref> and HEAD, as check --since picks them
   --fail-on problems     exit 1 when any check lists a problem or a doc cannot be read
   --no-config            leave portable-doc.json out
-Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and one was found, 2 usage error or an -o file it cannot write.`;
+Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and one was found, 2 usage error, an -o file
+it cannot write, or --since outside a git checkout or with an unknown ref.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--markdown': 'markdown', '--since': 'since=', '--fail-on': 'failOn=', '--no-config': 'noConfig' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
@@ -139,21 +149,34 @@ export async function run(args, io) {
   const { files: given, opts } = parseArgs(flags, args);
   if (!given.length || given.includes('-')) throw new UsageError('give a folder or files; report does not read stdin');
   if (opts.failOn !== undefined && opts.failOn !== 'problems') throw new UsageError(`--fail-on takes problems, not ${shown(opts.failOn)}`);
+  if (opts.json && opts.markdown) throw new UsageError('--json and --markdown cannot be used together');
+  if (opts.since !== undefined && !opts.markdown) throw new UsageError('--since needs --markdown');
   const config = opts.noConfig ? null : readConfig();
   const lintOptions = lintOptionsOf({}, config);
   const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f])))];
   if (inputs.length > MAX_DOCS) throw new UsageError(`${inputs.length} docs is more than one report reads (${MAX_DOCS}); give a smaller folder`);
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input');
+  let changed = null; // under --since, the changed docs' paths
+  if (opts.since !== undefined) {
+    const got = changedFiles(opts.since, given);
+    if (got.error) return io.stderr(`portable-doc report: ${got.error}\n`), 2;
+    changed = new Set(got.files.map((f) => path.resolve(f.file)));
+  }
   const docs = [];
   const unread = [];
+  const pathOf = new Map(); // each doc's name as listed, to its path
   for (const file of inputs) {
     const input = await load(file, io);
+    pathOf.set(input.name, file);
     if (input.failure) unread.push(input);
     else docs.push({ file, name: input.name, doc: input.doc });
   }
-  const data = reportData(docs, unread, lintOptions, config);
-  const out = opts.json ? jsonText(data) : reportPage(data);
+  // The whole folder is read either way, so orphans and dead links stay right; --since only narrows what is listed.
+  const all = reportData(docs, unread, lintOptions, config);
+  const data = changed ? keepDocs(all, (name) => changed.has(path.resolve(pathOf.get(name)))) : all;
+  const from = output === null ? process.cwd() : path.dirname(path.resolve(output));
+  const out = opts.markdown ? reportMarkdown(data, { from, since: opts.since, pathOf: (name) => pathOf.get(name) }) : opts.json ? jsonText(data) : reportPage(data);
   if (output === null) io.stdout(out);
   else {
     try {
@@ -170,6 +193,7 @@ export const readme = `## Report
 \`\`\`console
 $ npx portable-doc report content/ -o report.html
 $ npx portable-doc report content/ --json --fail-on problems
+$ npx portable-doc report content/ --markdown -o report.md
 \`\`\`
 
 \`report\` writes one HTML page of a docs folder's health, to open after CI or
@@ -185,5 +209,14 @@ JSON each doc gains \`budget: { words, minutes, sections }\`. It needs no
 script and no outside file and carries the
 Content-Security-Policy \`render --standalone\` uses, so it opens offline.
 \`--json\` writes the same data as \`{ summary, docs, deadLinks, orphans }\`.
+\`--markdown\` writes it as Markdown to paste into a pull request comment or
+a wiki page: a heading with the totals line, a table of problems by check, a
+table of the 20 docs with the most problems (file as a relative link, title,
+words, problems), and the lists of dead links and orphans, 50 of each at most
+with an \`and N more\` line. Every string from a doc is escaped as
+\`explain --markdown\` escapes it. \`--markdown --since <ref>\` lists and
+counts only the docs changed since the merge base of the ref and \`HEAD\`,
+picked as \`check --since\` picks them, while links and orphans are still
+worked out over the whole folder.
 It exits 0 whatever the docs hold, as a report; \`--fail-on problems\` exits
 1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.`;

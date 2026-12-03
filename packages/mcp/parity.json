@@ -78,7 +78,7 @@
       "--template": { "none": "file" }, "--social": { "none": "file" }, "--wikilinks": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
       "--base-url": { "none": "gap" }, "--heading-ids": { "none": "gap" }, "--images": { "none": "gap" }, "--front-matter": { "none": "gap" }, "--flavor": { "none": "gap" },
       "--man-section": "man_section", "--name": "name", "--language": { "none": "gap" }, "--heading-level": { "none": "gap" }, "--max-words": { "none": "gap" }, "--force": { "none": "gap" } } },
-    "report": { "tool": "report", "flags": { "--json": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--fail-on": { "none": "gap" }, "--no-config": { "none": "file" } } },
+    "report": { "tool": "report", "flags": { "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--since": { "none": "git" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--fail-on": { "none": "gap" }, "--no-config": { "none": "file" } } },
     "search": { "tool": "search", "flags": { "--limit": "limit", "--json": { "none": "format" } } },
     "section": { "tool": "section", "flags": {
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
