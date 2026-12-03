@@ -1,6 +1,7 @@
 // The playground's Check tab: validate, lint and the doc's own link problems in one list, as
 // portable-doc check and MCP check give them, under each top-level section's heading. Chips filter
-// by check and by rule; a click selects the block in the JSON; lint's Fix works here too. Follows the
+// by check and by rule; a row new since the doc was opened says so, and New only shows just those; a click
+// selects the block in the JSON; lint's Fix works here too. Follows the
 // last good render, as the Lint tab does, so it is checked once per pause in editing.
 import { useMemo, useState } from 'react';
 import { MAX_DOC_BYTES } from './share.js';
@@ -22,10 +23,14 @@ function Chips({ label, counts, chosen, onPick }) {
   );
 }
 
-/** `found` is checkTabOf(view.doc), worked out once per pause by Outputs, which counts it in the tab's title; `options` are lint's, from the Settings. */
-export function Check({ view, found, onJump, onFix, options }) {
+/**
+ * `found` is checkTabOf(view.doc), worked out once per pause by Outputs, which counts it in the tab's title; `fresh`
+ * the set of its rows new since the doc was opened (newRowsOf); `options` are lint's, from the Settings.
+ */
+export function Check({ view, found, fresh = new Set(), onJump, onFix, options }) {
   const [checks, setChecks] = useState([]);
   const [rules, setRules] = useState([]);
+  const [newOnly, setNewOnly] = useState(false);
   const [said, setSaid] = useState('');
   const fixable = useMemo(() => {
     const preview = view.stale ? null : lintFixOf(view.doc, options);
@@ -41,7 +46,8 @@ export function Check({ view, found, onJump, onFix, options }) {
   const button = fixable && onFix ? <p><button type="button" title="Repair what portable-doc lint --fix repairs, as one change Undo takes back" onClick={fix}>Fix</button> {said}</p> : null;
   if (found.rows.length === 0) return <>{stale}{skipped}<p className="pg-hint" data-state="no-problems">No problems: validate, lint and the doc's own links find nothing.</p></>;
   const counts = chipsOf(found.rows);
-  const shown = filterRows(found.rows, { checks, rules });
+  const only = newOnly && fresh.size ? fresh : null;
+  const shown = filterRows(found.rows, { checks, rules, fresh: only });
   return (
     <>
       {stale}
@@ -49,21 +55,28 @@ export function Check({ view, found, onJump, onFix, options }) {
       {button}
       <Chips label="Filter by check" counts={counts.checks} chosen={checks} onPick={(name) => setChecks(flip(checks, name))} />
       <Chips label="Filter by rule" counts={counts.rules} chosen={rules} onPick={(name) => setRules(flip(rules, name))} />
+      {fresh.size ? (
+        <p className="pg-chips">
+          <button type="button" aria-pressed={Boolean(only)} title="Show only the problems that were not there when this doc was opened" onClick={() => setNewOnly(!only)}>
+            New only {fresh.size}
+          </button>
+        </p>
+      ) : null}
       {groupRows(shown).map((group) => (
         <section key={group.rows[0].part} aria-label={nameOf(group)}>
           <h3>{nameOf(group)}</h3>
           <ul className="pg-outline pg-lint">
             {group.rows.map((row, index) => (
-              <li key={`${index}:${row.check}:${row.path}`}>
+              <li key={`${index}:${row.check}:${row.path}`} data-new={fresh.has(row) ? 'true' : undefined}>
                 <button type="button" className="pg-jump" title="Select its block in the JSON" onClick={() => onJump?.(row.path)}>
-                  <strong>{row.check}</strong> <strong>{row.rule}</strong> <code className="pg-error-path">{row.path || '(the doc)'}</code> <span className="pg-error-text">{row.message}</span>
+                  {fresh.has(row) ? <><em className="pg-new">new</em> </> : null}<strong>{row.check}</strong> <strong>{row.rule}</strong> <code className="pg-error-path">{row.path || '(the doc)'}</code> <span className="pg-error-text">{row.message}</span>
                 </button>
               </li>
             ))}
           </ul>
         </section>
       ))}
-      {shown.length === 0 ? <p className="pg-hint" data-state="filtered-out">No problem has the chosen check and rule.</p> : null}
+      {shown.length === 0 ? <p className="pg-hint" data-state="filtered-out">No problem has the chosen check and rule{only ? ' and is new since the doc was opened' : ''}.</p> : null}
     </>
   );
 }
