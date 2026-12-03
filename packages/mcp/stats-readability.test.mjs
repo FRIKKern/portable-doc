@@ -35,7 +35,7 @@ const shaped = (r) => ({ sentences: r.sentences, averageWords: r.averageWords, l
 
 test('stats takes readability, a boolean defaulting to false', () => {
   const tool = TOOLS.find((t) => t.name === 'stats');
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'sections', 'readability', 'budget']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['doc', 'docs', 'top', 'sections', 'readability', 'budget']);
   assert.deepEqual(tool.inputSchema.properties.readability.type, 'boolean');
   assert.match(tool.description, /readability: true/);
 });

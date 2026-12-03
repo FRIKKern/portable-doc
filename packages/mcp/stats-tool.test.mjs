@@ -26,11 +26,12 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('stats is listed after links, local, read-only and idempotent, and takes doc', () => {
+test('stats is listed after links, local, read-only and idempotent, and takes doc or docs', () => {
   assert.equal(TOOLS[TOOLS.findIndex((t) => t.name === 'links') + 1]?.name, 'stats');
   const tool = TOOLS.find((t) => t.name === 'stats');
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['doc']);
+  assert.deepEqual(tool.inputSchema.required, []);
+  assert.ok(Object.hasOwn(tool.inputSchema.properties, 'docs'));
 });
 
 test('stats tool counts a two-heading doc as the CLI does', async () => {
