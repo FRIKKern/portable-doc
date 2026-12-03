@@ -23,6 +23,7 @@ const every = {
   budget: { docWords: 1, docMinutes: 1, sectionWords: 1, sectionMinutes: 1, paths: { 'reference/': { docWords: 2 } } },
   lsp: { onSave: ['format'] },
   baseline: 'check-baseline.json',
+  templates: 'templates',
 };
 const keys = (o) => Object.keys(o).sort();
 
