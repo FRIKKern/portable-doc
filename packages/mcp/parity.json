@@ -57,6 +57,7 @@
       "--json": { "none": "format" }, "--dot": { "none": "format" }, "--mermaid": { "none": "format" },
       "--doc": { "none": "gap" }, "--html": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
       "--from": "from", "--max-depth": "max_depth", "--check": { "none": "format" }, "--clusters": { "none": "gap" } } },
+    "history": { "tool": "history", "flags": { "--section": "section", "--limit": { "none": "gap" }, "--since": { "none": "git" }, "--json": { "none": "format" }, "--markdown": { "none": "format" } } },
     "ids": { "tool": "ids", "flags": {
       "--check": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--dedupe": { "none": "gap" }, "--rename": { "none": "gap" } } },

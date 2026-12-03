@@ -72,6 +72,7 @@ export const EXAMPLES = {
   format: { doc: MOORINGS },
   get: { doc: TIDES, key: 'berths-list' },
   graph: { docs: DOCS },
+  history: { versions: [{ label: 'draft 1', doc: MOORINGS }, { label: 'draft 2', doc: { ...MOORINGS, blocks: [...MOORINGS.blocks, para('fuel', 'Fuel up at the south pier before you leave.')] } }] },
   ids: { doc: { blocks: [{ type: 'heading', level: 2, text: 'Tides' }, { type: 'paragraph', text: 'Tides turn twice a day.' }] } },
   images: { doc: { blocks: [{ id: 'chart', type: 'image', src: 'tide-chart.png', alt: 'Tide chart' }] } },
   import: { format: 'csv', text: 'Port,High water\nBergen,12:04\n' },

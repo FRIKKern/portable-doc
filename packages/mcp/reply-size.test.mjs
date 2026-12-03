@@ -127,6 +127,7 @@ const CASES = [
   ['tasks', 'tasks', { doc: DOC, all: true }],
   ['tree', 'tree', { doc: DOC }],
   ['tags', 'tags', { docs: docs('tags'), similar: true }],
+  ['history', 'history', { versions: [{ label: 'before', doc: REVERSED }, { label: 'after', doc: DOC }] }],
   ['table', 'table', { doc: TABLED, table: 'prices', op: 'sort', column: 'Price', numeric: true, desc: true }],
   ['replace doc', 'replace', { doc: DOC, old: 'harbour', new: 'h'.repeat(3000), type: 'heading' }],
   ['replace changes', 'replace', { doc: DOC, old: 'harbour', new: 'h'.repeat(6000), type: 'heading' }],
