@@ -14,6 +14,7 @@ import { missingWikilinks, wikiPages } from './wikilinks.js';
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 const inner = (wiki) => wiki.slice(2, -2);
+const BATCH = 50;
 
 /** The one name in `names` nearest to `word` within 2 edits, case ignored; undefined when none, or when two differ and tie. */
 export function unique(word, names) {
@@ -44,14 +45,20 @@ function retarget(v, moves, depth = 0) {
  * left: [{ file, href, path, near }], errors: [{ file, message }], failed }. A fix is one clear match that is
  * there; a file move keeps the #name, and only a .json target is moved to. Only a .json doc is written, and not
  * when it holds a repeated key or inexact number, or would no longer validate: its fixes are then left.
- * `failed` is true when a file could not be written. With `dryRun` no file is written.
+ * `failed` is true when a file could not be written. With `dryRun` no file is written. `write(file, doc)` writes a
+ * fixed doc (by default as format lays it out, to its file); `pause()`, when given, is awaited every BATCH files.
  */
-export async function fixLinks(inputs, io, { root, dryRun = false } = {}) {
+export async function fixLinks(inputs, io, { root, dryRun = false, write = (file, doc) => fs.writeFileSync(file, jsonText(doc)), pause } = {}) {
   const [cache, folders, loaded, fixed, left, errors] = [new Map(), new Map(), [], [], [], []];
   let failed = false;
-  for (const file of inputs) loaded.push({ file, input: await load(file, io, { markdown: true }) });
+  const step = async (i) => pause && i && i % BATCH === 0 && (await pause());
+  for (const [i, file] of inputs.entries()) {
+    await step(i);
+    loaded.push({ file, input: await load(file, io, { markdown: true }) });
+  }
   const pages = wikiPages(loaded.filter((l) => !l.input.failure).map((l) => ({ file: l.file, doc: l.input.doc })));
-  for (const { file, input } of loaded) {
+  for (const [i, { file, input }] of loaded.entries()) {
+    await step(i);
     if (input.failure) {
       errors.push({ file: input.name, message: input.failure.message });
       continue;
@@ -93,7 +100,7 @@ export async function fixLinks(inputs, io, { root, dryRun = false } = {}) {
         continue;
       }
       try {
-        fs.writeFileSync(file, jsonText(doc));
+        write(file, doc);
       } catch (error) {
         io.stderr(`${name}: cannot write: ${writeWords(error)}\n`);
         for (const m of mine) left.push(m.row);
