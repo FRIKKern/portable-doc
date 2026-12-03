@@ -90,3 +90,67 @@ export function headingsOf(doc) {
   blocksOf(doc).forEach((b, i) => block(b, `${root}/${i}`, 0));
   return numbered(out);
 }
+
+// ---- moving a section ----
+
+const isHeadingBlock = (b) => isMap(b) && typeof b.type === 'string' && isHeading(b);
+const parentOf = (path) => path.slice(0, path.lastIndexOf('/'));
+const indexOf = (path) => Number(path.slice(path.lastIndexOf('/') + 1));
+// The value at a JSON pointer, ~1 and ~0 read back.
+const valueAt = (doc, pointer) =>
+  pointer
+    .split('/')
+    .slice(1)
+    .map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'))
+    .reduce((n, k) => (Array.isArray(n) || isMap(n) ? (Object.hasOwn(n, k) ? n[k] : undefined) : undefined), doc);
+// Where the section headed at list[i] ends: the next heading of the same or a higher level, else the list's end.
+function sectionEnd(list, i) {
+  const level = levelOf(list[i]);
+  const end = list.findIndex((b, j) => j > i && isHeadingBlock(b) && levelOf(b) <= level);
+  return end === -1 ? list.length : end;
+}
+
+/**
+ * Moves the section headed at `path` (the heading and each block after it up to the next heading of the same or a
+ * higher level, as packages/text/section.js cuts it) to where the sibling section headed at `to` stands: before it
+ * when `to` comes first, after it when `to` comes later. Siblings sit in the same blocks array (a tab's or a
+ * callout's body moves only within that body), at the same level, with no higher heading between them, so the
+ * nesting stays as it was. { doc, path, blocks } with a new doc, the heading's new path and the blocks moved, or { error }.
+ */
+export function moveSection(doc, path, to) {
+  const listed = new Set(headingsOf(doc).map((h) => h.path));
+  if (!listed.has(path) || !listed.has(to)) return { error: 'that is not a heading in this doc' };
+  if (path === to) return { error: 'the section is already there' };
+  if (parentOf(path) !== parentOf(to)) return { error: 'a section moves only among the blocks it sits in' };
+  const next = structuredClone(doc);
+  const list = valueAt(next, parentOf(path));
+  const from = indexOf(path);
+  const at = indexOf(to);
+  const level = levelOf(list[from]);
+  if (levelOf(list[at]) !== level) return { error: `an h${level} section moves only among h${level} sections` };
+  const [lo, hi] = from < at ? [from, at] : [at, from];
+  if (list.slice(lo + 1, hi).some((b) => isHeadingBlock(b) && levelOf(b) < level)) return { error: 'a section moves only within the section above it' };
+  const end = sectionEnd(list, from);
+  const moved = list.slice(from, end);
+  const where = at < from ? at : sectionEnd(list, at) - moved.length;
+  // No spread into a call: a long doc's blocks would overflow the stack.
+  const rest = list.slice(0, from).concat(list.slice(end));
+  const arranged = rest.slice(0, where).concat(moved, rest.slice(where));
+  list.length = 0;
+  for (const block of arranged) list.push(block);
+  return { doc: next, path: `${parentOf(path)}/${where}`, blocks: moved.length };
+}
+
+/** The section headed at `path` moved one sibling up (step -1) or down (step 1), as moveSection moves it. */
+export function stepSection(doc, path, step) {
+  if (!new Set(headingsOf(doc).map((h) => h.path)).has(path)) return { error: 'that is not a heading in this doc' };
+  const list = valueAt(doc, parentOf(path));
+  const from = indexOf(path);
+  const level = levelOf(list[from]);
+  let at = -1;
+  if (step < 0) {
+    for (let i = from - 1; i >= 0; i--) if (isHeadingBlock(list[i]) && levelOf(list[i]) <= level) { at = i; break; }
+  } else at = sectionEnd(list, from);
+  if (!isHeadingBlock(list[at]) || levelOf(list[at]) !== level) return { error: `it is already the ${step < 0 ? 'first' : 'last'} section at its level` };
+  return moveSection(doc, path, `${parentOf(path)}/${at}`);
+}
