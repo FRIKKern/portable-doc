@@ -53,6 +53,7 @@ export const style = `<style>
   .pg-paste .pg-markdown { height: 28vh; min-height: 180px; white-space: pre-wrap; }
   .pg-bar button:disabled { opacity: .5; cursor: default; }
   .pg-shortcuts { max-width: 560px; max-height: 80vh; border: 1px solid var(--pg-line); border-radius: 12px; background: var(--pg-field); color: var(--pg-ink); } .pg-shortcuts::backdrop { background: rgb(0 0 0 / .4); } .pg-shortcuts h2 { margin: 0 0 8px; font-size: 1rem; } .pg-shortcuts h3 { margin: 12px 0 4px; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--pg-muted); } .pg-shortcuts table { border-collapse: collapse; font-size: .88rem; } .pg-shortcuts td { padding: 2px 12px 2px 0; vertical-align: top; } .pg-shortcuts kbd { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .8rem; white-space: nowrap; } .pg-shortcuts button { margin-top: 12px; }
+  .pg-goto { width: min(560px, 90vw); } .pg-goto input { width: 100%; box-sizing: border-box; } .pg-goto li { cursor: pointer; }
   .pg-render { border: 1px solid var(--pg-line); border-radius: 12px; overflow: auto; max-height: 82vh; }
   .pg-render > .bp-paper-surface { padding: 20px 24px; min-height: 200px; }
   @media (max-width: 880px) { .pg-editor { height: 46vh; } .pg-render { max-height: none; } .pg-render > .bp-paper-surface { padding: 16px; } }${PRINT_CSS}</style>`;

@@ -6,16 +6,19 @@ export const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(na
 
 // Each pane a shortcut works in, in the panel's order.
 export const PANES = [
+  ['everywhere', 'Anywhere, text fields too'],
   ['page', 'Anywhere outside a text field'],
   ['editor', 'JSON editor'],
   ['outline', 'Outline'],
   ['tabs', 'Output tabs'],
   ['fields', 'Fields'],
   ['table', 'Table grid'],
+  ['goto', 'Go to'],
   ['shortcuts', 'This panel'],
 ];
 
 export const SHORTCUTS = [
+  { pane: 'everywhere', keys: 'Mod+P', action: 'goto', does: 'Goes to a heading, block id or problem' },
   { pane: 'page', keys: '?', action: 'shortcuts', does: 'Shows these shortcuts' },
   { pane: 'editor', keys: 'Mod+Shift+F', action: 'format', does: 'Formats the JSON' },
   { pane: 'editor', keys: 'Mod+S', action: 'download', does: 'Downloads the open output tab' },
@@ -34,6 +37,10 @@ export const SHORTCUTS = [
   { pane: 'table', keys: 'Tab', action: 'next-cell', does: 'Sets the cell and goes to the next one' },
   { pane: 'table', keys: 'Shift+Tab', action: 'previous-cell', does: 'Sets the cell and goes to the one before' },
   { pane: 'table', keys: 'Enter', action: 'commit', does: 'Sets the cell; in the last cell adds a row' },
+  { pane: 'goto', keys: 'ArrowUp', action: 'up', does: 'Picks the entry above' },
+  { pane: 'goto', keys: 'ArrowDown', action: 'down', does: 'Picks the entry below' },
+  { pane: 'goto', keys: 'Enter', action: 'pick', does: 'Selects its block in the JSON' },
+  { pane: 'goto', keys: 'Escape', action: 'close', does: 'Closes Go to' },
   { pane: 'shortcuts', keys: 'Escape', action: 'close', does: 'Closes this panel' },
 ];
 
