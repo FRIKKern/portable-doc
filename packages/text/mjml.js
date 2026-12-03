@@ -269,7 +269,9 @@ function guarded(b, c, write) {
     return '';
   }
 }
-const block = (b, c) => guarded(b, c, (x) => (Object.hasOwn(HANDLERS, str(x.type)) ? HANDLERS[str(x.type)] : fallback)(x, c));
+// A writer built on these blocks (toRevealJs) gives its own handlers as c.own; they win at every depth.
+const handlerOf = (c, type) => (isMap(c.own) && Object.hasOwn(c.own, type) ? c.own[type] : Object.hasOwn(HANDLERS, type) ? HANDLERS[type] : fallback);
+const block = (b, c) => guarded(b, c, (x) => handlerOf(c, str(x.type))(x, c));
 /** Blocks one level below the context's. */
 const blocks = (list, c) => join(asList(list).map((b) => block(b, { ...c, depth: c.depth + 1 })));
 
@@ -332,3 +334,6 @@ export function toMjml(doc) {
   const head = [named && `<mj-title>${esc(named)}</mj-title>`, preview && `<mj-preview>${esc(preview)}</mj-preview>`, '<mj-attributes>', `<mj-text font-family="Georgia, 'Times New Roman', serif" font-size="16px" line-height="1.55" color="${INK}" />`, '</mj-attributes>'];
   return `${join([`<mjml${lang}>`, '<mj-head>', ...head, '</mj-head>', '<mj-body background-color="#ffffff">', ...groups.map(section), '</mj-body>', '</mjml>'])}\n`;
 }
+
+// The HTML of the blocks above, for toRevealJs, which writes the same blocks inside reveal.js sections.
+export { block as htmlBlock, callout as htmlCallout, esc, fallback, inline as htmlInline, isHeading, join, levelOf, list as htmlList, notesOf, oneLine, para };

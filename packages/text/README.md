@@ -642,6 +642,23 @@ is its words alone, any other safe one (a path, a `#section`) its words and the
 address as text. Nothing is fetched or read. `portable-doc render --format
 mjml` prints it.
 
+## reveal.js
+
+`toRevealJs(doc, { fragments?, standalone? })` writes the doc as reveal.js
+slides, cut as `render --format slides` cuts them: the blocks before the first
+top-level heading make a title slide under the doc's title, then each top-level
+heading starts a `<section>`, and each heading one level below it a vertical
+slide, a `<section>` nested in it. Blocks are the HTML the MJML writer puts in
+its `<mj-text>`; code is `<pre><code class="language-x" data-trim>` for the
+highlight plugin; a notes block or a callout titled Notes is
+`<aside class="notes">`, the speaker notes; the doc's footnotes are a numbered
+list on a last slide. `fragments: true` gives each list item
+`class="fragment"`. It writes the `<div class="slides">` for a page of your
+own, or with `standalone: true` a whole page that loads reveal.js 5.1.0 and its
+notes and highlight plugins from jsDelivr. Every piece of the doc's text is
+escaped; links and images keep the MJML writer's safe addresses. Nothing is
+fetched or read. `portable-doc render --format revealjs` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
