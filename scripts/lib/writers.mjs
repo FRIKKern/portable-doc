@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writer registry. Every function a package exports that turns a document into Markdown, text,
-// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, chat messages, search chunks or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
+// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, DocBook, chat messages, search chunks or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/, as the list test (packages/text/writers-keep-lists.test.mjs)
 // does over every list in them, the code test (packages/text/writers-keep-code.test.mjs) over every code block,
 // the equation test (packages/text/writers-keep-equations.test.mjs) over every equation, and the
@@ -14,7 +14,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toAsciiDoc, toChatMessages, toChunks, toConfluence, toLatex, toMan, toMarkdown, toOrg, toPlainText, toRst, toWikitext } from '../../packages/text/index.js';
+import { fromMarkdown, toAsciiDoc, toChatMessages, toChunks, toConfluence, toDocBook, toLatex, toMan, toMarkdown, toOrg, toPlainText, toRst, toWikitext } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -40,6 +40,9 @@ export const WRITERS = [
   { name: 'Org', package: '@portable-doc/text', export: 'toOrg', writes: 'org', write: (blocks) => ({ output: toOrg(blocks) }) },
   // AsciiDoc for Asciidoctor: its backslashes and {empty} part markup from words, never a word.
   { name: 'AsciiDoc', package: '@portable-doc/text', export: 'toAsciiDoc', writes: 'asciidoc', write: (blocks) => ({ output: toAsciiDoc(blocks) }) },
+  // A DocBook 5 article: XML, its words read from the whole output as Confluence's are; the escape and
+  // callout tests read its text through docbookText below.
+  { name: 'DocBook', package: '@portable-doc/text', export: 'toDocBook', writes: 'docbook', write: (blocks) => ({ output: toDocBook(blocks) }) },
   // The messages a doc posts as, in Slack's mrkdwn and Discord's Markdown, read as one text with a
   // blank line between messages: a message's cut falls between words, never inside one.
   { name: 'Slack messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'slack', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'slack' }).join('\n\n') }) },
@@ -92,6 +95,10 @@ export const WRITERS = [
     },
   },
 ];
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"' };
+/** A DocBook article's text: each tag a space, each entity its character (a code block's &#13; a carriage return). */
+export const docbookText = (xml) => xml.replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|#13);/g, (_, e) => ENTITIES[e] ?? '\r');
 
 /** Each line's text of toChunks's JSON lines, a blank line between them: plain text, section by section. */
 export const chunkText = (jsonl) => jsonl.split('\n').filter(Boolean).map((line) => JSON.parse(line).text).join('\n\n');

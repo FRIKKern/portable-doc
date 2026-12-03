@@ -10,6 +10,7 @@ import { dataImages, writeDataImages } from '../data-images.js';
 import { isDocx, runDocx } from '../docx-import.js';
 import { isEnex, runEnex } from '../enex-import.js';
 import { isEpub, runEpub } from '../epub-import.js';
+import { isFeed, runFeed } from '../feed-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -74,6 +75,10 @@ EPUB's limits) imports too, -o required: its text.md as a Markdown note, info.js
 each assets/ file the note references copied to <doc>-assets/ beside the doc and its address pointed there; assets it
 does not reference are left out (textbundle_assets_left_out). Nothing outside the bundle is read: an address leaving
 assets/ stays as written, and a symlink in the bundle is not followed.
+A saved RSS or Atom feed (.rss, .atom, or .xml whose root is <rss> or <feed>; a blog's export) imports too, -o a
+folder: one doc per item or entry, <slug of its slug or title>.json (-2, -3 for a clash), its title, author, date
+(ISO 8601), categories and link as title, meta.author, meta.date, meta.tags and meta.source; its content:encoded,
+content or description read as an HTML page is, images keeping their addresses. Nothing is fetched; at most 10000.
 An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, headings, lists with checkboxes,
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
 A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
@@ -368,6 +373,7 @@ export async function run(args, io) {
   if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
   if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
+  if (isFeed(files[0])) return runFeed(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');

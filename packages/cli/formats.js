@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toChunks, toSlackBlocks } from '@portable-doc/text';
+import { toChatMessages, toChunks, toDocBook, toSlackBlocks } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { TEXT_FORMATS } from './text-formats.js';
@@ -29,6 +29,11 @@ export const FORMATS = [
   },
   // markdown, text, email, latex, confluence, man, wikitext, rst, org and asciidoc: text-formats.js.
   ...TEXT_FORMATS,
+  {
+    // Not a playground tab yet, so its row is here rather than in text-formats.js.
+    name: 'docbook', writer: '@portable-doc/text toDocBook', about: 'a DocBook 5 article for DocBook XSL, Oxygen and publishing pipelines', key: 'docbook', ending: 'xml', mcp: true, options: [], flags: [],
+    write: (doc) => toDocBook(doc),
+  },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.
     name: 'docx', writer: '@portable-doc/cli toDocx', about: 'a Word file', key: 'docx', ending: 'docx', binary: true, mcp: true, options: ['omit_types'], flags: [],
