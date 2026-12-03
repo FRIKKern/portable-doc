@@ -13,9 +13,9 @@ import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { addresses } from './links.js';
-import { moved } from '../move-section-core.js';
+import { isPrefix, moved } from '../move-section-core.js';
 
-export { moved };
+export { isPrefix, moved };
 
 export const order = 8.6;
 export const synopsis = '<old> <new> [file...] [--write]';
@@ -62,10 +62,6 @@ Exit: 0 nothing to relink (with --write, --redirects or --domain: rewritten), 1 
 export const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=', '--redirects': 'redirects=', '--dry-run': 'dryRun', '--domain': 'domain', '--include-subdomains': 'subdomains', '--https': 'https' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** A prefix ends with / or is a whole scheme and host, so /docs never matches /docs-old. */
-const SITE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+$/i;
-export const isPrefix = (p) => p.endsWith('/') || SITE.test(p);
 
 /**
  * Write each place's new address (`places`: [{ sets, to }], as addresses gives them with a `to`) into `doc` and
