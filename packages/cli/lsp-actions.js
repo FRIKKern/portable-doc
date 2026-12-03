@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-// Code actions for `portable-doc lsp`: each lint problem lint --fix can repair (heading-jump,
-// empty-paragraph, terms) as a quickfix that rewrites its block as format lays it out, a block
-// with no type given the type validate's explanation guesses, and one fixAll for the whole doc.
+// Code actions for `portable-doc lsp`: each lint problem of a rule the rule table marks fixable
+// (LINT_FIXABLE, check-sarif.js) as a quickfix "Fix: <rule>" that rewrites its block as lint --fix's
+// own fix functions would for that rule, laid out as format writes it; a block with no type given the
+// type validate's explanation guesses; and one fixAll for the whole doc.
 
 import { validate } from '@portable-doc/validate';
 import { guessType } from './block-walk.js';
-import { pointerOffsets } from './check-sarif.js';
+import { LINT_FIXABLE, pointerOffsets } from './check-sarif.js';
 import { lint } from './commands/lint.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix.js';
+import { RULES } from './lint-core.js';
+import { fixTags } from './lint-tags.js';
 import { isRenderable, jsonSafe, jsonText } from './shared.js';
 import { docPointer, lineStarts, parseText, positionAt, valueEnd } from './lsp-text.js';
 
-const FIXABLE = ['heading-jump', 'empty-paragraph', 'terms'];
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 
@@ -59,27 +61,36 @@ export function codeActions(text, params, options) {
   };
   const actions = [];
   if (wanted('quickfix')) {
-    const problems = lint(blocksOf(doc), options).filter((p) => FIXABLE.includes(p.rule) && !options.ignore.has(p.rule));
-    // One parse and one fix pass per rule, not per problem: { copy, byPath } with each path's first fix.
+    const problems = lint(blocksOf(doc), { ...options, meta: isMap(doc) ? doc.meta : undefined }).filter((p) => LINT_FIXABLE.has(p.rule) && !options.ignore.has(p.rule));
+    // One parse and one fix pass per rule, not per problem, with lint --fix's functions and every other rule
+    // skipped: { copy, removed } with the paths that rule's fix took out of their list.
     const passes = new Map();
     const passFor = (rule) => {
       if (!passes.has(rule)) {
         const copy = JSON.parse(body);
-        const byPath = new Map();
-        for (const f of fixDoc(blocksOf(copy), new Set(['linked-heading-id', ...FIXABLE.filter((r) => r !== rule)]), options.terms).fixes) if (!byPath.has(f.path)) byPath.set(f.path, f);
-        passes.set(rule, { copy, byPath });
+        const skip = new Set(RULES.filter((r) => r !== rule));
+        const fixes = [...fixTags(copy, options.tags, skip), ...fixDoc(blocksOf(copy), skip, options.terms, options.headingCase).fixes];
+        passes.set(rule, { copy, removed: new Set(fixes.filter((f) => f.message === 'removed').map((f) => f.path)) });
       }
       return passes.get(rule);
     };
+    const offered = new Set();
     for (const p of problems) {
       const pointer = docPointer(doc, p.path);
       const start = startOf(pointer);
-      if (start === undefined || !inRange(start)) continue;
-      const { copy, byPath } = passFor(p.rule);
-      const fix = byPath.get(p.path);
-      if (!fix) continue;
-      const change = p.rule === 'empty-paragraph' ? removal(pointer) : edit(start, endOf(pointer), laidOut(valueAt(copy, pointer), start));
-      actions.push({ title: `Fix ${p.rule}: ${fix.message}`, kind: 'quickfix', diagnostics: said(p.rule, start), isPreferred: true, edit: change });
+      // Two problems of one rule in one block share its one fix.
+      if (start === undefined || !inRange(start) || offered.has(`${p.rule} ${pointer}`)) continue;
+      offered.add(`${p.rule} ${pointer}`);
+      const { copy, removed } = passFor(p.rule);
+      let change;
+      if (removed.has(p.path)) change = removal(pointer);
+      else {
+        const fixed = valueAt(copy, pointer);
+        // A problem the fix leaves as it is (a tag with no one clear allowed tag) gets no action.
+        if (fixed === undefined || JSON.stringify(fixed) === JSON.stringify(valueAt(doc, pointer))) continue;
+        change = edit(start, endOf(pointer), laidOut(fixed, start));
+      }
+      actions.push({ title: `Fix: ${p.rule}`, kind: 'quickfix', diagnostics: said(p.rule, start), isPreferred: true, edit: change });
     }
     const result = validate(doc);
     for (const e of result.ok ? [] : result.errors) {
@@ -93,7 +104,7 @@ export function codeActions(text, params, options) {
   }
   if (wanted('source.fixAll')) {
     const copy = JSON.parse(body);
-    const { fixes } = fixDoc(blocksOf(copy), options.ignore, options.terms);
+    const fixes = [...fixTags(copy, options.tags, options.ignore), ...fixDoc(blocksOf(copy), options.ignore, options.terms, options.headingCase).fixes];
     if (fixes.length) actions.push({ title: `Fix all ${fixes.length} lint ${fixes.length === 1 ? 'problem' : 'problems'} lint --fix can`, kind: 'source.fixAll', edit: edit(shift, text.length, jsonText(copy)) });
   }
   return actions;

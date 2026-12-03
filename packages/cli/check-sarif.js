@@ -43,6 +43,13 @@ export const LINT_RULES = {
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
 
+/**
+ * The rules lint --fix repairs problem by problem, each with its own fix in lint-fix-core.js or lint-tags.js
+ * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
+ * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
+ */
+export const LINT_FIXABLE = new Set(['heading-jump', 'empty-paragraph', 'linked-heading-id', 'repeated-word', 'heading-case', 'tag-unknown', 'terms']);
+
 const text = (value) => ({ type: 'text', value });
 const heading = (level, words) => ({ type: 'heading', level, content: [text(words)] });
 const para = (...content) => ({ type: 'paragraph', content: content.map((c) => (typeof c === 'string' ? text(c) : c)) });

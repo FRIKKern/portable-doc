@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 228 changes · lint gains link-domain: with lint.domains in portable-doc.json, an http or https link, image or embed on any other host is named with the closest allowed one ([#1920](https://github.com/FRIKKern/portable-doc/pull/1920))
+- **Today** · 231 changes · MCP concat takes tag and builds the topic doc merge --by-tag builds, with sections and by_date ([#1924](https://github.com/FRIKKern/portable-doc/pull/1924))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change

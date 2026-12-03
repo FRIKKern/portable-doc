@@ -79,6 +79,10 @@
       "--ignore": "ignore", "--only": "only", "--max-words": "max_words", "--max-sentence-words": "max_sentence_words", "--fix": "fix", "--fix-footnotes": "fix_footnotes",
       "--json": { "none": "format" }, "--format": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" }, "--no-config": { "none": "file" },
       "--rules": { "none": "gap" }, "--explain": { "none": "gap" }, "--dry-run": { "none": "gap" }, "--diff": { "none": "gap" }, "--stdin-filename": { "none": "file" } } },
+    "merge": { "tool": "concat", "flags": {
+      "--by-tag": "tag", "--sections": "sections", "--by-date": "by_date", "--all-tags": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
+      "--title": { "none": "gap" }, "--headings": { "none": "gap" }, "--level": { "none": "gap" }, "--nest": { "none": "gap" }, "--title-page": { "none": "gap" },
+      "--toc": { "none": "tool" }, "--depth": { "none": "tool" }, "--keep-links": { "none": "gap" } } },
     "new": { "tool": "new", "flags": { "--title": "title", "--template": "template", "--force": { "none": "file" }, "--from": { "none": "gap" }, "--like": "like", "--keep-text": "keep_text", "--list": { "none": "gap" }, "--set": "set", "--keep-placeholders": { "none": "gap" },
       "--daily": { "none": "file" }, "--date": { "none": "file" }, "--dir": { "none": "file" }, "--no-carry": { "none": "file" } } },
     "outline": { "tool": "outline", "flags": {

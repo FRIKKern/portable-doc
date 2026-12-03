@@ -2,20 +2,20 @@
 // `portable-doc lint --rules` and `lint --explain <rule>`: each rule's meaning, fix and example, read
 // from check --sarif's rule table (LINT_RULES, LINT_EXAMPLES), the one the docs site's Lint rules page reads.
 
-import { LINT_EXAMPLES, LINT_RULES } from './check-sarif.js';
+import { LINT_EXAMPLES, LINT_FIXABLE, LINT_RULES } from './check-sarif.js';
 import { RULES, lint } from './lint-core.js';
 import { UsageError, closest, jsonText } from './shared.js';
 import { shown } from './words.js';
 
 /**
- * One rule as { rule, short, help, fix, offUntil }: `fix` when lint --fix repairs it (its help says
- * so; the docs site's test holds that to what --fix does), `offUntil` the portable-doc.json key the
+ * One rule as { rule, short, help, fix, offUntil }: `fix` when lint --fix repairs it (LINT_FIXABLE; its help
+ * says so, and the docs site's test holds that to what --fix does), `offUntil` the portable-doc.json key the
  * rule needs before it flags anything (lint.headingCase, lint.terms, lint.dictionaries), null when it is on by default.
  */
 export function ruleInfo(rule) {
   const [short, help] = LINT_RULES[rule];
   const config = LINT_EXAMPLES[rule].config?.lint;
-  return { rule, short, help, fix: help.includes('lint --fix'), offUntil: config ? `lint.${Object.keys(config)[0]}` : null };
+  return { rule, short, help, fix: LINT_FIXABLE.has(rule), offUntil: config ? `lint.${Object.keys(config)[0]}` : null };
 }
 
 /** --rules: one line per rule in lint's order, its name, --fix when lint --fix repairs it, and what it flags; with `json` a list of ruleInfo. */
