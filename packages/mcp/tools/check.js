@@ -3,23 +3,17 @@
 // portable-doc check --json does for one file. tools.js lists this file as the tool check, at its
 // order; the bin's --help and the README's tool table are built from help, flow and readme.
 
-import { validate } from '@portable-doc/validate';
 import { BUDGET_KEYS, budgetWrong, overBudget } from '../../cli/budget.js';
-import { CHECKS, RUN } from '../../cli/commands/check.js';
-import { fragment } from '../../cli/commands/links.js';
-import { anchorsOf } from '../../cli/doc-anchors.js';
-import { eachBlock } from '../../cli/block-walk.js';
+import { CHECKS } from '../../cli/commands/check.js';
 import { closest } from '../../cli/shared.js';
-import { shown } from '../../cli/words.js';
-import { missingWikilinks, wikiPages } from '../../cli/wikilinks.js';
-import { links } from '../../cli/link-list.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
 import { configSchema, withConfig } from '../lint-config.js';
+import { checkRows } from '../check-core.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 280;
 export const help = 'run validate, lint and the doc\'s own #anchor and [[wikilink]] check with one ok';
-export const flow = 'lint-config.js (config, as portable-doc.json) + packages/cli/commands/check.js validate + lint-options.js lint + the doc\'s own #anchors and [[wikilinks]] ─► { ok, counts, problems }';
+export const flow = 'lint-config.js (config, as portable-doc.json) + check-core.js (validate + lint-options.js lint + the doc\'s own #anchors and [[wikilinks]]) ─► { ok, counts, problems }';
 export const readme =
   '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`, `budget`), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` and `fix`, as `lint` takes them, optional `budget` (`docWords`, `docMinutes`, `sectionWords`, `sectionMinutes`, as portable-doc.json\'s budget), optional `config` (a `portable-doc.json` as an object, its `lint` keys and `budget` applied as the CLI applies the file, a separate argument given beside it winning; an unknown key or wrong value is `InvalidParams` with the CLI reader\'s message) | ' +
   '`{ ok, counts: { validate, lint, links }, problems: [{ check, rule, path, message }], links: "this doc only" }`, the rows `portable-doc check --json` prints for one file without its `file` key: validate errors (rule the code), lint problems, and as `links` `missing` each `#anchor` link and each `[[target]]` that names no heading anchor or block id of the doc itself (addresses to other files and the web are not judged); ' +
@@ -34,7 +28,6 @@ const BUDGET_ABOUT = {
   sectionMinutes: 'the most reading minutes for each top-level section',
 };
 const LINT_KEYS = ['ignore', 'only', 'max_words', 'max_sentence_words', 'terms', 'fix'];
-const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 
 export const schema = {
   annotations: LOCAL,
@@ -83,21 +76,6 @@ function skipped(args) {
   return new Set(args.skip);
 }
 
-/** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
-export function ownLinks(doc) {
-  const blocks = blocksOf(doc);
-  const names = anchorsOf(doc);
-  const anchorsMissing = links(blocks).filter((l) => l.href.startsWith('#') && fragment(l.href) !== '' && !names.has(fragment(l.href)));
-  // [[Title]] and [[#anchor]] resolve against this doc alone; a [[target]] that is itself one of its anchors or ids counts too.
-  const lower = new Set([...names].map((n) => n.toLowerCase()));
-  const wikiMissing = missingWikilinks('-', doc, wikiPages([{ file: '-', doc }])).missing.filter((w) => !lower.has(w.href.slice(2, -2).trim().replace(/^#/, '').toLowerCase()));
-  const rank = new Map();
-  eachBlock(blocks, (_, at) => rank.set(at, rank.size));
-  return [...anchorsMissing, ...wikiMissing]
-    .sort((a, b) => (rank.get(a.path) ?? 0) - (rank.get(b.path) ?? 0))
-    .map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` }));
-}
-
 export function handler(args, size) {
   checkDoc(args.doc, size);
   const skip = skipped(args);
@@ -121,28 +99,11 @@ export function handler(args, size) {
   const doc = fixedBy ? fixedBy.doc : args.doc;
   // budget runs only when given or config sets one, as check runs it only when portable-doc.json sets one.
   const run = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || limits !== undefined));
+  const checked = checkRows(doc, run, { lint: () => (fixedBy ? fixedBy.problems : lintProblems(lintArgs)), budget: () => overBudget(doc, limits) });
+  const { valid, counts, problems } = checked;
   const why = {};
   for (const c of CHECKS) if (skip.has(c)) why[c] = 'left out by skip';
-  const problems = [];
-  const counts = {};
-  const add = (check, rows) => {
-    counts[check] = rows.length;
-    for (const p of rows) problems.push({ check, rule: p.rule, path: p.path, message: p.message });
-  };
-  let valid = true;
-  if (run.includes('validate')) {
-    const rows = RUN.validate('-', doc);
-    valid = rows.length === 0;
-    add('validate', rows);
-  } else valid = validate(doc).ok;
-  for (const check of ['lint', 'links', 'budget']) {
-    if (!run.includes(check)) continue;
-    if (!valid) {
-      why[check] = 'the doc does not validate; fix the validate rows first';
-      continue;
-    }
-    add(check, check === 'lint' ? (fixedBy ? fixedBy.problems : lintProblems(lintArgs)) : check === 'links' ? ownLinks(doc) : overBudget(doc, limits));
-  }
+  Object.assign(why, checked.skipped);
   const reply = {
     ...(fixedBy ? { doc, fixed: fixedBy.fixed } : {}),
     ok: problems.length === 0 && valid,
