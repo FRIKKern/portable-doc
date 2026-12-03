@@ -129,6 +129,7 @@ const SKIP = {
   'portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]': 'watches until stopped',
   'portable-doc watch docs/': 'watches until stopped',
   'portable-doc preview notes.json --open': 'serves until stopped and opens a browser',
+  'portable-doc new failover.json --template runbook --title "DB failover"': 'needs a portable-doc.json naming a templates folder',
   'portable-doc format writes it (--canonical when portable-doc.json\'s format.canonical is true),': 'a line of prose, not an example',
 };
 
