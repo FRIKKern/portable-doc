@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
-import { limitsFor, overBudget } from '../budget.js';
+import { overBudget } from '../budget.js';
+import { limitsFor } from '../budget-paths.js';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { fixFiles } from '../check-fix.js';
 import { gitlabIssues } from '../check-gitlab.js';
