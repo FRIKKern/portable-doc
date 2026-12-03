@@ -7,6 +7,7 @@ import { sectionStats } from '../../packages/cli/section-stats.js';
 import { fingerprintKeys } from '../../packages/cli/check-fingerprint.js';
 import { asDoc } from '../../packages/cli/diff-core.js';
 import { matchBlocks } from '../../packages/cli/diff-match.js';
+import { citeRows } from './citations.js';
 import { blocksOf, parseJson, prettyBytes } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
 
@@ -19,13 +20,15 @@ export const CHECKS = ['validate', 'lint', 'links'];
  * a bare array), the block a click selects; part the index of its top-level section (-1 for the doc
  * itself) and section that section's heading (null for the intro, '' for the doc itself).
  * A doc whose blocks pass the editor's cap is not checked: { tooBig: true }. `lintOptions` are lint's, from the
- * Settings (settings.js lintOptionsOf), as MCP check takes them from its config.
+ * Settings (settings.js lintOptionsOf), as MCP check takes them from its config. With the Citations setting on,
+ * `cite` ({ style, references }, citations.js), each [@key] the references doc has not is a cite row too.
  */
-export function checkTabOf(doc, cap = MAX_DOC_BYTES, lintOptions = {}) {
+export function checkTabOf(doc, cap = MAX_DOC_BYTES, lintOptions = {}, cite = null) {
   if (doc === undefined) return { rows: [], skipped: {} };
   const blocks = blocksOf(doc);
   if (overCap(prettyBytes(blocks, cap), cap)) return { tooBig: true };
   const { problems, skipped } = checkRows(doc, CHECKS, { lint: (d) => lintRows(d, lintOptions) });
+  for (const row of citeRows(doc, cite)) problems.push(row);
   const bare = Array.isArray(doc);
   // Each top-level block's section, as stats --sections cuts the doc; a doc it cannot cut is one section.
   const partOf = [];
@@ -76,12 +79,12 @@ function placed(path, bare, swap) {
  * compares against; null when it was not opened from anything). { blocks, prints }, prints check's fingerprint key
  * of each of its problems; null when there is nothing to compare with (not a doc, or over the cap).
  */
-export function openedOf(base, lintOptions = {}) {
+export function openedOf(base, lintOptions = {}, cite = null) {
   if (typeof base !== 'string') return null;
   const parsed = parseJson(base);
   const doc = parsed.ok ? asDoc(parsed.value) : null;
   if (!doc) return null;
-  const found = checkTabOf(parsed.value, undefined, lintOptions);
+  const found = checkTabOf(parsed.value, undefined, lintOptions, cite);
   if (found.tooBig) return null;
   const bare = Array.isArray(parsed.value);
   const rows = found.rows.map((r) => ({ ...r, path: placed(r.path, bare, (i) => i) }));

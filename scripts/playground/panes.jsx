@@ -173,13 +173,17 @@ function Blocks({ view, onJump }) {
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
  * A saved Download calls `onDownload`; `compareRef.current(other)` opens Changes comparing with `other`.
  * The Markdown tab's Flavour picks a flavour of MARKDOWN_FLAVORS: `flavor` ('' Readable) and `onFlavor` when the page keeps it, else the pane does.
+ * `cite` is the Citations setting (citations.js): every text tab writes `view.cited`, the doc with its citations as
+ * references, and Check lists the keys the references doc has not.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions, flavor: pageFlavor, onFlavor }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions, flavor: pageFlavor, onFlavor, cite = null }) {
   const [tab, setTab] = useState('render');
   // Check's rows, worked out once per pause (view.doc changes only then), so its title can count them.
-  const checked = useMemo(() => checkTabOf(view.doc, undefined, lintOptions), [view.doc, lintOptions]);
+  const checked = useMemo(() => checkTabOf(view.doc, undefined, lintOptions, cite), [view.doc, lintOptions, cite]);
+  // What the text tabs write: the doc with its citations as references when the setting is on.
+  const out = view.cited ?? view.doc;
   // The problems of the doc as it was opened, kept until another doc is opened, and which of Check's rows are new since.
-  const opened = useMemo(() => openedOf(base, lintOptions), [base, lintOptions]);
+  const opened = useMemo(() => openedOf(base, lintOptions, cite), [base, lintOptions, cite]);
   const fresh = useMemo(() => (checked.tooBig ? new Set() : newRowsOf(opened, view.doc, checked.rows)), [opened, view.doc, checked]);
   const [other, setOther] = useState(null);
   const [swapped, setSwapped] = useState(false);
@@ -200,24 +204,24 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   const lost = roundTrip ? (view.roundTrip?.lost ?? []) : null;
   const [headingIds, setHeadingIds] = useState(false);
   // With Heading anchors ticked each heading ends in {#anchor}; round-trip Markdown cannot carry them, so ticking one unticks the other.
-  const anchored = useMemo(() => (headingIds && view.doc !== undefined ? markdownWithAnchors(view.doc) : null), [headingIds, view.doc]);
+  const anchored = useMemo(() => (headingIds && out !== undefined ? markdownWithAnchors(out) : null), [headingIds, out]);
   const [ownFlavor, setOwnFlavor] = useState('');
   const flavor = knownFlavor(pageFlavor ?? ownFlavor);
   const setFlavor = onFlavor ?? setOwnFlavor;
   // In a flavour the tab shows, and Copy and Download take, toMarkdown's text for it; round-trip Markdown has none, so picking one unticks the other.
-  const flavored = useMemo(() => (flavor && !roundTrip && view.doc !== undefined ? flavoredMarkdownOf(view.doc, flavor, { headingIds }) : null), [flavor, roundTrip, headingIds, view.doc]);
+  const flavored = useMemo(() => (flavor && !roundTrip && out !== undefined ? flavoredMarkdownOf(out, flavor, { headingIds }) : null), [flavor, roundTrip, headingIds, out]);
   const [forEmail, setForEmail] = useState(false);
   // With For email ticked the Text tab shows, and Download saves, the text wrapped at 72 with links as notes.
-  const emailText = useMemo(() => (forEmail && view.doc !== undefined ? emailTextOf(view.doc) : null), [forEmail, view.doc]);
+  const emailText = useMemo(() => (forEmail && out !== undefined ? emailTextOf(out) : null), [forEmail, out]);
   // The Email tab's toEmailHtml, worked out only while it is open.
-  const email = useMemo(() => (tab === 'email' && view.doc !== undefined ? emailHtmlOf(view.doc) : ''), [tab, view.doc]);
+  const email = useMemo(() => (tab === 'email' && out !== undefined ? emailHtmlOf(out) : ''), [tab, out]);
   // The other text tabs (LaTeX, Confluence, man, ...): the open one's writer, worked out only while it is open.
   const written = useMemo(() => {
-    const out = Object.fromEntries(WRITERS.map((row) => [row.name, '']));
+    const made = Object.fromEntries(WRITERS.map((row) => [row.name, '']));
     const row = WRITERS.find((r) => r.name === tab);
-    if (row && view.doc !== undefined) out[row.name] = row.write(view.doc);
-    return out;
-  }, [tab, view.doc]);
+    if (row && out !== undefined) made[row.name] = row.write(out);
+    return made;
+  }, [tab, out]);
   const shown = { ...view, ...(roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : flavored !== null ? { markdown: flavored, flavor } : anchored === null ? {} : { markdown: anchored }), ...(emailText === null ? {} : { text: emailText }), email, ...written };
   const sources = { html: shown.html, email, markdown: shown.markdown, text: shown.text, ...written };
   const download = () => {
@@ -244,7 +248,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   const downloadEpub = async () => {
     if (view.doc === undefined || !view.html) return say?.('Nothing to put in a book: the render is empty.');
     const css = await fetch(new URL('playground/paper-surface.css', document.baseURI)).then((r) => (r.ok ? r.text() : '')).catch(() => '');
-    const file = await epubOf(view.doc, view.html, { css, prefix: headingPrefix });
+    const file = await epubOf(out, view.html, { css, prefix: headingPrefix });
     save(file);
     say?.(`Saved ${file.name}${view.stale ? ' from the last good render' : ''}.`);
   };

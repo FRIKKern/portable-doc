@@ -11,9 +11,10 @@ import { MAX_DOC_BYTES, overCap } from './share.js';
  * The doc as Markdown (opening with its title and meta as front matter when it has them) and as
  * plain text, as @portable-doc/text writes them, and `roundTrip`:
  * { markdown, lost }, Markdown that import reads back as the same blocks and each block it
- * could not keep ({ path, id, type, reason }).
+ * could not keep ({ path, id, type, reason }). `raw` is the doc as typed, for the round trip,
+ * when `doc` has its citations as references (citations.js).
  */
-export const outputsOf = (doc) => ({ markdown: toMarkdown(doc, { frontMatter: true }), text: toPlainText(doc), roundTrip: toMarkdown(doc, { mode: 'round-trip' }) });
+export const outputsOf = (doc, raw = doc) => ({ markdown: toMarkdown(doc, { frontMatter: true }), text: toPlainText(doc), roundTrip: toMarkdown(raw, { mode: 'round-trip' }) });
 
 /** The readable Markdown of outputsOf with each heading ending in {#anchor}, as toMarkdown's headingIds writes it, for site generators. */
 export const markdownWithAnchors = (doc) => toMarkdown(doc, { frontMatter: true, headingIds: true });

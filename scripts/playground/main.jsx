@@ -36,6 +36,7 @@ import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { budgetOf, lintOptionsOf, readSettings, settingsFromLink, splitSettings, storedSettings, storeSettings, withSettings } from './settings.js';
 import { SettingsPane } from './settings-pane.jsx';
+import { citedOf, referencesOf, splitCite, withCite } from './citations.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { droppedImage, imageFileIn, imageRefusal } from './image-drop.js';
@@ -62,8 +63,9 @@ const checkOf = (doc) => {
 // Engine messages for a blown stack differ by browser and mean nothing to a reader.
 const plainWords = (error) => (error instanceof RangeError && /call stack|recursion/i.test(error.message) ? 'the doc nests too deep to draw' : error.message);
 
-// Everything the page shows for one text. `previous` supplies the last good render.
-function viewOf(text, previous) {
+// Everything the page shows for one text. `previous` supplies the last good render. With the Citations
+// setting on (`cite`, citations.js) the preview and output tabs show `cited`, the doc with its citations as references.
+function viewOf(text, previous, cite = null) {
   const parsed = parseJson(text);
   if (!parsed.ok) return { ...previous, parseError: parsed.error, stale: true };
   const blocks = blocksOf(parsed.value);
@@ -75,7 +77,8 @@ function viewOf(text, previous) {
   const links = linksOf(parsed.value);
   const size = sizeOf(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, size, parseError: null, renderError: null, stale: false };
+    const cited = citedOf(parsed.value, cite);
+    return { html: renderPortableDocument(blocksOf(cited), renderOptions), ...outputsOf(cited, parsed.value), doc: parsed.value, cited, blocks: blocks.length, checks, more, outline, links, size, parseError: null, renderError: null, stale: false };
   } catch (error) {
     return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
@@ -335,7 +338,7 @@ function Links({ links, onJump, folderDead = null, open = null, onFollow }) {
   );
 }
 
-function App({ examples, initial, startSettings, startFlavor }) {
+function App({ examples, initial, startSettings, startFlavor, startCite }) {
   const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial);
   // The Settings' portable-doc.json: from the link, else from the last visit; kept as it is typed.
   const [settingsText, setSettingsText] = useState(startSettings.text);
@@ -382,7 +385,13 @@ function App({ examples, initial, startSettings, startFlavor }) {
   const folderLinkView = useMemo(() => (linksKept.current = folder ? folderLinks(folder, linksKept.current) : null), [folder]);
   const selectTo = useRef(null);
 
-  useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+  // Citations: the style (from the link, else off) and the references doc, pasted in Settings or found in the folder.
+  const [citeStyle, setCiteStyle] = useState(startCite);
+  const [referencesText, setReferencesText] = useState('');
+  const references = useMemo(() => referencesOf(referencesText, folder, settings.config), [referencesText, folder, settings]);
+  // Kept while the references doc's text stays the same, so an edit elsewhere in the folder draws once.
+  const cite = useMemo(() => ({ style: citeStyle, references }), [citeStyle, references?.text, references?.error, references?.from]);
+  useEffect(() => setView((previous) => viewOf(settled, previous, cite)), [settled, cite]);
   useEffect(() => setFolder((f) => f && edit(f, settled)), [settled]);
   // A link followed to another doc scrolls the preview to its heading once that doc renders.
   useEffect(() => {
@@ -482,13 +491,15 @@ function App({ examples, initial, startSettings, startFlavor }) {
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
     const onHash = () => {
-      const { hash: rest, flavor: linkedFlavor } = splitFlavor(location.hash);
+      const { hash: uncited, cite: linkedCite } = splitCite(location.hash);
+      const { hash: rest, flavor: linkedFlavor } = splitFlavor(uncited);
       const { hash, field } = splitSettings(rest);
       const linked = field === null ? {} : settingsFromLink(field);
       return take('link', hash).then((entered) => {
         if (!entered) return;
         if (linked.text) setSettingsText(linked.text);
         if (linkedFlavor !== null) setFlavor(linkedFlavor);
+        if (linkedCite !== null) setCiteStyle(linkedCite);
         setExampleId('');
         setLink((shown) => (shown === location.href ? shown : ''));
       });
@@ -653,7 +664,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
     const parsed = parseJson(text);
     let hash;
     try {
-      hash = withFlavor(withSettings(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), settingsText), flavor);
+      hash = withCite(withFlavor(withSettings(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), settingsText), flavor), citeStyle);
     } catch (error) {
       return setStatus(`${error.message}.`);
     }
@@ -670,7 +681,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
     const where = parsed.ok ? '' : parsed.error.line ? `line ${parsed.error.line}, column ${parsed.error.column}: ` : '';
     const broken = parsed.ok ? '' : ` The JSON does not parse (${where}${parsed.error.message}); the link opens it as typed.`;
     const kind = isExampleHash(hash) ? ' It is an example link: it opens the example as it ships.' : '';
-    const carried = splitSettings(splitFlavor(hash).hash).field === null ? '' : ' It carries the settings.';
+    const carried = splitSettings(splitFlavor(splitCite(hash).hash).hash).field === null ? '' : ' It carries the settings.';
     setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${kind}${carried}${long}${broken}`);
   };
   const onKeyDown = (event) => {
@@ -1054,7 +1065,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
           </section>
           <section className="pg-pane pg-settings-pane" aria-labelledby="pg-settings">
             <h2 id="pg-settings">Settings</h2>
-            <SettingsPane text={settingsText} settings={settings} onText={setSettingsText} say={setStatus} />
+            <SettingsPane text={settingsText} settings={settings} onText={setSettingsText} say={setStatus} cite={cite} onCiteStyle={setCiteStyle} referencesText={referencesText} onReferencesText={setReferencesText} />
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
@@ -1081,7 +1092,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintOptions} flavor={flavor} onFlavor={setFlavor} />
+        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintOptions} flavor={flavor} onFlavor={setFlavor} cite={cite} />
       </div>
     </>
   );
@@ -1099,13 +1110,14 @@ function followTheme() {
 async function start() {
   followTheme();
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
-  const { hash: rest, flavor } = splitFlavor(location.hash);
+  const { hash: uncited, cite } = splitCite(location.hash);
+  const { hash: rest, flavor } = splitFlavor(uncited);
   const { hash, field } = splitSettings(rest);
   const initial = await opening(examples, hash);
   if (initial.broken) dropHash(); // a reload then opens the page, not the same broken link
   const linked = field === null ? {} : settingsFromLink(field);
   const startSettings = linked.text ? { text: linked.text } : { text: storedSettings(pageStorage()), error: linked.error };
-  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} />);
+  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} startCite={cite ?? ''} />);
 }
 
 start();
