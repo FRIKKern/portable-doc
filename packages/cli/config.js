@@ -12,8 +12,10 @@ import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
 export const CONFIG_FILE = 'portable-doc.json';
-const KEYS = ['lint', 'exclude', 'format', 'budget'];
-const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
+/** The keys the reader takes, at the top and in lint and format; config-schema.js builds the JSON Schema from them. */
+export const KEYS = ['lint', 'exclude', 'format', 'budget'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
+export const FORMAT_KEYS = ['canonical'];
 
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
@@ -96,7 +98,7 @@ export function parseConfig(data, name = 'config', file = null) {
   }
   const format = data.format ?? {};
   if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }');
-  for (const key of Object.keys(format)) if (key !== 'canonical') throw bad(`unknown key "format.${shown(key)}"; the format keys: canonical`);
+  for (const key of Object.keys(format)) if (!FORMAT_KEYS.includes(key)) throw bad(`unknown key "format.${shown(key)}"; the format keys: ${FORMAT_KEYS.join(', ')}`);
   if (format.canonical !== undefined && typeof format.canonical !== 'boolean') throw bad('"format.canonical" must be true or false');
   const budget = data.budget ?? null;
   const budgetBad = budget === null ? null : budgetWrong(budget, true);

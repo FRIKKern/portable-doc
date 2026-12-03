@@ -1,0 +1,189 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "portable-doc.json",
+  "description": "A team's PortableDoc choices: lint rules and words, the docs every command skips, format's layout and check's size budgets.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "lint": {
+      "$ref": "#/definitions/lint"
+    },
+    "exclude": {
+      "type": "array",
+      "description": "Globs, from this file's folder, of docs and folders every command skips, such as \"drafts/**\".",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "format": {
+      "$ref": "#/definitions/format"
+    },
+    "budget": {
+      "$ref": "#/definitions/budget"
+    }
+  },
+  "definitions": {
+    "rule": {
+      "enum": [
+        "heading-jump",
+        "image-alt",
+        "link-words",
+        "empty-paragraph",
+        "duplicate-anchor",
+        "bare-url",
+        "long-paragraph",
+        "alt-filename",
+        "link-vague",
+        "table-head",
+        "long-sentence",
+        "repeated-word",
+        "link-ambiguous",
+        "heading-empty",
+        "heading-case",
+        "insecure-link",
+        "alt-long",
+        "terms"
+      ]
+    },
+    "lint": {
+      "type": "object",
+      "description": "lint's choices, as its flags give them.",
+      "additionalProperties": false,
+      "properties": {
+        "ignore": {
+          "type": "array",
+          "description": "Lint rules left out. Give ignore or only, not both.",
+          "items": {
+            "$ref": "#/definitions/rule"
+          }
+        },
+        "only": {
+          "type": "array",
+          "description": "The only lint rules run. Give ignore or only, not both.",
+          "items": {
+            "$ref": "#/definitions/rule"
+          }
+        },
+        "maxWords": {
+          "type": "integer",
+          "minimum": 20,
+          "description": "The most words a paragraph may hold before long-paragraph warns."
+        },
+        "maxSentenceWords": {
+          "type": "integer",
+          "minimum": 10,
+          "description": "The most words a sentence may hold before long-sentence warns."
+        },
+        "terms": {
+          "description": "The team's words: { \"e-mail\": \"email\" }, or the path, from this file's folder, of a JSON file holding them.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "pattern": "\\S"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          ]
+        },
+        "headingCase": {
+          "enum": [
+            "sentence",
+            "title"
+          ],
+          "description": "The case heading-case holds headings to."
+        }
+      },
+      "not": {
+        "required": [
+          "ignore",
+          "only"
+        ]
+      }
+    },
+    "format": {
+      "type": "object",
+      "description": "format's choices.",
+      "additionalProperties": false,
+      "properties": {
+        "canonical": {
+          "type": "boolean",
+          "description": "format and the LSP write the canonical layout, as format --canonical does."
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "description": "Size limits, each a whole number from 1.",
+      "additionalProperties": false,
+      "properties": {
+        "docWords": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most words a doc may take."
+        },
+        "docMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most reading minutes a doc may take."
+        },
+        "sectionWords": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most words a top-level section may take."
+        },
+        "sectionMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most reading minutes a top-level section may take."
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "description": "check's size budgets.",
+      "additionalProperties": false,
+      "properties": {
+        "docWords": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most words a doc may take."
+        },
+        "docMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most reading minutes a doc may take."
+        },
+        "sectionWords": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most words a top-level section may take."
+        },
+        "sectionMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most reading minutes a top-level section may take."
+        },
+        "paths": {
+          "type": "object",
+          "description": "A folder from this file's folder, such as \"reference/\", to its own limits, which win for the docs under it.",
+          "propertyNames": {
+            "not": {
+              "pattern": "^(\\./)*\\.?/*$"
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/definitions/limits"
+          }
+        }
+      }
+    }
+  }
+}
