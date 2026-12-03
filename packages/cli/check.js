@@ -7,6 +7,7 @@ import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { UsageError, errorLine, jsonText, load, moreLine } from './shared.js';
 import { summary, summaryLines } from './check-summary.js';
+import { compactFormat, compactLines, readProblem } from './check-compact.js';
 import { markdownReport } from './check-markdown.js';
 import { CONFIG_FILE, excluder, readConfig } from './config.js';
 import { explainAll } from './explain-text.js';
@@ -87,6 +88,8 @@ function explainedJson(errors, doc) {
 export async function check(command, files, opts, io, loaded) {
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   if (opts.markdown && (opts.json || opts.github)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--github'}`);
+  const compact = compactFormat(opts.format);
+  if (compact && (opts.json || opts.github || opts.summary)) throw new UsageError(`--format compact cannot be used with ${opts.json ? '--json' : opts.github ? '--github' : '--summary'}`);
   const max = opts.maxErrors === undefined ? Infinity : /^[0-9]+$/.test(opts.maxErrors) && Number(opts.maxErrors) >= 1 && Number(opts.maxErrors) <= 1000 ? Number(opts.maxErrors) : null;
   if (max === null) throw new UsageError(`--max-errors takes a whole number from 1 to 1000, not ${shown(opts.maxErrors)}`);
   const config = loaded || opts.noConfig ? null : readConfig();
@@ -94,8 +97,10 @@ export async function check(command, files, opts, io, loaded) {
   if (!loaded && inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!loaded && !files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const results = [];
+  const sources = new Map(); // under --format compact, each shown name's file
   for (const file of inputs) {
     const input = loaded ? file : await load(file, io);
+    if (!input.failure && file !== '-') sources.set(input.name, loaded ? input.name : file);
     if (input.failure) {
       results.push({ file: input.name, ok: false, failure: input.failure });
       continue;
@@ -115,6 +120,10 @@ export async function check(command, files, opts, io, loaded) {
       return more ? { file, ok, errors: list, more } : { file, ok, errors: list };
     });
     io.stdout(jsonText(sum ? { ok: code === 0, files, summary: sum } : { ok: code === 0, files }));
+    return code;
+  }
+  if (compact) {
+    io.stdout(compactLines(results.flatMap((r) => (r.failure ? [readProblem(r.file, r.failure)] : r.errors.map((e) => ({ file: r.file, check: 'validate', rule: e.code, path: e.path, message: e.message })))), sources));
     return code;
   }
   if (opts.markdown) {

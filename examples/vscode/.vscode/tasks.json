@@ -1,0 +1,26 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "portable-doc check",
+      "type": "shell",
+      "command": "npx portable-doc check sample.pdoc.json --format compact",
+      "group": "test",
+      "presentation": { "reveal": "silent" },
+      "problemMatcher": {
+        "owner": "portable-doc",
+        "source": "portable-doc",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+):(\\d+):(\\d+): (error|warning) ([\\w-]+/[\\w-]+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      }
+    }
+  ]
+}

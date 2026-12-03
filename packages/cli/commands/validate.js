@@ -8,7 +8,7 @@ import { UsageError, parseArgs } from '../shared.js';
 export const order = 1;
 export const synopsis = '[file...] [--staged]';
 export const summary = 'check docs against the PortableDoc schema';
-export const usage = `Usage: portable-doc validate [file...] [--json | --github] [--summary] [--quiet] [--max-errors <n>] [--no-config]
+export const usage = `Usage: portable-doc validate [file...] [--json | --github | --format compact] [--summary] [--quiet] [--max-errors <n>] [--no-config]
        portable-doc validate --staged [-- pathspec...] [--json | --github] [--summary]
        portable-doc validate --since <ref> [-- pathspec...] [--json | --github] [--summary]
 
@@ -17,6 +17,9 @@ Prints one line per error: "file: code at /path: message".
 Past 1,000 errors in a doc the rest are counted, not listed: "file: N more errors, not listed".
   --json     print the results as JSON
   --github   print each error as a GitHub Actions annotation: ::error file=<file>,title=<code>::<path>: <message>
+  --format compact   print one line per error, file:line:col: error validate/code: message, sorted by
+             file then line, at the line its block starts on (1:1 when unknown), as check --format compact;
+             a file it cannot read or parse is a line too; no "file: ok" lines. Not with --json, --github or --summary
   --staged   check the staged version of each added, copied, modified or renamed .json file,
              read from the git index and named from the current folder; the files given are git pathspecs.
              Nothing staged: no output, exit 0.
@@ -29,7 +32,7 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
   --no-config  walk a folder without portable-doc.json's exclude globs
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary', '--since': 'since=', '--quiet': 'quiet', '--max-errors': 'maxErrors=', '--no-config': 'noConfig' };
+export const flags = { '--json': 'json', '--github': 'github', '--format': 'format=', '--staged': 'staged', '--summary': 'summary', '--since': 'since=', '--quiet': 'quiet', '--max-errors': 'maxErrors=', '--no-config': 'noConfig' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -85,6 +88,14 @@ request shows it on the file. A file that cannot be loaded gets one annotation,
 with its line and column when known; a valid doc prints \`file: ok\`. In the
 message \`%\`, CR and LF are escaped, and in \`file\` and \`title\` also \`:\`
 and \`,\`, as GitHub's workflow commands ask. It cannot be given with \`--json\`.
+
+\`--format compact\` prints each error as one line,
+\`file:line:col: error validate/code: message\`, at the line and column its
+block starts on, as \`check --format compact\` does, sorted by file then line,
+for vim's quickfix list, \`grep\` and editors' problem matchers. A file that
+cannot be read or parsed is a line too (at its bad JSON's line and column, else
+1:1), and a valid doc prints nothing. It cannot go with \`--json\`,
+\`--github\` or \`--summary\`; exit codes do not change.
 
 \`\`\`console
 $ npx portable-doc validate --github content/

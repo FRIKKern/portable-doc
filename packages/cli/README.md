@@ -118,6 +118,14 @@ with its line and column when known; a valid doc prints `file: ok`. In the
 message `%`, CR and LF are escaped, and in `file` and `title` also `:`
 and `,`, as GitHub's workflow commands ask. It cannot be given with `--json`.
 
+`--format compact` prints each error as one line,
+`file:line:col: error validate/code: message`, at the line and column its
+block starts on, as `check --format compact` does, sorted by file then line,
+for vim's quickfix list, `grep` and editors' problem matchers. A file that
+cannot be read or parsed is a line too (at its bad JSON's line and column, else
+1:1), and a valid doc prints nothing. It cannot go with `--json`,
+`--github` or `--summary`; exit codes do not change.
+
 ```console
 $ npx portable-doc validate --github content/
 content/notes.json: ok
@@ -2262,7 +2270,11 @@ the same names, and cannot go with `--ignore`. `--json` prints a list of
 problem, 0 when none; an unreadable file, bad JSON or a file that is not a
 doc (no blocks array, such as a `package.json` in the folder) exits 2, and
 with `--json` a file that failed is a row `{ file, error: { kind, message } }`,
-one file too.
+one file too. `--format compact` prints each problem as one
+`file:line:col: warning lint/rule: message` line at the line its block starts
+on, as `check --format compact` does (1:1 for a Markdown note or stdin),
+for vim's quickfix list and editors' problem matchers; it cannot go with
+`--json` or `--fix`.
 
 `--fix` first repairs what needs no words from a person: a heading that
 jumps becomes the level after the one before it (h2 then h4 gives h3), and
@@ -2419,6 +2431,28 @@ check-docs:
     reports:
       codequality: gl-code-quality.json
 ```
+
+```console
+$ npx portable-doc check content/ --format compact
+content/broken.json:4:15: error validate/unknown_block_type: "nope" is not a PortableDoc block type
+content/notes.json:12:5: warning lint/image-alt: the image has no alt text; say what it shows in alt
+```
+
+`--format compact` prints one line per problem, `file:line:col: severity
+check/rule: message`, the classic form vim's quickfix list, `grep` and
+editors' problem matchers read, with no jq script between. The line and column
+are where the problem's block starts, as `--sarif` gives them, or 1:1 when the
+place is not known (a file that does not parse at a known spot); lint is a
+`warning`, the other checks an `error`. Lines are sorted by file, then line,
+and each message stays on one line, a newline or control character in it shown
+as `\u000a` the way the plain lines show it. No counts follow, and the exit
+code stays the same. `lint --format compact` and `validate --format compact`
+print the same lines for their own problems. In vim,
+`:cexpr system('npx portable-doc check content/ --format compact')` fills the
+quickfix list. In VS Code, [examples/vscode/.vscode/tasks.json](../../examples/vscode/.vscode/tasks.json)
+is a task with a problem matcher for these lines: copy it into your project's
+`.vscode/` and run the task `portable-doc check`, and each problem is listed
+in the Problems panel at its line.
 
 ## Report
 
