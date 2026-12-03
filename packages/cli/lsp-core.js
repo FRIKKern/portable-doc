@@ -5,7 +5,7 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does, on a link its target's heading and first
 // words (lsp-link-hover.js), on an image's src its file's size, alt and problems, with Fill width and height as a fix (lsp-image-hover.js); hover inside a
 // diagnostic shows its code's or rule's full explanation, and each diagnostic links to its docs page (lsp-explain.js).
-// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Fix dead links in folder in lsp-fix-links-folder.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Split at sentence N on a long paragraph in lsp-split-paragraph.js, table row and column edits in lsp-table.js, Move section to new doc in lsp-move-section.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js, Update links or Keep the old anchor for a reworded heading in lsp-heading-rename.js, Convert to wikilink and back in lsp-link-wikilink.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
+// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Fix dead links in folder in lsp-fix-links-folder.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Split at sentence N on a long paragraph in lsp-split-paragraph.js, table row and column edits in lsp-table.js, Move section to new doc in lsp-move-section.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js, Update links or Keep the old anchor for a reworded heading in lsp-heading-rename.js, Convert to wikilink and back in lsp-link-wikilink.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js, the folder's #tags with their counts, and their hover, in lsp-tags.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), footnote markers' note text, definition and references (lsp-footnotes.js), Add footnote here and Remove this footnote (lsp-add-footnote.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js), [[Title]] rewrites when its title is renamed (lsp-rename-title.js) and
@@ -34,6 +34,7 @@ import { CONFIG_MAX, configDiagnostics, isConfig } from './lsp-config.js';
 import { completion } from './lsp-complete.js';
 import { linkCompleter } from './lsp-complete-links.js';
 import { snippetCompletion } from './lsp-snippets.js';
+import { tagIndex } from './lsp-tags.js';
 import { contentsActions } from './lsp-contents.js';
 import { convertActions } from './lsp-convert.js';
 import { createsFiles, moveSectionActions } from './lsp-move-section.js';
@@ -288,6 +289,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
     else send(frame({ jsonrpc: '2.0', id: 'portable-doc-save-off', method: 'client/unregisterCapability', params: { unregisterations: [one] } }));
   };
   const addresses = linkCompleter(() => roots);
+  const tags = tagIndex(() => roots, () => docs.entries());
   const health = folderHealth(baseline);
   // An async answer: its result, or its failure as an internal error.
   const later = (id, work) => work.then((result) => id !== undefined && reply(id, result), (error) => id !== undefined && send(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: String(error?.message ?? error) } })));
@@ -323,6 +325,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
           followSaving();
         }
         addresses.forget();
+        tags.forget();
         forgetWikiPages();
         renamed.forget();
         headings.changed(p);
@@ -362,7 +365,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
-        const here = text === undefined ? null : (hover(text, p.position) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)));
+        const here = text === undefined ? null : (hover(text, p.position) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)) ?? tags.hover(text, p.position, fileOf(p.textDocument.uri)));
         return reply(m.id, text === undefined ? null : withDiagnostics(here, shown.get(p.textDocument.uri), p.position));
       }
       case 'textDocument/codeAction': {
@@ -372,7 +375,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : (completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri))));
+        return reply(m.id, text === undefined ? null : (completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri)) ?? tags.complete(text, p.position, fileOf(p.textDocument.uri))));
       }
       case 'textDocument/documentSymbol': {
         const text = docs.get(p.textDocument?.uri);
