@@ -1861,6 +1861,19 @@ list of `{ file, excerpt }`. A doc with no words prints an empty excerpt and
 exits 0; a length out of range exits 2, as does an unreadable file, bad JSON
 or a file that is not a doc.
 
+`--index site/docs.json` writes what a static site's index page, tag pages and
+"recent docs" need as one JSON file: `{ docs }`, a row per doc under the
+folder (`portable-doc.json`'s skips applied) of `{ path, title, excerpt,
+date, updated, tags, words, minutes, draft }`. The title is the doc's
+`title`, else its first heading, else its file name; `date`, `updated` and
+`tags` come from its meta as importers name them (`keywords` reads as tags);
+the excerpt follows `--words` and `--chars`, and words and minutes are
+`stats`' counts. Rows go newest `date` first, undated ones last, then by
+path. A doc with `meta.draft` true is left out unless `--drafts`, and
+`--by-tag` adds `tags`, each tag (sorted) with its docs' paths. Nothing comes
+from the clock, so the file diffs cleanly when committed. At most 10,000 docs,
+each under 32 MB; a doc that cannot be read exits 2 and writes nothing.
+
 ## Feed
 
 ```console
@@ -2582,6 +2595,16 @@ more there are. It only appends, and writes nothing when the variable is unset.
 Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
+
+`--only lint,links` runs just the checks it names, the others not at all, so a
+CI step can look at one thing; it cannot go with `--skip`. `--rule
+heading-jump,dead-link` reports, counts and fails on just the rules it names:
+any lint rule, validate reason code, `dead-link` (the links check's
+`missing` rows) or budget rule, in every output form, and a check that
+reports none of them does not run. An unknown check or rule is a usage error
+naming the closest (`headin-jump`: did you mean `heading-jump`), as is a
+rule whose check does not run, or either flag with `--write-baseline`. MCP
+`check` takes them as `only_checks` and `rule`.
 
 ```json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }
