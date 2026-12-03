@@ -45,7 +45,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki or hugo> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki or a Hugo content tree: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki, hugo or docsify> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki, a Hugo content tree or a Docsify site: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -799,6 +799,7 @@ $ npx portable-doc publish content --to docusaurus -o website --dry-run
 $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
 $ npx portable-doc publish content --to hugo -o site --menu
+$ npx portable-doc publish content --to docsify -o site --name Harbour
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -839,6 +840,15 @@ $ npx portable-doc publish content --to hugo -o site --menu
   image copied under `static/` with its `src` set to match. `--bundles`
   writes each page as a bundle, `content/<name>/index.md`, its images beside
   it; `--menu` puts each page at the top of `content/` in the main menu.
+- `--to docsify` writes a Docsify site, served as it is with no build: each
+  doc as `<name>.md` (a folder's `index` doc as its `README.md`) by
+  `render --format markdown --callouts github --front-matter`; a link to a
+  doc of the folder as `/page.md#anchor` from the site's top
+  (`--docsify-ids`: `/page.md?id=anchor`, the form Docsify scrolls to);
+  each local image copied beside its page; `_sidebar.md` of nested links by
+  title in the outline's order; and `index.html` loading Docsify 4.13.1, its
+  front matter and alerts plugins, named by `--name` (default the folder's
+  name), written only when absent unless `--force`.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder, and writes a file only
@@ -3176,6 +3186,19 @@ apart, and `--show-baselined` lists them in their own section, as
 `report` does; the lines `watch` prints still name every problem. The
 baseline is read once, at the start, and never checked as a doc.
 
+`--json` prints one JSON object per line instead, for an editor task, a
+status bar or a script to follow: after the first check an `initial` line
+per doc, then a `changed` line for each save that changes the doc's
+problems, fixes it or rewrites the report, and a `removed` line for each
+doc that goes away. Each line is `{ event, file, problems, fixed, report,
+time }`: `problems` holds the rows `check --json` prints, so one reader
+serves both; `fixed` (with `--fix`) names what was tidied; `report`
+is the page's file when it was written; `time` is when, in ISO form.
+
+```json
+{"event":"changed","file":"docs/notes.json","problems":[{"file":"docs/notes.json","check":"lint","rule":"image-alt","path":"/blocks/5","message":"the image has no alt text; say what it shows in alt"}],"time":"2026-12-03T10:00:00.000Z"}
+```
+
 ## Lsp
 
 ```lua
@@ -3649,7 +3672,11 @@ does. `"lsp": { "onSave": ["format", "toc", "fix"] }`, any of the three, makes
 checklist warnings, and `"lsp": { "debounceMs": 300, "maxProblems": 500 }` sets how long
 it waits after typing to check a doc and how many problems a doc shows; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
 limits `check` holds each doc and top-level section to, with `paths` for a
-folder's own; see Check above. The file is checked strictly: bad JSON, an
+folder's own; see Check above. `"references": "references.json"`, a doc from
+the file's folder such as `import refs.bib` writes, makes `check`'s links check
+resolve each `[@key]` citation (as the Markdown import keeps Pandoc's) against
+its block ids and report a key it lacks as `missing`; a references doc it cannot
+read exits 2. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
 ## In a pre-commit hook or CI

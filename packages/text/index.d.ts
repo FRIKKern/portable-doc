@@ -780,6 +780,18 @@ export function fromRtf(text: string, limits?: Partial<ImportLimits> | WorkMeter
 };
 
 /**
+ * A BibTeX or BibLaTeX .bib file as a doc titled References: one paragraph per @entry, its id the citation key
+ * (a key met again keeps its line, not the id), its words "Authors (year). Title. Venue." (past three authors the
+ * first and "et al."), its doi and url as links, never fetched. @string macros and # joins are expanded, LaTeX
+ * accents, escapes and braces decoded; @comment and @preamble are skipped. The paragraphs go by first author, then
+ * year. Every character, macro and entry is charged to the import's work meter. Never throws.
+ */
+export function fromBibtex(text: string, limits?: Partial<ImportLimits> | WorkMeter): {
+  doc: { title: 'References'; blocks: Block[] };
+  notices: ImportWorkNotice[];
+};
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.

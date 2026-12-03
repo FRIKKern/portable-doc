@@ -27,7 +27,7 @@ export const cachePath = (opts, config) => opts.cacheFile ?? (config ? path.join
 /** A hash of all but a doc's bytes that sets its problems: portable-doc.json as written, the lint options and the CLI version. */
 export function settingsOf(config, options) {
   const text = config ? fs.readFileSync(config.file, 'utf8') : null;
-  return hash(JSON.stringify([VERSION, text, [...options.ignore].sort(), options.maxWords, options.maxSentenceWords, options.terms ?? null, options.headingCase ?? null, options.dictionaryKey ?? null]));
+  return hash(JSON.stringify([VERSION, text, [...options.ignore].sort(), options.maxWords, options.maxSentenceWords, options.terms ?? null, options.headingCase ?? null, options.dictionaryKey ?? null, options.citeKeys ? [...options.citeKeys].sort() : null]));
 }
 
 /** The cache in `file` as { links, docs }; none yet, or one with other settings, is empty, and one it cannot use says so in one line. */
