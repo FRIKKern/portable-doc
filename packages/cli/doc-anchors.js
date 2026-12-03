@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // The names a #fragment can reach in a doc: its heading anchors, as render --heading-ids writes them, and its block ids.
 
+import { toPlainText } from '@portable-doc/text';
 import { anchors } from './anchors.js';
-import { eachBlock, outline } from './commands/outline.js';
+import { eachBlock, isHeading, levelOf } from './block-walk.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
+
+/** Every heading under `blocks`, in document order, nested ones too: { level, text, path, id }, as portable-doc outline lists them. */
+export function outline(blocks) {
+  const out = [];
+  eachBlock(blocks, (b, path) => {
+    if (isHeading(b)) out.push({ level: levelOf(b), text: toPlainText([b]).trim(), path, id: typeof b.id === 'string' && b.id !== '' ? b.id : null });
+  });
+  return out;
+}
 
 /** Every heading anchor and every non-blank block id in `doc`, nested blocks too. */
 export function anchorsOf(doc) {
