@@ -3,7 +3,7 @@
 // `portable-doc outline` does (that command reads files, so it cannot go in the browser bundle).
 import { toPlainText } from '@portable-doc/text';
 import { MAX_DEPTH as DEEPEST, blockSchema } from '@portable-doc/validate';
-import { blocksOf } from './parse.js';
+import { blocksOf, parseJson, rangeOfPointer } from './parse.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const resolve = (ref) => ref.slice(1).split('/').filter(Boolean).reduce((n, k) => (isMap(n) ? n[k] : undefined), blockSchema);
@@ -89,4 +89,86 @@ export function headingsOf(doc) {
   const root = Array.isArray(doc) ? '' : '/blocks';
   blocksOf(doc).forEach((b, i) => block(b, `${root}/${i}`, 0));
   return numbered(out);
+}
+
+// Moving a section: a heading and each block after it up to the next heading of the same or a
+// higher level, as the section tool cuts them (packages/text/section.js), moved only past sections
+// of the same level in the same list and under the same parent heading, so nesting stays as it was.
+const unescape = (k) => k.replace(/~1/g, '/').replace(/~0/g, '~');
+const valueAt = (doc, path) => path.split('/').slice(1).map(unescape).reduce((n, k) => (isMap(n) || Array.isArray(n) ? n[k] : undefined), doc);
+const headingAt = (blocks, i) => isMap(blocks[i]) && typeof blocks[i].type === 'string' && isHeading(blocks[i]);
+const endOf = (blocks, i) => {
+  const level = levelOf(blocks[i]);
+  const to = blocks.findIndex((b, j) => j > i && headingAt(blocks, j) && levelOf(b) <= level);
+  return to === -1 ? blocks.length : to;
+};
+
+/**
+ * Where the section of the heading at `path` goes when moved `where`: 'up', 'down', or onto the
+ * heading at another path (before it moving up, after its section moving down). { list, from, to,
+ * count, order } with `list` the pointer of the blocks array, `order` the old indexes in their new
+ * order and `to` the heading's new index; { error } when the move would leave its siblings.
+ */
+export function sectionMove(doc, path, where) {
+  const cut = /^(.*)\/(0|[1-9][0-9]*)$/.exec(typeof path === 'string' ? path : '');
+  const blocks = cut ? valueAt(doc, cut[1]) : undefined;
+  const from = cut ? Number(cut[2]) : -1;
+  if (!Array.isArray(blocks) || !headingAt(blocks, from)) return { error: 'no heading sits there in a list of blocks' };
+  const level = levelOf(blocks[from]);
+  // Siblings: the headings of this level between the parent heading (one of a higher level) and the next one.
+  let first = from;
+  while (first > 0 && !(headingAt(blocks, first - 1) && levelOf(blocks[first - 1]) < level)) first -= 1;
+  const parentEnd = blocks.findIndex((b, i) => i > from && headingAt(blocks, i) && levelOf(b) < level);
+  const siblings = [];
+  blocks.slice(first, parentEnd === -1 ? undefined : parentEnd).forEach((b, j) => {
+    if (headingAt(blocks, first + j) && levelOf(b) === level) siblings.push(first + j);
+  });
+  const k = siblings.indexOf(from);
+  let target;
+  if (where === 'up') target = siblings[k - 1];
+  else if (where === 'down') target = siblings[k + 1];
+  else {
+    const there = /^(.*)\/(0|[1-9][0-9]*)$/.exec(typeof where === 'string' ? where : '');
+    target = there && there[1] === cut[1] && siblings.includes(Number(there[2])) ? Number(there[2]) : undefined;
+    if (target === undefined) return { error: `a heading moves only among the h${level} headings under the same heading` };
+  }
+  if (target === undefined) return { error: `it is already the ${where === 'up' ? 'first' : 'last'} h${level} section under its heading` };
+  const end = endOf(blocks, from);
+  const count = end - from;
+  const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
+  if (target === from) return { list: cut[1], from, to: from, count, order: range(0, blocks.length) };
+  const order =
+    target < from
+      ? [...range(0, target), ...range(from, end), ...range(target, from), ...range(end, blocks.length)]
+      : [...range(0, from), ...range(end, endOf(blocks, target)), ...range(from, end), ...range(endOf(blocks, target), blocks.length)];
+  return { list: cut[1], from, to: order.indexOf(from), count, order };
+}
+
+/**
+ * The editor's text with the section of the heading at `path` moved `where` (see sectionMove), each
+ * block's own text and the spacing between blocks kept: { start, end, replacement, text, path, count }
+ * to put in place of start..end, `path` the heading's new pointer; { error } when it cannot move.
+ */
+export function moveSection(text, path, where) {
+  const parsed = parseJson(text);
+  if (!parsed.ok) return { error: 'the JSON does not parse; fix it first' };
+  const move = sectionMove(parsed.value, path, where);
+  if (move.error) return move;
+  const changed = move.order.map((old, i) => old !== i);
+  const lo = changed.indexOf(true);
+  if (lo === -1) return { error: 'it is already there' };
+  const hi = changed.lastIndexOf(true) + 1;
+  const ranges = [];
+  for (let i = lo; i < hi; i += 1) {
+    const r = rangeOfPointer(text, `${move.list}/${i}`);
+    const last = ranges.at(-1);
+    if (!r || (last && r.start < last.end)) return { error: 'the blocks could not be found in the text' };
+    ranges.push(r);
+  }
+  const block = (i) => text.slice(ranges[i - lo].start, ranges[i - lo].end);
+  let replacement = '';
+  for (let i = lo; i < hi; i += 1) replacement += (i > lo ? text.slice(ranges[i - lo - 1].end, ranges[i - lo].start) : '') + block(move.order[i]);
+  const start = ranges[0].start;
+  const end = ranges[ranges.length - 1].end;
+  return { start, end, replacement, text: text.slice(0, start) + replacement + text.slice(end), path: `${move.list}/${move.to}`, count: move.count };
 }
