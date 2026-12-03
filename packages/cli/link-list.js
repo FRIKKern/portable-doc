@@ -74,3 +74,15 @@ export function addresses(blocks) {
 
 /** Every link under `blocks`, as addresses finds them: { href, text, path }, text trimmed. */
 export const links = (blocks) => addresses(blocks).map(({ href, text, path }) => ({ href, text: text.trim(), path }));
+
+// Text %-decoded where it decodes, as written where it does not.
+export const decoded = (text) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+// The #name an address ends in, %-escapes decoded; '' when it has none.
+export const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');

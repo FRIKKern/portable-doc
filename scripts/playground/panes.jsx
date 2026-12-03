@@ -1,6 +1,6 @@
 // The playground's output tabs (the live render, then its HTML, email HTML, Markdown, text and
 // every other text format of the formats table: LaTeX, Confluence, man page and more; what changed
-// since the doc was opened, every block with its path, lint's problems and each section's readability) and the box that
+// since the doc was opened, every block with its path, check's and lint's problems and each section's readability) and the box that
 // turns pasted Markdown into a doc, and the Find pane.
 import { useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
@@ -8,6 +8,7 @@ import { compareWith, secondDoc } from './compare.js';
 import { ACCEPT } from './file-types.js';
 import { MAX_REPLACEMENTS, findIn } from './find.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
+import { Check } from './check-pane.jsx';
 import { Lint } from './lint-pane.jsx';
 import { Readability } from './readability-pane.jsx';
 import { copyText } from './editing.js';
@@ -25,13 +26,16 @@ const TABS = [
   ...textTabsOf(),
   ['changes', 'Changes'],
   ['blocks', 'Blocks'],
+  ['check', 'Check'],
   ['lint', 'Lint'],
   ['readability', 'Readability'],
 ];
 
 const LABELS = Object.fromEntries(TABS);
 // The tabs that list rather than write the doc: nothing to copy or download from them.
-const LISTS = ['changes', 'blocks', 'lint', 'readability'];
+const LISTS = ['changes', 'blocks', 'check', 'lint', 'readability'];
+// A tab's label; Check's carries how many problems it lists, one string so the button holds text alone.
+const labelOf = (id, view) => (id === 'check' && view.check?.rows ? `Check (${view.check.rows.length})` : LABELS[id]);
 // The tabs Copy takes from, as "Render, HTML, ... or AsciiDoc".
 const copyable = TABS.filter(([id]) => !LISTS.includes(id)).map(([, label]) => label);
 const COPYABLE = `${copyable.slice(0, -1).join(', ')} or ${copyable.at(-1)}`;
@@ -161,7 +165,7 @@ function Blocks({ view, onJump }) {
  * each. Arrow keys, Home and End move between tabs. Download saves the open tab: the doc's
  * `json` on Render, else the tab's output (with its row's extension: .tex for LaTeX, .adoc for AsciiDoc), named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
- * Blocks lists every block, Lint each problem lint finds and Readability each section's score; a click hands its path to `onJump`;
+ * Blocks lists every block, Check the rows MCP check gives (view.check), Lint each problem lint finds and Readability each section's score; a click hands its path to `onJump`;
  * Lint's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
@@ -206,6 +210,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   const download = () => {
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
     if (tab === 'blocks') return say?.('Nothing to download from the Blocks tab: it lists the blocks and their paths.');
+    if (tab === 'check') return say?.('Nothing to download from the Check tab: it lists the problems validate, lint and links find.');
     if (tab === 'lint') return say?.('Nothing to download from the Lint tab: it lists the problems lint finds and their fixes.');
     if (tab === 'readability') return say?.('Nothing to download from the Readability tab: it lists each section\'s readability score.');
     const file = downloadOf(tab, shown, json, new URL('playground/paper-surface.css', document.baseURI).href, view.doc);
@@ -233,7 +238,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     <section className="pg-pane" aria-label="Output">
       <div className="pg-tabbar">
         <div className="pg-tabs" role="tablist" aria-label="Output" onKeyDown={onKeyDown}>
-          {TABS.map(([id, label]) => (
+          {TABS.map(([id]) => (
             <button
               key={id}
               ref={(node) => {
@@ -247,7 +252,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
               tabIndex={tab === id ? 0 : -1}
               onClick={() => setTab(id)}
             >
-              {label}
+              {labelOf(id, view)}
             </button>
           ))}
         </div>
@@ -297,6 +302,9 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-blocks" aria-labelledby="pg-tab-blocks" hidden={tab !== 'blocks'} tabIndex={0}>
         {tab === 'blocks' ? <Blocks view={view} onJump={onJump} /> : null}
+      </div>
+      <div className="pg-source" role="tabpanel" id="pg-panel-check" aria-labelledby="pg-tab-check" hidden={tab !== 'check'} tabIndex={0}>
+        {tab === 'check' ? <Check view={view} onJump={onJump} onFix={onFix} say={say} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-lint" aria-labelledby="pg-tab-lint" hidden={tab !== 'lint'} tabIndex={0}>
         {tab === 'lint' ? <Lint view={view} json={json} onJump={onJump} onFix={onFix} /> : null}

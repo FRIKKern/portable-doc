@@ -10,7 +10,8 @@ import { embedBlocks } from '../../packages/react/src/embed.ts';
 import { explainWith, readCodes } from '../../packages/mcp/explain-words.js';
 import codesMarkdown from '../../packages/validate/CODES.md';
 import { blocksOf, lineColumn, offsetOf, parseJson, rangeOfPointer } from './parse.js';
-import { isExampleHash, shareHashOf } from './share.js';
+import { isExampleHash, overCap, shareHashOf } from './share.js';
+import { checkTabOf } from './check.js';
 import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortcutOf } from './editing.js';
 import { blockPathOf, setBlock, setField } from './block-form.js';
@@ -56,10 +57,12 @@ function viewOf(text, previous) {
   const outline = headingsOf(parsed.value);
   const links = linksOf(parsed.value);
   const size = sizeOf(parsed.value);
+  // The Check tab's rows, worked out once per pause like the rest, and only for a doc under the size limit.
+  const check = overCap(text) ? { over: true } : checkTabOf(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, size, parseError: null, renderError: null, stale: false };
+    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, size, check, parseError: null, renderError: null, stale: false };
   } catch (error) {
-    return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
+    return { ...previous, checks, more, outline, links, size, check, parseError: null, renderError: plainWords(error), stale: true };
   }
 }
 
