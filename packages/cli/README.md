@@ -2798,6 +2798,26 @@ stderr.
 A baseline it cannot read is exit 2.
 
 ```console
+$ npx portable-doc check --new-since origin/main -- 'docs/*.json'
+docs/notes.json: lint image-alt at /blocks/7: the image has no alt text; say what it shows in alt
+validate: 0 problems
+lint: 1 problem
+links: 0 problems
+new-since origin/main: 2 old problems left
+```
+
+`--new-since <ref>` asks only "did this change add problems", with no baseline
+file to write or keep. It checks the docs `--since` picks, each also as it was
+at the merge base of the ref and `HEAD`, read as `diff --rev` reads a doc at a
+commit, and reports and fails only on problems whose fingerprint, the one
+`--baseline` uses, the doc did not have then; a last line counts the old
+problems left. A doc added since has only new problems. Links are judged on the
+folder now, both sides. Every output form takes it: `--json` prints
+`{ problems, old }`, and `--format compact`, `--sarif`, `--junit` and
+`--gitlab` put the last line on stderr. It cannot go with `--since`,
+`--staged` or a baseline, and `portable-doc.json`'s baseline is not used with it.
+
+```console
 $ npx portable-doc check content/ --cache
 validate: 0 problems
 lint: 0 problems
