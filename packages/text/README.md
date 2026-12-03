@@ -712,6 +712,28 @@ inline code (`pandoc-import.js`), each line kept where it was:
   written, with one `{ code: 'pandoc_citations_kept', path, line, lines, keys }`
   (`PANDOC_CITATIONS_KEPT`) listing every key.
 
+MyST Markdown, as Jupyter Book and Sphinx with myst-parser write it, is read
+before Pandoc's extras, outside fences and inline code (`myst-import.js`), each
+line kept where it was. A directive fence named `note`, `tip`, `warning`,
+`danger`, `important`, `caution`, `hint`, `attention`, `error` or `seealso`,
+with backticks or colons (`:::{tip}`), is a callout of that tone, its body read
+as blocks, nested by its fences; `{admonition} Title` is one with that title.
+`{code-block} python` (or `{code}`) is a `code` block, `:caption:` its
+`filename`; `{math}` a display `equation`; `{figure} path` a `figure`, `:alt:`
+its image's alt and the first paragraph its caption (a bare path gets `./`);
+`{toctree}` a `toc` block with one `{ code: 'myst_toctree_as_toc', path, line,
+lines, entries }` listing its documents. Other option lines (`:key: value`) go.
+`{include}` and `{literalinclude}` are never followed: their lines stay as
+inline code, with one `{ code: 'myst_include_not_followed', path, line, lines,
+name, target }`. Any other directive stays a code block, with one
+`{ code: 'myst_directive_kept_as_code', path, line, lines, name }`. A target
+line `(setup)=` right before a heading gives it `id: 'setup'`. The role `{ref}`
+with `setup` is a link to `#setup`, its words the heading's text; with
+`the guide <setup>` its words are `the guide`. The role `{doc}` with `intro.md`
+links `./intro.json`, and `{math}` with `x^2` reads as an inline equation. Each
+line the pass reads or writes is charged on the import's meter; where it runs
+out, the lines from there stay as written.
+
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Five fences do more:

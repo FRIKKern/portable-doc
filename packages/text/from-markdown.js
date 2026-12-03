@@ -23,6 +23,7 @@ import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
 import { pandocToMarkdown } from './pandoc-import.js';
+import { mystToMarkdown } from './myst-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
 
@@ -443,6 +444,8 @@ function code(node, state) {
   // The display equation toMarkdown writes; a blank one stays an empty code block.
   if (lang === 'math' && source.trim() !== '') return [{ type: 'equation', tex: source, display: true }];
   if (lang === 'portabledoc') return fence(source, node, state);
+  // A MyST {toctree}'s fence (myst-import.js), by its line: a toc block. A ```toc anyone writes stays code.
+  if (lang === 'toc' && state.tocs?.has(lineOf(node.tok, 0, state.base))) return [{ type: 'toc' }];
   // A ```diff fence is a diff block, a shell session's a terminal block (fence-types-import.js).
   const own = fenceTypeBlock(source, lang, title || undefined, state.depth + 1 < MAX_DEPTH);
   if (own) return [own];
@@ -751,26 +754,28 @@ function readBody(md, given) {
   return { ...read, notices: [...pass.notices, ...read.notices.map(back)] };
 }
 
-// Pandoc's extras first (pandoc-import.js): its notices, then the import's, its lines the same.
-// One that falls back reads `md` as it is, its spend undone.
+// MyST's directives and roles (myst-import.js), then Pandoc's extras (pandoc-import.js): their notices,
+// then the import's, its lines the same. One that falls back reads `md` as it is, its spend undone.
 function readText(md, meter) {
   const mark = meter.mark();
+  let myst = null;
   let pass = null;
   try {
-    pass = pandocToMarkdown(md, meter);
+    myst = mystToMarkdown(md, meter);
+    pass = pandocToMarkdown(myst ? myst.markdown : md, meter);
   } catch {
-    // read `md` as it is
+    myst = pass = null; // read `md` as it is
   }
-  if (pass) {
-    const read = readPlain(pass.markdown, meter, pass.aligned);
-    if (!read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return { ...read, notices: [...pass.notices, ...read.notices] };
+  if (myst || pass) {
+    const read = readPlain(pass ? pass.markdown : myst.markdown, meter, pass?.aligned, myst?.tocs);
+    if (!read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return { ...read, notices: [...(myst?.notices ?? []), ...(pass?.notices ?? []), ...read.notices] };
   }
   meter.undo(mark);
   return readPlain(md, meter);
 }
 
 // The parse, its budget what the passes before it left on the meter, cut where a pass stopped.
-function readPlain(md, given, aligned = undefined) {
+function readPlain(md, given, aligned = undefined, tocs = undefined) {
   let plan = { work: 0, parts: [], notices: [] };
   try {
     // Filled in here, inside the try: reading a given limit may throw, and the import never does.
@@ -779,7 +784,7 @@ function readPlain(md, given, aligned = undefined) {
     const limits = { ...meter.limits, budget: meter.limits.budget - before };
     plan = planText(md, limits, meter.stop);
     meter.spend(plan.work);
-    const read = readPlan(plan, limits, aligned);
+    const read = readPlan(plan, limits, aligned, tocs);
     if (read) return { blocks: read.blocks, notices: read.notices, work: before + plan.work };
   } catch {
     // fall through: the text as one code block
@@ -795,12 +800,13 @@ function readPlain(md, given, aligned = undefined) {
  * part read is a fresh document for markdown-it; the net's count runs across them all. The
  * import-work test also reads a plan made with a wrong count here, to see the net catch it;
  * `parsed` is markdown-it's own count, `count` the read's (readState) and `pathKeys` how many
- * paragraph paths it kept for notices, for the tests. `aligned` holds the lines (from 0) of the
+ * paragraph paths it kept for notices, for the tests. `tocs` holds the lines (from 0) of MyST's toctree fences (myst-import.js); `aligned` the lines (from 0) of the
  * tables read from Pandoc's, whose column aligns are kept (pandoc-import.js).
  */
-export function readPlan(plan, limits, aligned = undefined) {
+export function readPlan(plan, limits, aligned = undefined, tocs = undefined) {
   const state = readState();
   state.aligned = aligned;
+  state.tocs = tocs;
   const net = { work: 0, budget: limits.budget };
   const comments = { count: 0 };
   const blocks = [];
