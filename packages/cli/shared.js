@@ -59,6 +59,19 @@ export function parseArgs(flags, args) {
   return { files, opts };
 }
 
+/**
+ * A number flag's value, or undefined when the flag is not given. Plain digits only (with
+ * `integer: false`, a decimal point too): a sign, an exponent, NaN, Infinity, a word or a value
+ * outside min to max is a usage error naming the flag and its range, so each range is stated once.
+ */
+export function numberFlag(flag, value, { min = 0, max = Number.MAX_SAFE_INTEGER, integer = true } = {}) {
+  if (value === undefined) return undefined;
+  const n = (integer ? /^[0-9]+$/ : /^[0-9]+(?:\.[0-9]+)?$/).test(value) ? Number(value) : NaN;
+  if (n >= min && n <= max) return n;
+  const range = max === Number.MAX_SAFE_INTEGER ? `from ${min}` : `from ${min} to ${max}`;
+  throw new UsageError(`${flag} takes ${integer ? 'a whole number' : 'a number'} ${range}, not "${shown(value)}"`);
+}
+
 // The engine's text for a read that failed, in plain words where one is known.
 const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8` };
 const worded = (words, error) => (typeof words === 'function' ? words(error) : words);

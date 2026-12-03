@@ -9,7 +9,7 @@ import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { droppedKeys } from '../merge-dropped.js';
 import { relinkInputs, targetsOf } from '../merge-links.js';
-import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonText, numberFlag, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { eachBlock, outline } from './outline.js';
@@ -150,10 +150,9 @@ export async function run(args, io) {
   if (files.includes('-') && io.stdinIsTTY) throw new UsageError('pipe a doc to stdin for -');
   if (opts.level !== undefined && !opts.headings) throw new UsageError('--level goes with --headings');
   if (opts.nest && !opts.headings) throw new UsageError('--nest goes with --headings');
-  const level = opts.level === undefined ? 2 : /^[1-6]$/.test(opts.level) ? Number(opts.level) : null;
-  if (level === null) throw new UsageError('--level takes a whole number from 1 to 6');
+  const level = numberFlag('--level', opts.level, { min: 1, max: 6 }) ?? 2;
   if (opts.depth !== undefined && !opts.toc) throw new UsageError('--depth goes with --toc');
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError('--depth takes a whole number from 1 to 6');
+  const depth = numberFlag('--depth', opts.depth, { min: 1, max: 6 });
   if (opts.titlePage !== undefined && opts.titlePage.trim() === '') throw new UsageError('--title-page takes a title');
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (output !== null && files.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
@@ -195,7 +194,7 @@ export async function run(args, io) {
   if (opts.toc) {
     // After the title page's list; else toc's own place, after the first top-level heading.
     if (opts.titlePage !== undefined) blocks.splice(2, 0, { type: 'toc' });
-    writeToc(blocks, { depth: opts.depth === undefined ? undefined : Number(opts.depth) });
+    writeToc(blocks, { depth });
   }
   const first = docs[0].doc;
   const merged = Array.isArray(first) ? { blocks } : { ...first, blocks };

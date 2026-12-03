@@ -12,7 +12,7 @@ import { asDoc, diffDocs, wordDiff } from '../diff-core.js';
 import { matchBlocks } from '../diff-match.js';
 import { parseJson } from '../json.js';
 import { canon } from '../diff-shared.js';
-import { UsageError, distance, jsonText, parseArgs, utf8Text } from '../shared.js';
+import { UsageError, distance, jsonText, numberFlag, parseArgs, utf8Text } from '../shared.js';
 import { shown } from '../words.js';
 import { isHeading, levelOf } from './outline.js';
 import { MAX_DOC_BYTES } from './rename.js';
@@ -207,7 +207,7 @@ export async function run(args, io) {
   if (opts.json && opts.markdown) throw new UsageError('--json cannot go with --markdown');
   if (files.length !== 1) throw new UsageError('give one file');
   if (files[0] === '-') throw new UsageError('history reads a file in a git repository, not stdin');
-  if (opts.limit !== undefined && (!/^[0-9]+$/.test(opts.limit) || Number(opts.limit) < 1)) throw new UsageError(`--limit takes a whole number from 1, not "${shown(opts.limit)}"`);
+  numberFlag('--limit', opts.limit, { min: 1 });
   const file = files[0];
   const dir = path.dirname(path.resolve(file));
   if (git(['rev-parse', '--is-inside-work-tree'], dir)?.toString().trim() !== 'true') {

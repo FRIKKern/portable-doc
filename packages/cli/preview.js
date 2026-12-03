@@ -20,7 +20,7 @@ import { HEALTH_BATCH, HEALTH_LIMIT, healthOf, healthOptions } from './preview-h
 import { lintBox } from './preview-lint.js';
 import { SEARCH_SCRIPT, searchResults } from './preview-search.js';
 import { createIndex } from './search-index.js';
-import { readWords, stylesheet } from './shared.js';
+import { numberFlag, readWords, stylesheet } from './shared.js';
 import { explainError, shown } from './words.js';
 
 const HOST = '127.0.0.1';
@@ -559,8 +559,7 @@ export async function preview(files, opts, io, { load, renderHtml, UsageError, s
   if (files.length !== 1 || files[0] === '-') throw new UsageError('give one doc file; preview watches it, so stdin will not do');
   let port;
   if (opts.port !== undefined) {
-    port = Number(opts.port);
-    if (!/^\d+$/.test(opts.port) || port > 65535) throw new UsageError(`--port must be 0 to 65535, not "${shown(opts.port)}"`);
+    port = numberFlag('--port', opts.port, { min: 0, max: 65535 });
   }
   const [file] = files;
   let graceMs;
