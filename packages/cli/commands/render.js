@@ -20,6 +20,7 @@ import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { wikiPages } from '../wikilinks.js';
 import { htmlWikilink, pathHref, unmatchedLines, wikiResolver } from '../wikilink-links.js';
+import { citeError, citeFor } from '../render-cite.js';
 
 export const order = 3;
 export const synopsis = '[file]';
@@ -42,7 +43,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -86,14 +87,20 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         parts, 1 to 100000; 400 unless given
   --bbcode-flavor <f>   with --format bbcode: phpbb (the default, for phpBB, vBulletin and most
                         forums) or steam, whose [h1] to [h3] headings and [table] it uses
+  --cite <style>        each [@key] citation as numeric ([1], by first use) or author-year
+                        ((Knuth 1984)), linked to its entry under a References heading added at
+                        the end, in any format; an unknown key is kept as written, on stderr
+  --references <doc>    with --cite: the references doc, inside the doc's folder; else the one
+                        portable-doc.json's "references" names
+  --latex-bib           with --cite and --format latex: \\cite{key} and a \\bibliography line
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
 html asked for before @portable-doc/react is built, a --section the doc has not, an unreadable
---template or a {{name}} in it the doc has no value for, or an output that cannot be written,
-3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
+references doc, an unreadable --template or a {{name}} in it the doc has no value for, or an output
+that cannot be written, 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--cite': 'cite=', '--references': 'references=', '--latex-bib': 'latexBib', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -128,6 +135,8 @@ export async function run(args, io) {
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
+  const citeProblem = citeError(opts, format);
+  if (citeProblem) throw new UsageError(citeProblem);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
   if (row.binary && output === undefined) throw new UsageError(`--format ${format} writes a file, not stdout; give it with -o <out.${format}>`);
@@ -157,6 +166,12 @@ export async function run(args, io) {
     const cut = section(doc, opts.section);
     if (cut.missing) return io.stderr(`${input.name}: ${cut.missing}\n`), 2;
     doc = cut.doc;
+  }
+  let bibliography;
+  if (opts.cite !== undefined) {
+    const cited = await citeFor(doc, opts, files[0] ?? '-', io, input.name);
+    if (cited.failure) return io.stderr(`${cited.failure}\n`), 2;
+    ({ doc, bibliography } = cited);
   }
   let resolve = null;
   if (opts.wikilinks !== undefined) {
@@ -208,7 +223,7 @@ export async function run(args, io) {
     out = made.html;
   } else if (format !== 'markdown' && format !== 'text') {
     // Every other format is its row's writer (formats.js), printed as the row says.
-    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, bbcodeFlavor: opts.bbcodeFlavor, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
+    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, bbcodeFlavor: opts.bbcodeFlavor, bibliography, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     // convert --report hears what a writer says it wrote as words only, and each block round-trip did not keep.
     if (row.binary) io.onLosses?.(value.notes.map((note) => ({ path: null, reason: note })));
     if (row.binary) for (const note of value.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
@@ -589,6 +604,17 @@ $ cat notes.json | npx portable-doc render --format text
   \`guide.md#install\`, its words kept, so a folder rendered page by page reads
   as linked pages; \`[[#heading]]\` links in the page. One that names no doc
   stays as written and is listed on stderr with the nearest real one.
+- \`--cite numeric\` turns each \`[@key]\` citation (as import keeps Pandoc's)
+  into \`[1]\` by first use, \`[@b; @a]\` into \`[2, 1]\`; \`--cite author-year\`
+  into \`(Knuth 1984; Lamport 1994)\`; \`[-@key]\` is the year alone and a
+  locator such as \`, p. 4\` is kept. Each links to its entry under a References
+  heading added at the end (cited entries by number, or sorted), in every
+  format, each piece escaped as the format's own text. The entries come from
+  the references doc (\`import refs.bib\` writes one): \`--references refs.json\`,
+  a doc inside the doc's folder, else the one \`portable-doc.json\`'s
+  \`references\` names; nothing else is read and nothing is fetched. A key it
+  has not is kept as written and named on stderr. \`--latex-bib\` with
+  \`--format latex\` writes \`\\cite{key}\` and a \`\\bibliography{refs}\` line instead.
 - \`-o -\` writes to stdout. \`-o\` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.

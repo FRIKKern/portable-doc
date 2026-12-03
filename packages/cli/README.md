@@ -764,6 +764,17 @@ $ cat notes.json | npx portable-doc render --format text
   `guide.md#install`, its words kept, so a folder rendered page by page reads
   as linked pages; `[[#heading]]` links in the page. One that names no doc
   stays as written and is listed on stderr with the nearest real one.
+- `--cite numeric` turns each `[@key]` citation (as import keeps Pandoc's)
+  into `[1]` by first use, `[@b; @a]` into `[2, 1]`; `--cite author-year`
+  into `(Knuth 1984; Lamport 1994)`; `[-@key]` is the year alone and a
+  locator such as `, p. 4` is kept. Each links to its entry under a References
+  heading added at the end (cited entries by number, or sorted), in every
+  format, each piece escaped as the format's own text. The entries come from
+  the references doc (`import refs.bib` writes one): `--references refs.json`,
+  a doc inside the doc's folder, else the one `portable-doc.json`'s
+  `references` names; nothing else is read and nothing is fetched. A key it
+  has not is kept as written and named on stderr. `--latex-bib` with
+  `--format latex` writes `\cite{key}` and a `\bibliography{refs}` line instead.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
