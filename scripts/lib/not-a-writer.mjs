@@ -46,6 +46,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/text fromAsciiDoc': 'reads an AsciiDoc file into blocks and notices',
   '@portable-doc/text fromConfluence': 'reads Confluence storage format into blocks and notices',
   '@portable-doc/text fromDocBook': 'reads a DocBook file into a doc and notices',
+  '@portable-doc/text fromDokuWiki': 'reads a DokuWiki page into a doc and notices',
   '@portable-doc/text fromHtml': 'reads an HTML page into blocks',
   '@portable-doc/text fromLatex': 'reads a LaTeX article into blocks and notices',
   '@portable-doc/text fromMarkdown': 'reads Markdown into blocks',
