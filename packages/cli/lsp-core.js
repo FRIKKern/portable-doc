@@ -6,7 +6,7 @@
 // Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
-// warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
+// warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), headings across the folder (lsp-workspace-symbols.js), each section's words above its heading (lsp-lens.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) each live in their own module;
 // the server only routes to them.
 
@@ -26,6 +26,7 @@ import { linkCompleter } from './lsp-complete-links.js';
 import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
+import { codeLenses } from './lsp-lens.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
@@ -34,6 +35,7 @@ import { fileOperations, willRenameFiles, workspaceRoots } from './lsp-rename-fi
 import { selectionRanges } from './lsp-select.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { workspaceDiagnostics } from './lsp-workspace.js';
+import { headingIndex } from './lsp-workspace-symbols.js';
 import { documentSymbols } from './lsp-symbols.js';
 
 const ERROR = 1;
@@ -160,9 +162,13 @@ export function server(send, version) {
   const refuse = (id, message) => send(frame({ jsonrpc: '2.0', id, error: { code: -32803, message } }));
   const answer = (id, result) => (result?.refused ? refuse(id, result.refused) : reply(id, result));
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
+  // Lenses are asked for again by a client that takes a refresh, each time the diagnostics are.
+  let lensRefresh = false;
+  let lensAsks = 0;
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
     publish(uri, docDiagnostics(docs.get(uri), fileOf(uri)));
+    if (lensRefresh) send(frame({ jsonrpc: '2.0', id: `portable-doc-lens-${++lensAsks}`, method: 'workspace/codeLens/refresh' }));
   };
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
   const workspace = workspaceDiagnostics({ check: docDiagnostics, isOpen: (uri) => docs.has(uri), publish, message });
@@ -180,6 +186,7 @@ export function server(send, version) {
     else send(frame({ jsonrpc: '2.0', id: 'portable-doc-save-off', method: 'client/unregisterCapability', params: { unregisterations: [one] } }));
   };
   const addresses = linkCompleter(() => roots);
+  const headings = headingIndex({ roots: () => roots, openText: (uri) => docs.get(uri) });
   // An async answer: its result, or its failure as an internal error.
   const later = (id, work) => work.then((result) => id !== undefined && reply(id, result), (error) => id !== undefined && send(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: String(error?.message ?? error) } })));
   const handle = (m) => {
@@ -190,9 +197,10 @@ export function server(send, version) {
         workspace.start(roots, p.capabilities);
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
+        lensRefresh = p.capabilities?.workspace?.codeLens?.refreshSupport === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -209,6 +217,7 @@ export function server(send, version) {
           followSaving();
         }
         addresses.forget();
+        headings.changed(p);
         return later(undefined, workspace.changed(p));
       case 'shutdown':
         shutdown = true;
@@ -217,17 +226,20 @@ export function server(send, version) {
         return finish(shutdown ? 0 : 1);
       case 'textDocument/didOpen':
         docs.set(p.textDocument.uri, p.textDocument.text);
+        headings.edited(p.textDocument.uri);
         return check(p.textDocument.uri);
       case 'textDocument/didChange': {
         const last = p.contentChanges?.at(-1);
         if (typeof last?.text !== 'string') return;
         docs.set(p.textDocument.uri, last.text);
         addresses.forget();
+        headings.edited(p.textDocument.uri);
         return check(p.textDocument.uri);
       }
       case 'textDocument/didClose':
         docs.delete(p.textDocument.uri);
         publish(p.textDocument.uri, []);
+        headings.edited(p.textDocument.uri);
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
@@ -288,6 +300,12 @@ export function server(send, version) {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? [] : inlayHints(text, p.range));
       }
+      case 'textDocument/codeLens': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? [] : codeLenses(text));
+      }
+      case 'workspace/symbol':
+        return later(m.id, headings.query(p));
       case 'textDocument/selectionRange': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
