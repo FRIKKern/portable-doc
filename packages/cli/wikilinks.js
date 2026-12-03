@@ -61,6 +61,13 @@ export function wikiPages(docs) {
   });
 }
 
+/** The pages (wikiPages) a [[page]] name names, case ignored: those whose file name it is, else those whose title it is. */
+export function wikiMatches(page, pages) {
+  const key = page.trim().toLowerCase();
+  const byFile = pages.filter((p) => p.base === key);
+  return byFile.length ? byFile : pages.filter((p) => p.keys.has(key));
+}
+
 /**
  * One doc's wikilinks resolved against `pages` (wikiPages), case ignored: [[Guide]] is a doc whose title or
  * file name is Guide, [[Guide#install]] a heading anchor or block id in it, [[#install]] one in this doc.
@@ -76,7 +83,7 @@ export function missingWikilinks(file, doc, pages, nearby = () => [], pick = clo
     const page = (cut < 0 ? l.target : l.target.slice(0, cut)).trim();
     const heading = cut < 0 ? '' : l.target.slice(cut + 1).trim();
     const key = page.toLowerCase();
-    const local = () => nearby().find((p) => p.base === key) ?? nearby().find((p) => p.keys.has(key));
+    const local = () => wikiMatches(page, nearby())[0];
     const hit = page === '' ? pages.find((p) => p.file === file) : (pages.find((p) => p.keys.has(key)) ?? local());
     let near;
     if (hit === undefined) {
