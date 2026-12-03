@@ -640,6 +640,14 @@ $ cat notes.json | npx portable-doc render --format text
   end. Every piece of text is escaped; a link or button keeps only an http,
   https or mailto address, an image an http or https one, any other its words.
   `-o` and `--section` work as for html.
+- `--format revealjs` prints the doc as reveal.js slides, cut as slides cuts
+  them: a title slide, then a `<section>` per top-level section, each heading
+  one level below a vertical slide nested in it. Blocks are HTML, code is
+  `<pre><code class="language-x" data-trim>`, and a notes block or a callout
+  titled Notes is `<aside class="notes">`, the speaker notes. `--fragments`
+  shows list items one at a time; `--standalone` writes a whole page that loads
+  reveal.js 5.1.0 from a CDN, else the `<div class="slides">` for your own page.
+  Every piece of text is escaped. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
@@ -3401,7 +3409,13 @@ it names, in the other file when it is open or on disk. References list every
 link in the doc to that block. Rename on a block's `"id"` value or on a
 `#link` to it changes the id and every `#link` to it in the doc, as
 `ids --rename` does, and refuses an id that is already used or not a valid
-one. Formatting replaces the doc with what `portable-doc format` writes
+one. Rename on a `#tag` node's name or a string in `meta.tags` renames that
+tag (the part up to the cursor: on `ops` in `ops/oncall`, `ops`) in every
+doc under the workspace folder, as `tags --rename` does: in `meta.tags`, with
+no tag repeated, and in each `#tag` node, nested ones too, so renaming `ops`
+turns `#ops/oncall` into `#operations/oncall`. A new name some doc already
+uses is allowed, and the editor says the two tags merge; at most 5,000 docs are
+read, each at most 32 MiB. Formatting replaces the doc with what `portable-doc format` writes
 (`--canonical` when `portable-doc.json` has `"format": { "canonical": true }`),
 indented as the request's `tabSize` and `insertSpaces` ask (a tab, or that many
 spaces; two when it names none), and range formatting lays out a selection that is one whole block; JSON that

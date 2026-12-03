@@ -62,7 +62,10 @@ The outline lists the headings, each under the heading above it, as portable-doc
 Go to definition on a #link (or ./other.json#anchor, or a [[page#heading]]) opens the block
 whose id or heading anchor it names; references list every link in the doc to a block; rename
 on a block's "id" value or a #link to it changes the id and each #link to it, as ids --rename
-does, and refuses an id already used or not a valid one. Formatting lays the doc out as
+does, and refuses an id already used or not a valid one. Rename on a #tag node's name or a
+meta.tags entry renames that tag (on ops in ops/oncall, ops) in every doc under the workspace
+folder, as tags --rename does, nested tags too; a name already used merges, with a message.
+Formatting lays the doc out as
 portable-doc format writes it (--canonical when portable-doc.json's format.canonical is true),
 or one whole selected block; JSON that does not parse gets no edit. With portable-doc.json's
 lsp.onSave (any of "format", "toc" and "fix"), a save first applies lint --fix's fixes, a fresh
@@ -224,7 +227,13 @@ it names, in the other file when it is open or on disk. References list every
 link in the doc to that block. Rename on a block's \`"id"\` value or on a
 \`#link\` to it changes the id and every \`#link\` to it in the doc, as
 \`ids --rename\` does, and refuses an id that is already used or not a valid
-one. Formatting replaces the doc with what \`portable-doc format\` writes
+one. Rename on a \`#tag\` node's name or a string in \`meta.tags\` renames that
+tag (the part up to the cursor: on \`ops\` in \`ops/oncall\`, \`ops\`) in every
+doc under the workspace folder, as \`tags --rename\` does: in \`meta.tags\`, with
+no tag repeated, and in each \`#tag\` node, nested ones too, so renaming \`ops\`
+turns \`#ops/oncall\` into \`#operations/oncall\`. A new name some doc already
+uses is allowed, and the editor says the two tags merge; at most 5,000 docs are
+read, each at most 32 MiB. Formatting replaces the doc with what \`portable-doc format\` writes
 (\`--canonical\` when \`portable-doc.json\` has \`"format": { "canonical": true }\`),
 indented as the request's \`tabSize\` and \`insertSpaces\` ask (a tab, or that many
 spaces; two when it names none), and range formatting lays out a selection that is one whole block; JSON that
