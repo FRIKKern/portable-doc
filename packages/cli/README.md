@@ -37,7 +37,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | Command | What it does |
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
-| [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
+| [`init [folder] [--docs <folder>] [--profile <name>] [--force] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
@@ -223,6 +223,21 @@ its other keys; one that is not plain JSON (VS Code also reads comments) is
 refused, saying so on stderr, and `init` exits 1. Outside git the hook step
 skips. `--no-hook` and `--no-editor` leave those steps out; `--json`
 prints `{ steps: [{ step, file, done, why }] }`.
+
+`--profile <name>` starts the repo with a ready set of checks: the
+profile's keys are merged under the ones a `portable-doc.json` there
+already has, which are kept (`--force` lets the profile's win), the result
+is checked by the config reader before it is written, and `init` then prints
+each key the profile sets and what it does. `relaxed` is the defaults above,
+every lint rule a warning. `strict` makes heading-jump, image-alt,
+link-words and table-head errors, holds headings to sentence case
+(heading-case, a warning) and long-sentence as a warning, sets a budget of 800
+words a top-level section, and writes the pre-commit hook in its
+`--new-only` form, refusing only the problems a commit adds; dead links fail
+`check` as errors under both. A path names a team's own profile, a
+`portable-doc.json` the config reader takes; an unknown key in it is a usage
+error naming the key. `--json` then adds `profile: { name, keys: [{ key,
+value, does }] }`.
 
 ## Doctor
 
