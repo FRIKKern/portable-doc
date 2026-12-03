@@ -68,6 +68,8 @@ const SHOWS = {
   BBCode: LABEL,
   // SSML: its label as the first sentence, as plain text's.
   SSML: LABEL,
+  // MJML: an <mj-text> with a left border in the tone's colour, led by its label in <strong>.
+  MJML: LABEL,
   Confluence: {
     read: (xml) => /<ac:structured-macro ac:name="([\w-]+)"/.exec(xml)?.[1],
     kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },
