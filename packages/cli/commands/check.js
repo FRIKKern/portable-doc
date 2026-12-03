@@ -8,7 +8,7 @@ import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { overBudget } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
-import { changedDocs, stagedDocs } from '../changed-docs.js';
+import { changedDocs, mergeBase, stagedDocs } from '../changed-docs.js';
 import { blockIds, missingCitations } from '../citations.js';
 import { annotationLimit, annotationLines } from '../check-annotations.js';
 import { applyBaseline, entriesOf, fixedLine, readBaseline } from '../check-baseline.js';
@@ -92,10 +92,10 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
   --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
            and HEAD, as validate --since; deleted ones are skipped. Cannot go with --staged
            Links are still looked up in the working tree.
-  --new-since <ref>  check the docs --since picks, and report and fail only on problems whose fingerprint
+  --new-since <ref>  check the docs --since picks (with --staged, the staged ones), and report and fail only on problems whose fingerprint
            (as --baseline's) the doc did not have at the merge base, read as diff --rev reads it; a doc
            added since has only new ones. Links are judged on the folder now. A last line counts the old
-           problems left. Cannot go with --since, --staged or a baseline
+           problems left. Cannot go with --since or a baseline
   --write-baseline <file>  write every problem found to this file as a baseline, a JSON list of { file, check,
            rule, path, fingerprint } (the fingerprint --gitlab gives, kept while the block stays), then report
            none of them
@@ -266,7 +266,7 @@ export async function run(args, given) {
   // --new-since holds the problems against the docs at a ref instead of a baseline.
   const newSince = opts.newSince !== undefined;
   if (newSince) {
-    const other = opts.since !== undefined ? '--since' : opts.staged ? '--staged' : opts.baseline !== undefined ? '--baseline' : opts.writeBaseline !== undefined ? '--write-baseline' : opts.pruneBaseline ? '--prune-baseline' : null;
+    const other = opts.since !== undefined ? '--since' : opts.baseline !== undefined ? '--baseline' : opts.writeBaseline !== undefined ? '--write-baseline' : opts.pruneBaseline ? '--prune-baseline' : null;
     if (other) throw new UsageError(`--new-since cannot go with ${other}: it picks the changed docs and holds them against the ref instead of a baseline`);
   }
   // The baseline: --baseline's file, else portable-doc.json's baseline from its folder; --write-baseline sets its own.
@@ -298,7 +298,12 @@ export async function run(args, given) {
       io.stderr(`portable-doc check: ${error}\n`);
       return 2;
     }
-    base = got.base;
+    // --staged --new-since holds the staged docs against the merge base of the ref and HEAD.
+    base = opts.staged && newSince ? mergeBase(opts.newSince) : got.base;
+    if (opts.staged && newSince && base === undefined) {
+      io.stderr(`portable-doc check: --new-since ${shown(opts.newSince)}: no such commit in this checkout\n`);
+      return 2;
+    }
     const out = left(config);
     preloaded = (opts.staged ? got : got.docs).filter((d) => !out(d.name));
     inputs = preloaded.map((d) => d.name);
@@ -628,8 +633,11 @@ commit, and reports and fails only on problems whose fingerprint, the one
 problems left. A doc added since has only new problems. Links are judged on the
 folder now, both sides. Every output form takes it: \`--json\` prints
 \`{ problems, old }\`, and \`--format compact\`, \`--sarif\`, \`--junit\` and
-\`--gitlab\` put the last line on stderr. It cannot go with \`--since\`,
-\`--staged\` or a baseline, and \`portable-doc.json\`'s baseline is not used with it.
+\`--gitlab\` put the last line on stderr. It cannot go with \`--since\` or
+a baseline, and \`portable-doc.json\`'s baseline is not used with it. With
+\`--staged\` it checks the staged docs instead, against the merge base of the
+ref and \`HEAD\`, as the pre-commit hook \`hook install --new-only\` writes runs
+\`check --staged --new-since HEAD\`.
 
 \`\`\`console
 $ npx portable-doc check content/ --cache
