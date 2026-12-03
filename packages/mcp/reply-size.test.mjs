@@ -125,6 +125,7 @@ const CASES = [
   ['feed', 'feed', { docs: docs('feed'), base_url: 'https://example.com/', content: true }],
   ['tasks', 'tasks', { doc: DOC, all: true }],
   ['tree', 'tree', { doc: DOC }],
+  ['tags', 'tags', { docs: docs('tags'), similar: true }],
   ['table', 'table', { doc: TABLED, table: 'prices', op: 'sort', column: 'Price', numeric: true, desc: true }],
   ['replace doc', 'replace', { doc: DOC, old: 'harbour', new: 'h'.repeat(3000), type: 'heading' }],
   ['replace changes', 'replace', { doc: DOC, old: 'harbour', new: 'h'.repeat(6000), type: 'heading' }],
