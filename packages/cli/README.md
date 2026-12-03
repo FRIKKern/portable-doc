@@ -3111,7 +3111,12 @@ under a workspace folder a click runs Folder health. A lens above each checklist
 `tasks` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's `checked` field, and Check this item checks the item under
 the cursor, each laid out as `format` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. An unchecked item whose `due:` date, read
+are counted, and a doc over 32 MiB gets none. In a text value the action Add
+footnote here writes the next `[n]` marker at the cursor, adds its note `…`
+to the footnote block (made at the end of the doc when there is none) and
+renumbers the later markers and notes; on a marker, Remove this footnote takes
+it and its note out and renumbers them back, as one edit laid out as `format`
+writes it. An unchecked item whose `due:` date, read
 as `tasks` reads it, is before today (in UTC) gets an `overdue` Warning at its
 line, `Due 2026-12-01, 2 days ago`, with the quick fix Check this item; one due
 today gets an Information, and open docs are checked again as the day turns.
