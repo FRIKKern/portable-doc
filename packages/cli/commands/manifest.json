@@ -33,6 +33,7 @@
   {"name":"get","order":7.7,"synopsis":"<file> <path-or-id>","summary":"print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes"},
   {"name":"section","order":7.75,"synopsis":"<file> <section>","summary":"print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file"},
   {"name":"set","order":7.8,"synopsis":"<file> <path-or-id> <key=value>...","summary":"change fields of one block, by its block path or id, if the doc still validates"},
+  {"name":"table","order":7.82,"synopsis":"<file> <id-or-path> <action>","summary":"sort, transpose, add or remove a column, or drop the empty rows of one table, if the doc still validates"},
   {"name":"apply","order":7.85,"synopsis":"<file> [--ops <ops.json>]","summary":"apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing"},
   {"name":"types","order":8,"synopsis":"[type]","summary":"list the block types, or show one type's fields"},
   {"name":"schema","order":8.1,"synopsis":"[--config] [-o file]","summary":"print a JSON Schema for a whole doc, for editor autocompletion"},
