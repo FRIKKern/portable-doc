@@ -804,8 +804,17 @@ $ npx portable-doc publish content --to github-wiki -o wiki
   the outline's order.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
-  wrote in `.portable-doc-publish` in the site folder. `--dry-run` lists the
-  files it would write.
+  wrote in `.portable-doc-publish` in the site folder, and writes a file only
+  when its bytes differ. `--dry-run` lists the files it would write.
+- `--watch` keeps the site current while `mkdocs serve` or a site server runs:
+  after the first publish it watches the folder as [`watch`](#watch) does
+  (saves within 150 ms count as one) and publishes each saved doc again. Only
+  files whose bytes differ are written, each named, so the page changes, and
+  the nav file (`mkdocs.yml`, `sidebars.js`, `nav.adoc`, `_Sidebar.md`)
+  only when a doc's title or the folder's order changes; a save that changes
+  nothing writes nothing. A doc saved invalid keeps its last page. A deleted
+  doc's page is left and named; `--prune` removes it. The site folder is
+  never watched, even inside the docs folder. Ctrl-C stops it with exit 0.
 - An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
   the folder is read, and docs under the site folder are not published.
 

@@ -21,9 +21,10 @@ export const isInputPath = (rel) => {
  * Watch `root` (with `recursive`) until `stopped` resolves, converting each saved input again: `pick(rel)` is the
  * input a changed path names, or undefined; `inputs` the inputs converted first; `target(input)` its output;
  * `reconvert(input)` converts it again and prints its line. `watch` is fs.watch and `clock` holds setTimeout and
- * clearTimeout: both replaceable in tests. Resolves to the exit code.
+ * clearTimeout: both replaceable in tests. `gone(input)`, when given, runs after a deleted input is handled; `command`
+ * names the command in its messages. Resolves to the exit code.
  */
-export async function watchConvert({ root, recursive, pick, inputs, target, reconvert, prune, io, watch = fs.watch, clock = globalThis, stopped }) {
+export async function watchConvert({ command = 'convert', root, recursive, pick, inputs, target, reconvert, gone, prune, io, watch = fs.watch, clock = globalThis, stopped }) {
   const known = new Set(inputs);
 
   async function changed(input) {
@@ -40,7 +41,7 @@ export async function watchConvert({ root, recursive, pick, inputs, target, reco
           io.stderr(`${shown(output)}: cannot remove it: ${writeWords(error)}\n`);
         }
       }
-      return;
+      return gone?.(input);
     }
     if (!known.has(input)) {
       const clash = [...known].find((k) => target(k) === target(input));
@@ -71,13 +72,13 @@ export async function watchConvert({ root, recursive, pick, inputs, target, reco
   try {
     watcher = watch(root, { recursive }, saved);
   } catch (error) {
-    io.stderr(`portable-doc convert: cannot watch ${shown(root)} for changes: ${shown(error?.message ?? error)}\n`);
+    io.stderr(`portable-doc ${command}: cannot watch ${shown(root)} for changes: ${shown(error?.message ?? error)}\n`);
     return 2;
   }
   io.stderr(`Watching ${shown(root)} (Ctrl-C stops)\n`);
   const failed = new Promise((resolve) =>
     watcher.on?.('error', (error) => {
-      io.stderr(`portable-doc convert: ${shown(root)} can no longer be watched: ${shown(error?.message ?? error)}\n`);
+      io.stderr(`portable-doc ${command}: ${shown(root)} can no longer be watched: ${shown(error?.message ?? error)}\n`);
       resolve(2);
     }),
   );
