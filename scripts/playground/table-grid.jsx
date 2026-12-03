@@ -3,6 +3,7 @@
 // text (marks, links) shows its text as a button that opens its JSON. Each edit goes to
 // `onChange(path, change, what)`, the same write-back the form uses, so Undo and the checks see it.
 import { useEffect, useState } from 'react';
+import { actionOf, MAC } from './shortcuts.js';
 import { ALIGNS, addColumn, addRow, gridOf, removeColumn, removeRow, setAlign, setCellText, toggleHead } from './table-grid.js';
 
 const HEAD = -1;
@@ -57,13 +58,15 @@ export function TableGrid({ block, path, onChange, onJump }) {
         style={{ textAlign: grid.aligns[c] }}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === 'Tab') {
-            const last = e.shiftKey ? order.indexOf(r) === 0 && c === 0 : r === lastRow && c === grid.width - 1;
+          const action = actionOf('table', e, MAC);
+          if (action === 'next-cell' || action === 'previous-cell') {
+            const back = action === 'previous-cell';
+            const last = back ? order.indexOf(r) === 0 && c === 0 : r === lastRow && c === grid.width - 1;
             if (last) return;
             e.preventDefault();
             commit(e);
-            move(r, c, e.shiftKey ? -1 : 1);
-          } else if (e.key === 'Enter') {
+            move(r, c, back ? -1 : 1);
+          } else if (action === 'commit') {
             e.preventDefault();
             if (!commit(e)) return;
             if (r === lastRow && c === grid.width - 1 && edit((b) => addRow(b, grid.rows.length - 1), 'the new row')) setFocus({ r: grid.rows.length, c: 0 });
