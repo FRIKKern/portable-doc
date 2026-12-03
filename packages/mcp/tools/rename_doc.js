@@ -5,8 +5,8 @@
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { rewriteLinks } from '../../cli/commands/rename.js';
+import { retitle } from '../../cli/rename-title.js';
 import { isName, named } from '../graph.js';
-import { retitle } from '../rename-title.js';
 import { clip } from '../section.js';
 import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
 

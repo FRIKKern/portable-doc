@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// rename_doc's title: give one of the docs sent a new title and rewrite each [[Old title]] wikilink that names it,
+// rename --title and rename_doc's title: give one of the docs a new title and rewrite each [[Old title]] wikilink that names it,
 // resolved as links --check resolves one (wikilinks.js), each target written in place as rename writes a file-name one.
 
-import { wikiTarget } from '../cli/wikilink-links.js';
-import { wikiPages, wikilinks } from '../cli/wikilinks.js';
+import { wikiTarget } from './wikilink-links.js';
+import { wikiPages, wikilinks } from './wikilinks.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
@@ -26,8 +26,11 @@ export function retitle(docs, at, title) {
 
   const places = [];
   const h1 = blocksOf(own).findIndex((b) => isMap(b) && b.type === 'heading' && b.level === 1);
-  const text = h1 < 0 ? undefined : blocksOf(own)[h1].content;
-  const only = Array.isArray(text) && text.length === 1 && isMap(text[0]) && text[0].type === 'text' && !text[0].marks?.length ? text[0] : undefined;
+  const head = h1 < 0 ? undefined : blocksOf(own)[h1];
+  const text = head?.content;
+  // An h1 is its content's one plain text, or its text string when it has no content.
+  const only = Array.isArray(text) && text.length === 1 && isMap(text[0]) && text[0].type === 'text' && !text[0].marks?.length ? text[0]
+    : head !== undefined && text === undefined && typeof head.text === 'string' ? { get value() { return head.text; }, set value(v) { head.text = v; } } : undefined;
   if (from !== '' && typeof only?.value === 'string' && only.value.trim() === from && from !== to) {
     places.push({ name: docs[at].name, path: `/blocks/${h1}`, from: only.value, to });
     only.value = to;
