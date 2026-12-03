@@ -30,6 +30,7 @@ const ROWS = [
   ['feed', ['feed', '.', '--base-url', 'https://example.org/', '-o', 'out/feed.xml'], ['out/']],
   ['format', ['format', 'guide.json', '--write'], ['guide.json']],
   ['graph', ['graph', 'guide.json', 'notes.json', '--doc', '-o', 'out/map.json'], ['out/']],
+  ['graph', ['graph', 'guide.json', 'notes.json', '--html', 'out/graph.html'], ['out/']],
   ['hook', ['hook', 'install'], ['.git/hooks/pre-commit'], { git: true }],
   ['ids', ['ids', 'guide.json', '-o', 'out/ids.json'], ['out/']],
   ['ids', ['ids', 'guide.json', '--write'], ['guide.json']],
