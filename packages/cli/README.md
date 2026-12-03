@@ -2596,6 +2596,16 @@ Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
 
+`--only lint,links` runs just the checks it names, the others not at all, so a
+CI step can look at one thing; it cannot go with `--skip`. `--rule
+heading-jump,dead-link` reports, counts and fails on just the rules it names:
+any lint rule, validate reason code, `dead-link` (the links check's
+`missing` rows) or budget rule, in every output form, and a check that
+reports none of them does not run. An unknown check or rule is a usage error
+naming the closest (`headin-jump`: did you mean `heading-jump`), as is a
+rule whose check does not run, or either flag with `--write-baseline`. MCP
+`check` takes them as `only_checks` and `rule`.
+
 ```json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }
 ```
