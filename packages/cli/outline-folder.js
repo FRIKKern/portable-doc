@@ -14,7 +14,7 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : 
 const pageOf = (file, ext) => (file.split(path.sep).join('/').replace(/\.(?:json|md|markdown)$/i, '') + ext).split('/').map(encodeURIComponent).join('/');
 
 // The doc's own title, else its file name without .json.
-const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.(?:json|md|markdown)$/i, '');
+export const titleOf = (doc, file) => (isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '') || path.basename(file).replace(/\.(?:json|md|markdown)$/i, '');
 
 /**
  * One contents list for a set of docs, [{ file, doc }] with each file relative to the folder: each doc a link
