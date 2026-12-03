@@ -18,11 +18,11 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validate } from '@portable-doc/validate';
 import { pointerOffsets } from './check-sarif.js';
 import { readConfig, withLint } from './config.js';
 import { errorOffset } from './json.js';
-import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint.js';
+import { ignored, maxSentenceWords, maxWords, only } from './commands/lint.js';
+import { RUN } from './commands/check.js';
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
@@ -119,8 +119,10 @@ const fileOf = (uri) => {
  * with `held` (lsp-baseline.js), each one check's baseline records is a Hint; then its overdue checklist items on `today`
  * (lsp-overdue.js). A portable-doc.json gets the config reader's
  * error instead (none at 1 MiB or more); another file that is not a doc, or the baseline file, gets none.
+ * `problems(check, run)`, when given, gives each of validate's, lint's and budget's problems, check's own
+ * { rule, path, message }, in place of run() (lsp-cache.js: those check --cache kept).
  */
-export function diagnostics(text, file, held = null, today = utcToday()) {
+export function diagnostics(text, file, held = null, today = utcToday(), problems = (check, run) => run()) {
   if (held?.isBaseline(file)) return [];
   const config = isConfig(file);
   if (config && Buffer.byteLength(text, 'utf8') >= CONFIG_MAX) return [];
@@ -145,21 +147,19 @@ export function diagnostics(text, file, held = null, today = utcToday()) {
     while (p !== '' && !at.has(p)) p = p.slice(0, p.lastIndexOf('/'));
     return rangeAt(text, starts, (at.get(p) ?? 0) + shift);
   };
-  const result = validate(doc);
   const o = lintOptions(file);
   // Each problem as check names it ({ check, rule, path }), so a baseline can be matched.
+  const as = (check, severity, run) => problems(check, run).map((p) => ({ check, rule: p.rule, path: p.path, severity, message: p.message }));
   const found = [
-    ...(result.ok ? [] : result.errors.map((e) => ({ check: 'validate', rule: e.code, path: e.path, severity: ERROR, message: e.message }))),
-    ...lint(Array.isArray(doc) ? doc : doc.blocks, o)
-      .filter((p) => !o.ignore.has(p.rule))
-      .map((p) => ({ check: 'lint', rule: p.rule, path: p.path, severity: WARNING, message: p.message })),
-    ...budgetProblems(doc, text, file).map((p) => ({ check: 'budget', rule: p.rule, path: p.path, severity: WARNING, message: p.message })),
+    ...as('validate', ERROR, () => RUN.validate(file, doc)),
+    ...as('lint', WARNING, () => RUN.lint(file, doc, o)),
+    ...as('budget', WARNING, () => budgetProblems(doc, text, file)),
   ];
   return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));
 }
 
 /** Every check a doc gets, open or on disk: diagnostics, then its dead links, each linked to its docs page. */
-export const docDiagnostics = (text, file, held = null, today = utcToday()) => described([...diagnostics(text, file, held, today), ...linkDiagnostics(text, file)]);
+export const docDiagnostics = (text, file, held = null, today = utcToday(), problems = undefined) => described([...diagnostics(text, file, held, today, problems), ...linkDiagnostics(text, file)]);
 
 /** The hover for `position` in `text`: a type's fields when it is on the value of a "type" key, else null. */
 export function hover(text, position) {
@@ -192,7 +192,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
   const docs = new Map();
   // check's baseline: --baseline's file, else each doc's portable-doc.json's.
   const held = baselines(baseline);
-  const checkText = (text, file) => docDiagnostics(text, file, held, today());
+  const checkText = (text, file, problems) => docDiagnostics(text, file, held, today(), problems);
   // The diagnostics last published for each open doc, for hover to explain.
   const shown = new Map();
   let shutdown = false;
@@ -209,7 +209,10 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
     }, msToMidnight());
     midnight.unref?.();
   };
-  void done.then(() => clearTimeout(midnight));
+  void done.then(() => {
+    clearTimeout(midnight);
+    workspace.save();
+  });
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
   // A request refused with a reason the editor shows, as LSP's RequestFailed.
   const refuse = (id, message) => send(frame({ jsonrpc: '2.0', id, error: { code: -32803, message } }));
@@ -286,6 +289,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
       }
       case 'shutdown':
         shutdown = true;
+        workspace.save();
         return reply(m.id, null);
       case 'exit':
         return finish(shutdown ? 0 : 1);
