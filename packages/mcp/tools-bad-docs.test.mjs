@@ -1,0 +1,112 @@
+// Every MCP tool refuses a bad doc plainly. For each file in tools/ and each argument its schema
+// says takes a doc, a list of docs or a list of { name, doc }, the call through tools/call gets a
+// string, a number, an object without blocks, a doc over the 16 MiB a message carries, a doc
+// nested just past MAX_VALUE_DEPTH and 100,000 deep, and a list of 200,000 empty objects. Each
+// is an InvalidParams McpError with a one-line message and no stack, within a second of CPU;
+// validate and explain, which take any JSON value as their doc, may answer with their reply
+// instead. Synthetic docs.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { MAX_MESSAGE_BYTES } from './stdio.js';
+import { VALIDATE_DOC } from './tool-kit.js';
+import { TOOLS, callTool } from './tools.js';
+
+const heading = (id, value) => ({ id, type: 'heading', level: 2, content: [{ type: 'text', value }] });
+const DOC = { title: 'Harbour', blocks: [heading('start', 'Before you start'), { id: 'intro', type: 'paragraph', content: [{ type: 'text', value: 'Pack water.' }] }] };
+const named = (count) => Array.from({ length: count }, (_, i) => ({ name: `${String.fromCharCode(97 + i)}.json`, doc: DOC }));
+
+// What a tool needs beside its doc to reach the doc check; a tool that needs only doc has no row.
+const BASE = {
+  apply_ops: { doc: DOC, ops: [] },
+  concat: { docs: [DOC, DOC] },
+  diff: { a: DOC, b: DOC },
+  explain: { errors: [{ code: 'not_a_doc', path: '' }] },
+  feed: { docs: named(1), base_url: 'https://example.com/' },
+  find: { doc: DOC, text: 'water' },
+  get: { doc: DOC, key: 'start' },
+  graph: { docs: named(2) },
+  links: { doc: DOC },
+  move_section: { docs: named(2), from: 'a.json', section: 'start', to: 'b.json' },
+  relink: { doc: DOC, from: 'https://a.example/', to: 'https://b.example/' },
+  rename_doc: { docs: named(2), from: 'a.json', to: 'c.json' },
+  replace: { doc: DOC, old: 'water', new: 'juice' },
+  search: { docs: named(1), query: 'water' },
+  section: { doc: DOC, id: 'start' },
+  strings: { action: 'export', doc: DOC, to: 'nb' },
+};
+// What an argument needs beside it, and which keys of the base it drops.
+const WITH = { 'links.docs': { check: true, doc: undefined } };
+
+const isDoc = (prop) => Array.isArray(prop?.type) && prop.type.includes('object') && prop.type.includes('array');
+
+function nest(levels) {
+  let value = [];
+  for (let i = 0; i < levels; i++) value = [value];
+  return value;
+}
+
+const BAD = {
+  'a string': 'harbour',
+  'a number': 42,
+  'an object without blocks': { title: 'Harbour' },
+  'a doc over the byte limit': { blocks: [{ id: 'p', type: 'paragraph', content: [{ type: 'text', value: 'x'.repeat(MAX_MESSAGE_BYTES) }] }] },
+  'a doc nested just past MAX_VALUE_DEPTH': { blocks: nest(MAX_VALUE_DEPTH) },
+  'a doc nested 100,000 deep': { blocks: nest(100_000) },
+  'an array of 200,000 empty objects': Array.from({ length: 200_000 }, () => ({})),
+};
+
+/** Each argument of each tool that takes a doc: { tool, key, any, place(bad) → the call's arguments }. */
+function docArguments() {
+  const found = [];
+  for (const tool of TOOLS) {
+    const { properties, required } = tool.inputSchema;
+    const base = BASE[tool.name] ?? (required.includes('doc') ? { doc: DOC } : {});
+    for (const [key, prop] of Object.entries(properties)) {
+      const own = (value) => {
+        const args = { ...base, ...WITH[`${tool.name}.${key}`], [key]: value };
+        for (const name of Object.keys(args)) if (args[name] === undefined) delete args[name];
+        return args;
+      };
+      const list = base[key] ?? [DOC];
+      const entries = base[key] ?? named(1);
+      if (prop === VALIDATE_DOC || isDoc(prop)) found.push({ tool, key, any: prop === VALIDATE_DOC, place: (bad) => own(bad) });
+      else if (prop.type === 'array' && isDoc(prop.items)) found.push({ tool, key: `${key}[0]`, place: (bad) => own(list.map((doc, i) => (i ? doc : bad))) });
+      else if (prop.type === 'array' && isDoc(prop.items?.properties?.doc)) found.push({ tool, key: `${key}[0].doc`, place: (bad) => own(entries.map((entry, i) => (i ? entry : { ...entry, doc: bad }))) });
+    }
+  }
+  return found;
+}
+
+const ARGUMENTS = docArguments();
+
+test('every tool that takes a doc is found, and each takes its base call', async () => {
+  assert.ok(ARGUMENTS.length >= 40, `only ${ARGUMENTS.length} doc arguments found`);
+  for (const { tool, key, place } of ARGUMENTS) {
+    const args = place(DOC);
+    const missing = tool.inputSchema.required.filter((name) => !Object.hasOwn(args, name));
+    assert.deepEqual(missing, [], `${tool.name}.${key}: the call lacks ${missing.join(', ')}; add a row to BASE in tools-bad-docs.test.mjs`);
+  }
+});
+
+for (const [what, bad] of Object.entries(BAD)) {
+  test(`every tool refuses ${what} with a plain InvalidParams within a second`, async () => {
+    for (const { tool, key, any, place } of ARGUMENTS) {
+      const where = `${tool.name}.${key} given ${what}`;
+      // The handler runs before callTool's promise is made, so underBudget measures all of its work.
+      const outcome = await underBudget(1000, () => callTool({}, tool.name, place(bad)).then((reply) => ({ reply }), (error) => ({ error })));
+      if (any && outcome.reply) {
+        assert.equal(outcome.reply.isError, undefined, `${where}: a tool error, not the tool's reply: ${outcome.reply.content[0].text}`);
+        continue;
+      }
+      const { error } = outcome;
+      assert.ok(error, `${where}: answered instead of refusing: ${outcome.reply?.content[0].text.slice(0, 200)}`);
+      assert.ok(error instanceof McpError, `${where}: a raw ${error?.constructor?.name}: ${error?.message}`);
+      assert.equal(error.code, ErrorCode.InvalidParams, `${where}: code ${error.code}: ${error.message}`);
+      assert.doesNotMatch(error.message, /\n/, `${where}: the message is more than one line: ${error.message}`);
+      assert.ok(error.message.length < 400, `${where}: the message is ${error.message.length} characters`);
+    }
+  });
+}
