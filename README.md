@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 155 changes · portable-doc lsp debounces a typed doc's diagnostics (300 ms after the last change) and publishes at most 500 problems a doc with one Information giving the total, both set by portable-doc.json's lsp.debounceMs and lsp.maxProblems ([#1740](https://github.com/FRIKKern/portable-doc/pull/1740))
+- **Today** · 157 changes · import reads a TiddlyWiki: the tiddlers of a saved .html wiki or a tiddlers.json export become docs with their tags, dates and [[links]] ([#1775](https://github.com/FRIKKern/portable-doc/pull/1775))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
