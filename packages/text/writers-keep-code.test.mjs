@@ -31,6 +31,7 @@ const UNREAD = {
   AsciiDoc: "fromAsciiDoc trims each line's trailing spaces, so it cannot read a source back byte for byte: packages/text/asciidoc.test.mjs pins its code ([source,lang] over ----, the delimiter longer when the source holds a line of dashes)",
   Org: "fromOrg takes a block's common indent off its code, so it cannot read a source back byte for byte: packages/text/org.test.mjs pins its code (#+BEGIN_SRC with its language, a , before a line opening with * or #+)",
   wikitext: 'no wikitext reader here yet: packages/text/wikitext.test.mjs pins its code (<syntaxhighlight> with a lang it knows)',
+  Typst: 'no Typst reader here yet: packages/text/typst.test.mjs pins its code (a ```lang raw block, its fence longer than any run of backticks in the code)',
   Jira: 'no Jira reader here yet: packages/text/jira.test.mjs pins its code ({code:lang} with a language Jira names, else {noformat})',
   reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its code (.. code-block:: with a lang Pygments knows, else text, the body indented)',
   'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence, closed and reopened between messages, never cut)',

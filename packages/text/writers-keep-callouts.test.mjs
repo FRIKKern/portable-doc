@@ -57,6 +57,8 @@ const SHOWS = {
   LaTeX: LABEL,
   'man page': LABEL,
   wikitext: LABEL,
+  // A stroked #block: the tone's label in bold, then the title.
+  Typst: LABEL,
   email: LABEL,
   'Slack messages': LABEL,
   'Discord messages': LABEL,
