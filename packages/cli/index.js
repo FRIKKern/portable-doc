@@ -40,7 +40,7 @@ export async function closestCommand(word, commands) {
 }
 
 /**
- * Run the command line. `io` is { stdout(text), stderr(text), readStdin(): Promise<string>, stdinIsTTY, stdoutIsTTY }.
+ * Run the command line. `io` is { stdout(text), stderr(text), readStdin(maxBytes?): Promise<string>, stdinIsTTY, stdoutIsTTY }.
  * Resolves to the exit code.
  */
 export async function main(argv, io) {

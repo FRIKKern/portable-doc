@@ -65,10 +65,11 @@ export function baselineFor(given, config) {
 /**
  * `rows`' problems held against baseline `entries` as check --baseline holds them: each row keeps its new problems
  * and gains baselined, how many it lost; returns those lost, each as { file, check, rule, path, message }.
+ * Each doc's path is taken from the working folder, as check's, or from `folder` when given (lsp's rule).
  */
-function holdBack(rows, docs, entries) {
+function holdBack(rows, docs, entries, folder) {
   const flat = rows.flatMap((r) => r.problems.map((p) => ({ file: r.file, ...p })));
-  const { kept } = applyBaseline(flat, fingerprints(flat, new Map(docs.map((d) => [d.name, d.file]))), entries, new Set(), REPORTED);
+  const { kept } = applyBaseline(flat, fingerprints(flat, new Map(docs.map((d) => [d.name, folder ? path.relative(folder, d.file) : d.file]))), entries, new Set(), REPORTED);
   const fresh = new Set(kept);
   const old = [];
   let i = 0;
@@ -84,7 +85,7 @@ function holdBack(rows, docs, entries) {
 /**
  * The report's data for `docs` ([{ file, name, doc }]) and `unread` ([{ name, failure }]): { summary, docs, deadLinks, orphans }.
  * With `config` holding a budget, each read doc's row gains budget, its percents as stats --sections gives them.
- * With `baseline` ({ entries, show }), its problems leave the rows, counted as baselined in each row and the summary;
+ * With `baseline` ({ entries, show, folder? }), its problems leave the rows, counted as baselined in each row and the summary;
  * with show, the data gains baselined, the list of them.
  */
 export function reportData(docs, unread, lintOptions, config = null, baseline = null) {
@@ -97,7 +98,7 @@ export function reportData(docs, unread, lintOptions, config = null, baseline = 
     const use = config?.budget ? budgetUse(d.doc, limitsFor(config.budget, config.dir, d.file)) : null;
     return use ? { ...row, budget: use } : row;
   });
-  const old = baseline ? holdBack(rows, docs, baseline.entries) : null;
+  const old = baseline ? holdBack(rows, docs, baseline.entries, baseline.folder) : null;
   for (const u of unread) rows.push({ file: u.name, title: '', words: 0, minutes: 0, problems: [{ check: 'read', rule: u.failure.kind, path: '', message: u.failure.message }], in: 0, out: 0, ...(old ? { baselined: 0 } : {}) });
   const all = rows.flatMap((r) => r.problems);
   const problems = Object.fromEntries(REPORTED.map((c) => [c, all.filter((p) => p.check === c).length]));
