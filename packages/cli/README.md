@@ -1669,9 +1669,15 @@ shown as the file alone. `find` lists every block that holds the exact words in
 file order; `search` puts the best sections first. `--limit 3` prints at most
 three (default 10). `--json` prints a list of `{ file, anchor, heading, path,
 score, snippet, blocks }`: `path` the heading's block path and `blocks` the
-paths of the section's blocks that hold a word. Exit 0 when a section holds a
-word, 1 when none does, 2 for an unreadable file, bad JSON or a file that is not
-a doc.
+paths of the section's blocks that hold a word. `--index search.json`
+answers from the file `portable-doc index` wrote for the same files or
+folders, with no doc read, while it is current: each doc there with the size
+and modified time stored, or else the same SHA-256. The results are the ones the
+docs give. When the file is missing or not current, search reads the docs, says
+so on stderr, and with `--update-index` writes the file anew. The `index`
+key of `portable-doc.json` names the file when `--index` does not. Exit 0
+when a section holds a word, 1 when none does, 2 for an unreadable file, bad
+JSON, a file that is not a doc or an index file that cannot be written.
 
 ## Index
 
@@ -1684,8 +1690,9 @@ The search index of a folder as one compact JSON file, so a static docs site
 (a Hugo, Next.js or plain HTML one) can search its pages with no server and no
 index of its own. It holds what `search` builds: each doc split at its
 headings, nested ones too, each section's heading, `#anchor`, block paths and
-texts, and each folded word with the sections that hold it and its weight there,
-a heading word three times. The reader `@portable-doc/cli/search-reader` is one
+texts, each folded word with the sections that hold it and its weight there,
+a heading word three times, and each doc's size, modified time and SHA-256,
+so `search --index` answers from the file while the docs are unchanged. The reader `@portable-doc/cli/search-reader` is one
 file with no imports, so a browser loads it as is, and `searchFile(index,
 words, { limit })` answers with the sections `search --json` gives, in the
 same order with the same scores and snippets, plus each doc's `url`:
@@ -3293,7 +3300,8 @@ or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` t
 `"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`
 does. `"lsp": { "onSave": ["format", "toc", "fix"] }`, any of the three, makes
 `lsp` tidy each doc as it is saved, and `"lsp": { "overdue": "off" }` stops its overdue
-checklist warnings; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
+checklist warnings; see Lsp above. `"index": "search.json"` is the file `search` answers
+from while it is current, as `--index`; see Search above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
 limits `check` holds each doc and top-level section to, with `paths` for a
 folder's own; see Check above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.

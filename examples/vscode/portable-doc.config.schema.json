@@ -146,6 +146,11 @@
       "type": "string",
       "minLength": 1,
       "description": "A folder, from this file's folder, of the team's own templates: new --template runbook uses runbook.json there."
+    },
+    "index": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The path, from this file's folder, of the index file portable-doc index writes; search answers from it while it is current, as --index."
     }
   },
   "additionalProperties": false,
