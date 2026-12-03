@@ -29,8 +29,8 @@ const asDoc = (f) => (f.failure ? { name: f.name, failure: f.failure } : docFrom
 /**
  * The .json files under `pathspecs` added, copied, modified or renamed since the merge base of
  * `ref` and HEAD, uncommitted edits included, each read from the working tree.
- * { files: [{ name, file, bytes } or { name, file, failure }] } on success, `file` the path from
- * the current folder; { error } with plain words outside a git checkout or for an unknown ref.
+ * { files: [{ name, file, bytes } or { name, file, failure }], base } on success, `file` the path from
+ * the current folder and `base` the merge base's commit; { error } with plain words outside a git checkout or for an unknown ref.
  */
 export function changedFiles(ref, pathspecs) {
   if (!insideCheckout()) return { error: '--since needs a git checkout, and this folder is not in one' };
@@ -39,9 +39,10 @@ export function changedFiles(ref, pathspecs) {
   const base = git(['merge-base', ref, 'HEAD']);
   if (base.status !== 0) return unknown;
   const top = topOfCheckout();
+  const commit = base.stdout.toString('utf8').trim();
   // One diff from the merge base to the working tree: committed and uncommitted edits alike,
   // and a doc deleted since is left out rather than failing to read.
-  const listed = git(['diff', '--name-only', '--diff-filter=ACMR', '-z', base.stdout.toString('utf8').trim(), '--', ...pathspecs]);
+  const listed = git(['diff', '--name-only', '--diff-filter=ACMR', '-z', commit, '--', ...pathspecs]);
   if (listed.status !== 0) return { error: `--since ${shown(ref)}: git diff failed` };
   const paths = listed.stdout.toString('utf8').split('\0').filter((p) => p.endsWith('.json'));
   const files = paths.map((p) => {
@@ -53,13 +54,13 @@ export function changedFiles(ref, pathspecs) {
       return { name, file, failure: { kind: 'read', message: readWords(error) } };
     }
   });
-  return { files };
+  return { files, base: commit };
 }
 
-/** changedFiles as docs: { docs: [{ name, doc } or { name, failure }] }, or { error }. */
+/** changedFiles as docs: { docs: [{ name, doc } or { name, failure }], base }, or { error }. */
 export function changedDocs(ref, pathspecs) {
   const got = changedFiles(ref, pathspecs);
-  return got.error ? got : { docs: got.files.map(asDoc) };
+  return got.error ? got : { docs: got.files.map(asDoc), base: got.base };
 }
 
 /**
