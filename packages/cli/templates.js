@@ -75,11 +75,3 @@ export const TEMPLATES = {
   changelog: { about: 'a heading per version, each with added and fixed lists', make: changelog },
   meeting: { about: 'meeting notes: date, attendees, agenda, decisions and actions to check off', make: meeting },
 };
-
-/** The names with their one line each, as `new --template list` prints them. */
-export function templateList() {
-  const names = Object.keys(TEMPLATES);
-  let width = 0;
-  for (const name of names) width = Math.max(width, name.length);
-  return names.map((name) => `${name.padEnd(width)}  ${TEMPLATES[name].about}\n`).join('');
-}

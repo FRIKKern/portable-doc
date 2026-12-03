@@ -252,8 +252,21 @@ $ npx portable-doc new notes.json --template meeting --title "Weekly"
 `--template` writes a starter shaped for the job instead: `guide` (intro,
 contents, two sections with steps and a code block), `changelog` (a heading per
 version with added and fixed lists) or `meeting` (date, attendees, agenda,
-decisions and actions to check off). `--template list` prints the names. An
-unknown name exits 2 with the closest one.
+decisions and actions to check off). An unknown name exits 2 with the closest one.
+
+```console
+$ npx portable-doc new --list
+```
+
+A team with its own page shapes (a runbook, an RFC, a postmortem) keeps them in
+a folder and names it in `portable-doc.json`, from that file's folder:
+`{ "templates": "templates" }`. Then `--template runbook --title "DB failover"` uses
+`templates/runbook.json`, filled as a template file is (below), before any
+built-in of that name; an unknown name exits 2 with the closest of both kinds.
+`--list` (or `--template list`) prints every name, where it comes from (the
+file, or `built-in`) and its `meta.description`, else its first heading. The
+folder may hold at most 200 templates; one that cannot be read, or holds more,
+exits 2.
 
 ```console
 $ npx portable-doc new notes.json --template templates/meeting.json --title "Weekly sync"
