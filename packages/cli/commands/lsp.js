@@ -46,6 +46,10 @@ Every doc under the workspace folder, open or not, gets the same checks from dis
 portable-doc.json's budget warnings and its exclude globs: pulled with workspace/diagnostic
 (unchanged docs reported unchanged by resultId), or, for a client that does not pull, pushed
 after initialized and again for each file changed on disk. At most 5,000 docs, 50 at a time.
+Workspace symbols list the headings, in every doc under the workspace folder, that hold the
+query (case and accents folded as find folds them), at most 200; the folder is read once, then
+only changed docs. A code lens above each top-level heading shows its section's words and
+reading time ("120 words · 1 min"), as stats --sections counts them.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
@@ -130,5 +134,10 @@ explorer rewrites the links to it first, as \`portable-doc rename\` does: in eve
 under the workspace folder, each relative link to it (its \`#anchor\` kept, the path
 relative to the linking doc) and each \`[[wikilink]]\` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
-than 1,000 files gets no edit, and the editor shows a message. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+than 1,000 files gets no edit, and the editor shows a message. Workspace symbols list
+the headings, in every doc under the workspace folder, that hold the query, case and
+accents folded as \`find\` folds them, each with its file and line, at most 200; the
+folder is read once and then only a changed doc again. A code lens above each top-level
+heading shows its section's words and reading time (\`120 words · 1 min\`), counted as
+\`stats --sections\` counts them. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;

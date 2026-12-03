@@ -7,7 +7,8 @@
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
-// diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) each live in their own module;
+// diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder as workspace
+// symbols (lsp-folder-symbols.js) and each section's words above its heading as code lenses (lsp-lens.js) each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -24,8 +25,10 @@ import { budgetDiagnostics, configChanged } from './lsp-budget.js';
 import { completion } from './lsp-complete.js';
 import { linkCompleter } from './lsp-complete-links.js';
 import { linkFixes } from './lsp-fix-links.js';
+import { folderSymbols } from './lsp-folder-symbols.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
+import { codeLenses } from './lsp-lens.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
@@ -159,14 +162,19 @@ export function server(send, version) {
   const refuse = (id, message) => send(frame({ jsonrpc: '2.0', id, error: { code: -32803, message } }));
   const answer = (id, result) => (result?.refused ? refuse(id, result.refused) : reply(id, result));
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
+  let lensRefresh = false;
+  let lensAsks = 0;
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
     publish(uri, docDiagnostics(docs.get(uri), fileOf(uri)));
+    // The lenses' counts move with the text: an editor that can refresh them is asked to with each publish.
+    if (lensRefresh) send(frame({ jsonrpc: '2.0', id: `portable-doc-lens-${++lensAsks}`, method: 'workspace/codeLens/refresh' }));
   };
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
   const workspace = workspaceDiagnostics({ check: docDiagnostics, isOpen: (uri) => docs.has(uri), publish, message });
   let watch = false;
   const addresses = linkCompleter(() => roots);
+  const symbols = folderSymbols({ textOf: (uri) => docs.get(uri), message });
   // An async answer: its result, or its failure as an internal error.
   const later = (id, work) => work.then((result) => id !== undefined && reply(id, result), (error) => id !== undefined && send(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: String(error?.message ?? error) } })));
   const handle = (m) => {
@@ -175,9 +183,11 @@ export function server(send, version) {
       case 'initialize':
         roots = workspaceRoots(p);
         workspace.start(roots, p.capabilities);
+        symbols.start(roots);
+        lensRefresh = p.capabilities?.workspace?.codeLens?.refreshSupport === true;
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -191,6 +201,7 @@ export function server(send, version) {
         // A changed portable-doc.json may move a budget or lint choice: open docs are checked again.
         if (configChanged(p)) for (const uri of docs.keys()) check(uri);
         addresses.forget();
+        symbols.watched(p);
         return later(undefined, workspace.changed(p));
       case 'shutdown':
         shutdown = true;
@@ -199,16 +210,19 @@ export function server(send, version) {
         return finish(shutdown ? 0 : 1);
       case 'textDocument/didOpen':
         docs.set(p.textDocument.uri, p.textDocument.text);
+        symbols.changed(p.textDocument.uri);
         return check(p.textDocument.uri);
       case 'textDocument/didChange': {
         const last = p.contentChanges?.at(-1);
         if (typeof last?.text !== 'string') return;
         docs.set(p.textDocument.uri, last.text);
         addresses.forget();
+        symbols.changed(p.textDocument.uri);
         return check(p.textDocument.uri);
       }
       case 'textDocument/didClose':
         docs.delete(p.textDocument.uri);
+        symbols.changed(p.textDocument.uri);
         publish(p.textDocument.uri, []);
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
@@ -264,6 +278,12 @@ export function server(send, version) {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? [] : inlayHints(text, p.range));
       }
+      case 'textDocument/codeLens': {
+        const text = docs.get(p.textDocument?.uri);
+        return reply(m.id, text === undefined ? [] : codeLenses(text));
+      }
+      case 'workspace/symbol':
+        return reply(m.id, symbols.query(p.query));
       case 'textDocument/selectionRange': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
