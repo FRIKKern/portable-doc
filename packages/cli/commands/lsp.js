@@ -100,6 +100,9 @@ file changes. A lens above each top-level heading shows its section's words and 
 A lens on the first line of each doc shows its words, reading time and problems (Errors and
 Warnings), "230 words · 1 min · 2 problems", then "· 115% of budget" when portable-doc.json sets
 budget.docWords; it follows the diagnostics and runs Folder health under a workspace folder.
+Under a workspace folder line 0 also shows "3 backlinks" and each heading another doc links to
+"1 link here", links resolved as graph resolves them; a click runs portable-doc.showBacklinks,
+which returns each linking place (doc, line, link words). At most 5,000 docs, each at most 32 MiB.
 A lens above each checklist (a list with task: true, at any depth) shows "3 of 5 done", counted as
 tasks counts items; on a checklist, Check all and Uncheck all set every item's checked field, and
 Check this item checks the item under the cursor. At most 500 checklists a doc, none over 32 MiB.
@@ -253,7 +256,13 @@ refreshed with the diagnostics as the doc is typed. A lens on the first line of
 each doc shows its words, reading time and problems (Errors and Warnings),
 \`230 words · 1 min · 2 problems\`, then \`· 115% of budget\` when
 \`portable-doc.json\` sets \`budget.docWords\`; it follows the diagnostics too, and
-under a workspace folder a click runs Folder health. A lens above each checklist
+under a workspace folder a click runs Folder health. Under a workspace folder
+the first line also shows the doc's backlinks, \`3 backlinks\`, and each heading
+another doc links to gets \`1 link here\`, links resolved as \`graph\` resolves
+them (relative links, \`#anchors\` and \`[[wikilinks]]\`); a click runs
+\`portable-doc.showBacklinks\`, which returns each linking place (doc, line and
+link words) for the editor to list. The link index reads at most 5,000 docs,
+each at most 32 MiB, once, then follows edits and file changes per file. A lens above each checklist
 (a list with \`task: true\`, at any depth) shows \`3 of 5 done\`, counted as
 \`tasks\` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's \`checked\` field, and Check this item checks the item under
