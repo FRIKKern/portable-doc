@@ -80,7 +80,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append] [--check] [--format]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
+| [`hook <action> [--append] [--check] [--format] [--pre-push]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -2891,6 +2891,18 @@ and `npx portable-doc toc --check --staged` in the hook, after validate (or
 check, with `--check`), so a commit is refused for a staged doc not laid out
 as `format` lays it out or with a stale `toc` block, naming each file to fix
 (see [Format](#format) and [Toc](#toc)).
+
+`hook install --pre-push` puts a git pre-push hook in the same folder instead,
+for teams that commit freely and check before sharing. For each branch a push
+carries it runs `npx portable-doc check --since` the commit the remote has
+(for a new branch, or one whose remote commit was not fetched, its merge base
+with the remote's default branch), so the docs changed since are checked and a
+push with a failing one is refused, with check's output. A deleted branch is not
+checked, and a branch with nothing on the remote to compare with is let through
+with a note. `--append` keeps a pre-push hook not ours, as for pre-commit;
+`hook uninstall --pre-push` and `hook status --pre-push` act on that hook
+only. A plain `hook status` reports the pre-push hook too when there is one,
+on a second line; its exit stays the pre-commit hook's.
 
 ```console
 $ npx portable-doc hook status

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc hook`: put a pre-commit hook in a repo that runs validate --staged (or check --staged, and with --format
-// format --check --staged and toc --check --staged too), take it out, or say if it is there.
+// format --check --staged and toc --check --staged too), or with --pre-push a pre-push hook that runs check --since on
+// what a push carries; take it out, or say if it is there.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,28 +10,36 @@ import { UsageError, parseArgs, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 9.85;
-export const synopsis = '<action> [--append] [--check] [--format]';
-export const summary = 'add, remove or report a git pre-commit hook that refuses a commit with an invalid doc';
-export const usage = `Usage: portable-doc hook <install|uninstall|status> [--append] [--check] [--format]
+export const synopsis = '<action> [--append] [--check] [--format] [--pre-push]';
+export const summary = 'add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc';
+export const usage = `Usage: portable-doc hook <install|uninstall|status> [--append] [--check] [--format] [--pre-push]
 
 Manages a git pre-commit hook that runs "npx portable-doc validate --staged", so a commit with an
 invalid doc in it is refused. The hook goes in the folder git runs hooks from: core.hooksPath when
 it is set, else the repo's own hooks folder. Our lines sit between a begin and an end comment line.
   install    write the hook; a pre-commit hook that is not ours is left alone, unless --append
   uninstall  remove our lines only, and the file too when nothing else is left in it
-  status     print installed, not installed or foreign (a pre-commit hook without our lines)
+  status     print installed, not installed or foreign (a pre-commit hook without our lines), then
+             the same for the pre-push hook when there is one
   --append   with install, add our lines to the end of a hook that is not ours
   --check    with install, run "npx portable-doc check --staged" instead: validate, lint and links
   --format   with install, also run "npx portable-doc format --check --staged" and
              "npx portable-doc toc --check --staged", refusing a doc not laid out or with a stale toc
-Exit: 0 done, or status installed; 1 install met a hook not ours, or status not installed or foreign;
-2 usage error, a file that cannot be written, or a folder outside a git checkout.`;
+  --pre-push the pre-push hook instead: for each branch pushed it runs "npx portable-doc check
+             --since <the remote's commit>" (for a new branch, its merge base with the remote's
+             default branch), refusing the push when a doc fails; with uninstall and status, that
+             hook only
+Exit: 0 done, or status installed (the pre-commit hook, or the pre-push one with --pre-push); 1
+install met a hook not ours, or status not installed or foreign; 2 usage error, a file that cannot be written, or a folder outside a git checkout.`;
 
-export const flags = { '--append': 'append', '--check': 'check', '--format': 'format' };
+export const flags = { '--append': 'append', '--check': 'check', '--format': 'format', '--pre-push': 'prePush' };
 const ACTIONS = ['install', 'uninstall', 'status'];
 
 export const BEGIN = '# >>> portable-doc validate --staged >>>';
 export const END = '# <<< portable-doc validate --staged <<<';
+export const PUSH_BEGIN = '# >>> portable-doc check --since >>>';
+export const PUSH_END = '# <<< portable-doc check --since <<<';
+const MARKS = { 'pre-commit': [BEGIN, END], 'pre-push': [PUSH_BEGIN, PUSH_END] };
 /**
  * Our lines, running validate --staged, or check --staged with --check, then with `format` format --check --staged
  * and toc --check --staged; all between the same begin and end lines.
@@ -39,29 +48,56 @@ const block = (command, format = false) => {
   const run = [`${command} --staged`, ...(format ? ['format --check --staged', 'toc --check --staged'] : [])];
   return `${BEGIN}\n# Added by "portable-doc hook install"; "portable-doc hook uninstall" removes it.\n${run.map((c) => `npx portable-doc ${c} || exit $?\n`).join('')}${END}\n`;
 };
+/**
+ * The pre-push lines: git gives one "<local ref> <local sha> <remote ref> <remote sha>" line per ref pushed. Each ref
+ * not being deleted is checked since the remote's commit, or for a new branch (or a remote commit not fetched) since
+ * its merge base with the remote's default branch; check reads no stdin, so the next ref line stays for read.
+ */
+const pushBlock = () => `${PUSH_BEGIN}
+# Added by "portable-doc hook install --pre-push"; "portable-doc hook uninstall --pre-push" removes it.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+  base=
+  case "$remote_sha" in *[!0]*) git cat-file -e "$remote_sha^{commit}" 2>/dev/null && base="$remote_sha" ;; esac
+  if [ -z "$base" ]; then
+    for branch in "$1/HEAD" "$1/main" "$1/master"; do
+      base=$(git merge-base "$local_sha" "$branch" 2>/dev/null) && break
+    done
+  fi
+  if [ -z "$base" ]; then
+    echo "portable-doc: nothing on $1 to compare $local_ref with, so its docs are not checked" >&2
+    continue
+  fi
+  npx portable-doc check --since "$base" </dev/null || exit $?
+done
+${PUSH_END}
+`;
 const SHEBANG = '#!/bin/sh\n';
 
 const git = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 const out = (r) => (r.status === 0 ? r.stdout.replace(/\n$/, '') : undefined);
 
-/** The pre-commit hook file git runs in `cwd`, or undefined outside a git checkout. */
-export function hookFile(cwd = process.cwd()) {
+/** The hook file (`kind` pre-commit or pre-push) git runs in `cwd`, or undefined outside a git checkout. */
+export function hookFile(cwd = process.cwd(), kind = 'pre-commit') {
   const hooks = out(git(['rev-parse', '--path-format=absolute', '--git-path', 'hooks'], cwd));
   if (hooks === undefined) return undefined;
   const set = out(git(['config', '--path', '--get', 'core.hooksPath'], cwd));
-  if (!set) return path.resolve(cwd, hooks, 'pre-commit');
+  if (!set) return path.resolve(cwd, hooks, kind);
   // A relative core.hooksPath is from where hooks run: the top of the checkout, or the git folder of a bare repo.
   const base = out(git(['rev-parse', '--show-toplevel'], cwd)) || out(git(['rev-parse', '--absolute-git-dir'], cwd));
-  return path.resolve(cwd, base, set, 'pre-commit');
+  return path.resolve(cwd, base, set, kind);
 }
 
-/** Whether the hook's text (undefined for no hook) holds our lines. */
-export const isOurs = (text) => text !== undefined && withoutOurs(text) !== undefined;
+/** Whether the hook's text (undefined for no hook) holds our lines, those of the `kind` hook. */
+export const isOurs = (text, kind = 'pre-commit') => text !== undefined && withoutOurs(text, kind) !== undefined;
 
-/** Write our lines, running `command` (validate or check) --staged, and with `format` format and toc --check --staged, to `file`: a new hook, or the end of `text`, the hook there. */
-export function writeHook(file, text, command, format = false) {
+/**
+ * Write our lines to `file`: a new hook, or the end of `text`, the hook there. A pre-commit hook runs `command` (validate
+ * or check) --staged, and with `format` format and toc --check --staged; a pre-push one (`kind`) check --since.
+ */
+export function writeHook(file, text, command, format = false, kind = 'pre-commit') {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const ourLines = block(command, format);
+  const ourLines = kind === 'pre-push' ? pushBlock() : block(command, format);
   const body = text === undefined ? SHEBANG + ourLines : `${text}${text.endsWith('\n') || text === '' ? '' : '\n'}\n${ourLines}`;
   fs.writeFileSync(file, body);
   // Git runs a hook only when it is executable, so ours and an appended one both are.
@@ -69,10 +105,11 @@ export function writeHook(file, text, command, format = false) {
 }
 
 /** The hook's text without our lines, or undefined when they are not in it. */
-function withoutOurs(text) {
+function withoutOurs(text, kind = 'pre-commit') {
+  const [begin, finish] = MARKS[kind];
   const lines = text.split('\n');
-  const start = lines.indexOf(BEGIN);
-  const end = lines.indexOf(END, start + 1);
+  const start = lines.indexOf(begin);
+  const end = lines.indexOf(finish, start + 1);
   if (start < 0 || end < 0) return undefined;
   // The blank line install put before our lines, when it appended them, goes with them.
   const from = start > 0 && lines[start - 1] === '' ? start - 1 : start;
@@ -87,37 +124,51 @@ export async function run(args, io) {
   if (opts.append && action !== 'install') throw new UsageError('--append goes with install only');
   if (opts.check && action !== 'install') throw new UsageError('--check goes with install only');
   if (opts.format && action !== 'install') throw new UsageError('--format goes with install only');
-  const file = hookFile();
+  if (opts.prePush && (opts.check || opts.format)) throw new UsageError('--check and --format set the pre-commit hook; the pre-push one always runs check');
+  const kind = opts.prePush ? 'pre-push' : 'pre-commit';
+  const file = hookFile(process.cwd(), kind);
   if (file === undefined) {
     io.stderr('portable-doc hook: needs a git checkout, and this folder is not in one\n');
     return 2;
   }
-  const name = shown(path.relative(process.cwd(), file) || file);
+  const named = (f) => shown(path.relative(process.cwd(), f) || f);
+  const name = named(file);
+  const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : undefined);
   let text;
   try {
-    text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+    text = read(file);
   } catch (error) {
     io.stderr(`portable-doc hook: ${name}: ${writeWords(error)}\n`);
     return 2;
   }
-  const ours = isOurs(text);
+  const ours = isOurs(text, kind);
+  const state = (t, k) => (isOurs(t, k) ? 'installed' : t === undefined ? 'not installed' : 'foreign');
   if (action === 'status') {
-    io.stdout(`${ours ? 'installed' : text === undefined ? 'not installed' : 'foreign'}: ${name}\n`);
+    io.stdout(`${state(text, kind)}: ${name}\n`);
+    // Without --pre-push, a pre-push hook that is there is reported too; the exit stays the pre-commit hook's.
+    const push = opts.prePush ? undefined : hookFile(process.cwd(), 'pre-push');
+    try {
+      const pushText = push && read(push);
+      if (pushText !== undefined) io.stdout(`${state(pushText, 'pre-push')}: ${named(push)}\n`);
+    } catch (error) {
+      io.stderr(`portable-doc hook: ${named(push)}: ${writeWords(error)}\n`);
+      return 2;
+    }
     return ours ? 0 : 1;
   }
   try {
     if (action === 'install') {
       if (ours) return io.stdout(`already installed: ${name}\n`), 0;
       if (text !== undefined && !opts.append) {
-        io.stderr(`portable-doc hook: ${name} is a pre-commit hook that is not ours; left alone. Add --append to add the check to its end\n`);
+        io.stderr(`portable-doc hook: ${name} is a ${kind} hook that is not ours; left alone. Add --append to add the check to its end\n`);
         return 1;
       }
-      writeHook(file, text, opts.check ? 'check' : 'validate', Boolean(opts.format));
+      writeHook(file, text, opts.check ? 'check' : 'validate', Boolean(opts.format), kind);
       io.stdout(`installed: ${name}\n`);
       return 0;
     }
     if (!ours) return io.stdout(`not installed, nothing removed: ${name}\n`), 0;
-    const left = withoutOurs(text);
+    const left = withoutOurs(text, kind);
     if (left.replace(/^#!\/bin\/sh\n/, '').trim() === '') {
       fs.unlinkSync(file);
       io.stdout(`removed: ${name}\n`);
@@ -164,6 +215,18 @@ and \`npx portable-doc toc --check --staged\` in the hook, after validate (or
 check, with \`--check\`), so a commit is refused for a staged doc not laid out
 as \`format\` lays it out or with a stale \`toc\` block, naming each file to fix
 (see [Format](#format) and [Toc](#toc)).
+
+\`hook install --pre-push\` puts a git pre-push hook in the same folder instead,
+for teams that commit freely and check before sharing. For each branch a push
+carries it runs \`npx portable-doc check --since\` the commit the remote has
+(for a new branch, or one whose remote commit was not fetched, its merge base
+with the remote's default branch), so the docs changed since are checked and a
+push with a failing one is refused, with check's output. A deleted branch is not
+checked, and a branch with nothing on the remote to compare with is let through
+with a note. \`--append\` keeps a pre-push hook not ours, as for pre-commit;
+\`hook uninstall --pre-push\` and \`hook status --pre-push\` act on that hook
+only. A plain \`hook status\` reports the pre-push hook too when there is one,
+on a second line; its exit stays the pre-commit hook's.
 
 \`\`\`console
 $ npx portable-doc hook status
