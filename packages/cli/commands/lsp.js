@@ -56,7 +56,10 @@ The outline lists the headings, each under the heading above it, as portable-doc
 Go to definition on a #link (or ./other.json#anchor, or a [[page#heading]]) opens the block
 whose id or heading anchor it names; references list every link in the doc to a block; rename
 on a block's "id" value or a #link to it changes the id and each #link to it, as ids --rename
-does, and refuses an id already used or not a valid one. Formatting lays the doc out as
+does, and refuses an id already used or not a valid one. Rename on the doc's "title" value
+sets the title, the first h1 that repeats it and each [[wikilink]] naming the doc by it in the
+docs under the workspace folder (#heading and |words kept), and refuses a title or file name
+another doc has. Formatting lays the doc out as
 portable-doc format writes it (--canonical when portable-doc.json's format.canonical is true),
 or one whole selected block; JSON that does not parse gets no edit. With portable-doc.json's
 lsp.onSave (any of "format", "toc" and "fix"), a save first applies lint --fix's fixes, a fresh
@@ -184,7 +187,11 @@ it names, in the other file when it is open or on disk. References list every
 link in the doc to that block. Rename on a block's \`"id"\` value or on a
 \`#link\` to it changes the id and every \`#link\` to it in the doc, as
 \`ids --rename\` does, and refuses an id that is already used or not a valid
-one. Formatting replaces the doc with what \`portable-doc format\` writes
+one. Rename on the doc's \`"title"\` value sets the title, the first h1 that
+repeats it, and each \`[[wikilink]]\` that names the doc by its title in the docs
+under the workspace folder, its \`#heading\` and \`|words\` kept (at most 5,000
+docs read); a title another doc has as its title or file name is refused.
+Formatting replaces the doc with what \`portable-doc format\` writes
 (\`--canonical\` when \`portable-doc.json\` has \`"format": { "canonical": true }\`),
 indented as the request's \`tabSize\` and \`insertSpaces\` ask (a tab, or that many
 spaces; two when it names none), and range formatting lays out a selection that is one whole block; JSON that
