@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 5 changes · import reads a browser bookmarks file, a Pocket export or an Instapaper export into one reading-list doc: a heading per folder, each link with its title, ISO date and #tags ([#1940](https://github.com/FRIKKern/portable-doc/pull/1940))
+- **Today** · 6 changes · MCP relink takes from_host and to_host: every http and https link on a host moves to the new host, path, query and fragment kept, in one doc or a set of docs, as relink --domain does ([#1939](https://github.com/FRIKKern/portable-doc/pull/1939))
 - **Yesterday** · 237 changes · relink --domain moves every http and https link on a site to its new host across a folder, keeping scheme, path, query and fragment ([#1931](https://github.com/FRIKKern/portable-doc/pull/1931))
 - **This week** · 953 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **Last week** · 1 change
