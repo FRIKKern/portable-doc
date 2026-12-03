@@ -2496,6 +2496,25 @@ mean ./harbour/tides.json?)`. URLs and `/paths` are not looked up. With
 `--json` they are one more entry, `{ warnings: [{ file, to, near }] }`,
 `near` null when nothing is close. The exit codes stay the same.
 
+When headings were renamed, `anchors --since <ref> --redirects map.json`
+writes a map of each removed anchor to its new one. `--redirects map.json`
+reads that map (json or js) and rewrites the links to the old anchors: each
+`#from` link inside the doc, each relative link to it ending `#from`
+from any other doc given, and each `[[Page#from]]` wikilink that names
+it, as `links --check` resolves them. It writes each doc it changes,
+naming each place, unless `--dry-run` (then it exits 1 when there is one):
+
+```console
+$ npx portable-doc relink --redirects map.json content/
+content/guide.json: /blocks/4: #install -> #installation
+content/notes.json: /blocks/1: ./guide.json#install -> ./guide.json#installation
+```
+
+An entry whose old anchor is still in its doc is stale and skipped, as is
+one whose new anchor is not there; each is named on stderr, and with
+`--json` in a last `{ skipped: [{ doc, from, to, why }] }` entry. A
+doc that would not validate after the change is left as it is (exit 2).
+
 ## Rename
 
 ```console

@@ -31,7 +31,7 @@ export function settingsOf(config, options) {
 }
 
 /** The cache in `file` as { links, docs }; none yet, or one with other settings, is empty, and one it cannot use says so in one line. */
-function readCache(file, settings, io) {
+export function readCache(file, settings, io) {
   const empty = { links: null, docs: {} };
   let data;
   try {
