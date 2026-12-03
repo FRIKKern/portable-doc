@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 186 changes · import reads a Ghost blog export: one doc per post with its title, dates, tags, authors, status and excerpt, its html as blocks, drafts and pages in folders of their own ([#1833](https://github.com/FRIKKern/portable-doc/pull/1833))
+- **Today** · 187 changes · The playground's Check tab marks the problems new since the doc was opened, with a New only toggle and the count in its title ([#1836](https://github.com/FRIKKern/portable-doc/pull/1836))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
