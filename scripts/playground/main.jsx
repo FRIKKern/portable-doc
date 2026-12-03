@@ -29,6 +29,9 @@ import { lintFixOf } from './lint.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
+import { draftAge, pageStorage } from './draft.js';
+import { EDIT_SNAPSHOT_MS, keepVersion, readVersions, restoreEdit, versionDoc } from './versions.js';
+import { VersionsPane } from './versions-pane.jsx';
 
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
@@ -197,8 +200,50 @@ function App({ examples, initial }) {
   const fileInput = useRef(null);
   const editor = useRef(null);
   const download = useRef(null);
+  const compare = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+
+  // Versions: a snapshot on each download and share link, and ten minutes after the first edit since the last one.
+  const [versions, setVersions] = useState(() => readVersions(pageStorage()));
+  const textNow = useRef(text);
+  textNow.current = text;
+  const lastKept = useRef(initial.text);
+  const editTimer = useRef(null);
+  const keep = (why) => {
+    lastKept.current = textNow.current;
+    setVersions(keepVersion(pageStorage(), textNow.current, why));
+  };
+  useEffect(() => {
+    if (settled === lastKept.current || editTimer.current) return;
+    editTimer.current = setTimeout(() => {
+      editTimer.current = null;
+      keep('edits');
+    }, EDIT_SNAPSHOT_MS);
+  }, [settled]);
+  useEffect(() => () => clearTimeout(editTimer.current), []);
+  const versionAt = (index) => {
+    const version = versions.list?.[index];
+    return version ? { version, when: `the version from ${draftAge(version.at, Date.now())}` } : null;
+  };
+  const compareVersion = (index) => {
+    const picked = versionAt(index);
+    const made = picked ? versionDoc(picked.version) : { error: 'that version is gone' };
+    if (made.error) return setStatus(`Cannot compare: ${made.error}.`);
+    compare.current?.({ doc: made.doc, name: picked.when });
+    setStatus(`Comparing this doc with ${picked.when}.`);
+  };
+  // Restore: the version put in through the browser's own edit, so Undo takes it back as one change.
+  const restoreVersion = (index) => {
+    const picked = versionAt(index);
+    const area = editor.current;
+    if (!picked || !area) return setStatus(picked ? 'Cannot restore while editing as Markdown: switch to Edit as JSON first.' : 'Cannot restore: that version is gone.');
+    const edit = restoreEdit(area.value, picked.version);
+    if (edit.error) return setStatus(`Cannot restore: ${edit.error}.`);
+    replaceRange(area, edit.start, edit.end, edit.replacement);
+    setExampleId('');
+    setStatus(`Restored ${picked.when}. Undo takes it back.`);
+  };
 
   // Each pause in typing Markdown reads it back into the doc, so the render, checks and outline follow.
   // `modeText` is the JSON the mode itself last put in the editor; any other change (an example, a
@@ -304,6 +349,7 @@ function App({ examples, initial }) {
     }
     const url = location.href;
     setLink(url);
+    keep('share');
     const copied = await copyText(url);
     const long = url.length > LONG_LINK ? ' It is long; some apps cut links this long.' : '';
     const where = parsed.ok ? '' : parsed.error.line ? `line ${parsed.error.line}, column ${parsed.error.column}: ` : '';
@@ -599,8 +645,12 @@ function App({ examples, initial }) {
             <h2 id="pg-fields">Fields</h2>
             <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} onChange={changeBlock} onJump={jump} />
           </section>
+          <section className="pg-pane pg-versions-pane" aria-labelledby="pg-versions">
+            <h2 id="pg-versions">Versions</h2>
+            <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
+          </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} headingPrefix={ID_PREFIX} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} />
       </div>
     </>
   );
