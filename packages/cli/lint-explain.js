@@ -10,7 +10,7 @@ import { shown } from './words.js';
 /**
  * One rule as { rule, short, help, fix, offUntil }: `fix` when lint --fix repairs it (its help says
  * so; the docs site's test holds that to what --fix does), `offUntil` the portable-doc.json key the
- * rule needs before it flags anything (lint.headingCase, lint.terms), null when it is on by default.
+ * rule needs before it flags anything (lint.headingCase, lint.terms, lint.dictionaries), null when it is on by default.
  */
 export function ruleInfo(rule) {
   const [short, help] = LINT_RULES[rule];

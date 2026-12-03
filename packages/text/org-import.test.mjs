@@ -95,7 +95,7 @@ test('a quote, a tip, an #+INCLUDE and another keyword: a blockquote, a callout,
     ],
   });
   assert.deepEqual(at(notices), [
-    { code: 'org_include_kept', path: '/blocks/2', line: 7 },
+    { code: 'include_not_followed', path: '/blocks/2', line: 7 },
     { code: 'org_keyword_dropped', path: '/blocks/2', line: 8 },
   ]);
   assert.equal(validate(doc).ok, true);
