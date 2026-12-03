@@ -1353,6 +1353,9 @@ is a slug of its page's name without the id, `-2` for a clash (`Guide <id>/Child
 <id>.md` as `guide/child.json`, one `notion_renamed` notice each), links between
 pages point at those docs, titles lose the id, a database's `.csv` is a table and
 an empty property table under the title is dropped (`notion_properties_dropped`).
+Notion's HTML export imports as cleanly: a `figure.callout` is a callout, its
+emoji the tone, a toggle an expandable, a to-do list a checklist, a database a
+table with its head row and a page's properties its `meta`.
 An `<aside>` is a callout in any Markdown import, its first emoji the tone (else info).
 
 A Logseq or Roam page imports as its outline, not as one deep list: a note led

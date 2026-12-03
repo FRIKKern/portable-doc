@@ -14,7 +14,7 @@ import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { relinkDoc } from '../import-links.js';
-import { isNotion, notionDoc, notionLinks, notionTargets } from '../import-notion.js';
+import { isNotion, isNotionHtml, notionDoc, notionHtml, notionLinks, notionTargets } from '../import-notion.js';
 import { watchNotes } from '../import-watch.js';
 import { dotRelative, fetchText, fullAddresses } from '../import-url.js';
 import { isWeb } from '../links-external.js';
@@ -242,7 +242,9 @@ A Notion export (a page's or folder's name ending in a 32-digit hex id; --notion
 without the id, a slug, -2 for a clash (Setup <id>.md as setup.json, Guide <id>/ as guide/), one notion_renamed
 notice each; links between its pages (percent-encoded) point at those docs, ./setup.json; titles lose the id; a
 database's .csv imports as a table, as a .csv file does; an empty property table under the title is dropped
-(notion_properties_dropped). An <aside> callout is a callout, its first emoji its tone (else info), in any import.
+(notion_properties_dropped). Its HTML export imports as cleanly: callouts with their emoji's tone, toggles as
+expandables, to-dos as checklists, databases as tables with their head row, a page's properties as meta.
+An <aside> callout is a callout, its first emoji its tone (else info), in any import.
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
@@ -271,9 +273,9 @@ export function convertOrg(text, ids = false, read = fromOrg) {
   return ids && out.doc ? withIds(out.doc, out.notices) : out;
 }
 
-/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title and its head's lang, author, date and keywords its meta (htmlMeta); with `ids`, withIds; with `wholePage`, all of the page. */
-export function convertHtml(text, ids = false, wholePage = false) {
-  return convertOrg(text, ids, (t) => htmlDoc(t, { wholePage }));
+/** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title and its head's lang, author, date and keywords its meta (htmlMeta); with `ids`, withIds; with `wholePage`, all of the page; `limits` readHtml's (or a meter). */
+export function convertHtml(text, ids = false, wholePage = false, limits = undefined) {
+  return convertOrg(text, ids, (t) => htmlDoc(t, { wholePage, limits }));
 }
 
 /** The formats import reads from a file (import-formats.js, less the folder ones); the docs site's Formats page lists every row. */
@@ -360,9 +362,11 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   const relinked = (text, ids, note) => {
     // Notion writes links between pages bare (Setup%20<id>.md); led by ./ they stay links to relink.
     if (notion && !isNotebook(note) && !isCsv(note) && !isHtml(note) && !isOrg(note) && !opts.keepLinks) text = notionLinks(text, note, notes);
-    const read = doku(note) ? convertOrg(text, ids, (t) => fromDokuWiki(t, undefined, { page: doku(note) })) : isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)), allCells: opts.allCells }) : isCsv(note) ? readCsv(text, note, ids) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : isOrg(note) ? convertOrg(text, ids) : convert(text, ids, false, opts.outliner);
+    // A page of Notion's HTML export is rewritten first (notionHtml), its properties as meta, read on the same meter.
+    const page = notion && isHtml(note) && isNotionHtml(text) ? notionHtml(text, { note, notes: opts.keepLinks ? [] : notes }) : null;
+    const read = doku(note) ? convertOrg(text, ids, (t) => fromDokuWiki(t, undefined, { page: doku(note) })) : isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)), allCells: opts.allCells }) : isCsv(note) ? readCsv(text, note, ids) : isHtml(note) ? convertHtml(page?.html ?? text, ids, opts.wholePage, page?.meter) : isOrg(note) ? convertOrg(text, ids) : convert(text, ids, false, opts.outliner);
     if (read.failure) return { doc: null, ...read };
-    const out = notion ? notionDoc(read, note) : read;
+    const out = notion ? notionDoc(read, note, page?.meta) : read;
     if (renamed.has(note) && target(note) !== plain(note)) out.notices.unshift({ code: 'notion_renamed', path: '', from: path.relative(folder, note), to: path.relative(outFolder, target(note)) });
     if (!opts.keepLinks) relinkDoc(out.doc, out.notices, note, notes, notion ? target : undefined);
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
@@ -621,6 +625,9 @@ is a slug of its page's name without the id, \`-2\` for a clash (\`Guide <id>/Ch
 <id>.md\` as \`guide/child.json\`, one \`notion_renamed\` notice each), links between
 pages point at those docs, titles lose the id, a database's \`.csv\` is a table and
 an empty property table under the title is dropped (\`notion_properties_dropped\`).
+Notion's HTML export imports as cleanly: a \`figure.callout\` is a callout, its
+emoji the tone, a toggle an expandable, a to-do list a checklist, a database a
+table with its head row and a page's properties its \`meta\`.
 An \`<aside>\` is a callout in any Markdown import, its first emoji the tone (else info).
 
 A Logseq or Roam page imports as its outline, not as one deep list: a note led
