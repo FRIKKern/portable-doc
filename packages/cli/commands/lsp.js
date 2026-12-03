@@ -78,6 +78,11 @@ the query (case and accents folded, as search folds them), with its file and lin
 folder is read once, at most 5,000 docs each at most 32 MiB, then kept per file from edits and
 file changes. A lens above each top-level heading shows its section's words and reading time
 ("120 words · 1 min"), counted as stats --sections counts them and refreshed as the doc is typed.
+A lens "Folder health" at the top of each doc under a workspace folder runs portable-doc.showReport:
+report's page for that folder (portable-doc.json's lint choices, exclude globs and budget, as report
+applies them) is written to a file in a folder of its own under the OS temp folder, never into the
+workspace, and its file: address is returned for the editor to open; a second run rewrites that file.
+At most 10,000 docs; a doc over 32 MiB is a row that could not be read.
 A problem recorded in check's baseline (portable-doc.json's "baseline", or --baseline) is a Hint
 ending "(baseline)", matched by check's fingerprint with the doc's path from portable-doc.json's
 folder (from the folder the server starts in, with --baseline), so the editor warns only on what

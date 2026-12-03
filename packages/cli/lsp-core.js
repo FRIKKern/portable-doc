@@ -10,7 +10,8 @@
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
-// and each section's words and reading time above its heading (lsp-lens.js) each live in their own module;
+// each section's words and reading time above its heading (lsp-lens.js) and Show folder health, report's page of the
+// workspace folder written to a temp file (lsp-report.js), each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -49,6 +50,7 @@ import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { workspaceDiagnostics } from './lsp-workspace.js';
 import { workspaceSymbols } from './lsp-workspace-symbols.js';
 import { codeLenses } from './lsp-lens.js';
+import { SHOW_REPORT, folderHealth, reportLenses } from './lsp-report.js';
 import { documentSymbols } from './lsp-symbols.js';
 
 const ERROR = 1;
@@ -220,6 +222,7 @@ export function server(send, version, { baseline } = {}) {
     else send(frame({ jsonrpc: '2.0', id: 'portable-doc-save-off', method: 'client/unregisterCapability', params: { unregisterations: [one] } }));
   };
   const addresses = linkCompleter(() => roots);
+  const health = folderHealth();
   // An async answer: its result, or its failure as an internal error.
   const later = (id, work) => work.then((result) => id !== undefined && reply(id, result), (error) => id !== undefined && send(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: String(error?.message ?? error) } })));
   const handle = (m) => {
@@ -235,7 +238,7 @@ export function server(send, version, { baseline } = {}) {
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK] }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT] }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -301,7 +304,7 @@ export function server(send, version, { baseline } = {}) {
         return later(m.id, headings.query(p));
       case 'textDocument/codeLens': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : codeLenses(text));
+        return reply(m.id, text === undefined ? [] : [...reportLenses(p.textDocument.uri, roots), ...codeLenses(text)]);
       }
       case 'textDocument/definition': {
         const text = docs.get(p.textDocument?.uri);
@@ -354,6 +357,7 @@ export function server(send, version, { baseline } = {}) {
         return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
       }
       case 'workspace/executeCommand': {
+        if (p.command === SHOW_REPORT) return health.run(p.arguments, roots).then((r) => m.id !== undefined && answer(m.id, r), (error) => m.id !== undefined && send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(error?.message ?? error) } })));
         if (p.command !== COPY_LINK) return m.id === undefined ? undefined : send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `${p.command} is not a command portable-doc has` } }));
         const [uri, position] = Array.isArray(p.arguments) ? p.arguments : [];
         const text = docs.get(uri);
