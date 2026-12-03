@@ -96,7 +96,12 @@ Code actions fix what \`lint --fix\` fixes: a heading that jumps a level, an
 empty paragraph and a word the terms list replaces each get a quick fix that
 rewrites that block as \`format\` lays it out (or removes the paragraph), and
 one fix-all action fixes the whole doc. A block with no \`"type"\` gets the type
-its fields suggest, as \`validate\`'s explanation guesses it. Completion offers
+its fields suggest, as \`validate\`'s explanation guesses it. On a top-level
+heading, Move section to new doc (when the editor can create files) moves its
+section to \`<anchor>.json\` beside the doc (\`-2\`, \`-3\` when that name is
+taken), titled by the heading, leaves a link to it in its place and rewrites
+every \`#link\` to it there and in each doc under the workspace folder, as
+\`move-section\` does (at most 5,000 docs read). Completion offers
 every block type and alias with its tier inside a \`"type"\` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as \`portable-doc types <type>\` lists them. In an \`href\` value it offers,

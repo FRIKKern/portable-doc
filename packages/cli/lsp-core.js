@@ -4,7 +4,7 @@
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does; hover inside a
 // diagnostic shows its code's or rule's full explanation, and each diagnostic links to its docs page (lsp-explain.js).
-// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js), the outline (lsp-symbols.js),
+// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Move section to new doc in lsp-move-section.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
@@ -27,6 +27,7 @@ import { linkCompleter } from './lsp-complete-links.js';
 import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
+import { moveSectionActions } from './lsp-move-section.js';
 import { described, withDiagnostics } from './lsp-explain.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
@@ -157,6 +158,7 @@ export function server(send, version) {
   const shown = new Map();
   let shutdown = false;
   let roots = [];
+  let canCreate = false;
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
@@ -193,6 +195,7 @@ export function server(send, version) {
     switch (m.method) {
       case 'initialize':
         roots = workspaceRoots(p);
+        canCreate = p.capabilities?.workspace?.workspaceEdit?.documentChanges === true && (p.capabilities.workspace.workspaceEdit.resourceOperations ?? []).includes('create');
         workspace.start(roots, p.capabilities);
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
@@ -243,7 +246,7 @@ export function server(send, version) {
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...moveSectionActions(text, p, file, { roots, openText: (uri) => docs.get(uri), canCreate })]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);

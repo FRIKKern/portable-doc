@@ -58,6 +58,57 @@ function namesOf(blocks) {
   return (b) => heads.get(b) ?? (hasId(b) ? b.id : null);
 }
 
+/**
+ * Move blocks found.from..found.to-1 of src.doc to tgt.doc at `at`, in memory: an id the target has gets -2, -3
+ * (`label` is the target as merge names an input), and every #link in `docs` ([{ file, doc }], src and tgt among
+ * them, files absolute) to a block that moved follows it. Each doc it changes gets `changed: true`.
+ * Returns { cut, renamed, changed }, as --json prints them.
+ */
+export function moveBlocks(docs, src, tgt, found, at, label) {
+  const [fromAbs, toAbs] = [src.file, tgt.file];
+  const cut = blocksOf(src.doc).slice(found.from, found.to);
+  // Every #name each of the two docs answers now, to the block it names; blocks keep who they are through the move.
+  const before = new Map([[fromAbs, places(blocksOf(src.doc))], [toAbs, places(blocksOf(tgt.doc))]]);
+  const goes = new Set();
+  eachBlock(cut, (b) => void goes.add(b));
+  const used = new Set();
+  eachBlock(blocksOf(tgt.doc), (b) => void (hasId(b) && used.add(b.id)));
+  const renamed = renameClashes(cut, used, label).map((r) => ({ path: r.path.replace(/^\/blocks\/(\d+)/, (_, k) => `/blocks/${at + Number(k)}`), from: r.from, to: r.to }));
+  blocksOf(src.doc).splice(found.from, cut.length);
+  const joined = [...blocksOf(tgt.doc).slice(0, at), ...cut, ...blocksOf(tgt.doc).slice(at)];
+  tgt.doc = Array.isArray(tgt.doc) ? joined : { ...tgt.doc, blocks: joined };
+  const after = new Map([[fromAbs, namesOf(blocksOf(src.doc))], [toAbs, namesOf(joined)]]);
+
+  const changed = [];
+  for (const d of docs) {
+    const blocks = blocksOf(d.doc);
+    d.changed = d === src || d === tgt;
+    for (const a of addresses(blocks)) {
+      // A moved block's links were written in the doc it left: read them from there, write them for here.
+      const origin = d === tgt && goes.has(blocks[topOf(a.path)]) ? fromAbs : d.file;
+      if (!a.href.startsWith('#') && !isRelative(a.href)) continue;
+      const file = a.href.startsWith('#') ? origin : path.resolve(path.dirname(origin), target(a.href));
+      const name = fragment(a.href);
+      const block = name === '' ? undefined : before.get(file)?.get(name);
+      let href = null;
+      if (block !== undefined) {
+        const home = goes.has(block) ? toAbs : file;
+        const now = after.get(home)(block);
+        if (now === null || (home === file && now === name && origin === d.file)) continue;
+        href = home === d.file ? hash(now) : `${hrefTo(path.dirname(d.file), home, a.href.startsWith('#') ? './' : a.href)}${hash(now)}`;
+      } else if (origin !== d.file && isRelative(a.href)) {
+        const part = a.href.replace(/[?#][\s\S]*$/, '');
+        href = moved(a.href, part, hrefTo(path.dirname(d.file), file, part));
+      }
+      if (href === null || href === a.href) continue;
+      for (const set of a.sets) set(href);
+      changed.push({ file: path.relative('.', d.file), path: a.path, from: a.href, to: href });
+      d.changed = true;
+    }
+  }
+  return { cut, renamed, changed };
+}
+
 export async function run(args, io) {
   const { files: words, opts } = parseArgs(flags, args);
   if (words.length !== 3) throw new UsageError('give the doc, the section and the doc it goes to: move-section <from.json> <#anchor | id> <to.json>');
@@ -97,45 +148,7 @@ export async function run(args, io) {
     at = after.to;
   }
 
-  // Every #name each of the two docs answers now, to the block it names; blocks keep who they are through the move.
-  const before = new Map([[fromAbs, places(blocksOf(src.doc))], [toAbs, places(blocksOf(tgt.doc))]]);
-  const goes = new Set();
-  eachBlock(cut, (b) => void goes.add(b));
-  const used = new Set();
-  eachBlock(blocksOf(tgt.doc), (b) => void (hasId(b) && used.add(b.id)));
-  const renamed = renameClashes(cut, used, to).map((r) => ({ path: r.path.replace(/^\/blocks\/(\d+)/, (_, k) => `/blocks/${at + Number(k)}`), from: r.from, to: r.to }));
-  blocksOf(src.doc).splice(found.from, cut.length);
-  const joined = [...blocksOf(tgt.doc).slice(0, at), ...cut, ...blocksOf(tgt.doc).slice(at)];
-  tgt.doc = Array.isArray(tgt.doc) ? joined : { ...tgt.doc, blocks: joined };
-  const after = new Map([[fromAbs, namesOf(blocksOf(src.doc))], [toAbs, namesOf(joined)]]);
-
-  const changed = [];
-  for (const d of docs) {
-    const blocks = blocksOf(d.doc);
-    d.changed = d === src || d === tgt;
-    for (const a of addresses(blocks)) {
-      // A moved block's links were written in the doc it left: read them from there, write them for here.
-      const origin = d === tgt && goes.has(blocks[topOf(a.path)]) ? fromAbs : d.file;
-      if (!a.href.startsWith('#') && !isRelative(a.href)) continue;
-      const file = a.href.startsWith('#') ? origin : path.resolve(path.dirname(origin), target(a.href));
-      const name = fragment(a.href);
-      const block = name === '' ? undefined : before.get(file)?.get(name);
-      let href = null;
-      if (block !== undefined) {
-        const home = goes.has(block) ? toAbs : file;
-        const now = after.get(home)(block);
-        if (now === null || (home === file && now === name && origin === d.file)) continue;
-        href = home === d.file ? hash(now) : `${hrefTo(path.dirname(d.file), home, a.href.startsWith('#') ? './' : a.href)}${hash(now)}`;
-      } else if (origin !== d.file && isRelative(a.href)) {
-        const part = a.href.replace(/[?#][\s\S]*$/, '');
-        href = moved(a.href, part, hrefTo(path.dirname(d.file), file, part));
-      }
-      if (href === null || href === a.href) continue;
-      for (const set of a.sets) set(href);
-      changed.push({ file: path.relative('.', d.file), path: a.path, from: a.href, to: href });
-      d.changed = true;
-    }
-  }
+  const { renamed, changed } = moveBlocks(docs, src, tgt, found, at, to);
 
   // Nothing is written until every doc it changes validates and keeps its values.
   const writes = docs.filter((d) => d.changed);
