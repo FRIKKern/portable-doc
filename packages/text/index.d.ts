@@ -630,6 +630,22 @@ export function fromOpml(text: string, limits?: Partial<ImportLimits>): {
 export const OPML_NESTING_FLATTENED: 'opml_nesting_flattened';
 
 /**
+ * An RTF file (WordPad, TextEdit, old Word) as a doc: \par paragraphs and \line breaks; \b \i \strike
+ * \ul marks; a paragraph in a style named heading 1 to 6 (or \outlinelevelN) a heading; \pntext and
+ * \listtext paragraphs list items; \trowd … \row table rows; a HYPERLINK field a link (never fetched);
+ * \info's title and author the title and meta.author. \'hh read in the \ansicpg code page, \uN with its
+ * \ucN skip. \pict and \object are skipped with a notice, never run. Its parse draws on the import's
+ * one meter. A file that does not start with {\rtf gives { doc: null, failure }. Never throws.
+ */
+export function fromRtf(text: string, limits?: Partial<ImportLimits>): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] } | null;
+  notices: ({ code: 'rtf_picture_skipped' | 'rtf_object_skipped'; path: string; line: number; fix: string } | ImportWorkNotice)[];
+  failure?: { kind: 'rtf'; message: string };
+};
+export const RTF_PICTURE_SKIPPED: 'rtf_picture_skipped';
+export const RTF_OBJECT_SKIPPED: 'rtf_object_skipped';
+
+/**
  * A Quarto document (.qmd) as a doc: front matter title, author, date and lang its title and meta; each
  * ```{lang} cell a code block of that lang, its #| lines off its source: label its id, fig-cap or tbl-cap
  * its caption, echo: false a notice. A cell is never run. @sec-x and @fig-x references are #links to the

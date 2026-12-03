@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -234,6 +234,7 @@ export const IMPORT_FORMATS = [
   { name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true },
   { name: 'OPML outline', ends: ['opml'], text: true },
   { name: 'Plain text note', ends: ['txt'] },
+  { name: 'Rich Text Format', ends: ['rtf'] },
   { name: 'Confluence storage format', ends: ['xml', 'confluence'] },
   { name: 'DocBook 5', ends: ['dbk', 'xml'] },
   { name: 'EPUB book', ends: ['epub'] },
@@ -263,6 +264,7 @@ export function importText(file, text, { ids = false, wholePage = false, allCell
   if (/\.(?:wiki|mediawiki)$/i.test(file ?? '')) return convertOrg(text, ids, fromWikitext);
   if (/\.opml$/i.test(file ?? '')) return convertOrg(text, ids, fromOpml);
   if (/\.qmd$/i.test(file ?? '')) return convertOrg(text, ids, fromQuarto);
+  if (/\.rtf$/i.test(file ?? '')) return convertOrg(text, ids, fromRtf);
   // A .xml file whose root is not DocBook's imports as before; a .dbk file that is not DocBook fails.
   const docbook = /\.(?:dbk|xml)$/i.test(file ?? '') && convertOrg(text, ids, fromDocBook);
   if (docbook && (!docbook.failure || /\.dbk$/i.test(file))) return docbook;
