@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 51 changes · render --format opml writes a doc as an OPML outline: sections nest as outlines, paragraphs become notes, checked items keep _status, one link's address in url ([#1475](https://github.com/FRIKKern/portable-doc/pull/1475))
+- **Today** · 52 changes · Each block page on the docs site shows its golden in every text format from the formats table ([#1469](https://github.com/FRIKKern/portable-doc/pull/1469))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
