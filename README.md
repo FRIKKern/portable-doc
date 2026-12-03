@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 113 changes · Every numeric flag goes through one number() helper with its range stated once, and refuses 0, -1, 1.5, 1e9, NaN, Infinity, words and nothing outside it with exit 2 ([#1658](https://github.com/FRIKKern/portable-doc/pull/1658))
+- **Today** · 114 changes · The playground opens a whole folder of docs: a file list with each doc's problem count, links between docs followed in the preview, edits and undo kept per doc, and Download all as a zip ([#1660](https://github.com/FRIKKern/portable-doc/pull/1660))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
