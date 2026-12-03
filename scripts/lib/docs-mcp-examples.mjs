@@ -66,6 +66,7 @@ export const EXAMPLES = {
   diff: { a: MOORINGS, b: { ...MOORINGS, blocks: [MOORINGS.blocks[0], para('north-pier', 'Tie up at the south pier.')] } },
   excerpt: { doc: TIDES, words: 8 },
   explain: { errors: [{ code: 'unknown_block_type', path: '/blocks/0' }], doc: { blocks: [{ type: 'paragraf', text: 'Tides turn twice a day.' }] } },
+  digest: { docs: DOCS, since: '2026-10-01', base_url: 'https://example.com/harbour', title: 'Harbour news' },
   feed: { docs: DOCS, base_url: 'https://example.com/harbour', title: 'Harbour news' },
   find: { doc: TIDES, text: 'berth' },
   format: { doc: MOORINGS },
