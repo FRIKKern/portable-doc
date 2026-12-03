@@ -85,8 +85,8 @@ export function undoIn(folder, text) {
   return { folder: { ...folder, docs: folder.docs.map((d, i) => (i === folder.open ? back : d)) }, text: back.text };
 }
 
-// `href`'s path resolved from the folder `from` is in: '' when it leaves the folder.
-function resolve(from, href) {
+/** `href`'s path resolved from the folder `from` is in: '' when it leaves the folder. */
+export function resolve(from, href) {
   const parts = from.split('/').slice(0, -1);
   for (const part of href.split('/')) {
     if (part === '..') {
