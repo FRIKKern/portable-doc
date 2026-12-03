@@ -59,6 +59,22 @@ export function parseArgs(flags, args) {
   return { files, opts };
 }
 
+/** A number flag's range in words, as its usage error states it: "a whole number from 1 to 6", "a number from 0.1 to 600", "a whole number from 1". */
+export const rangeWords = ({ min, max = Number.MAX_SAFE_INTEGER, whole = true }) => `${whole ? 'a whole number' : 'a number'} from ${min}${max === Number.MAX_SAFE_INTEGER ? '' : ` to ${max}`}`;
+
+/**
+ * A number flag's value, or undefined when the flag is not given: digits (and, unless `whole`, one
+ * decimal point between digits) from `min` to `max`, both kept. Anything else, a word, NaN,
+ * Infinity, 1e9, -1, 1.5 for a whole number or a value out of range, is a usage error naming the
+ * flag and its range, so no command reads NaN as no limit or a huge value as a loop to run.
+ */
+export function numberFlag(flag, value, range) {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (((range.whole ?? true) ? /^[0-9]+$/ : /^[0-9]+(?:\.[0-9]+)?$/).test(value) && n >= range.min && n <= (range.max ?? Number.MAX_SAFE_INTEGER)) return n;
+  throw new UsageError(`${flag} takes ${rangeWords(range)}, not "${shown(value)}"`);
+}
+
 // The engine's text for a read that failed, in plain words where one is known.
 const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8` };
 const worded = (words, error) => (typeof words === 'function' ? words(error) : words);

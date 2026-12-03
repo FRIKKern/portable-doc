@@ -12,7 +12,7 @@ import { asDoc, diffDocs, wordDiff } from '../diff-core.js';
 import { matchBlocks } from '../diff-match.js';
 import { parseJson } from '../json.js';
 import { canon } from '../diff-shared.js';
-import { UsageError, distance, jsonText, parseArgs, utf8Text } from '../shared.js';
+import { UsageError, distance, jsonText, numberFlag, parseArgs, utf8Text } from '../shared.js';
 import { shown } from '../words.js';
 import { isHeading, levelOf } from './outline.js';
 import { MAX_DOC_BYTES } from './rename.js';
@@ -207,7 +207,7 @@ export async function run(args, io) {
   if (opts.json && opts.markdown) throw new UsageError('--json cannot go with --markdown');
   if (files.length !== 1) throw new UsageError('give one file');
   if (files[0] === '-') throw new UsageError('history reads a file in a git repository, not stdin');
-  if (opts.limit !== undefined && (!/^[0-9]+$/.test(opts.limit) || Number(opts.limit) < 1)) throw new UsageError(`--limit takes a whole number from 1, not "${shown(opts.limit)}"`);
+  const limit = numberFlag('--limit', opts.limit, { min: 1 });
   const file = files[0];
   const dir = path.dirname(path.resolve(file));
   if (git(['rev-parse', '--is-inside-work-tree'], dir)?.toString().trim() !== 'true') {
@@ -228,14 +228,14 @@ export async function run(args, io) {
       return 2;
     }
     if (found.capped) io.stderr(`${shown(file)}: read the ${MAX_COMMITS} newest commits of ${all.length}\n`);
-    const rows = found.rows.filter((r) => since === null || since.has(r.commit)).slice(0, opts.limit === undefined ? undefined : Number(opts.limit));
+    const rows = found.rows.filter((r) => since === null || since.has(r.commit)).slice(0, limit);
     if (opts.json) io.stdout(jsonText(rows));
     else if (opts.markdown) io.stdout(sectionMarkdown(rows));
     else io.stdout(rows.map((r) => `${r.short}  ${r.date}  ${shown(r.author)}  ${shown(r.subject)}  words +${r.words.added} -${r.words.removed}\n`).join(''));
     return 0;
   }
   const picked = all.map((_, i) => i).filter((i) => since === null || since.has(all[i].commit));
-  const rows = picked.slice(0, opts.limit === undefined ? undefined : Number(opts.limit)).map((i) => measure(all[i], all[i + 1], dir));
+  const rows = picked.slice(0, limit).map((i) => measure(all[i], all[i + 1], dir));
   if (opts.json) io.stdout(jsonText(rows));
   else if (opts.markdown) io.stdout(markdown(rows));
   else io.stdout(rows.map((r) => `${r.short}  ${r.date}  ${shown(r.subject)}  ${counts(r)}\n`).join(''));
