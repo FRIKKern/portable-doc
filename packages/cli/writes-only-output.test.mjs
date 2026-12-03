@@ -23,6 +23,8 @@ const ROWS = [
   ['check', ['check', 'messy.json', '--fix'], ['messy.json']],
   ['check', ['check', 'messy.json', '--sarif', '-o', 'out/check.sarif'], ['out/']],
   ['check', ['check', 'messy.json', '--write-baseline', 'out/baseline.json'], ['out/']],
+  ['check', ['check', 'messy.json', '--cache'], ['.portable-doc-cache.json']],
+  ['check', ['check', 'messy.json', '--cache', '--cache-file', 'out/cache.json'], ['out/']],
   ['convert', ['convert', 'page.md', 'out/page.md'], ['out/']],
   ['diff', ['diff', 'guide.json', 'notes.json', '--html', '-o', 'out/diff.html'], ['out/']],
   ['feed', ['feed', '.', '--base-url', 'https://example.org/', '-o', 'out/feed.xml'], ['out/']],

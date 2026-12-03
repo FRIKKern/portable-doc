@@ -2626,6 +2626,28 @@ takes a baseline: `--json` prints `{ problems, baselined, fixed }`,
 stderr.
 A baseline it cannot read is exit 2.
 
+```console
+$ npx portable-doc check content/ --cache
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+```
+
+`--cache` keeps each doc's problems in `.portable-doc-cache.json`, beside
+`portable-doc.json` (or in the folder check runs in when there is none), so the
+next run checks again only the docs that changed and a large docs repo
+rechecks in about a second, with the same output as a full run. A doc's stored
+problems are used while a hash of its bytes and one of `portable-doc.json`,
+the lint flags and the portable-doc version both match; its links are checked
+again whenever any checked doc's path or anchors changed, or when it links to a
+file that is not one of the checked docs. With `--fix` each rewritten doc is
+stored as fixed. The cache is plain JSON and safe to delete; one that is
+corrupt or from another version is ignored with one line on stderr, and it is
+never checked as a doc. `--cache-file <file>` keeps it in another file, for a
+CI cache step. It cannot go with `--staged` or `--since`. Add
+`.portable-doc-cache.json` to `.gitignore`: it is a local file, not one to
+commit.
+
 ```yaml
 - run: npx portable-doc check content/ --sarif -o check.sarif
 - uses: github/codeql-action/upload-sarif@v3
@@ -2874,7 +2896,11 @@ refreshed with the diagnostics as the doc is typed. A lens above each checklist
 `tasks` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's `checked` field, and Check this item checks the item under
 the cursor, each laid out as `format` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+are counted, and a doc over 32 MiB gets none. An unchecked item whose `due:` date, read
+as `tasks` reads it, is before today (in UTC) gets an `overdue` Warning at its
+line, `Due 2026-12-01, 2 days ago`, with the quick fix Check this item; one due
+today gets an Information, and open docs are checked again as the day turns.
+`"lsp": { "overdue": "off" }` in `portable-doc.json` turns it off. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
@@ -3218,7 +3244,8 @@ or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` t
 `--no-config` on `lint`, `check` or `validate` leaves the file out.
 `"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`
 does. `"lsp": { "onSave": ["format", "toc", "fix"] }`, any of the three, makes
-`lsp` tidy each doc as it is saved; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
+`lsp` tidy each doc as it is saved, and `"lsp": { "overdue": "off" }` stops its overdue
+checklist warnings; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
 limits `check` holds each doc and top-level section to, with `paths` for a
 folder's own; see Check above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
