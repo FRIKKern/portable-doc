@@ -156,6 +156,18 @@ its target instead.
   longer than any inside it, and the doc's words never become a role, maths, a
   target or a directive's options. `fromMarkdown` reads each back. It takes no
   `callouts`, and round-trip mode refuses it.
+  `toMarkdown(doc, { flavor: 'jekyll' })` writes a Jekyll page for Just the
+  Docs, Minimal Mistakes or GitHub Pages: `---` YAML front matter with the
+  title, a layout (`jekyllLayout`, else the meta's, else `page`) and the meta
+  (`frontMatter: false` for none), a callout as a quote, its title a bold first
+  line, followed by `{: .note }`, `{: .warning }`, `{: .important }` (danger,
+  loss) or `{: .highlight }` (success), code with a filename as its bold name
+  and `{% highlight js %}` ... `{% endhighlight %}`, and a heading's id as
+  `{: #id }` on the line under it. Each `{{` and `{%` in the doc's own text,
+  code too, is wrapped in `{% raw %}`, so Liquid runs none of it, and words
+  kramdown would read as a table, maths or an attribute list are escaped.
+  `fromMarkdown` reads the callouts, code and ids back. It takes no
+  `callouts`, and round-trip mode refuses it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up
@@ -563,7 +575,8 @@ and Hugo, Pandoc and kramdown use, imports with `id: 'name'` and its text
 without it: `## Install {#install}` is a heading with id `install` and text
 `Install`. Pandoc's block with classes or `key=value` pairs and kramdown's
 `{: #name}` give the id too, the rest dropped: `## Setup {#setup .unnumbered}`
-and `## Setup {: #setup}` are a heading with id `setup` and text `Setup`. A
+and `## Setup {: #setup}` are a heading with id `setup` and text `Setup`, as
+is kramdown's `{: #setup }` alone on the line under `## Setup`. A
 block with no `#name`, or a name an earlier heading or a fenced block already
 has, stays text.
 
