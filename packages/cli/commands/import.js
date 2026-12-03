@@ -102,6 +102,9 @@ A saved RSS or Atom feed (.rss, .atom, or .xml whose root is <rss> or <feed>; a 
 folder: one doc per item or entry, <slug of its slug or title>.json (-2, -3 for a clash), its title, author, date
 (ISO 8601), categories and link as title, meta.author, meta.date, meta.tags and meta.source; its content:encoded,
 content or description read as an HTML page is, images keeping their addresses. Nothing is fetched; at most 10000.
+Saved links (a browser's bookmarks .html, Pocket's ril_export.html, Instapaper's .html or .csv) import as one reading
+list: a heading per folder, each link with its title, saved date (ISO 8601) and tags as #tags; --split -o a folder
+writes one doc per folder. Only http, https, ftp and mailto links are kept (reading_list_links_dropped counts the rest).
 A WordPress export (Tools > Export: an .xml feed holding a <wp:wxr_version>) imports too, -o a folder: one doc per
 post or page, posts/ or pages/<its wp:post_name>.json (drafts/ when not published), its title, author, date (ISO 8601),
 status, categories, tags and excerpt as title and meta; its content read as an HTML page is, block comments left out,
@@ -446,6 +449,13 @@ async function runParsed(files, opts, io) {
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
+  if (/\.(?:html?|csv)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+    const list = await import('../reading-list-import.js');
+    if (list.isReadingList(files[0])) {
+      picked('reading-list');
+      return list.runReadingList(files[0], output, opts, io);
+    }
+  }
   if (/\.(?:json|html?)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const tiddlywiki = await import('../tiddlywiki-import.js');
     if (tiddlywiki.isTiddlyWiki(files[0])) {
