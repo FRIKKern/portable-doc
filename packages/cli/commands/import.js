@@ -102,6 +102,11 @@ A saved RSS or Atom feed (.rss, .atom, or .xml whose root is <rss> or <feed>; a 
 folder: one doc per item or entry, <slug of its slug or title>.json (-2, -3 for a clash), its title, author, date
 (ISO 8601), categories and link as title, meta.author, meta.date, meta.tags and meta.source; its content:encoded,
 content or description read as an HTML page is, images keeping their addresses. Nothing is fetched; at most 10000.
+A browser's bookmarks file (<!DOCTYPE NETSCAPE-Bookmark-file-1>), Pocket's ril_export.html or Instapaper's HTML or CSV
+export imports too, -o a file: one reading-list doc titled from the export, each folder a heading (a nested one deeper,
+Pocket's Unread and Read Archive as sections), under it a list of links with their saved titles, dates (ISO 8601) and
+tags as #tag nodes; --split, -o a folder: one doc per top folder. Addresses not http, https or mailto (javascript:,
+data:) are dropped, counted (reading_list_unsafe_link_dropped). Nothing is fetched.
 A WordPress export (Tools > Export: an .xml feed holding a <wp:wxr_version>) imports too, -o a folder: one doc per
 post or page, posts/ or pages/<its wp:post_name>.json (drafts/ when not published), its title, author, date (ISO 8601),
 status, categories, tags and excerpt as title and meta; its content read as an HTML page is, block comments left out,
@@ -222,7 +227,8 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --no-head             with an Excel .xlsx workbook: no head row, the first row a row like the rest
   --hidden              with a PowerPoint .pptx deck: import its hidden slides too
   --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
-                        names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
+                        names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor;
+                        with a bookmarks, Pocket or Instapaper export: one doc per top folder, -o a folder
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
 ![][image1] with [image1]: <data:…> at the end) is written with -o to <doc>-images/<hash>.<ext> beside
 the doc, once, and its block points there with its width and height; without -o it stays, with one
@@ -443,6 +449,13 @@ async function runParsed(files, opts, io) {
     if (tiddlywiki.isTiddlyWiki(files[0])) {
       picked('tiddlywiki');
       return tiddlywiki.importTiddlyWikiFile(files[0], output, opts, io);
+    }
+  }
+  if (/\.(?:html?|csv)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+    const list = await import('../reading-list-import.js');
+    if (list.isReadingList(files[0])) {
+      picked('reading-list');
+      return list.runReadingList(files[0], output, opts, io);
     }
   }
   if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
