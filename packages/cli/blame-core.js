@@ -26,24 +26,31 @@ export function git(args, cwd) {
   }
 }
 
-/** The commits that changed `file`, oldest first: [{ commit, short, author, date, subject, path }], path from the repository's root. */
+/** The commits that changed `file`, oldest first: [{ commit, short, author, email, date, subject, path }], path from the repository's root. */
 export function commits(file, dir) {
-  const out = git(['log', '--follow', '--name-only', `--format=${RS}%H${US}%h${US}%an${US}%as${US}%s`, '--', `./${path.basename(file)}`], dir);
+  const out = git(['log', '--follow', '--name-only', `--format=${RS}%H${US}%h${US}%an${US}%ae${US}%as${US}%s`, '--', `./${path.basename(file)}`], dir);
   if (out === null) return null;
   let newer = null; // a commit that names no path (a merge) holds the file under the newer row's path
   const rows = out.toString().split(RS).filter(Boolean).map((record) => {
     const [head, ...names] = record.split('\n');
-    const [commit, short, author, date, subject] = head.split(US);
+    const [commit, short, author, email, date, subject] = head.split(US);
     newer = names.find((n) => n !== '') ?? newer;
-    return { commit, short, author, date, subject, path: newer };
+    return { commit, short, author, email, date, subject, path: newer };
   });
   return rows.reverse();
 }
 
+/** The file's bytes at a commit, or null where that commit holds no file there. */
+export const blobAt = (row, dir) => (row.path === null ? null : git(['cat-file', 'blob', `${row.commit}:${row.path}`], dir));
+
 /** The doc ({ blocks, rest }) in the file at a commit, or null where that commit holds no doc there. */
 export function docAt(row, dir) {
-  const bytes = row.path === null ? null : git(['cat-file', 'blob', `${row.commit}:${row.path}`], dir);
-  if (bytes === null) return null;
+  const bytes = blobAt(row, dir);
+  return bytes === null ? null : docFrom(bytes);
+}
+
+/** The doc ({ blocks, rest }) in a file's bytes, or null where they are not a doc. */
+export function docFrom(bytes) {
   let text;
   try {
     text = utf8Text(bytes);

@@ -1494,6 +1494,22 @@ notes, `| File | Change | Words | Headings | Links | Images |`, with a bold
 `**Total**` row. It cannot go with `--csv`, `--sections`,
 `--readability`, `--top` or `--near`, nor read stdin; outside a git
 repository, or with a ref that is not a commit, it exits 2.
+`--authors` says who wrote how much of the docs, to route reviews and find
+areas nobody keeps: each doc under the files and folders given is blamed by
+block as `blame` blames it, and each top-level block's words go to the
+author of the last commit that changed it, so a commit that only reformats
+gives its author nothing. One line per author, most words first, with their
+words, blocks and the three docs they hold most of,
+`Ada: 120 words, 8 blocks, most in guide.json (80 words)`; `--by-doc`
+adds one line per doc naming its top author, `guide.json: Ada, 80 of 110
+words`. Names are git's author names as given; `--emails` adds each
+author's email and counts one name with two emails as two authors.
+`--json` prints `[{ author, words, blocks, docs: [{ file, words }] }]`,
+and with `--by-doc` `{ authors, docs: [{ file, author, words, total }] }`.
+It reads up to 2000 docs, 500 commits a doc and versions up to 32 MiB; a
+doc over that, or outside a git repository, stops it with exit 2. It cannot
+go with `--csv`, `--markdown`, `--sections`, `--readability`,
+`--top`, `--near` or `--since`, nor read stdin.
 An unreadable file or bad JSON exits 2 and gets no row.
 
 ## Find
