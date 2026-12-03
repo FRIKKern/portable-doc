@@ -1870,6 +1870,19 @@ list of `{ file, excerpt }`. A doc with no words prints an empty excerpt and
 exits 0; a length out of range exits 2, as does an unreadable file, bad JSON
 or a file that is not a doc.
 
+`--index site/docs.json` writes what a static site's index page, tag pages and
+"recent docs" need as one JSON file: `{ docs }`, a row per doc under the
+folder (`portable-doc.json`'s skips applied) of `{ path, title, excerpt,
+date, updated, tags, words, minutes, draft }`. The title is the doc's
+`title`, else its first heading, else its file name; `date`, `updated` and
+`tags` come from its meta as importers name them (`keywords` reads as tags);
+the excerpt follows `--words` and `--chars`, and words and minutes are
+`stats`' counts. Rows go newest `date` first, undated ones last, then by
+path. A doc with `meta.draft` true is left out unless `--drafts`, and
+`--by-tag` adds `tags`, each tag (sorted) with its docs' paths. Nothing comes
+from the clock, so the file diffs cleanly when committed. At most 10,000 docs,
+each under 32 MB; a doc that cannot be read exits 2 and writes nothing.
+
 ## Feed
 
 ```console
