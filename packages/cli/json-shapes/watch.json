@@ -1,0 +1,21 @@
+{
+  "description": "watch <folder> --json: one JSON object per line (NDJSON), an initial line per doc after the first check, then a changed or removed line per save; checked here as the list of those lines", "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false, "required": ["event", "file", "problems", "time"],
+    "properties": {
+      "event": {"type": "string", "enum": ["initial", "changed", "removed"]}, "file": {"type": "string"},
+      "problems": {
+        "type": "array",
+        "items": {
+          "type": "object", "additionalProperties": false, "required": ["file", "check", "rule", "path", "message"],
+          "properties": {
+            "file": {"type": "string"}, "check": {"type": "string", "enum": ["read", "validate", "lint", "links", "budget"]},
+            "rule": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "number"},
+            "column": {"type": "number"}
+          }
+        }
+      },
+      "fixed": {"type": "array", "items": {"type": "string"}}, "report": {"type": "string"}, "time": {"type": "string"}
+    }
+  }
+}
