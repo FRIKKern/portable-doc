@@ -15,7 +15,9 @@ export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', '
 export const ON_SAVE = ['format', 'toc', 'fix'];
 export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
 export const FORMAT_KEYS = ['canonical'];
-export const LSP_KEYS = ['onSave'];
+export const LSP_KEYS = ['onSave', 'overdue'];
+// lsp.overdue: "warning", the default, or "off" to publish no overdue diagnostics.
+export const OVERDUE_SETTINGS = ['warning', 'off'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
@@ -70,6 +72,7 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lsp.onSave !== undefined && !(Array.isArray(lsp.onSave) && lsp.onSave.every((s) => ON_SAVE.includes(s)) && new Set(lsp.onSave).size === lsp.onSave.length)) {
     throw bad(`"lsp.onSave" must be a list of ${ON_SAVE.map((s) => `"${s}"`).join(', ')}, each at most once`, ['lsp', 'onSave']);
   }
+  if (lsp.overdue !== undefined && !OVERDUE_SETTINGS.includes(lsp.overdue)) throw bad(`"lsp.overdue" must be ${OVERDUE_SETTINGS.map((s) => `"${s}"`).join(' or ')}`, ['lsp', 'overdue']);
   const exclude = data.exclude ?? [];
   if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]', ['exclude']);
   const baseline = data.baseline ?? null;

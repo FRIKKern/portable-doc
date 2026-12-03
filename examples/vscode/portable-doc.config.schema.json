@@ -126,6 +126,13 @@
           },
           "uniqueItems": true,
           "description": "What portable-doc lsp does to a doc as it is saved."
+        },
+        "overdue": {
+          "enum": [
+            "warning",
+            "off"
+          ],
+          "description": "Whether portable-doc lsp warns on unchecked checklist items past their due: date; \"off\" turns it off."
         }
       },
       "additionalProperties": false
