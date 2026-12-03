@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+// check --only and --rule, and MCP check's only_checks and rule: the checks a run keeps and the rules
+// it reports. Nothing Node-only, so MCP check reads the same names.
+
+import { CODES } from '@portable-doc/validate';
+import { BUDGET_RULES } from './budget.js';
+import { closest } from './closest.js';
+import { RULES } from './lint-core.js';
+
+/** Each rule a check reports, and its check: validate's codes, lint's rules, links' missing (dead-link names it too) and budget's limits. */
+export const RULE_CHECK = new Map([
+  ...CODES.map((c) => [c, 'validate']),
+  ...RULES.map((r) => [r, 'lint']),
+  ['missing', 'links'],
+  ['dead-link', 'links'],
+  ...Object.values(BUDGET_RULES).map((r) => [r, 'budget']),
+]);
+/** Every name --rule takes. */
+export const RULE_NAMES = [...RULE_CHECK.keys()];
+
+/** ". Did you mean x?" for the name in `names` closest to `name`, or nothing. */
+export const near = (name, names) => {
+  const n = closest(name, names);
+  return n === undefined ? '' : `. Did you mean ${n}?`;
+};
+
+/** The first of `names` not in `known`, or undefined. */
+export const unknownOf = (names, known) => names.find((n) => !known.includes(n));
+
+/** The rules `names` asks for, as the rows name them (dead-link is links' missing). */
+export const wantedRules = (names) => new Set(names.map((n) => (n === 'dead-link' ? 'missing' : n)));
+
+/** The checks that report one of `wanted`. */
+export const checksOf = (wanted) => new Set([...wanted].map((r) => RULE_CHECK.get(r)));
+
+/** The first rule in `wanted` whose check is not in `run`, with its check, or undefined. */
+export function unreached(wanted, run) {
+  for (const r of wanted) if (!run.includes(RULE_CHECK.get(r))) return { rule: r, check: RULE_CHECK.get(r) };
+  return undefined;
+}
+
+/** Whether row `p` is one of `wanted` (a read row is always kept: a file that cannot be read is never filtered away). */
+export const isWanted = (wanted) => (p) => p.check === 'read' || (wanted.has(p.rule) && RULE_CHECK.get(p.rule) === p.check);
