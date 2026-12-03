@@ -1369,6 +1369,21 @@ entity but the five XML ones is expanded, so nothing is fetched. The parse charg
 times its depth on the import's meter, as `fromOpml` does. Any other root gives `{ doc: null, failure }`.
 `import guide.dbk` reads it, and so does a `.xml` file with one of those roots.
 
+## From DokuWiki
+
+`fromDokuWiki(text, limits, { page })` reads a DokuWiki page, a `.txt` file under `data/pages/`, into
+`{ doc, notices }`. `======` to `==` are headings (six `=` level 1), and a lone first level 1 is the
+`title`. `**bold**`, `//italic//`, `__underline__`, `''monospace''` and `<del>` are marks; `%%…%%`
+and `<nowiki>` text is kept as written. `[[ns:page#part|words]]` links to `./ns/page.json#part`,
+relative to the namespace of `page` (`ns:sub:name`), so the docs of a folder import link to each
+other; `[[https://x|words]]` is a web link. `{{ns:x.png?200|alt}}` is an image at `./ns/x.png` with
+its width; nothing is fetched or read. `<code lang>` is code, `<file lang name>` a figure of it with the
+name as caption. Lines led by two spaces and `*` or `-` are list items nested by indent (8 levels),
+other indented lines code; `^` and `|` rows are a table, a first row of `^` cells its head; `>` lines a
+quote and `----` a divider. Each `~~NOTOC~~` or other macro is left out, one `dokuwiki_macro_dropped`
+notice per name. Every line and inline run is charged to the import's meter. `import` reads a `.txt`
+file under a `data/pages/` folder this way, and a folder import keeps the namespace folders.
+
 ## From plain text
 
 `fromPlainText(text)` reads a plain `.txt` note, the shapes `toPlainText` writes and people type, into
