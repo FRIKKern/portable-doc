@@ -115,6 +115,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text htmlMeta', "reads an HTML page's head into meta fields for an importer"],
   ['@portable-doc/text importMeta', "puts an imported doc's title and meta in one shape; it writes no format"],
   ['@portable-doc/text isOutliner', 'says whether Markdown reads as a Logseq or Roam page; writes no text'],
+  ['@portable-doc/text meterFor', "makes one import's work meter, which importers share; writes no text"],
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
   ['@portable-doc/text readMdx', 'reads MDX, Markdown with JSX, into blocks and notices'],

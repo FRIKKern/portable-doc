@@ -10,6 +10,7 @@ import { dataImages, writeDataImages } from '../data-images.js';
 import { isDocx, runDocx } from '../docx-import.js';
 import { isEnex, runEnex } from '../enex-import.js';
 import { isEpub, runEpub } from '../epub-import.js';
+import { isFeed, runFeed } from '../feed-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -30,6 +31,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
+       portable-doc import <blog.rss> -o <folder> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--report [--strict] [--verbose]]
        portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
 
@@ -67,6 +69,11 @@ written under <doc>-files/ by its file name, else its hash, and its en-media is 
 or a link to the file; one over 25 MB is left out (enex_resource_too_large). A link to another note of the export
 (evernote:///view/…, matched by its text, the note's title) becomes ./<its doc>.json, else stays (enex_note_link_kept).
 The export is read a note at a time, never whole.
+An RSS or Atom feed (.rss, .atom, or .xml whose root is <rss> or <feed>, as WordPress, Ghost, Substack and Medium
+export a blog) imports too, -o a folder: one doc per <item> or <entry>, named for its slug or title (-2, -3 for a
+clash), with its title, date (pubDate, published or updated, ISO 8601), author, categories as meta.tags and link as
+meta.source (never fetched); its content:encoded, content or description read as HTML, images keeping their addresses.
+At most 10000 entries (feed_entries_left_out); a feed with none, or another root, is refused.
 An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, headings, lists with checkboxes,
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
 A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
@@ -198,6 +205,7 @@ export const IMPORT_FORMATS = [
   { name: 'EPUB book', ends: ['epub'] },
   { name: 'Word file', ends: ['docx'] },
   { name: 'Evernote export', ends: ['enex'] },
+  { name: 'RSS or Atom feed', ends: ['rss', 'atom'] },
 ];
 /** The endings of the text formats importText tells by a file's name (any other file imports as Markdown). */
 export const TEXT_ENDINGS = IMPORT_FORMATS.filter((row) => row.text).flatMap((row) => row.ends.map((end) => `.${end}`));
@@ -359,6 +367,7 @@ export async function run(args, io) {
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
   if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
+  if (isFeed(files[0])) return runFeed(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');

@@ -897,3 +897,18 @@ export function importMeta<T extends { title?: unknown; meta?: unknown }>(doc: T
 
 /** An HTML page's head as raw meta for importMeta: <html lang>, and author, date and keywords meta tags. */
 export function htmlMeta(html: string): { lang?: string; author?: string; date?: string; tags?: string };
+
+/** One import's work, counted as it goes (import-work.js): spend(n) adds n and says whether the work is still within limits.budget. */
+export interface WorkMeter {
+  readonly limits: ImportLimits;
+  readonly spent: number;
+  readonly over: boolean;
+  spend(n: number): boolean;
+}
+
+/**
+ * The meter for one import: `limits` merged over IMPORT_WORK, or `limits` itself when it is a meter.
+ * Never throws. An importer that reads many parts (a feed's entries) hands its meter to each read as
+ * `limits`, so the import as a whole stays within one budget.
+ */
+export function meterFor(limits?: Partial<ImportLimits> | WorkMeter): WorkMeter;
