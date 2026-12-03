@@ -38,6 +38,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
+| [`publish <folder> --to antora -o <folder>`](#publish) | write a folder of docs as an Antora component: AsciiDoc pages, images, nav.adoc and antora.yml |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -705,6 +706,34 @@ $ npx portable-doc book docs/ -o handbook.epub --cover cover.png --author "Ada" 
   XML. Each problem is named with its file inside the book and the exit is 1.
   `--verify` runs the same check on the book just written. It is a structural
   check, not epubcheck.
+
+## Publish
+
+```console
+$ npx portable-doc publish docs --to antora -o site --name harbour
+site: 2 pages, 0 images, nav.adoc and antora.yml
+```
+
+A folder of docs as an [Antora](https://antora.org) component, for a team
+whose site Antora builds. Each `.json` doc and `.md` or `.markdown` note
+becomes `modules/ROOT/pages/<its path>.adoc`, written by render's AsciiDoc
+writer. A relative link to another doc in the folder becomes
+`xref:<path>.adoc#anchor[words]`, and each heading gets the anchor a link
+to it uses. A local image is copied to `modules/ROOT/images/` under its path
+in the folder, and its `image::` target set to match. `modules/ROOT/nav.adoc`
+lists the docs in outline order as nested `* xref:` lines, each by its title,
+each subfolder a line above its docs. `antora.yml` gets `name` (`--name`,
+or the folder's name), `version` (`--version`, default `~`) and `nav`;
+one already there keeps its other keys and comments.
+
+Each page and `nav.adoc` starts with a comment saying publish wrote it, and
+the next run replaces them; any other file already there stops the run before
+anything is written, unless `--force`. `--dry-run` lists the files it would
+write and writes nothing. Nothing outside the folder is read: an image that
+leads out of it keeps its address, with a line on stderr, and so does a link to
+a file that is not a doc in the folder. At most 10,000
+docs, each under 32 MiB. Exit 0 when written or listed, 2 for a usage error, a
+doc that cannot be read or a file it would not replace.
 
 ## Post
 
