@@ -908,6 +908,21 @@ takes any date `git log --since` takes, `--json` prints the rows and
 `--markdown` a table for a pull request. git runs without a shell. Exit 2
 outside a git repository or when no commit holds the file.
 
+```console
+$ npx portable-doc history guide.json --section '#installation'
+7c41d0e  2026-12-01  Writer  Rename Install, add the Windows steps  words +9 -2
+5e2a118  2026-11-24  Editor  Pin the Node version  words +3 -1
+09d3e5a  2026-11-20  Writer  First draft  words +18 -0
+```
+
+`--section #anchor` (or a heading's id) tells one section's story: only the
+commits that changed the blocks under that top-level heading, cut as
+`section` cuts it, with the words added and removed in it and the commit's
+author. The heading is followed back through a rename by its id, else by the
+block `diff` pairs with it, else by the closest heading text, and the list
+stops at the commit where the section first appears. At most 500 commits
+are read, each version at most 32 MiB.
+
 ## Blame
 
 ```console

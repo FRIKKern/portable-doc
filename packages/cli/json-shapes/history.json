@@ -3,9 +3,9 @@
   "type": "array",
   "items": {
     "type": "object", "additionalProperties": false,
-    "required": ["commit", "short", "date", "subject", "path", "words", "blocks", "note"],
+    "required": ["commit", "short", "author", "date", "subject", "path", "words", "blocks", "note"],
     "properties": {
-      "commit": {"type": "string"}, "short": {"type": "string"}, "date": {"type": "string"},
+      "commit": {"type": "string"}, "short": {"type": "string"}, "author": {"type": "string"}, "date": {"type": "string"},
       "subject": {"type": "string"}, "path": {"type": ["string", "null"]},
       "words": {"type": ["object", "null"], "required": ["added", "removed"]},
       "blocks": {"type": ["object", "null"], "required": ["added", "removed", "moved", "changed"]},
