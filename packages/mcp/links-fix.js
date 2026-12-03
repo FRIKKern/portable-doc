@@ -26,9 +26,9 @@ const isDocLink = (href) => isRelative(href) && /\.json$/i.test(target(href));
 const hashed = (part, n) => (n === undefined ? undefined : `${part}#${n}`);
 const row = (name, fields) => (name === undefined ? fields : { name, ...fields });
 
-/** Throws InvalidParams unless `docs` is 1 to 50 { name, doc } entries with distinct relative .json names; each doc checked by `checkDoc(doc, key)`. */
-export function checkDocs(docs, checkDoc) {
-  if (!Array.isArray(docs) || docs.length < 1 || docs.length > MAX_LINK_DOCS) throw bad(`docs must be an array of 1 to ${MAX_LINK_DOCS} { name, doc } entries`);
+/** Throws InvalidParams unless `docs` is 1 to `max` (50) { name, doc } entries with distinct relative .json names; each doc checked by `checkDoc(doc, key)`. */
+export function checkDocs(docs, checkDoc, max = MAX_LINK_DOCS) {
+  if (!Array.isArray(docs) || docs.length < 1 || docs.length > max) throw bad(`docs must be an array of 1 to ${max} { name, doc } entries`);
   const names = new Set();
   docs.forEach((entry, i) => {
     if (!isMap(entry)) throw bad(`docs[${i}] must be an object { name, doc }`);

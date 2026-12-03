@@ -30,6 +30,7 @@ const BASE = {
   graph: { docs: named(2) },
   links: { doc: DOC },
   move_section: { docs: named(2), from: 'a.json', section: 'start', to: 'b.json' },
+  outline: { doc: DOC },
   relink: { doc: DOC, from: 'https://a.example/', to: 'https://b.example/' },
   rename_doc: { docs: named(2), from: 'a.json', to: 'c.json' },
   replace: { doc: DOC, old: 'water', new: 'juice' },
@@ -38,7 +39,7 @@ const BASE = {
   strings: { action: 'export', doc: DOC, to: 'nb' },
 };
 // What an argument needs beside it, and which keys of the base it drops.
-const WITH = { 'links.docs': { check: true, doc: undefined } };
+const WITH = { 'links.docs': { check: true, doc: undefined }, 'outline.docs': { doc: undefined } };
 
 const isDoc = (prop) => Array.isArray(prop?.type) && prop.type.includes('object') && prop.type.includes('array');
 
