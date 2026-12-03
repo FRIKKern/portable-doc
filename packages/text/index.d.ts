@@ -45,7 +45,7 @@ export interface TextOptions {
    * toMarkdown only: open readable Markdown with the doc's title and string meta as front
    * matter, the same --- block round-trip mode writes; a value it cannot write is left out.
    * true, false, or 'toml' (Hugo's +++ form) or 'yaml' (---) to pick the form, else a TypeError;
-   * default false, 'toml' with flavor 'hugo'. Round-trip mode always writes it.
+   * default false, 'toml' with flavor 'hugo', 'yaml' with 'jekyll' (which refuses 'toml'). Round-trip mode always writes it.
    */
   frontMatter?: boolean | 'toml' | 'yaml';
   /**
@@ -57,9 +57,12 @@ export interface TextOptions {
    * 'myst' writes MyST for Jupyter Book and Sphinx: callouts, code with a filename, figures and
    * equations as directives, a heading's id as an (id)= target, #links to it as {ref} and relative
    * .json links as {doc} roles.
+   * 'jekyll' writes a Jekyll page: callouts as quotes with {: .note } under them, code with a
+   * filename as {% highlight lang %}, a heading's id as {: #id } under it, --- YAML front matter
+   * with a layout, and each {{ and {% of the doc's text in {% raw %}.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo' | 'obsidian' | 'myst';
+  flavor?: 'hugo' | 'obsidian' | 'myst' | 'jekyll';
   /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
   blockIds?: 'linked' | 'all';
   /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */
@@ -68,6 +71,8 @@ export interface TextOptions {
   hugoNotice?: 'notice' | 'alert' | 'hint' | 'admonition' | 'callout';
   /** With flavor 'hugo': code with a filename as {{< highlight lang "title=…" >}}; default false, a fence. */
   hugoHighlight?: boolean;
+  /** With flavor 'jekyll': the front matter's layout, such as 'post'; default the meta's layout, else 'page'. */
+  jekyllLayout?: string;
   /**
    * Write only the top-level heading whose id is this (else whose anchor, as headingIds writes it,
    * with or without a leading #, else the top-level heading /blocks/<n> points at) and the blocks under it, up to the next heading of the same or a higher level, as the React
