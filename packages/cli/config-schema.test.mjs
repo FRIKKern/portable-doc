@@ -21,7 +21,7 @@ const every = {
   exclude: ['drafts/**'],
   format: { canonical: true },
   budget: { docWords: 1, docMinutes: 1, sectionWords: 1, sectionMinutes: 1, paths: { 'reference/': { docWords: 2 } } },
-  lsp: { onSave: ['format'], overdue: 'off' },
+  lsp: { onSave: ['format'], overdue: 'off', debounceMs: 300, maxProblems: 500 },
   baseline: 'check-baseline.json',
   templates: 'templates',
   index: 'search.json',
