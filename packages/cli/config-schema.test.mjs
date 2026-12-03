@@ -26,6 +26,7 @@ const every = {
   templates: 'templates',
   index: 'search.json',
   references: 'references.json',
+  journal: 'journal',
 };
 const keys = (o) => Object.keys(o).sort();
 

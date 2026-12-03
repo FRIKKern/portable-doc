@@ -65,6 +65,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
 | [`cite <file or folder...>`](#cite) | list the citations across docs: each key with the docs citing it, keys with no reference and references nobody cites |
+| [`tags <file or folder...> [--rename <old> <new>] [--remove <tag>]`](#tags) | list the tags across docs with their counts, group near-duplicates, or rename or remove one everywhere |
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
@@ -327,6 +328,25 @@ source's title. `--keep-text` keeps paragraphs, and callout and checklist
 words, as a starting point. The result passes `validate`, and its
 placeholders are words, so `lint` finds no empty paragraph. A source with no
 headings exits 2; `--like` with `--from` or `--template` is a usage error.
+
+```console
+$ npx portable-doc new --daily --date 2026-12-03
+journal/2026-12-03.json
+```
+
+`--daily` writes the day's note for a stand-up or a work log:
+`YYYY-MM-DD.json` in the journal folder, the one `portable-doc.json`'s
+`"journal"` names from its folder, or `--dir`, else `journal`, made when
+missing. The day is `--date`, else today in local time. The note comes from
+`daily.json` in the templates folder, filled as a team template is, else a
+built-in one with Notes and Tasks headings; its title is `--title` with
+`{{date}}` and `{{weekday}}` filled (`--title "{{weekday}} {{date}}"`), else
+the date. It links the latest earlier note in the folder under its first
+heading, and copies that note's open checklist items (as `tasks` reads them)
+under its Tasks heading after a `Carried from` line; `--no-carry` copies none,
+and a previous note that cannot be read exits 2. It prints the note's path. A
+note for that day that exists is never overwritten: its path is printed and
+it exits 0.
 
 ## Format
 
@@ -1978,6 +1998,41 @@ are read, each at most 32 MiB.
 `--check` exits 1 when a citation is missing, for CI. `--json` prints
 `{ references, cited, missing, unused }`. Exit 0 when listed, 2 for an
 unreadable file, bad JSON or a file that is not a doc.
+
+## Tags
+
+```console
+$ npx portable-doc tags docs
+3  ops
+1  Ops
+1  ops/oncall
+$ npx portable-doc tags docs --similar
+ops (4 uses)
+  3  ops
+  1  Ops
+$ npx portable-doc tags --rename ops operations docs --write
+docs/pager.json: /meta/tags: ops -> operations
+docs/pager.json: /blocks/1/content/1: #ops/oncall -> #operations/oncall
+2 changes
+```
+
+Docs carry tags in `meta.tags` (from front matter, Notion, Keep, Bear and more)
+and as `#tag` nodes in their text, and a folder grows near-duplicates such as
+`ops`, `Ops` and `operations`. `tags` lists each tag with its count of uses,
+most used first; a nested tag such as `ops/oncall` is a tag of its own.
+`--docs` lists the docs that use each tag, `--similar` groups the tags that
+differ only by case, a plural s or a hyphen, and `--json` prints a list of
+`{ tag, count, docs }` (with `--similar`, of `{ uses, tags }`).
+
+`--rename <old> <new>` rewrites the tag in each doc's `meta.tags` (a tag already
+there is not repeated) and in each `#tag` node or mark, nested tags too:
+renaming `ops` turns `#ops/oncall` into `#operations/oncall`. `--remove <tag>`
+drops the tag and those nested under it; a `#tag` node goes from the text. Each
+change is printed; nothing is written without `--write` (`--dry-run` says so
+outright), and a doc that would not validate after the change is left as it is
+(exit 1). A folder stands for every `.json` doc under it; at most 10,000 docs
+are read, each at most 32 MiB. Exit 2 for an unreadable file, bad JSON, a file
+that is not a doc or one that cannot be written.
 
 ## Strings
 
@@ -3706,7 +3761,8 @@ folder's own; see Check above. `"references": "references.json"`, a doc from
 the file's folder such as `import refs.bib` writes, makes `check`'s links check
 resolve each `[@key]` citation (as the Markdown import keeps Pandoc's) against
 its block ids and report a key it lacks as `missing`; a references doc it cannot
-read exits 2. The file is checked strictly: bad JSON, an
+read exits 2. `"journal": "journal"` is the folder, from the file's folder,
+`new --daily` writes the day's note into; see New above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
 ## In a pre-commit hook or CI

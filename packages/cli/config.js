@@ -45,7 +45,8 @@ function globRegex(glob) {
  * from the file's folder, of the baseline check reads as --baseline, null when unset. templates is the
  * folder of the team's own templates for `new --template NAME`, resolved from the file's folder, null when unset. index is the
  * index file search reads as --index, resolved from the file's folder, null when unset. references is the
- * doc whose block ids check's links check resolves [@key] citations against, resolved from the file's folder, null when unset. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * doc whose block ids check's links check resolves [@key] citations against, resolved from the file's folder, null when unset. journal is the
+ * folder new --daily writes the day's note into, resolved from the file's folder, null when unset. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
 export function readConfig(from = process.cwd()) {
   const file = findConfig(from);
@@ -58,12 +59,12 @@ export function readConfig(from = process.cwd()) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
   const parsed = parseConfig(data, name, file);
-  return { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates), index: parsed.index === null ? null : path.resolve(path.dirname(file), parsed.index), references: parsed.references === null ? null : path.resolve(path.dirname(file), parsed.references) };
+  return { file, dir: fs.realpathSync(path.dirname(file)), ...parsed, templates: parsed.templates === null ? null : path.resolve(path.dirname(file), parsed.templates), index: parsed.index === null ? null : path.resolve(path.dirname(file), parsed.index), references: parsed.references === null ? null : path.resolve(path.dirname(file), parsed.references), journal: parsed.journal === null ? null : path.resolve(path.dirname(file), parsed.journal) };
 }
 
 /**
  * A portable-doc.json already parsed, `data`, checked as readConfig checks the file (config-parse.js):
- * { lint, exclude, format, budget, lsp, baseline, templates, index, references }, or a UsageError starting `name: ` with `at` and `near` as there.
+ * { lint, exclude, format, budget, lsp, baseline, templates, index, references, journal }, or a UsageError starting `name: ` with `at` and `near` as there.
  * A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {

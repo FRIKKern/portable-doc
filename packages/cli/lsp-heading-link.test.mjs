@@ -58,7 +58,7 @@ test('lsp: Copy link to this heading returns ./guide/setup.json#install; Give th
     const uri = pathToFileURL(path.join(dir, 'guide', 'setup.json')).href;
     const takenUri = pathToFileURL(path.join(dir, 'guide', 'taken.json')).href;
     const init = await lsp.request('initialize', { processId: null, rootUri: pathToFileURL(dir).href, capabilities: {} });
-    assert.deepEqual(init.result.capabilities.executeCommandProvider, { commands: ['portable-doc.copyLink', 'portable-doc.showReport', 'portable-doc.refreshContents', 'portable-doc.fixLinksInFolder'] });
+    assert.deepEqual(init.result.capabilities.executeCommandProvider, { commands: ['portable-doc.copyLink', 'portable-doc.showReport', 'portable-doc.refreshContents', 'portable-doc.fixLinksInFolder', 'portable-doc.fixAllInFolder'] });
     lsp.notify('initialized', {});
     lsp.notify('textDocument/didOpen', { textDocument: { uri, languageId: 'json', version: 1, text: setup } });
     lsp.notify('textDocument/didOpen', { textDocument: { uri: takenUri, languageId: 'json', version: 1, text: taken } });
