@@ -15,6 +15,7 @@ import { isJoplin, runJoplin } from '../joplin-import.js';
 import { isKeep, runKeep } from '../keep-import.js';
 import { isMedium, runMedium } from '../medium-import.js';
 import { isMhtml, runMhtml } from '../mhtml-import.js';
+import { isPptx, runPptx } from '../pptx-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -67,6 +68,10 @@ numbered and bulleted paragraphs as nested lists (start kept), tables (a header 
 strike and monospace runs as marks, and embedded png, jpeg, gif or webp images written beside the doc as
 <doc>-images/<file>, alt from the picture's description; other content keeps its words, and what is left out
 is one docx_left_out notice per kind, with its count.
+A PowerPoint deck (.pptx) imports too, -o required: slides in order, each title an h2 (a first title slide's the doc's
+title), text as paragraphs and lists nested by level, bold, italic and links, tables (first row the head), pictures
+written beside the doc as <doc>-images/<file> with their description as alt, and notes as an info callout titled Notes.
+Charts and shapes with no text are named in one pptx_left_out notice per kind; hidden slides too, unless --hidden.
 An Evernote export (.enex) imports too, -o a folder: one doc per note, <slug of its title>.json (-2, -3 for a clash),
 its title, tags, created and updated dates as title, meta.tags, meta.date and meta.updated (ISO 8601); its ENML read
 as an HTML page is, en-todo lines as checklists, en-crypt left out (enex_encrypted_left_out). Each attachment is
@@ -127,6 +132,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --notion              with a folder: read it as a Notion export, though no name ends in a Notion id
   --no-notion           with a folder: never read it as a Notion export
   --drafts              with a Medium export folder: import its draft_ posts too
+  --hidden              with a PowerPoint deck: import its hidden slides too
   --watch               with a folder: after importing, watch it and re-import each note as it is saved (a burst
                         within 150 ms once), one line each, file -> doc: n notices, written or unchanged; a doc
                         whose output is byte-identical is not written. A renamed note moves its doc and the links
@@ -168,7 +174,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--hidden': 'hidden' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -229,6 +235,7 @@ export const IMPORT_FORMATS = [
   { name: 'DocBook 5', ends: ['dbk', 'xml'] },
   { name: 'EPUB book', ends: ['epub'] },
   { name: 'Word file', ends: ['docx'] },
+  { name: 'PowerPoint deck', ends: ['pptx'] },
   { name: 'Evernote export', ends: ['enex'] },
   { name: 'TextBundle or TextPack', ends: ['textbundle', 'textpack'] },
 ];
@@ -395,6 +402,8 @@ export async function run(args, io) {
   if (isEpub(files[0])) return runEpub(files[0], output, opts, io);
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
   if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
+  if (isPptx(files[0])) return runPptx(files[0], output, opts, io);
+  if (opts.hidden) throw new UsageError('--hidden goes with a PowerPoint deck');
   if (isMhtml(files[0])) return runMhtml(files[0], output, opts, io);
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
   if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
