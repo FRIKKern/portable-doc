@@ -115,6 +115,11 @@ const SAMPLES = {
     args: { doc: [TABLE_DOC], table: ['fees', '#fees', '/blocks/1'], op: ['sort', 'transpose', 'add_column', 'remove_column', 'drop_empty_rows'], column: ['Fee', 2], title: ['Notes', ''], after: ['Berth', 1] },
     with: { op: (v) => ({ sort: {}, remove_column: {}, add_column: { column: undefined, title: 'Notes' } })[v] ?? { column: undefined }, title: { op: 'add_column', column: undefined }, after: { op: 'add_column', column: undefined, title: 'Notes' } },
   },
+  tags: {
+    base: { docs: NAMED },
+    args: { from: ['ops'], to: ['operations'], tag: ['ops'] },
+    with: { op: (v) => (v === 'rename' ? { from: 'ops', to: 'operations' } : { tag: 'ops' }), from: { op: 'rename', to: 'operations' }, to: { op: 'rename', from: 'ops' }, tag: { op: 'remove' } },
+  },
   tasks: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   terms: { base: { docs: NAMED } },
   tree: { args: { at: ['start'] } },

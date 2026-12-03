@@ -106,6 +106,9 @@
       "--by": { "none": "format" }, "--depth": { "none": "format" } } },
     "strings": { "tool": "strings", "flags": { "--to": "to", "--format": "format", "--output": { "none": "file" }, "-o": { "none": "file" } } },
     "table": { "tool": "table", "flags": { "--desc": "desc", "--numeric": "numeric", "--after": "after", "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" } } },
+    "tags": { "tool": "tags", "flags": {
+      "--similar": "similar", "--rename": "op", "--remove": "tag", "--docs": { "none": "format" }, "--json": { "none": "format" },
+      "--write": { "none": "file" }, "--dry-run": { "none": "file" } } },
     "tasks": { "tool": "tasks", "flags": {
       "--all": "all", "--json": { "none": "format" }, "--markdown": { "none": "format" }, "--count": { "none": "format" }, "--check": { "none": "format" },
       "--owner": { "none": "format" }, "--overdue": { "none": "format" }, "--by": { "none": "format" }, "--today": { "none": "gap" } } },

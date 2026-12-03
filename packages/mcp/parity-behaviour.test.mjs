@@ -55,6 +55,13 @@ const MAIL = write(tmp, 'mail.json', mail);
 const docs = [{ name: 'guide.json', doc: guide }, { name: 'moorings.json', doc: moorings }, { name: 'notes.json', doc: notes }];
 const prices = { title: 'Chandlery', blocks: [{ id: 'prices', type: 'table', head: [words('Item'), words('Price')], rows: [[words('Rope'), words('12')], [words('Anchor'), words('140')], [words('Buoy'), words('9.5')]] }] };
 const PRICES = write(tmp, 'prices.json', prices);
+const tagged = path.join(tmp, 'tagged');
+fs.mkdirSync(tagged);
+const taggedDocs = [
+  { name: 'deploy.json', doc: { title: 'Deploy', meta: { tags: ['Ops', 'ops'] }, blocks: [{ type: 'paragraph', content: words('Ship it.') }] } },
+  { name: 'pager.json', doc: { title: 'Pager', meta: { tags: ['ops'] }, blocks: [{ type: 'paragraph', content: [...words('Ask '), { type: 'tag', name: 'ops/oncall' }] }] } },
+];
+for (const { name, doc } of taggedDocs) write(tagged, name, doc);
 
 /** The command's stdout and exit code, run in-process. */
 async function cli(args) {
@@ -135,6 +142,8 @@ const PAIRS = {
     tool_: (r) => r.groups.map((g) => g.spellings.map((s) => ({ word: s.spelling, count: s.count, ...s.first }))) },
   table: { cli: [PRICES, 'prices', 'sort', 'Price', '--numeric', '--desc'], tool: { doc: prices, table: 'prices', op: 'sort', column: 'Price', numeric: true, desc: true }, shape: ['wrapped'],
     tool_: (r) => r.doc },
+  tags: { cli: [tagged, '--json'], tool: { docs: taggedDocs }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map(({ docs: files, ...rest }) => ({ ...rest, names: files.map(base) })), tool_: (r) => r.tags },
   tasks: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.items },
   toc: { cli: [GUIDE], tool: { doc: guide, insert: true }, shape: ['wrapped'], tool_: (r) => r.doc },
   tree: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.blocks },
