@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, pages, images and the nav file.
+// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source or an Antora component, pages, images and the nav file.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { toMarkdown } from '@portable-doc/text';
+import { toAsciiDoc, toMarkdown } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
+import { anchors } from '../anchors.js';
+import { eachBlock, isHeading } from '../block-walk.js';
+import { outline } from '../doc-anchors.js';
 import { UsageError, errorLine, moreLine, parseArgs, readWords, writeWords } from '../shared.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { loadDoc } from '../load-doc.js';
@@ -16,25 +19,31 @@ import { images } from './images.js';
 import { isRelative, target } from './links.js';
 
 export const order = 3.25;
-export const synopsis = '<folder> --to <mkdocs or docusaurus> -o <folder>';
-export const summary = "write a folder of docs as a MkDocs or Docusaurus site source: pages, images and the nav from the folder's outline";
+export const synopsis = '<folder> --to <mkdocs, docusaurus or antora> -o <folder>';
+export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source: pages, images and the nav from the folder's outline";
 export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run]
        portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run]
+       portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run]
 
-Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder.
-  --to <mkdocs|docusaurus>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
-                            docusaurus: :::note admonitions, and sidebars.js with one category per folder
+Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
+(antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer).
+  --to <mkdocs|docusaurus|antora>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
+                            docusaurus: :::note admonitions, and sidebars.js with one category per folder;
+                            antora: modules/ROOT/nav.adoc of nested * xref: lines, and antora.yml (its other keys kept)
+  --name <name>             antora: the component name (default: the folder's name, lowercased)
+  --version <version>       antora: the component version (default ~, a versionless component)
   -o, --output <folder>     the site folder to write
   --force                   overwrite a file publish did not write, or one changed since it wrote it
   --dry-run                 list each file it would write; write nothing
-A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id),
-and each local image a doc shows is copied beside its page. At most 10,000 docs; nothing outside the folder is read.
+A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id;
+antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copied beside its page
+(antora: to modules/ROOT/images/, its image:: target set to match). At most 10,000 docs; nothing outside the folder is read.
 Exit: 0 written (or listed), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--force': 'force', '--dry-run': 'dryRun' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--force': 'force', '--dry-run': 'dryRun' };
 export const MAX_DOCS = 10000;
-const SITES = ['mkdocs', 'docusaurus'];
+const SITES = ['mkdocs', 'docusaurus', 'antora'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
 
@@ -91,6 +100,39 @@ export function mkdocsYml(old, nav, name) {
   return `${kept.join('\n').replace(/\n*$/, '\n')}${nav}`;
 }
 
+// Antora: a page's path under modules/ROOT/pages, nav words and a macro target as AsciiDoc reads them.
+const adocMacro = (s) => s.replace(/[\s[\]{}]/g, (c) => encodeURIComponent(c));
+const adocWords = (s) => s.replace(/\s+/g, ' ').trim().replace(/\]/g, '\\]');
+const yamlWord = (s) => (/^[a-z][\w.-]*$/i.test(s) && !/^(?:true|false|null|yes|no|on|off|y|n)$/i.test(s) ? s : q(s));
+const adocNav = (items, depth) => items.map((n) => `${'*'.repeat(depth)} ${n.folder === undefined ? `xref:${adocMacro(`${n.id}.adoc`)}[${adocWords(n.title)}]` : `${adocWords(n.folder)}\n${adocNav(n.items, depth + 1)}`}`).join('\n');
+
+/** Each heading with no id of its own given its anchor, so an xref to page.adoc#anchor finds the [[anchor]] the writer puts there. */
+function anchorHeadings(blocks) {
+  const heads = [];
+  eachBlock(blocks, (b) => void (isHeading(b) && heads.push(b)));
+  const names = anchors(outline(blocks));
+  heads.forEach((b, i) => {
+    if (typeof b.id !== 'string' || b.id.trim() === '') b.id = names[i];
+  });
+}
+
+/** antora.yml with name, version and nav set; `old` (its text, or null) keeps every other top-level key and comment as written. */
+export function antoraYml(old, name, version) {
+  const own = { name: `name: ${yamlWord(name)}`, version: `version: ${version === '~' ? '~' : yamlWord(version)}`, nav: 'nav:\n- modules/ROOT/nav.adoc' };
+  const out = [];
+  const set = new Set();
+  let skip = false;
+  for (const line of old === null ? [] : old.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n')) {
+    // A key at column 0 starts a block; indented, list, comment and blank lines belong to the one above.
+    const key = /^([\w-]+)\s*:(?:\s|$)/.exec(line)?.[1];
+    if (key !== undefined) skip = Object.hasOwn(own, key);
+    if (skip && key !== undefined && !set.has(key)) set.add(key), out.push(own[key]);
+    if (!skip) out.push(line);
+  }
+  for (const key of Object.keys(own)) if (!set.has(key)) out.push(own[key]);
+  return `${out.join('\n')}\n`;
+}
+
 // The output folder's record of what publish wrote: { relative path: sha-256 }.
 function readRecord(out) {
   try {
@@ -105,11 +147,17 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
-  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs or docusaurus${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
+  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus or antora${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   const folder = path.resolve(files[0]);
   const out = path.resolve(opts.output);
   if (out === folder) throw new UsageError('-o must not be the folder of docs itself');
+  const antora = opts.to === 'antora';
+  if (!antora && (opts.name !== undefined || opts.version !== undefined)) throw new UsageError('--name and --version are for --to antora');
+  const name = opts.name ?? (path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'docs');
+  if (!/^\w[\w.-]*$/.test(name)) throw new UsageError(`--name takes letters, digits, ., _ and -, not ${shown(name)}`);
+  const version = opts.version ?? '~';
+  if (version.trim() === '' || /[\n\r]/.test(version)) throw new UsageError('--version is one line of words');
   const list = jsonFiles(files[0]).filter((f) => !inside(path.relative(out, path.resolve(f))));
   if (list.length > MAX_DOCS) throw new UsageError(`${list.length} docs, more than ${MAX_DOCS} at once: publish a smaller folder`);
   const docs = [];
@@ -128,6 +176,9 @@ export async function run(args, io) {
   const byFile = new Map(docs.map((d) => [d.file, d]));
   const realFolder = realOf(folder);
   const planned = new Map(); // site path -> { data, from } (from: an image file to copy)
+  // Antora: the AsciiDoc writer keeps a relative link only when it starts ./, so each link to a doc
+  // goes in under a ./ folder no doc can name, taken off once written: its xref is the component's.
+  const via = `./.publish-${crypto.randomBytes(8).toString('hex')}/`;
   for (const d of docs) {
     const copy = structuredClone(d.doc);
     for (const a of addresses(blocksOf(copy))) {
@@ -138,27 +189,41 @@ export async function run(args, io) {
         continue;
       }
       const hash = a.href.indexOf('#');
-      for (const set of a.sets) set(pageHref(opts.to, d.id, to.id) + (hash === -1 ? '' : a.href.slice(hash)));
+      const href = antora ? `${via}${to.id}.adoc` : pageHref(opts.to, d.id, to.id);
+      for (const set of a.sets) set(href + (hash === -1 ? '' : a.href.slice(hash)));
     }
     for (const img of images(blocksOf(copy))) {
       if (img.type === 'field-image' || !isRelative(img.src)) continue;
       const real = realOf(path.resolve(path.dirname(d.file), target(img.src)));
       const rel = real === null || realFolder === null ? '' : path.relative(realFolder, real);
       if (!inside(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is not a file in the folder; not copied\n`);
-      else planned.set(`docs/${posix(rel)}`, { from: real });
+      else if (!antora) planned.set(`docs/${posix(rel)}`, { from: real });
+      else {
+        planned.set(`modules/ROOT/images/${posix(rel)}`, { from: real });
+        img.block.src = posix(rel);
+      }
     }
-    planned.set(`docs/${d.id}.md`, { data: toMarkdown(copy, { callouts: opts.to, frontMatter: true }) });
+    if (!antora) planned.set(`docs/${d.id}.md`, { data: toMarkdown(copy, { callouts: opts.to, frontMatter: true }) });
+    else {
+      anchorHeadings(blocksOf(copy));
+      planned.set(`modules/ROOT/pages/${d.id}.adoc`, { data: toAsciiDoc(copy).split(`xref:${via}`).join('xref:') });
+    }
   }
   const nav = navTree(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })));
+  // The config file whose other keys are kept: mkdocs.yml or antora.yml; written whatever is there.
+  const ymlName = { mkdocs: 'mkdocs.yml', antora: 'antora.yml' }[opts.to];
   let yml = null;
-  if (opts.to === 'mkdocs') {
+  if (ymlName) {
     let old = null;
     try {
-      old = fs.readFileSync(path.join(out, 'mkdocs.yml'), 'utf8');
+      old = fs.readFileSync(path.join(out, ymlName), 'utf8');
     } catch (error) {
-      if (error.code !== 'ENOENT') return io.stderr(`${shown(path.join(opts.output, 'mkdocs.yml'))}: cannot read: ${readWords(error)}\n`), 2;
+      if (error.code !== 'ENOENT') return io.stderr(`${shown(path.join(opts.output, ymlName))}: cannot read: ${readWords(error)}\n`), 2;
     }
-    yml = mkdocsYml(old, `nav:\n${yamlNav(nav, '  ')}`, path.basename(folder));
+    if (antora) {
+      planned.set('modules/ROOT/nav.adoc', { data: `${adocNav(nav, 1)}\n` });
+      yml = antoraYml(old, name, version);
+    } else yml = mkdocsYml(old, `nav:\n${yamlNav(nav, '  ')}`, path.basename(folder));
   } else planned.set('sidebars.js', { data: `// Written by portable-doc publish from the folder's outline.\nmodule.exports = ${JSON.stringify({ docs: sidebarItems(nav) }, null, 2)};\n` });
   // Each file's bytes; one already there that publish did not write, or that changed since, is in the way.
   const record = readRecord(out);
@@ -179,7 +244,7 @@ export async function run(args, io) {
   }
   for (const rel of blocked) io.stderr(`${shown(path.join(opts.output, rel))}: publish did not write it, or it changed since; not overwritten (--force overwrites it)\n`);
   if (opts.dryRun) {
-    const names = [...planned.keys(), ...(yml === null ? [] : ['mkdocs.yml'])].filter((rel) => !blocked.includes(rel));
+    const names = [...planned.keys(), ...(yml === null ? [] : [ymlName])].filter((rel) => !blocked.includes(rel));
     io.stdout(names.map((rel) => `would write ${shown(path.join(opts.output, rel))}\n`).join(''));
     return blocked.length ? 1 : 0;
   }
@@ -189,7 +254,7 @@ export async function run(args, io) {
     fs.mkdirSync(path.dirname(path.join(out, rel)), { recursive: true });
     fs.writeFileSync(path.join(out, rel), data);
   };
-  for (const [rel, entry] of [...planned, ...(yml === null ? [] : [['mkdocs.yml', { bytes: Buffer.from(yml) }]])]) {
+  for (const [rel, entry] of [...planned, ...(yml === null ? [] : [[ymlName, { bytes: Buffer.from(yml) }]])]) {
     try {
       put(rel, entry.bytes);
     } catch (error) {
@@ -203,7 +268,7 @@ export async function run(args, io) {
     return io.stderr(`${shown(path.join(opts.output, RECORD))}: cannot write: ${writeWords(error)}\n`), 2;
   }
   const pics = [...planned.values()].filter((e) => e.from !== undefined).length;
-  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}, ${pics} image${pics === 1 ? '' : 's'} and ${yml === null ? 'sidebars.js' : 'mkdocs.yml'} written for ${opts.to}\n`);
+  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}, ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''} and ${ymlName ?? 'sidebars.js'} written for ${opts.to}\n`);
   return 0;
 }
 
@@ -212,6 +277,7 @@ export const readme = `## Publish
 \`\`\`console
 $ npx portable-doc publish content --to mkdocs -o site
 $ npx portable-doc publish content --to docusaurus -o website --dry-run
+$ npx portable-doc publish content --to antora -o component --name harbour
 \`\`\`
 
 - Writes a folder of docs as a site source: each \`.json\` doc becomes
@@ -227,6 +293,14 @@ $ npx portable-doc publish content --to docusaurus -o website --dry-run
   title: MkDocs gets \`nav:\` in \`mkdocs.yml\`, its other keys (\`theme\`,
   \`plugins\`) kept as written; Docusaurus gets \`sidebars.js\`, one category
   per folder.
+- \`--to antora\` writes an Antora component: each doc as
+  \`modules/ROOT/pages/<name>.adoc\` by \`render --format asciidoc\`, a link to
+  a doc of the folder as \`xref:<name>.adoc#anchor[words]\` (each heading gets
+  the anchor such a link names), each local image copied to
+  \`modules/ROOT/images/\` with its \`image::\` target set to match,
+  \`modules/ROOT/nav.adoc\` as nested \`* xref:\` lines, and \`antora.yml\` with
+  \`name\` (\`--name\`, or the folder's name), \`version\` (\`--version\`, default
+  \`~\`) and \`nav\`, its other keys kept as written.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder. \`--dry-run\` lists the
