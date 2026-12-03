@@ -1275,6 +1275,16 @@ other block its type and a number, `paragraph-1`), and lists each on stderr
 as `file: path: id setup`; with `--json` each is an `id_added` notice,
 `{ code, path, id }`. It works with `-o` and a folder too.
 
+`import notes/ -o docs/ --dry-run` checks a big migration first: it imports
+as ever, any format and any export, but into a temporary folder, writes nothing
+under `-o`, and prints one line per input, `notes/a.md (markdown) ->
+docs/a.json: new, 1 notice (link_to_doc x1)`, `changed` or
+`unchanged` when the doc is there already, each image or attachment it
+would copy under it as `+ docs/a-images/1f2e3d4c5b6a.png: new`, and a total
+line. `--json` prints `{ files: [{ input, format, output, state, notices,
+attachments }], others, total }`. Without `-o`, or with `--check`,
+`--report` or `--watch`, it is a usage error.
+
 `import notes/ -o docs/ --check` writes nothing: it names each note whose doc is
 missing or is not what import would write now, `notes/a.md: docs/a.json differs`
 and the first differing line, and exits 1 when any does, 0 when all match, so
@@ -1411,6 +1421,15 @@ that lost something are not buried in stderr. `--json` prints `{ files: [{
 input, output, notices, losses }] }` instead, `notices` a code's count and
 each loss `{ path, reason }`; `--strict` exits 1 when any file has a notice
 or a loss. The conversion itself is the same.
+
+`--dry-run` writes nothing: it converts each input as ever, but into a
+temporary folder, and prints one line per input, `notes/a.html (html ->
+markdown) -> site/a.md: new, 1 notice (page_parts_left_out x1)`,
+`changed` or `unchanged` when the output is there already, each image it
+would write beside it as `+ site/a-images/1f2e3d4c5b6a.png: new`, and a total line, so a
+big conversion can be checked first. `--json` prints `{ files: [{ input,
+format, to, output, state, notices, attachments }], others, total }`; with
+`--report`, `--watch` or stdout it is a usage error.
 
 `--watch` keeps the output current while you write: after the first
 conversion it watches the input file, or the input folder, as
