@@ -41,7 +41,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -80,6 +80,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         cells; else the doc's most common code language, else python
   --max-words <n>       with --format chunks: split a section over n words between blocks into
                         parts, 1 to 100000; 400 unless given
+  --bbcode-flavor <f>   with --format bbcode: phpbb (the default, for phpBB, vBulletin and most
+                        forums) or steam, whose [h1] to [h3] headings and [table] it uses
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -87,7 +89,7 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -114,6 +116,8 @@ export async function run(args, io) {
   if (opts.language !== undefined && !/^[A-Za-z][\w+#.-]*$/.test(opts.language)) throw new UsageError(`--language must be a language name, as python or r, not "${shown(opts.language)}"`);
   if (opts.maxWords !== undefined && format !== 'chunks') throw new UsageError('--max-words is for --format chunks');
   const maxWords = number('--max-words', opts.maxWords, { max: 100000 });
+  if (opts.bbcodeFlavor !== undefined && format !== 'bbcode') throw new UsageError('--bbcode-flavor is for --format bbcode');
+  if (opts.bbcodeFlavor !== undefined && opts.bbcodeFlavor !== 'phpbb' && opts.bbcodeFlavor !== 'steam') throw new UsageError(`--bbcode-flavor must be phpbb or steam, not "${shown(opts.bbcodeFlavor)}"`);
   if (opts.manSection !== undefined && !/^[1-9][a-z]*$/.test(opts.manSection)) throw new UsageError(`--man-section must be 1 to 9, as 1 or 3p, not "${shown(opts.manSection)}"`);
   const { options, error } = textOptions(opts, format);
   if (error) throw new UsageError(error);
@@ -196,7 +200,7 @@ export async function run(args, io) {
     out = made.html;
   } else if (format !== 'markdown' && format !== 'text') {
     // Every other format is its row's writer (formats.js), printed as the row says.
-    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
+    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, bbcodeFlavor: opts.bbcodeFlavor, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     // convert --report hears what a writer says it wrote as words only, and each block round-trip did not keep.
     if (row.binary) io.onLosses?.(value.notes.map((note) => ({ path: null, reason: note })));
     if (row.binary) for (const note of value.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
@@ -425,6 +429,17 @@ $ cat notes.json | npx portable-doc render --format text
   label in bold over its body, \`!src(alt)!\` images, \`---\` and the footnotes as
   \`fn1.\` paragraphs at the end. Text Textile would read as markup is a
   character reference. \`-o\` and \`--section\` work as for html.
+- \`--format bbcode\` prints the doc as BBCode to paste into phpBB, vBulletin,
+  XenForo and game forums: the title and headings as \`[size=]\` and \`[b]\` by
+  level, \`[b]\`, \`[i]\`, \`[u]\`, \`[s]\` and \`[code]\`, \`[url=address]words[/url]\`
+  for http and https links only (any other link is its words and its address
+  as text), \`[list]\` and \`[list=1]\` with \`[*]\` items, nested, \`[quote]\` for
+  quotes and callouts (the label in \`[b]\`), \`[code]\` blocks, a table as aligned
+  text in \`[code]\`, \`[img]\` for http and https images only, and the footnotes
+  as a numbered list at the end. \`--bbcode-flavor steam\` writes Steam's
+  \`[h1]\` to \`[h3]\`, \`[strike]\`, \`[olist]\`, \`[table]\` and \`[hr]\`. A \`[\` of the
+  text that could open a tag has a zero-width space after it, so no forum reads
+  it as a tag. \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

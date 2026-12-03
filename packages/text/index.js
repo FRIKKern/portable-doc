@@ -293,6 +293,7 @@ export { toJira } from './jira.js';
 export { toTypst } from './typst.js';
 export { toDita } from './dita.js';
 export { toTextile } from './textile.js';
+export { toBBCode } from './bbcode.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';
 export { SLACK_BLOCK_LIMITS, toSlackBlocks } from './slack-blocks.js';
 export { toChunks } from './chunks.js';

@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toChunks, toDita, toDocBook, toJira, toOpml, toSlackBlocks, toTextile, toTypst } from '@portable-doc/text';
+import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toJira, toOpml, toSlackBlocks, toTextile, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { toPptx } from './pptx.js';
@@ -17,7 +17,7 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
  * bytes), `mcp` (it may run in the MCP server: it reads no file and fetches nothing), `options` (the
  * MCP render arguments it takes besides doc, format and section), `flags` (the render flags it
  * takes besides --format, --section, -o and --force), `write(doc, o)` (the value under `key`;
- * docx gives { data, notes }; o holds name, manSection, language, maxWords and base from the CLI) and
+ * docx gives { data, notes }; o holds name, manSection, language, maxWords, bbcodeFlavor and base from the CLI) and
  * `print` (that value as the CLI prints it, when it is not the value itself). html, markdown and
  * text are written where their many options are read: commands/render.js and mcp/local.js; slides by
  * commands/render.js through slides.js.
@@ -59,6 +59,11 @@ export const FORMATS = [
     // Not a playground tab yet.
     name: 'textile', writer: '@portable-doc/text toTextile', about: 'Textile for Redmine issues and wikis and other Textile wikis', key: 'textile', ending: 'textile', mcp: true, options: [], flags: [],
     write: (doc) => toTextile(doc),
+  },
+  {
+    // Not a playground tab yet. MCP writes the default flavour, phpBB's.
+    name: 'bbcode', writer: '@portable-doc/text toBBCode', about: 'BBCode for phpBB, vBulletin, Steam and game forums', key: 'bbcode', ending: 'txt', mcp: true, options: [], flags: ['--bbcode-flavor'],
+    write: (doc, o = {}) => toBBCode(doc, { flavor: o.bbcodeFlavor ?? 'phpbb' }),
   },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.
