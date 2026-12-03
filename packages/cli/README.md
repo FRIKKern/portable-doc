@@ -289,6 +289,17 @@ heading. An unknown name exits 2 with the closest one, a team's own too. A
 folder that cannot be read or holds over 200 templates, or a template over 32
 MiB, exits 2 naming it.
 
+A team or file template may ask for any `{{name}}`, such as `{{service}}`
+or `{{owner}}`; `--set name=value`, once per name, fills each:
+`--template runbook --set service=billing --set owner=ada`. A value is
+put in as text, never read as JSON or Markdown, and `--set` wins over
+`--title` and today's date. A name no `--set` fills is a usage error naming
+each one and the template, and nothing is written, unless
+`--keep-placeholders` leaves them in. `--list` shows the names each team
+template needs (`set: owner, service`). `--set` also fills a `--like`
+doc's `{{name}}`s, such as one kept by `--keep-text`. The filled doc must
+pass `validate`.
+
 ```console
 $ npx portable-doc new release-2.json --from release-1.json --title "Release 2"
 ```
