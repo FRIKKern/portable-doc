@@ -11,6 +11,7 @@ import { isDocx, runDocx } from '../docx-import.js';
 import { isEnex, runEnex } from '../enex-import.js';
 import { isEpub, runEpub } from '../epub-import.js';
 import { isFeed, runFeed } from '../feed-import.js';
+import { isKeep, runKeep } from '../keep-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -79,6 +80,9 @@ A saved RSS or Atom feed (.rss, .atom, or .xml whose root is <rss> or <feed>; a 
 folder: one doc per item or entry, <slug of its slug or title>.json (-2, -3 for a clash), its title, author, date
 (ISO 8601), categories and link as title, meta.author, meta.date, meta.tags and meta.source; its content:encoded,
 content or description read as an HTML page is, images keeping their addresses. Nothing is fetched; at most 10000.
+A Google Keep folder from Takeout (note .json files with Keep's keys) imports too, -o a folder: one doc per note,
+<slug of its title or first words>.json; text as paragraphs with bare addresses as links, lists as checklists, labels
+as meta.tags, stamps as meta.date and meta.updated, attachments copied to <doc>-files/. Trashed notes are skipped.
 An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, headings, lists with checkboxes,
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
 A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
@@ -374,6 +378,7 @@ export async function run(args, io) {
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
   if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
   if (isFeed(files[0])) return runFeed(files[0], output, opts, io);
+  if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isKeep(files[0])) return runKeep(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
