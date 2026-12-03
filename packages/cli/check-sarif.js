@@ -169,9 +169,9 @@ export function pointerOffsets(text) {
   return at;
 }
 
-/** The line and column `pointer` (or the nearest value above it) starts at in `file`; null when the file cannot be read again. */
-export function placer() {
-  const files = new Map();
+/** The line and column `pointer` (or the nearest value above it) starts at in `file`; null when the file cannot be read again. `texts` maps a file to the text read for it (stdin's), so that file is not read. */
+export function placer(texts = new Map()) {
+  const files = new Map([...texts].map(([file, text]) => [file, { text, at: pointerOffsets(text) }]));
   return (file, pointer) => {
     if (!files.has(file)) {
       try {
@@ -199,12 +199,12 @@ export const spotOf = (p, file, place) => (p.line ? { line: p.line, column: p.co
 
 /**
  * check's problems ({ file, check, rule, path, message, line?, column? }, `file` the name shown) as a SARIF 2.1.0 log.
- * `checks` are the checks that ran; `sources` maps each shown name to the file it was read from.
+ * `checks` are the checks that ran; `sources` maps each shown name to the file it was read from; `texts`, as placer's.
  */
-export function sarifLog(problems, checks, sources) {
+export function sarifLog(problems, checks, sources, texts) {
   const rules = rulesOf(checks);
   const index = new Map(rules.map((r, n) => [r.id, n]));
-  const place = placer();
+  const place = placer(texts);
   const results = problems.map((p) => {
     const id = `${p.check}/${p.rule}`;
     const file = sources.get(p.file) ?? p.file;

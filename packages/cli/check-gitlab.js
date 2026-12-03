@@ -11,11 +11,11 @@ export const SEVERITY = { validate: 'major', lint: 'minor', links: 'major', read
 
 /**
  * check's problems ({ file, check, rule, path, message, line?, column? }, `file` the name shown) as GitLab Code Quality
- * issues. `sources` maps each shown name to its file. The fingerprint hashes the file, check/rule and block path, so
+ * issues. `sources` maps each shown name to its file; `texts`, as placer's. The fingerprint hashes the file, check/rule and block path, so
  * the same problem keeps it across runs; a second problem at the same spot adds its count so none is merged away.
  */
-export function gitlabIssues(problems, sources) {
-  const place = placer();
+export function gitlabIssues(problems, sources, texts) {
+  const place = placer(texts);
   const seen = new Map();
   return problems.map((p) => {
     const file = sources.get(p.file) ?? p.file;

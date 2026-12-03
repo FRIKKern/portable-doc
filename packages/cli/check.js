@@ -96,7 +96,8 @@ export async function check(command, files, opts, io, loaded) {
   if (opts.markdown && (opts.json || opts.github)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--github'}`);
   const max = opts.maxErrors === undefined ? Infinity : /^[0-9]+$/.test(opts.maxErrors) && Number(opts.maxErrors) >= 1 && Number(opts.maxErrors) <= 1000 ? Number(opts.maxErrors) : null;
   if (max === null) throw new UsageError(`--max-errors takes a whole number from 1 to 1000, not ${shown(opts.maxErrors)}`);
-  const config = loaded || opts.noConfig ? null : readConfig();
+  // A doc on stdin walks no folder, so needs no config (validate --stdin-filename).
+  const config = loaded || opts.noConfig || opts.stdinFilename !== undefined ? null : readConfig();
   const inputs = loaded ?? (files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f, config) : [f])) : ['-']);
   if (!loaded && inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!loaded && !files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');

@@ -2,9 +2,14 @@
 import { main } from '../index.js';
 import { utf8Text, writeWords } from '../shared.js';
 
-const readStdin = async () => {
+// With `max` (--stdin-filename), reading stops and is refused once stdin holds more bytes than that.
+const readStdin = async (max = Infinity) => {
   const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    if ((size += chunk.length) > max) throw Object.assign(new Error('too big'), { code: 'TOO_BIG' });
+    chunks.push(chunk);
+  }
   return utf8Text(Buffer.concat(chunks));
 };
 // A reader that stops early (`| head`, a pager quit) closes stdout. The rest of

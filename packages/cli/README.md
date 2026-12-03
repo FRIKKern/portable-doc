@@ -21,6 +21,13 @@ stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `lint`, `upgrade`, `ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
 real file.
 
+An editor plugin or a pre-commit hook pipes an unsaved buffer and names its file
+apart: `check`, `lint`, `validate` and `format` take `--stdin-filename <path>`.
+The doc comes from stdin, up to 32 MiB; `portable-doc.json` is looked up from
+`<path>`'s folder, relative links resolve from there, and every name printed is
+`<path>`. The file at `<path>` is never read or written: `format` prints the doc,
+and `--write` (or `check --fix`) with it is a usage error.
+
 `portable-doc --help` (or `-h`) lists the commands and `--version` (or `-v`)
 prints the version. `portable-doc help <command>` is `<command> --help`.
 
@@ -2309,7 +2316,9 @@ its file, titled `check rule` (validate as `::error`, lint and links as
 `::warning`), then a `::notice` with the counts, so a pull request shows each
 problem where it is; it cannot go with `--json`. Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
-bad JSON. It does not read stdin.
+bad JSON. It reads a doc from stdin only with `--stdin-filename <path>`, as an editor
+or hook gives an unsaved buffer: portable-doc.json, relative links and the name printed
+are `<path>`'s, and the file at `<path>` is not read.
 
 ```json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }

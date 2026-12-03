@@ -14,11 +14,11 @@ const attrs = (o) => Object.entries(o).map(([k, v]) => ` ${k}="${xmlEscape(v)}"`
 
 /**
  * check's problems ({ file, check, rule, path, message, line?, column? }, `file` the name shown) as one JUnit XML
- * report. `checks` are the checks that ran; `sources` maps each shown name, in the order read, to its file.
+ * report. `checks` are the checks that ran; `sources` maps each shown name, in the order read, to its file; `texts`, as placer's.
  * A file check could not read or parse is a failing testcase in a `read` suite, and in no other.
  */
-export function junitXml(problems, checks, sources) {
-  const place = placer();
+export function junitXml(problems, checks, sources, texts) {
+  const place = placer(texts);
   const unread = new Set(problems.filter((p) => p.check === 'read').map((p) => p.file));
   const names = [...sources.keys()];
   const suites = [...checks.map((check) => ({ check, files: names.filter((n) => !unread.has(n)) })), ...(unread.size ? [{ check: 'read', files: [...unread] }] : [])];

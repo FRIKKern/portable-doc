@@ -11,7 +11,7 @@ import { readConfig, withLint } from '../config.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
-import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, isNote, isRenderable, jsonText, load, parseArgs, sameFile, stdinAs } from '../shared.js';
 import { shown } from '../words.js';
 
 export { RULES };
@@ -20,6 +20,7 @@ export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
 export const usage = `Usage: portable-doc lint [file...] [--json] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write]] [--no-config]
+       portable-doc lint --stdin-filename <path> [options]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
 
@@ -54,6 +55,9 @@ A note is read as import reads it, so block paths in the output are its imported
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
+  --stdin-filename <path>  read the doc from stdin (at most 32 MiB) but take portable-doc.json from
+             <path>'s folder and name it <path> in the output; the file at <path> is not read or
+             written. Takes no file; cannot go with --write
   --rules    list every rule instead: its name, --fix when lint --fix repairs it, and what it flags
   --explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
 Then the fixed doc is linted, so the exit says what is left.
@@ -61,7 +65,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
+export const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -108,7 +112,10 @@ export async function run(args, io) {
     return io.stdout(opts.rules ? rulesText(opts.json) : explainText(opts.explain, opts.json)), 0;
   }
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
-  const config = opts.noConfig ? null : readConfig();
+  let from;
+  ({ io, from } = stdinAs(opts, files, io, { write: '--write' }));
+  if (opts.stdinFilename !== undefined && opts.output !== undefined && opts.output !== '-' && sameFile(opts.stdinFilename, opts.output)) throw new UsageError('-o would overwrite the file --stdin-filename names');
+  const config = opts.noConfig ? null : readConfig(from);
   const o = withLint(opts, config);
   const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
   const max = maxWords(o.maxWords);
