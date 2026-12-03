@@ -102,6 +102,6 @@ test('a second run rewrites its own pages, refuses a hand-edited one without --f
 
 test('--to must name a site, and -o is needed', async () => {
   const dir = folder();
-  assert.equal((await run(['publish', 'src', '--to', 'hugo', '-o', 'site'], dir)).status, 2);
+  assert.equal((await run(['publish', 'src', '--to', 'nowhere', '-o', 'site'], dir)).status, 2);
   assert.equal((await run(['publish', 'src', '--to', 'mkdocs'], dir)).status, 2);
 });

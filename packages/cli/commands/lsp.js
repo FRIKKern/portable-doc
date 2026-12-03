@@ -68,7 +68,10 @@ block over more than one line and per heading's section; selection grows from a 
 field, its block, the parent block and the heading's section. Each link mark, link node and
 block href is a document link (a #anchor to its block's line, a relative .json path to that file,
 http and https as they are); each #anchor naming no heading or block id and each relative .json path
-not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. Inlay
+not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. The source
+action Fix dead links in folder (portable-doc.fixLinksInFolder) sends one workspace edit with the fixes
+links --check --fix would make in every doc under the workspace folder (at most 2,000) and lists the
+dead links it left, with no single match. Inlay
 hints, in the range asked, follow each #anchor link with the heading it names ("→ Set up") or
 "→ nothing", and each block id with how many links in the doc point at it ("2 links"). Semantic
 tokens colour a doc by meaning: each "type" value (deprecated when its block holds an old field
