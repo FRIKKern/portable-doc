@@ -110,6 +110,8 @@ const PAIRS = {
   convert: { cli: [CSV, path.join(tmp, 'berths.md')], file: path.join(tmp, 'berths.md'), tool: { text: csv, from: 'csv', to: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   diff: { cli: [GUIDE, EDITED, '--json'], tool: { a: guide, b: edited }, shape: ['name: the CLI says equal and names both files, the tool says same'],
     cli_: ({ equal, from, to, ...rest }) => ({ same: equal, ...rest }) },
+  digest: { cli: [site, '--since', '2026-01-01', '--base-url', 'https://example.com/', '--title', 'Harbour', '--text', path.join(tmp, 'digest.txt')], file: path.join(tmp, 'digest.txt'),
+    tool: { docs, since: '2026-01-01', base_url: 'https://example.com/', title: 'Harbour' }, shape: ['wrapped'], tool_: (r) => r.text },
   excerpt: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file'], cli_: (r) => fileless(r)[0] },
   explain: { cli: [BAD, '--json'], tool: { doc: bad, errors: BAD_ERRORS }, shape: ['extra: the CLI adds its whole sentence and refusedWhen, the tool its text'],
     cli_: (r) => r.files[0].errors.map(explained), tool_: (r) => r.explanations.map(explained) },

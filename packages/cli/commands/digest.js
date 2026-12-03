@@ -39,7 +39,7 @@ export const flags = { '--since': 'since=', '--base-url': 'baseUrl=', '--output'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** `value` as a real day YYYY-MM-DD (its date part when it is a date-time), else null. */
-function dayOf(value) {
+export function dayOf(value) {
   const day = typeof value === 'string' ? value.trim().slice(0, 10) : '';
   if (!DAY.test(day)) return null;
   const t = Date.parse(`${day}T00:00:00Z`);
@@ -112,6 +112,29 @@ function dated(meta) {
   return { day: published, date: published ?? '' };
 }
 
+/**
+ * The digest entry of `doc` at `rel` (its /-separated path under the folder), linked under `root` with .json
+ * replaced by `ext`; null for a draft, or for a doc not published or changed on or after `day` when one is given.
+ * The digest command and the MCP digest tool both gather with this.
+ */
+export function digestEntry(doc, rel, root, ext, day) {
+  const meta = !Array.isArray(doc) && doc.meta !== null && typeof doc.meta === 'object' ? doc.meta : {};
+  if (meta.draft === true) return null;
+  const when = dated(meta);
+  if (day && !(when.day && when.day >= day)) return null;
+  const href = rel.replace(/\.json$/i, ext === '/' ? '' : ext) + (ext === '/' ? '/' : '');
+  const url = new URL(href.split('/').map(encodeURIComponent).join('/'), root).href;
+  return { rel, title: titleOf(doc, rel), url, excerpt: toExcerpt(doc, { chars: 160 }), ...when, tags: tagsOf(doc) };
+}
+
+/** The email's HTML and plain-text bodies for `entries`, which it sorts newest first, then by path. */
+export function digestMail(title, entries, byTag) {
+  entries.sort((a, b) => (b.day ?? '').localeCompare(a.day ?? '') || (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  const doc = digestDoc(title, entries, byTag);
+  const html = `<!doctype html>\n<html><head><meta charset="utf-8"></head><body style="margin:0">${toEmailHtml(doc)}</body></html>\n`;
+  return { html, text: toPlainText(doc, { links: 'notes', width: 72 }) };
+}
+
 function write(file, text, count, io) {
   try {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
@@ -141,10 +164,8 @@ export async function run(args, io) {
       io.stderr(`${input.name}: ${why}\n`);
       continue;
     }
-    const meta = !Array.isArray(input.doc) && input.doc.meta !== null && typeof input.doc.meta === 'object' ? input.doc.meta : {};
-    if (meta.draft === true) continue;
-    const when = dated(meta);
-    if (day && !(when.day && when.day >= day)) continue;
+    const entry = digestEntry(input.doc, path.relative(folder, file).split(path.sep).join('/'), root, ext, day);
+    if (!entry) continue;
     if (repo) {
       const rel = fromTop(repo.top, file);
       const old = await docAt(repo.top, repo.commit, repo.renamed.get(rel) ?? rel);
@@ -155,17 +176,11 @@ export async function run(args, io) {
       }
       if (old.doc && JSON.stringify(old.doc) === JSON.stringify(input.doc)) continue;
     }
-    const rel = path.relative(folder, file).split(path.sep).join('/');
-    const href = rel.replace(/\.json$/i, ext === '/' ? '' : ext) + (ext === '/' ? '/' : '');
-    const url = new URL(href.split('/').map(encodeURIComponent).join('/'), root).href;
-    entries.push({ rel, title: titleOf(input.doc, rel), url, excerpt: toExcerpt(input.doc, { chars: 160 }), ...when, tags: tagsOf(input.doc) });
+    entries.push(entry);
   }
   if (failed) return 2;
-  entries.sort((a, b) => (b.day ?? '').localeCompare(a.day ?? '') || (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   const title = opts.title ?? `Docs since ${opts.since}`;
-  const doc = digestDoc(title, entries, opts.by === 'tag');
-  const html = `<!doctype html>\n<html><head><meta charset="utf-8"></head><body style="margin:0">${toEmailHtml(doc)}</body></html>\n`;
-  const text = toPlainText(doc, { links: 'notes', width: 72 });
+  const { html, text } = digestMail(title, entries, opts.by === 'tag');
   if (opts.html !== undefined || opts.text !== undefined) {
     if (opts.html !== undefined && !write(opts.html, html, entries.length, io)) return 2;
     if (opts.text !== undefined && !write(opts.text, text, entries.length, io)) return 2;
