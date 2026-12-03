@@ -56,7 +56,7 @@ export interface TextOptions {
    * footnotes as [^n], and a linked paragraph's or list item's id as a trailing ^id.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo' | 'obsidian';
+  flavor?: 'gitlab' | 'hugo' | 'obsidian';
   /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
   blockIds?: 'linked' | 'all';
   /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */

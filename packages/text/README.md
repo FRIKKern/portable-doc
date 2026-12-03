@@ -146,6 +146,13 @@ its target instead.
   to) does; `blockIds: 'all'` writes every id. `fromMarkdown` reads each back,
   `$$ … $$` as a display equation. It takes no `callouts`, and round-trip mode
   refuses it.
+  `toMarkdown(doc, { flavor: 'gitlab' })` writes GitLab's own forms: a toc as
+  `[[_TOC_]]`, a callout as `> [!warning] Title` (info, neutral and peace
+  `note`, success `tip`, danger and loss `caution`), equations as GitLab's
+  inline span and `math` fence, and an expandable as `<details><summary>` with
+  its body as Markdown inside; every `$` of the text is escaped. `fromMarkdown`
+  reads the callout's tone, the maths and the expandable back. It takes no
+  `callouts`, and round-trip mode refuses it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up

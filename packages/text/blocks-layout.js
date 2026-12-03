@@ -9,6 +9,7 @@ import { fileOfDiff } from './fence-types-import.js';
 import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
+import { gitlabDetails, gitlabOf } from './gitlab-flavor.js';
 import { hugoOf, hugoVideo } from './hugo-flavor.js';
 import { obsidianFootnotes, obsidianOf } from './obsidian-flavor.js';
 
@@ -71,7 +72,11 @@ function apiEndpoint(b, ctx) {
   return paras(ctx.md ? codeSpan(head) : head, table);
 }
 
-const expandable = (b, ctx) => paras(titled(ctx, str(b.summary)), ctx.blocks(asList(fieldOf(b, 'blocks'))));
+function expandable(b, ctx) {
+  const inner = ctx.blocks(asList(fieldOf(b, 'blocks')));
+  // flavor: 'gitlab': a <details> with its summary, the body Markdown inside (gitlab-flavor.js).
+  return gitlabOf(ctx) ? gitlabDetails(b, inner) : paras(titled(ctx, str(b.summary)), inner);
+}
 
 /** Set by round-trip mode on the doc's last footnote, written as the `[^n]: text` lines import reads. */
 export const FOOTNOTES = Symbol('a footnote written as [^n]: definition lines');
@@ -104,6 +109,8 @@ function tocLevel(raw) {
 
 /** A static outline: `depth` relative levels from the shallowest, optional 1 / 1.1 numbering. */
 function toc(b, ctx) {
+  // flavor: 'gitlab': the contents GitLab builds from the page's own headings.
+  if (gitlabOf(ctx)) return '[[_TOC_]]';
   const items = asList(b.items)
     .filter((it) => isMap(it) && str(it.text) !== '')
     .map((it) => ({ text: str(it.text), level: tocLevel(it.level), anchor: str(it.anchor) }));
