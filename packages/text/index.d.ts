@@ -273,6 +273,17 @@ export function toOpml(doc: Doc | unknown): string;
  */
 export function toJira(doc: Doc | unknown): string;
 
+/**
+ * The document as Typst markup for papers and reports: #set document(title:, author:) and #set
+ * text(lang:) from the doc's title and meta; = to ====== headings with an <id> label; *strong*,
+ * _emph_, `raw`, #link("url")[words] and #link(<id>)[words] for a #anchor; - and + lists nested by
+ * indent, checklist items as ☐ and ☒; #table with a table.header; ``` raw blocks, the fence longer
+ * than any run of backticks in the code; $ … $ maths from the TeX's common commands, else the TeX as
+ * a string; #figure(image("path", alt:), caption:) for a file beside the doc; #footnote at each [n]
+ * marker; callouts as a stroked #block with the tone in bold. Every piece of text is escaped.
+ */
+export function toTypst(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

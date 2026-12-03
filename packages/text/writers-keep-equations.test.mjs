@@ -15,6 +15,7 @@ import { WRITERS } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { texText } from './tex-text.js';
+import { typstMath } from './typst.js';
 import { codeSpan, isMap, str } from './util.js';
 
 // Writers this test does not read yet, each with why. This list only shrinks.
@@ -134,6 +135,11 @@ const jiraHolds = (output, { tex, display }) =>
   display
     ? output.includes(`{noformat}\n${tex}\n{noformat}`)
     : [...output.matchAll(/\{\{((?:\\.|[^\\}])*)\}\}/g)].some(([, s]) => s.replace(/\\([{}[\]|*_\-+^~!])/g, '$1').replace(/&(?:#(\d+)|(amp));/g, (_, n, e) => (n ? String.fromCodePoint(Number(n)) : JIRA_REF[e])) === tex);
+/** Typst: the maths typstMath makes of the TeX, else the TeX as a string, on a line of its own: $ … $ displayed, $…$ inline. */
+function typstHolds(output, { tex, display }) {
+  const math = typstMath(tex) ?? `"${tex.replace(/\s+/g, ' ').replace(/[\\"]/g, '\\$&')}"`;
+  return output.split('\n').some((l) => l.trim() === (display ? `$ ${math} $` : `$${math}$`));
+}
 /** AsciiDoc: a [stem] passthrough block of the TeX as written, displayed; stem:[TeX] inline, a ] in it as \]. */
 function asciidocHolds(output, { tex, display }) {
   if (!display) return output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`);
@@ -171,6 +177,7 @@ const HOLDS = {
   asciidoc: asciidocHolds,
   docbook: docbookHolds,
   jira: jiraHolds,
+  typst: typstHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -185,7 +192,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, jira: /\{noformat\}|\{\{/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();
