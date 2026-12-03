@@ -1,6 +1,6 @@
 // Every writer keeps every image: its alt's words, its safe address (full when a baseUrl is
 // given) and its size where the format holds one (HTML and email width= and height=, Confluence's
-// ac:width and ac:height, DocBook's contentwidth and contentdepth, LaTeX's \includegraphics width), and a figure's caption. Each image,
+// ac:width and ac:height, DocBook's contentwidth and contentdepth, DITA's width and height in px, LaTeX's \includegraphics width), and a figure's caption. Each image,
 // figure, field-image and card media item of the goldens, of the shared cases (fixtures/) and of
 // the hard cases below is written alone by each writer in the registry (scripts/lib/writers.mjs),
 // the chat messages too, and by the email writer. An unsafe address (javascript:, //host, data:, an svg too) is
@@ -124,6 +124,7 @@ const HOLDS_SIZE = {
   email: (out, u) => ['width', 'height'].every((k) => !sized(u, k) || out.includes(` ${k}="${u[k]}"`)),
   xml: (out, u) => ['width', 'height'].every((k) => !sized(u, k) || out.includes(` ac:${k}="${u[k]}"`)),
   docbook: (out, u) => [['width', 'contentwidth'], ['height', 'contentdepth']].every(([k, a]) => !sized(u, k) || out.includes(` ${a}="${u[k]}px"`)),
+  dita: (out, u) => ['width', 'height'].every((k) => !sized(u, k) || out.includes(` ${k}="${u[k]}px"`)),
   // A web image is a link in LaTeX, with no size: only an included file has one.
   latex: (out, u) => !out.includes('\\includegraphics') || !sized(u, 'width') || out.includes(`\\includegraphics[width=${u.width}px]`),
 };
