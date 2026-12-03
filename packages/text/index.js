@@ -13,6 +13,7 @@ import { sectionOf } from './section.js';
 import { TABS_IMPORT } from './callout-flavors.js';
 import { HUGO_NOTICES, hugoRef, hugoText } from './hugo-flavor.js';
 import { linkedIdsOf, notesOf } from './obsidian-flavor.js';
+import { mystIds, mystLink } from './myst-flavor.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -40,6 +41,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const wikilink = state.wikilink ?? null;
   // flavor: 'hugo': a link to a relative .json doc is {{< ref "x.md" >}} (hugo-flavor.js).
   const page = md && isMap(options) && options.flavor === 'hugo' ? hugoRef : null;
+  // flavor: 'myst': text escaped for MyST, a #link to a heading {ref}, a relative .json link {doc} (myst-flavor.js).
+  const myst = md && state.myst ? (href, words) => mystLink(state.myst.ids, href, words) : null;
   const ctx = {
     md,
     options,
@@ -48,10 +51,10 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -196,10 +199,10 @@ function frontMatterFlagOf(options, hugo) {
   return v === undefined ? (hugo ? 'toml' : false) : v;
 }
 
-/** Markdown's `flavor` option and the options only it takes: absent, 'hugo' or 'obsidian', else a TypeError. */
+/** Markdown's `flavor` option and the options only it takes: absent, 'hugo', 'myst' or 'obsidian', else a TypeError. */
 function flavorOf(options) {
   const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds } = isMap(options) ? options : {};
-  if (flavor !== undefined && flavor !== 'hugo' && flavor !== 'obsidian') throw new TypeError("toMarkdown: flavor must be 'hugo' or 'obsidian'");
+  if (flavor !== undefined && flavor !== 'hugo' && flavor !== 'myst' && flavor !== 'obsidian') throw new TypeError("toMarkdown: flavor must be 'hugo', 'myst' or 'obsidian'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
   const obsidian = flavor === 'obsidian';
@@ -250,7 +253,9 @@ function render(doc, md, options, width = 0, references = false) {
   const wikilink = md && typeof opts.resolveWikilink === 'function' ? opts.resolveWikilink : null;
   // flavor: 'obsidian': the ids written as ^id (every one with blockIds 'all'), and how many footnotes the [^n] markers name.
   const obsidian = md && opts.flavor === 'obsidian' ? { all: opts.blockIds === 'all', ids: linkedIdsOf(all, opts.linkedIds), notes: notesOf(all) } : undefined;
-  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, obsidian };
+  // flavor: 'myst': the heading ids a #link may name with {ref}, and those already written as (id)= targets.
+  const myst = md && opts.flavor === 'myst' ? { ids: mystIds(all), written: new Set() } : undefined;
+  const state = { open: [], expanded: 0, refs: references ? new Map() : null, anchors, omit, base, wikilink, obsidian, myst };
   const out = renderBlocks(blocks, makeCtx(md, opts, 0, state, width));
   if (out === '') return '';
   // Each numbered address under the text, in number order: a Markdown definition or a plain note.
@@ -349,6 +354,11 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * ![[Note]], an equation $$ … $$ or $tex$, footnotes [^n] and `[^n]: text`, and the id of a paragraph
  * or list item a trailing ^id when a link in the doc names it, or `linkedIds` (ids other notes link
  * to) does; `blockIds: 'all'` writes every one. It takes no `callouts`; round-trip mode refuses it.
+ * With `{ flavor: 'myst' }` the Markdown is MyST, for Jupyter Book and Sphinx (myst-flavor.js): a
+ * callout ```{note} … ``` ({admonition} Title when titled), code with a filename {code-block} with
+ * :caption:, a figure {figure} with :alt:, an equation {math}, a heading with an id an (id)= target
+ * above it, a #link to one {ref}`words <id>`, a relative .json link {doc}`words <path>`. It takes no
+ * `callouts`; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);

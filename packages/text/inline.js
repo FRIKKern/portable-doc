@@ -8,6 +8,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
 import { wikiOfLink } from './obsidian-flavor.js';
+import { mystText } from './myst-flavor.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
@@ -194,7 +195,7 @@ const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst) {
   let out = '';
   let pending = '';
   const stack = [];
@@ -203,6 +204,9 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     // flavor: 'hugo': a link to a relative .json doc is Hugo's ref to its page.
     const shortcode = md && page ? page(m.url) : null;
     if (shortcode) return void (out += `](${shortcode})`);
+    // flavor: 'myst': a link to a heading's #id or a relative .json doc is a {ref} or {doc} role over its words.
+    const role = md && myst ? myst(m.url, m.words) : null;
+    if (role) return void (out = out.slice(0, m.start - 1) + role);
     // flavor: 'obsidian': a link to a relative .json doc is a wikilink to its note.
     const wiki = md && obsidian && !ref ? wikiOfLink(out.slice(m.start), m.url) : null;
     if (wiki) return void (out = out.slice(0, m.start - 1) + wiki);
@@ -225,13 +229,16 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     let keep = 0;
     while (keep < stack.length && marks.some((m) => m.key === stack[keep].key)) keep++;
     while (stack.length > keep) close(stack.pop());
+    // flavor: 'myst': the open link's words, as the doc wrote them, for its role.
+    const words = myst ? stack.find((s) => s.url !== undefined) : undefined;
+    if (words) words.words += pending + lead;
     out += pending + lead;
     pending = '';
     for (const m of marks) {
       if (stack.some((s) => s.key === m.key)) continue;
       if (m.url !== undefined) {
         if (md) out = escapeBang(out) + '[';
-        stack.push({ ...m, start: out.length });
+        stack.push({ ...m, start: out.length, words: '' });
       } else {
         out += OPEN[m.key];
         stack.push(m);
@@ -241,7 +248,9 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : escText(core);
+    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? mystText(escText(core)) : escText(core);
+    const open = myst ? stack.find((s) => s.url !== undefined) : undefined;
+    if (open) open.words += core;
     pending = trail;
   }
   while (stack.length) close(stack.pop());
@@ -261,11 +270,13 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
  * With `page` ((href) => a link destination or null), Markdown writes a link it gives one there as is.
  * With `obsidian` ({ notes }, flavor 'obsidian'), Markdown writes a link to a relative .json doc as a
  * wikilink to its note, and a marker [n] of one of its `notes` footnotes as [^n].
+ * With `myst` ((href, words) => a role or null, flavor 'myst'), Markdown writes a link it gives a
+ * role as that role, and escapes the text MyST alone would read.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;

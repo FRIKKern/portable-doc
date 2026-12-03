@@ -68,3 +68,11 @@ test('render --flavor hugo opens with +++ TOML, and is a usage error off markdow
     assert.match(bad.stderr, /--flavor/, args.join(' '));
   }
 });
+
+test('render --flavor myst writes a callout as a MyST directive, and is a usage error off markdown', () => {
+  const callout = JSON.stringify([{ type: 'callout', tone: 'warning', content: [{ type: 'text', value: 'Mind the gap.' }] }]);
+  const r = run(['render', '--flavor', 'myst'], callout);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '```{warning}\nMind the gap.\n```\n');
+  assert.equal(run(['render', '--format', 'text', '--flavor', 'myst'], callout).status, 2);
+});

@@ -146,6 +146,15 @@ its target instead.
   to) does; `blockIds: 'all'` writes every id. `fromMarkdown` reads each back,
   `$$ … $$` as a display equation. It takes no `callouts`, and round-trip mode
   refuses it.
+  `toMarkdown(doc, { flavor: 'myst' })` writes MyST, for Jupyter Book and Sphinx
+  with myst-parser: a callout as a `{warning}` directive (`{admonition}` with
+  its title and `:class:` when titled), code with a filename as `{code-block}`
+  with `:caption:`, a figure as `{figure}` with `:alt:` and its caption, an
+  equation as `{math}` (a role inline), a heading with an id under an `(id)=`
+  target, a link to it as a `{ref}` role and a link to `./x.json` as a `{doc}`
+  role. Fences outgrow the backticks inside, and the doc's text is escaped so no
+  role, target, comment or `$` maths runs. It takes no `callouts`, and
+  round-trip mode refuses it. `render --flavor myst` writes it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up
