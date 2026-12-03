@@ -59,7 +59,7 @@ function setUp(kind) {
 const SHAPES = {
   anchors: [['F']], apply: [['F', '--ops', 'C'], ['C', '--ops', 'F']], blame: [['F']], book: [['F', '-o', 'OUT/book.epub']], check: [['F']], cite: [['F']],
   convert: [['F', 'OUT/out.md']], diff: [['F', 'C'], ['C', 'F']], doctor: [['F']], excerpt: [['F']], explain: [['F']],
-  feed: [['F', '--base-url', 'https://example.com']], find: [['tide', 'F']], format: [['F'], ['F', '--write']], get: [['F', '/blocks/0']],
+  digest: [['F', '--since', '2026-11-01', '--base-url', 'https://example.com']], feed: [['F', '--base-url', 'https://example.com']], find: [['tide', 'F']], format: [['F'], ['F', '--write']], get: [['F', '/blocks/0']],
   graph: [['F']], history: [['F']], ids: [['F']], images: [['F']], import: [['F']], index: [['F', '-o', 'OUT/search.json']], init: [['F']], links: [['F']], lint: [['F']],
   merge: [['F', 'C'], ['C', 'F']], 'move-section': [['F', 'Tide', 'C'], ['C', 'Tide', 'F']], new: [['F']], outline: [['F']],
   post: [['F', '--to', 'slack']], publish: [['F', '--to', 'mkdocs', '-o', 'OUT/site']], relink: [['./a.json', './b.json', 'F']], rename: [['F', 'OUT/renamed.json']], render: [['F']],
