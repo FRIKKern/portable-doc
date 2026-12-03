@@ -27,6 +27,11 @@ prints for it, and each diagnostic links to its section on the docs site.
 Hover on a link value (#anchor, ./other.json#anchor, [[page#heading]]) shows the heading it
 names, its level and the first 30 words of its section, or "no such heading" and the closest
 anchor; another doc is read only when it is open or on disk and at most 32 MiB.
+Hover on an image's, figure's or field-image's src shows its file's width and height, its alt
+and its problems as the MCP images tool names them (no-alt, alt-filename, alt-long, no-size,
+unsafe-src); on an image block that sets neither, Fill width and height sets both from the
+file. Only a relative path under the doc's folder is read, its header alone and under 50 MB;
+a web address is shown as is and never fetched.
 Insert contents (a doc with headings and no toc block) and Refresh contents (a toc block
 toc --check calls out of date) rewrite the doc as toc --write does.
 Refactors on the block under the cursor turn a paragraph into an info callout or, cut at its
