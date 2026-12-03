@@ -53,7 +53,8 @@ export const style = `<style>
   .pg-bar button:disabled { opacity: .5; cursor: default; }
   .pg-render { border: 1px solid var(--pg-line); border-radius: 12px; overflow: auto; max-height: 82vh; }
   .pg-render > .bp-paper-surface { padding: 20px 24px; min-height: 200px; }
-  @media (max-width: 880px) { .pg-editor { height: 46vh; } .pg-render { max-height: none; } .pg-render > .bp-paper-surface { padding: 16px; } }${PRINT_CSS}</style>`;
+  @media (max-width: 880px) { .pg-editor { height: 46vh; } .pg-render { max-height: none; } .pg-render > .bp-paper-surface { padding: 16px; } }
+  .pg-editor.pg-settings { height: 16vh; min-height: 120px; }${PRINT_CSS}</style>`;
 
 const json = (value) => JSON.stringify(value).replaceAll('<', '\\u003c');
 

@@ -24,13 +24,16 @@ function Fixed({ done, json }) {
   );
 }
 
-export function Lint({ view, json, onJump, onFix }) {
-  const found = useMemo(() => lintOf(view.doc), [view.doc]);
+const DEFAULTS = {};
+
+/** `choices` are the Settings' lint choices (settings.js's lintChoicesOf), the defaults when none. */
+export function Lint({ view, json, onJump, onFix, choices = DEFAULTS }) {
+  const found = useMemo(() => lintOf(view.doc, undefined, choices), [view.doc, choices]);
   // Fix shows when lint --fix would repair something, or would but the fixed doc does not validate (a click then says why).
   const fixable = useMemo(() => {
-    const preview = view.stale ? null : lintFixOf(view.doc);
+    const preview = view.stale ? null : lintFixOf(view.doc, { skip: choices.ignore, terms: choices.terms, headingCase: choices.headingCase });
     return preview !== null && (preview.fixes.length !== 0 || preview.error !== undefined);
-  }, [view.doc, view.stale]);
+  }, [view.doc, view.stale, choices]);
   // What the last Fix did: { text, fixes } with the editor text it left, or { text, error } with the text it refused.
   const [done, setDone] = useState(null);
   const fix = () => setDone(onFix?.() ?? null);
