@@ -106,6 +106,10 @@ one. Formatting replaces the doc with what \`portable-doc format\` writes
 indented as the request's \`tabSize\` and \`insertSpaces\` ask (a tab, or that many
 spaces; two when it names none), and range formatting lays out a selection that is one whole block; JSON that
 does not parse, or a doc a rewrite would change a value of, gets no edit.
+When \`portable-doc.json\` has \`"lsp": { "onSave": ["format", "toc", "fix"] }\`
+(any of them), saving a doc tidies it first, as \`watch --fix\` does on disk: its
+lint fixes as \`lint --fix\` makes them, its toc block refreshed and its layout as
+\`format\` writes it, in one edit; without it a save changes nothing.
 Folding gives a range per block over more than one line, nested ones too, and
 per top-level heading's section, from the heading to the block before the next
 heading of its level or higher. Selection ranges grow from a value to its field,
