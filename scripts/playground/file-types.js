@@ -1,9 +1,12 @@
 // Each file ending the playground opens, with the importer `portable-doc import` reads it by, as one
-// table: Open file's accept list and the file way in (ways-in.js) both come from it. An ending whose
-// importer needs Node is in the table as `cli`, and the playground names the command for it.
+// table: Open file's accept list and the file way in (ways-in.js) both come from it. Past the endings
+// it words its own way, every ending of import's table (packages/cli/import-formats.js) is in it, so an
+// importer added there opens here too. An ending whose importer needs Node is in the table as `cli`,
+// and the playground names the command for it.
 // Plain functions, so the tests run them without a browser.
 import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, fromWikitext, readHtml, readMdx } from '@portable-doc/text';
 import { csvDoc } from '../../packages/cli/csv-read.js';
+import { INPUT_FORMATS, formatOf } from '../../packages/cli/import-formats.js';
 import { docFromMarkdown, docFromNotebook } from './outputs.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
@@ -21,16 +24,9 @@ export function docOfImport({ doc, notices }, from, limit = MAX_DOC_BYTES) {
 
 // The name without its last ending, as the command line titles a CSV doc.
 const stem = (name) => name.replace(/(.)\.[^.]*$/, '$1');
-// Confluence storage format holds ac: or ri: elements; a .xml file without them is Markdown, as on the command line.
-const CONFLUENCE = /<(?:ac|ri):[a-z]/i;
 
-/**
- * The table: each entry's `ends` (lowercase, no dot), `from` (what the status says the doc was made
- * from) and `read(text, name)`, which gives { text, blocks, notices } or { error } as docFromMarkdown
- * does; `from` on its result, when there, names what it was read as instead. JSON has no `read`: it
- * goes in as it is. An entry with `cli` has no browser importer (its reason why) and is not offered by Open file.
- */
-export const FILE_TYPES = Object.freeze([
+// The endings the playground words its own way.
+const OWN = [
   { ends: ['json'], from: 'JSON' },
   { ends: ['md', 'markdown'], from: 'the Markdown', read: (text) => docFromMarkdown(text) },
   { ends: ['mdx'], from: 'the MDX', read: (text) => docFromMarkdown(text, MAX_DOC_BYTES, readMdx) },
@@ -49,13 +45,42 @@ export const FILE_TYPES = Object.freeze([
   { ends: ['rst'], from: 'the reStructuredText', read: (text) => docOfImport(fromRst(text), 'the reStructuredText') },
   { ends: ['wiki', 'mediawiki'], from: 'the wikitext', read: (text) => docOfImport(fromWikitext(text), 'the wikitext') },
   { ends: ['csv', 'tsv'], from: 'the table', read: (text, name) => docOfImport(csvDoc(text, stem(name), /\.tsv$/i.test(name)), 'the table') },
-  {
-    ends: ['xml', 'confluence'],
-    from: 'the Confluence page',
-    read: (text) => (CONFLUENCE.test(text) ? docOfImport(fromConfluence(text), 'the Confluence page') : { ...docFromMarkdown(text), from: 'the Markdown' }),
-  },
+  { ends: ['confluence'], from: 'the Confluence page', read: (text) => docOfImport(fromConfluence(text), 'the Confluence page') },
   { ends: ['epub', 'docx'], cli: 'it is a zip, which only the command line opens' },
-]);
+];
+
+const CLI_ONLY = 'only the command line reads it';
+// What the status says a doc was made from for a row: the words of the entry for its own ending, else its name.
+const said = (row) => OWN.find((type) => type.ends.includes(row.ends[0]))?.from ?? `the ${row.name}`;
+
+/** A file by its row of `rows` (formatOf: its ending, and for .xml its root), as an entry's read gives it, with `from`; no row: Markdown. */
+function readRow(text, name, rows) {
+  const row = formatOf(name, text, rows);
+  if (!row) return { ...docFromMarkdown(text), from: 'the Markdown' };
+  if (!row.browser) return { error: cliWords(name, CLI_ONLY) };
+  const out = row.read(text, { name });
+  return out.failure ? { error: out.failure.message } : { ...docOfImport(out, said(row)), from: said(row) };
+}
+
+/**
+ * The table for `rows` of import's table: OWN, then each other ending of theirs, read by readRow when a
+ * browser-safe row has it, else `cli`. Each entry's `ends` (lowercase, no dot), `from` (what the status
+ * says the doc was made from) and `read(text, name)`, which gives { text, blocks, notices } or { error }
+ * as docFromMarkdown does; `from` on its result, when there, names what it was read as instead. JSON has
+ * no `read`: it goes in as it is. An entry with `cli` has no browser importer (its reason why) and is not
+ * offered by Open file.
+ */
+export function fileTypes(rows = INPUT_FORMATS) {
+  const files = rows.filter((row) => !row.folder);
+  const rest = [...new Set(files.flatMap((row) => row.ends))].filter((end) => !OWN.some((type) => type.ends.includes(end))).map((end) => {
+    const browser = files.find((row) => row.browser && row.ends.includes(end));
+    return browser ? { ends: [end], from: said(browser), read: (text, name) => readRow(text, name, files) } : { ends: [end], cli: CLI_ONLY };
+  });
+  return Object.freeze([...OWN, ...rest]);
+}
+
+/** The table for import's table as it is. */
+export const FILE_TYPES = fileTypes();
 
 /** The table's entry for a file `name` by its ending, in any case, or undefined when it has none. */
 export function fileTypeOf(name) {
@@ -74,5 +99,8 @@ export const OPEN_LABEL = `Open a ${opened.slice(0, -1).join(', ')} or ${opened.
 // A file name as a shell argument: as it is when plain, else in double quotes.
 const arg = (name) => (/^[\w.@+-]+$/.test(name) ? name : `"${name.replace(/(["\\$`])/g, '\\$1')}"`);
 
+// The playground's words for a file `name` it has no importer for, past its name: why, and the command that imports it.
+const cliWords = (name, why) => `the playground cannot open it, as ${why}; import it with portable-doc import ${arg(name)} -o ${arg(`${stem(name)}.json`)}`;
+
 /** What the playground says of a file `name` it has no importer for (`why`, the table's `cli`): the command that imports it. */
-export const useCli = (name, why) => `${name}: the playground cannot open it, as ${why}; import it with portable-doc import ${arg(name)} -o ${arg(`${stem(name)}.json`)}`;
+export const useCli = (name, why) => `${name}: ${cliWords(name, why)}`;

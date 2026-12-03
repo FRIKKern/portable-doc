@@ -6,13 +6,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { filesUnder, isFolder } from '../check.js';
+import { INPUT_FORMATS } from '../import-formats.js';
 import { UsageError, jsonText, parseArgs, sameFile } from '../shared.js';
 import { shown } from '../words.js';
 import * as importCommand from './import.js';
 import * as renderCommand from './render.js';
 
+/** The --from formats for `rows` of import's table (import-formats.js): each file row's endings by its --from name, then .json, a doc. */
+export const fromFormats = (rows = INPUT_FORMATS) => ({ ...Object.fromEntries(rows.filter((row) => !row.folder).map((row) => [row.from ?? row.id, row.ends.map((end) => `.${end}`)])), json: ['.json'] });
 // The formats each side takes, and the endings that name them.
-const FROM = { markdown: ['.md', '.markdown'], html: ['.html', '.htm'], ipynb: ['.ipynb'], csv: ['.csv', '.tsv'], epub: ['.epub'], org: ['.org'], json: ['.json'] };
+const FROM = fromFormats();
+// What a folder converts with no --from: each file of a text format import tells by its name.
+const FOLDER_FROM = INPUT_FORMATS.filter((row) => row.text && !row.folder).map((row) => row.from ?? row.id);
 const TO = { markdown: ['.md', '.markdown'], text: ['.txt'], html: ['.html', '.htm'], email: [], latex: ['.tex'], confluence: ['.xml'], man: ['.1', '.2', '.3', '.4', '.5', '.6', '.7', '.8', '.9'], docx: ['.docx'], ipynb: ['.ipynb'], json: ['.json'] };
 
 // Each option convert passes on: its flag, the side that takes it, whether it takes a value, and the formats it is for (all when none).
@@ -28,13 +33,13 @@ export const flags = { '--from': 'from=', '--to': 'to=', '--report': 'report', '
 export const order = 6.5;
 export const synopsis = '<input> <output>';
 export const summary = 'import a file and render it in another format, by the file endings';
-export const usage = `Usage: portable-doc convert <input> <output> [--from markdown|html|ipynb|csv|epub|org|json] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [--report [--json] [--strict]] [import and render options]
+export const usage = `Usage: portable-doc convert <input> <output> [--from ${Object.keys(FROM).join('|')}] [--to markdown|text|html|email|latex|confluence|man|docx|ipynb|json] [--report [--json] [--strict]] [import and render options]
        portable-doc convert <folder> <folder> --to <format> [--report [--json] [--strict]] [import and render options]
 
 Imports the input as import does, then renders the doc as render does, into the output: convert notes.md notes.tex.
-The formats come from the endings: .md and .markdown, .html and .htm, .ipynb, .csv and .tsv, .epub, .org (Emacs Org)
-and .json (a doc, not imported) on the way in; .md, .txt, .html, .tex, .xml (Confluence), .1 to .9 (a man page in
-that section), .docx, .ipynb and .json (the doc, not rendered) on the way out. --from and --to name them instead.
+The formats come from the endings: each one import reads, as --from lists them, and .json (a doc, not imported) on the way in;
+.md, .txt, .html, .tex, .xml (Confluence), .1 to .9 (a man page in that section), .docx, .ipynb and .json (the doc,
+not rendered) on the way out. --from and --to name them instead.
   --from <f>            the input's format, whatever its ending
   --to <f>              the output's format, whatever its ending; needed for a folder or "-" (stdout)
   --report              then print one table of what each file lost: its import notices, its render losses
@@ -48,8 +53,9 @@ Render options: --standalone, --template, --social, --base-url and --heading-ids
 the chosen format does not take is a usage error.
 Import's notices and render's losses go to stderr. Images import writes beside its doc (a notebook's plots, a pasted
 data: image, a book's pictures) are written beside the output, packed into it for docx. The output may never be the input.
-A folder converts each file under it with an ending --from reads (dot folders and node_modules skipped) to the same
-relative path under the output folder, its ending the --to format's; one line per file, file -> output, on stdout.
+A folder converts each file under it of a text format import tells by its name, or with --from each of that format
+(dot folders and node_modules skipped), to the same relative path under the output folder, its ending the --to
+format's; one line per file, file -> output, on stdout.
 --report keeps all of that, then prints the table on stdout: file, notices, losses and the worst, and a total line.
 Exit: 0 converted, 1 the doc is invalid (without --force) or, with --strict, a file has a notice or a loss, 2 usage
 error, unreadable input or an output that cannot be written, 3 converted with --round-trip but some blocks not kept.`;
@@ -152,7 +158,7 @@ async function folder(input, outFolder, opts, io, rows) {
   const inside = path.relative(path.resolve(input), path.resolve(outFolder));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('the output folder cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('the output must be a folder when converting a folder');
-  const kinds = opts.from === undefined ? Object.keys(FROM).filter((f) => f !== 'json' && f !== 'epub') : [pick('from', opts.from)];
+  const kinds = opts.from === undefined ? FOLDER_FROM : [pick('from', opts.from)];
   if (kinds[0] === 'json' && to === 'json') throw new UsageError('the input and the output are both docs; use format to rewrite a doc');
   const files = filesUnder(input, kinds.flatMap((f) => FROM[f]), kinds.join(', '));
   const ending = TO[to][0] ?? '.html';
