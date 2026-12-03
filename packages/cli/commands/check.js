@@ -16,6 +16,7 @@ import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
 import { compactLines, formatOf } from '../compact.js';
+import { FAIL_ON, failing, rated, severityOf, withOff } from '../lint-severity.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
@@ -26,7 +27,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--fail-on error|warning] [--no-config]
              [--baseline file [--prune-baseline] | --write-baseline file]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
@@ -73,11 +74,15 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --baseline <file>  hide the problems in this baseline and fail only on new ones; says how many it hid
            and names each entry no longer found as fixed (--json: { problems, baselined, fixed })
   --prune-baseline  with a baseline, rewrite it without its fixed entries
+  --fail-on error|warning   the least severity that fails the run: warning (the default) fails on any problem,
+           error only on errors. Validate, links and budget problems are errors; a lint problem is a warning
+           unless portable-doc.json's lint.severity makes its rule an error (or off, left out). With lint.severity
+           each line, --json row, --github annotation, --sarif level, --gitlab severity and compact line says it
   --no-config  leave portable-doc.json out: its lint choices, budget, baseline and exclude globs (a flag given wins over it anyway)
-Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary or baseline file it cannot read or write,
+Exit: 0 no problems (with --fail-on error, none an error), 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary or baseline file it cannot read or write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--fail-on': 'failOn=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -85,7 +90,7 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : []);
 
 /**
- * Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase }
+ * Each check's problems in one doc, as { rule, path, message }, lint's with its severity under lint.severity; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase, severity }
  * and budget's `budget`, the config's { budget, dir } (none: budget finds nothing).
  */
 export const RUN = {
@@ -93,7 +98,7 @@ export const RUN = {
     const result = validate(doc);
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
-  lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase }).filter((p) => !o.ignore.has(p.rule)),
+  lint: (file, doc, o) => rated(lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase }).filter((p) => !o.ignore.has(p.rule)), o.severity),
   links: (file, doc) => missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
   budget: (file, doc, o) => (o.budget ? overBudget(doc, limitsFor(o.budget.budget, o.budget.dir, file)) : []),
 };
@@ -101,7 +106,8 @@ export const RUN = {
 /** lint's options for RUN, from the flags in `opts` and portable-doc.json's lint choices (`config`, null for none). */
 export function lintOptionsOf(opts, config) {
   const o = withLint(opts, config);
-  return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
+  // A rule lint.severity sets to off is left out, and unfixed, as --ignore leaves it.
+  return { ignore: withOff(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), severity: o.severity, maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase };
 }
 
 /** The check names in --skip's value; an unknown one is a usage error that lists the checks. */
@@ -125,10 +131,10 @@ function left(config) {
   };
 }
 
-export const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
+export const line = (p) => `${p.file}: ${p.severity ? `${p.severity} ` : ''}${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
 const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
-/** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
-const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
+/** A problem as a GitHub annotation on its file: its lint.severity, else validate's an error and the others a warning. */
+const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.severity ?? (p.check === 'validate' ? 'error' : 'warning'))}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -139,6 +145,7 @@ export async function run(args, io) {
   const compact = formatOf(opts.format);
   if (compact && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
   if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
+  if (opts.failOn !== undefined && !FAIL_ON.includes(opts.failOn)) throw new UsageError(`--fail-on takes error or warning, not ${shown(opts.failOn)}`);
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
   const config = opts.noConfig ? null : readConfig();
@@ -199,7 +206,8 @@ export async function run(args, io) {
   let problems = unread;
   for (const check of checks) {
     for (const d of docs) {
-      for (const p of RUN[check](d.file, d.doc, options)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
+      // With lint.severity every row says its severity: lint's from the map, the other checks' error.
+      for (const p of RUN[check](d.file, d.doc, options)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message, ...(options.severity ? { severity: severityOf({ check, severity: p.severity }) } : {}) });
     }
   }
   let held = null; // with a baseline, { kept, hidden, fixed }
@@ -253,13 +261,13 @@ export async function run(args, io) {
   else if (opts.github) {
     if (fixedLines) io.stderr(fixedLines);
     io.stdout(problems.map(annotation).join('') + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
-    const error = appendStepSummary(io.env ?? process.env, [...summaryRead, ...problems], checks, sources, failed);
+    const error = appendStepSummary(io.env ?? process.env, [...summaryRead, ...problems], checks, sources, failed, opts.failOn);
     if (error) {
       io.stderr(`GITHUB_STEP_SUMMARY ${shown((io.env ?? process.env).GITHUB_STEP_SUMMARY)}: ${writeWords(error)}\n`);
       return 2;
     }
   } else io.stdout(problems.map(line).join('') + fixedLines + counts.map((c) => `${c}\n`).join(''));
-  return failed ? 2 : problems.length ? 1 : 0;
+  return failed ? 2 : failing(problems, opts.failOn) ? 1 : 0;
 }
 
 export const readme = `## Check
@@ -329,6 +337,35 @@ every output form (\`budget/doc-words\` in \`--sarif\` and \`--gitlab\`).
 Without a budget the check does not run and prints no count; \`--skip budget\`
 or \`--no-config\` leaves it out. An unknown key or a wrong value is a config
 error, exit 2. MCP \`check\` takes the same limits as its \`budget\` argument.
+
+\`\`\`json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning", "bare-url": "off" } } }
+\`\`\`
+
+\`\`\`console
+$ npx portable-doc check content/ --fail-on error
+content/guide.json: error lint heading-jump at /blocks/3: h2 is followed by h4; make it h3
+content/guide.json: warning lint long-sentence at /blocks/5: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
+validate: 0 problems
+lint: 2 problems
+links: 0 problems
+\`\`\`
+
+\`lint.severity\` in \`portable-doc.json\` gives each lint rule a severity,
+\`error\`, \`warning\` or \`off\`, so a team can say a heading jump fails
+the build and a long sentence is only advice; a rule not listed stays a
+warning, and an \`off\` rule is left out (and unfixed by \`--fix\`) as
+\`--ignore\` leaves it. Validate, links and budget problems are always
+errors. With it set, every output says each problem's severity: the line
+starts with it, each \`--json\` row has \`severity\`, \`--github\` annotates
+as \`::error\` or \`::warning\`, \`--sarif\` gives it as the result's
+\`level\`, \`--gitlab\` as \`major\` or \`minor\` and \`--format compact\` in
+its severity column. \`--fail-on error\` fails the run only on errors, so the
+warnings above are listed and the exit is 0 once the jump is fixed;
+\`--fail-on warning\`, the default, fails on any problem, as before. An
+unknown rule or a severity other than those three is a config error, exit 2.
+MCP \`lint\` and \`check\` take it in their \`config\` argument and put
+\`severity\` in each row.
 
 \`\`\`console
 $ npx portable-doc check content/ --fix

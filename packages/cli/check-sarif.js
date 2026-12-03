@@ -8,6 +8,7 @@ import path from 'node:path';
 import { CODES } from '@portable-doc/validate';
 import { lineColumn } from './json.js';
 import { RULES } from './lint-core.js';
+import { severityOf } from './lint-severity.js';
 import { readUtf8 } from './shared.js';
 import { refusedWhen } from './words.js';
 import { codeDetail } from './commands/codes.js';
@@ -198,7 +199,8 @@ const uriOf = (file) => relativePath(file).split('/').map(encodeURIComponent).jo
 export const spotOf = (p, file, place) => (p.line ? { line: p.line, column: p.column } : p.check === 'read' ? null : place(file, p.path));
 
 /**
- * check's problems ({ file, check, rule, path, message, line?, column? }, `file` the name shown) as a SARIF 2.1.0 log.
+ * check's problems ({ file, check, rule, path, message, line?, column?, severity? }, `file` the name shown) as a SARIF 2.1.0 log,
+ * each result's level its severity (lint.severity's, else lint a warning and the rest errors).
  * `checks` are the checks that ran; `sources` maps each shown name to the file it was read from.
  */
 export function sarifLog(problems, checks, sources) {
@@ -214,7 +216,7 @@ export function sarifLog(problems, checks, sources) {
     return {
       ruleId: id,
       ...(index.has(id) ? { ruleIndex: index.get(id) } : {}),
-      level: p.check === 'lint' ? 'warning' : 'error',
+      level: severityOf(p),
       message: { text: p.message },
       locations: [{ physicalLocation, ...logical }],
     };

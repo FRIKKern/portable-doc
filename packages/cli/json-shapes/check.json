@@ -5,7 +5,8 @@
     "properties": {
       "file": {"type": "string"}, "check": {"type": "string", "enum": ["read", "validate", "lint", "links", "budget"]},
       "rule": {"type": "string"}, "path": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "number"},
-      "column": {"type": "number"}
+      "column": {"type": "number"},
+      "severity": {"type": "string", "enum": ["error", "warning"]}
     }
   }
 }

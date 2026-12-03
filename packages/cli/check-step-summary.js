@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import { md } from './check-markdown.js';
 import { placer, spotOf } from './check-sarif.js';
+import { failing } from './lint-severity.js';
 
 /** The most problems the summary lists; the rest are counted. */
 const SUMMARY_ROWS = 50;
@@ -16,10 +17,11 @@ const row = (cells) => `| ${cells.map(cell).join(' | ')} |\n`;
 /**
  * check's problems ({ file, check, rule, path, message, line?, column? }) as the summary's Markdown.
  * `checks` are the checks that ran, `sources` maps each shown name to its file (to find a block's
- * line), `failed` is true when a file could not be read or fixed; `limit` caps the problems listed.
+ * line), `failed` is true when a file could not be read or fixed; `limit` caps the problems listed; `failOn`
+ * is check --fail-on's value, so with error a run of warnings alone has passed.
  */
-export function stepSummary(problems, checks, sources, failed, limit = SUMMARY_ROWS) {
-  const pass = !failed && !problems.length;
+export function stepSummary(problems, checks, sources, failed, limit = SUMMARY_ROWS, failOn = 'warning') {
+  const pass = !failed && !failing(problems, failOn);
   const names = problems.some((p) => p.check === 'read') ? [...checks, 'read'] : checks;
   const counts = names.map((c) => row([c, String(problems.filter((p) => p.check === c).length)])).join('');
   let out = `## portable-doc check: ${pass ? 'passed' : 'failed'}\n\n| Check | Problems |\n| --- | ---: |\n${counts}`;
@@ -39,11 +41,11 @@ export function stepSummary(problems, checks, sources, failed, limit = SUMMARY_R
  * Appends the summary to the file GITHUB_STEP_SUMMARY names in `env`; nothing when it is unset or empty.
  * Returns the error when the file cannot be written, else null.
  */
-export function appendStepSummary(env, problems, checks, sources, failed) {
+export function appendStepSummary(env, problems, checks, sources, failed, failOn = 'warning') {
   const file = env.GITHUB_STEP_SUMMARY;
   if (!file) return null;
   try {
-    fs.appendFileSync(file, stepSummary(problems, checks, sources, failed));
+    fs.appendFileSync(file, stepSummary(problems, checks, sources, failed, SUMMARY_ROWS, failOn));
     return null;
   } catch (error) {
     return error;

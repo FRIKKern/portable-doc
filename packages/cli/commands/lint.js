@@ -12,6 +12,7 @@ import { readConfig, withLint } from '../config.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
+import { rated, withOff } from '../lint-severity.js';
 import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -40,7 +41,8 @@ One line each: file: rule at /block/path: fix.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
 A note is read as import reads it, so block paths in the output are its imported doc's.
   --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
-  --format compact   print one line per problem, file:line:col: warning lint/rule: message, at the
+             (with portable-doc.json's lint.severity, each line and row also says error or warning, and off rules are left out)
+  --format compact   print one line per problem, file:line:col: severity lint/rule: message, at the
              block's line and column (1:1 for a note or stdin), sorted by file and line, as check --format compact
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
@@ -100,7 +102,7 @@ export function only(value) {
   return skip;
 }
 
-const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
+const line = (file) => (p) => `${file}: ${p.severity ? `${p.severity} ` : ''}${p.rule} at ${shown(p.path)}: ${p.message}\n`;
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -115,7 +117,8 @@ export async function run(args, io) {
   if (compact && opts.json) throw new UsageError('--format cannot be used with --json');
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
-  const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
+  // A rule portable-doc.json's lint.severity sets to off is left out as --ignore leaves it out.
+  const ignore = withOff(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity);
   const max = maxWords(o.maxWords);
   const sentence = maxSentenceWords(o.maxSentenceWords);
   const note = opts.fix && files.find(isNote);
@@ -141,7 +144,7 @@ export async function run(args, io) {
       continue;
     }
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule)) });
+    docs.push({ file: input.name, problems: rated(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   const found = docs.some((d) => d.problems?.length);
   if (compact) {
@@ -225,7 +228,13 @@ name is a usage error that lists the rules. \`--only image-alt,alt-filename\`
 runs just those rules, so a team can turn on one rule at a time; it takes
 the same names, and cannot go with \`--ignore\`. \`--json\` prints a list of
 \`{ rule, path, message }\`; give a folder, or more than one file, and
-\`--json\` prints a list of \`{ file, problems }\`. Exit 1 when any doc has a
+\`--json\` prints a list of \`{ file, problems }\`. \`lint.severity\` in
+\`portable-doc.json\`, such as \`{ "heading-jump": "error", "long-sentence":
+"warning" }\`, sets each rule to \`error\`, \`warning\` (a rule not listed)
+or \`off\` (left out, as \`--ignore\` leaves it); with it, each line reads
+\`file: error rule at /path: fix\`, each \`--json\` row has \`severity\` and
+\`--format compact\` gives it, and \`check --fail-on error\` fails only on
+errors. Exit 1 when any doc has a
 problem, 0 when none; an unreadable file, bad JSON or a file that is not a
 doc (no blocks array, such as a \`package.json\` in the folder) exits 2, and
 with \`--json\` a file that failed is a row \`{ file, error: { kind, message } }\`,

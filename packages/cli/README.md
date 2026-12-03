@@ -2337,7 +2337,13 @@ name is a usage error that lists the rules. `--only image-alt,alt-filename`
 runs just those rules, so a team can turn on one rule at a time; it takes
 the same names, and cannot go with `--ignore`. `--json` prints a list of
 `{ rule, path, message }`; give a folder, or more than one file, and
-`--json` prints a list of `{ file, problems }`. Exit 1 when any doc has a
+`--json` prints a list of `{ file, problems }`. `lint.severity` in
+`portable-doc.json`, such as `{ "heading-jump": "error", "long-sentence":
+"warning" }`, sets each rule to `error`, `warning` (a rule not listed)
+or `off` (left out, as `--ignore` leaves it); with it, each line reads
+`file: error rule at /path: fix`, each `--json` row has `severity` and
+`--format compact` gives it, and `check --fail-on error` fails only on
+errors. Exit 1 when any doc has a
 problem, 0 when none; an unreadable file, bad JSON or a file that is not a
 doc (no blocks array, such as a `package.json` in the folder) exits 2, and
 with `--json` a file that failed is a row `{ file, error: { kind, message } }`,
@@ -2425,6 +2431,35 @@ every output form (`budget/doc-words` in `--sarif` and `--gitlab`).
 Without a budget the check does not run and prints no count; `--skip budget`
 or `--no-config` leaves it out. An unknown key or a wrong value is a config
 error, exit 2. MCP `check` takes the same limits as its `budget` argument.
+
+```json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning", "bare-url": "off" } } }
+```
+
+```console
+$ npx portable-doc check content/ --fail-on error
+content/guide.json: error lint heading-jump at /blocks/3: h2 is followed by h4; make it h3
+content/guide.json: warning lint long-sentence at /blocks/5: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
+validate: 0 problems
+lint: 2 problems
+links: 0 problems
+```
+
+`lint.severity` in `portable-doc.json` gives each lint rule a severity,
+`error`, `warning` or `off`, so a team can say a heading jump fails
+the build and a long sentence is only advice; a rule not listed stays a
+warning, and an `off` rule is left out (and unfixed by `--fix`) as
+`--ignore` leaves it. Validate, links and budget problems are always
+errors. With it set, every output says each problem's severity: the line
+starts with it, each `--json` row has `severity`, `--github` annotates
+as `::error` or `::warning`, `--sarif` gives it as the result's
+`level`, `--gitlab` as `major` or `minor` and `--format compact` in
+its severity column. `--fail-on error` fails the run only on errors, so the
+warnings above are listed and the exit is 0 once the jump is fixed;
+`--fail-on warning`, the default, fails on any problem, as before. An
+unknown rule or a severity other than those three is a config error, exit 2.
+MCP `lint` and `check` take it in their `config` argument and put
+`severity` in each row.
 
 ```console
 $ npx portable-doc check content/ --fix
