@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { texText } from './tex-text.js';
@@ -188,6 +188,8 @@ const HOLDS = {
   jira: jiraHolds,
   typst: typstHolds,
   textile: textileHolds,
+  // SSML: the symbols plain text writes, a sentence or paragraph of their own.
+  ssml: (output, { tex }) => ownLine(ssmlText(output), texText(tex)),
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),

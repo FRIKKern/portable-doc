@@ -34,6 +34,7 @@ const UNREAD = {
   Typst: 'no Typst reader here yet: packages/text/typst.test.mjs pins its code (a ```lang raw block, its fence longer than any run of backticks in the code)',
   Jira: 'no Jira reader here yet: packages/text/jira.test.mjs pins its code ({code:lang} with a language Jira names, else {noformat})',
   Textile: 'no Textile reader here yet: packages/text/textile.test.mjs pins its code (<pre><code class="lang"> with a language, else bc. or <pre>, the source as written)',
+  SSML: 'speech says a code block as its language and size, not its source: packages/text/ssml.test.mjs pins it (Code example in python, 3 lines.)',
   reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its code (.. code-block:: with a lang Pygments knows, else text, the body indented)',
   'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence, closed and reopened between messages, never cut)',
   'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its code (a fence with its language, closed and reopened between messages, never cut)',

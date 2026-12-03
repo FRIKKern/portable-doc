@@ -320,6 +320,16 @@ export function toDita(doc: Doc | unknown): string;
  */
 export function toTextile(doc: Doc | unknown): string;
 
+/**
+ * The document as SSML 1.1 for text-to-speech (Azure, Google, Polly): one <speak> with xml:lang from
+ * meta.lang (en-US when it has none); headings as strong emphasis with a 600 ms pause before and 300 ms
+ * after; paragraphs as <p>; each list item an <s>, numbered ones read with their number; code as
+ * "Code example in <lang>, N lines."; a table as "Table with R rows and C columns." and its head row;
+ * images as their alt text; links as their words; equations as plain text's symbols; callouts led by
+ * their tone's label. Every piece of the doc's text is escaped XML text.
+ */
+export function toSsml(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

@@ -32,6 +32,7 @@ const UNREAD = {
   Typst: "no Typst reader here yet: packages/text/typst.test.mjs pins its lists (- and + nested by indent, ☐ and ☒ boxes, a start as the first item's number)",
   Jira: 'no Jira reader here yet: packages/text/jira.test.mjs pins its lists (* and # by level, (/) and (x) boxes; a start other than 1 is not kept)',
   Textile: 'no Textile reader here yet: packages/text/textile.test.mjs pins its lists (* and # by level, ☐ and ☒ boxes; a start other than 1 is not kept)',
+  SSML: 'speech has no list: each item is a sentence, a nested list\'s items the sentences after its item; packages/text/ssml.test.mjs pins them (numbers from the start, Done: and To do: for boxes)',
   reStructuredText: 'no rst reader here yet: packages/text/rst.test.mjs pins its lists (* and #. items, each start kept, nested lists indented between blank lines)',
   'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (• items, 1. numbered)',
   'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (- items, 1. numbered)',

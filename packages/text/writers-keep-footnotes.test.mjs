@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText, opmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, opmlText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { asList, isMap, str } from './util.js';
 
@@ -25,6 +25,7 @@ import { asList, isMap, str } from './util.js';
 const EXCUSED = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012) writes the notes as a quote with no numbers: Barkpark writes it, so its notes are pinned there first",
   'email HTML': 'the email writer has no form for a footnote block yet: its notes are left out',
+  SSML: "speech says a table as its size and head row, so a marker in a table's body cell is not said; packages/text/ssml.test.mjs pins its notes, read at the doc's end with their numbers",
 };
 // The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's markers.
 const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
@@ -176,6 +177,8 @@ const FORMATS = {
   },
   // Textile: note n is its fnN. paragraph.
   textile: { typed: true, plain: unTextile, markers: (o) => typed(unTextile(o)), note: (o, n) => first(new RegExp(`^fn${n}\\. (.*)$`, 'm'), o) },
+  // SSML: the markers as typed; note n the last <s> reading n. and its words, as the doc's notes come at its end.
+  ssml: { typed: true, plain: ssmlText, markers: (o) => typed(ssmlText(o)), note: (o, n) => [...o.matchAll(new RegExp(`<s>${n}\\. (.*?)</s>`, 'g'))].at(-1)?.[1] ?? null },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
   email: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, null, n) },

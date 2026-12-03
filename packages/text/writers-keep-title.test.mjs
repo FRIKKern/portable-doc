@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toDocx } from '../cli/docx.js';
 import { unzip } from '../cli/zip.js';
 import { toLatex } from './index.js';
@@ -82,6 +82,7 @@ const LANG = {
   Typst: 'nb',
   DITA: 'nb',
   Textile: null,
+  SSML: 'nb',
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -170,7 +171,7 @@ function typst(out) {
   return { place: count(lines.filter(set).join('\n')), body: count(lines.filter((l) => !set(l)).join('\n')), lang: /^#set text\(lang: "([^"]*)"/m.exec(out)?.[1] ?? null };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, dita, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), typst, textile: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, dita, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), typst, textile: (out) => ({ place: 0, body: count(out), lang: null }), ssml: (out) => ({ place: 0, body: count(ssmlText(out)), lang: /<speak\b[^>]*\bxml:lang="([^"]*)"/.exec(out)?.[1] ?? null }), html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {

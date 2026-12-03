@@ -433,6 +433,12 @@ $ cat notes.json | npx portable-doc render --format text
   label in bold over its body, \`!src(alt)!\` images, \`---\` and the footnotes as
   \`fn1.\` paragraphs at the end. Text Textile would read as markup is a
   character reference. \`-o\` and \`--section\` work as for html.
+- \`--format ssml\` prints the doc as SSML for text-to-speech services (Azure,
+  Google, Polly): one \`<speak>\` with \`xml:lang\` from \`meta.lang\`, headings in
+  \`<emphasis level="strong">\` with a pause before and after, paragraphs as \`<p>\`,
+  each list item an \`<s>\` read with its number, code and tables said as their
+  size (a table's head row read), images as their alt text and links as their
+  words. Every piece of text is XML-escaped. \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

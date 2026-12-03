@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // The writer registry. Every function a package exports that turns a document into Markdown, text,
-// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, DocBook, OPML, Jira wiki markup, Typst, DITA, Textile, chat messages, search chunks or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
+// LaTeX, Confluence storage format, roff, wikitext, reStructuredText, Org, AsciiDoc, DocBook, OPML, Jira wiki markup, Typst, DITA, Textile, SSML, chat messages, search chunks or HTML is a writer here, and the word test (packages/text/writers-keep-words.test.mjs) runs each
 // one over every shared case in fixtures/, as the list test (packages/text/writers-keep-lists.test.mjs)
 // does over every list in them, the code test (packages/text/writers-keep-code.test.mjs) over every code block,
 // the equation test (packages/text/writers-keep-equations.test.mjs) over every equation, and the
@@ -14,7 +14,7 @@ import { renderPage, renderPortableDocument } from '@portable-doc/react';
 import { embedBlocks } from '@portable-doc/react/embed';
 import { fieldBlocks } from '@portable-doc/react/field-blocks';
 import { blocksToExportMarkdown, blocksToMarkdown, markdownToBlocks } from '../../packages/editor/src/markdown.js';
-import { fromMarkdown, toAsciiDoc, toChatMessages, toChunks, toConfluence, toDita, toDocBook, toJira, toLatex, toMan, toMarkdown, toOpml, toOrg, toPlainText, toRst, toTextile, toTypst, toWikitext } from '../../packages/text/index.js';
+import { fromMarkdown, toAsciiDoc, toChatMessages, toChunks, toConfluence, toDita, toDocBook, toJira, toLatex, toMan, toMarkdown, toOpml, toOrg, toPlainText, toRst, toSsml, toTextile, toTypst, toWikitext } from '../../packages/text/index.js';
 
 /**
  * Each writer: its name, the package and export it runs (and the element method that runs it, if
@@ -55,6 +55,9 @@ export const WRITERS = [
   { name: 'DITA', package: '@portable-doc/text', export: 'toDita', writes: 'dita', write: (blocks) => ({ output: toDita(blocks) }) },
   // Textile for Redmine: its character references part words, never join them.
   { name: 'Textile', package: '@portable-doc/text', export: 'toTextile', writes: 'textile', write: (blocks) => ({ output: toTextile(blocks) }) },
+  // SSML for text-to-speech, read through ssmlText below. It says a table's size and head row, not its
+  // body cells, and a code block's size, not its source: those paths are listed as lost.
+  { name: 'SSML', package: '@portable-doc/text', export: 'toSsml', writes: 'ssml', write: (blocks) => ({ output: toSsml(blocks), lost: ssmlSummarised(blocks) }) },
   // The messages a doc posts as, in Slack's mrkdwn and Discord's Markdown, read as one text with a
   // blank line between messages: a message's cut falls between words, never inside one.
   { name: 'Slack messages', package: '@portable-doc/text', export: 'toChatMessages', writes: 'slack', write: (blocks) => ({ output: toChatMessages(blocks, { flavor: 'slack' }).join('\n\n') }) },
@@ -118,6 +121,36 @@ export const opmlText = (xml) =>
   [...xml.matchAll(/<title>([^<]*)<\/title>|\s(?:text|_note)="([^"]*)"/g)]
     .map((m) => (m[1] ?? m[2]).replace(/&(?:(amp|lt|gt|quot|apos)|#(\d+));/g, (_, e, n) => (e ? XML_ENTITIES[e] : String.fromCodePoint(Number(n)))))
     .join('\n');
+
+const SSML_REFS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+/** SSML as the text it says: each </p>, </s> and <break/> a line end, other tags left out, references read. */
+export const ssmlText = (ssml) =>
+  ssml
+    .replace(/<\/(?:p|s)>|<break\b[^>]*>/g, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(amp|lt|gt|quot|apos);/g, (_, e) => SSML_REFS[e])
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n');
+// The fields toSsml summarises in words, under any name a code block's source has.
+const CODE_FIELDS = ['value', 'code', 'text', 'content'];
+/** The paths of the parts toSsml says only the size of: each table's rows, each code block's, code tab's and diff's source. */
+function ssmlSummarised(blocks) {
+  const out = [];
+  const walk = (x, path) => {
+    if (Array.isArray(x)) return x.forEach((y, i) => walk(y, `${path}/${i}`));
+    if (!x || typeof x !== 'object') return;
+    if (x.type === 'table') out.push(`${path}/rows`);
+    if (x.type === 'diff') out.push(`${path}/diff`);
+    // Every name, there or not: an alias case names the field it reads (a tab's as tabs[0].value).
+    const sources = x.type === 'code' ? [`${path}/`] : x.type === 'code-tabs' && Array.isArray(x.tabs) ? x.tabs.flatMap((_, i) => [`${path}/tabs/${i}/`, `${path}/tabs[${i}].`]) : [];
+    for (const at of sources) for (const k of CODE_FIELDS) out.push(`${at}${k}`);
+    for (const [k, v] of Object.entries(x)) walk(v, `${path}/${k}`);
+  };
+  walk(blocks, '/blocks');
+  return out;
+}
 
 /** Each line's text of toChunks's JSON lines, a blank line between them: plain text, section by section. */
 export const chunkText = (jsonl) => jsonl.split('\n').filter(Boolean).map((line) => JSON.parse(line).text).join('\n\n');

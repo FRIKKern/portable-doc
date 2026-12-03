@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toChunks, toDita, toDocBook, toJira, toOpml, toSlackBlocks, toTextile, toTypst } from '@portable-doc/text';
+import { toChatMessages, toChunks, toDita, toDocBook, toJira, toOpml, toSlackBlocks, toSsml, toTextile, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { toPptx } from './pptx.js';
@@ -59,6 +59,11 @@ export const FORMATS = [
     // Not a playground tab yet.
     name: 'textile', writer: '@portable-doc/text toTextile', about: 'Textile for Redmine issues and wikis and other Textile wikis', key: 'textile', ending: 'textile', mcp: true, options: [], flags: [],
     write: (doc) => toTextile(doc),
+  },
+  {
+    // For text-to-speech; not a playground tab yet.
+    name: 'ssml', writer: '@portable-doc/text toSsml', about: 'SSML for text-to-speech services such as Azure, Google and Polly', key: 'ssml', ending: 'ssml', mcp: true, options: [], flags: [],
+    write: (doc) => toSsml(doc),
   },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.
