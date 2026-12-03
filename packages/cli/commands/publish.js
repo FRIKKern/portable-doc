@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component or a GitHub wiki, pages, images and the nav file.
+// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki or a Hugo content tree, pages, images and the nav file.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -17,25 +17,32 @@ import { titleOf } from '../outline-folder.js';
 import { shown } from '../words.js';
 import { images } from './images.js';
 import { homeOf, pageNames, sidebar, wikiLinks } from '../publish-wiki.js';
+import { bundleDir, hugoFront, hugoPage, hugoWeights, refUnsafe } from '../publish-hugo.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 
 export const order = 3.25;
-export const synopsis = '<folder> --to <mkdocs, docusaurus, antora or github-wiki> -o <folder>';
-export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source or a GitHub wiki: pages, images and the nav from the folder's outline";
+export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki or hugo> -o <folder>';
+export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki or a Hugo content tree: pages, images and the nav from the folder's outline";
 export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run]
        portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run]
        portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run]
        portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--dry-run]
+       portable-doc publish <folder> --to hugo -o <folder> [--bundles] [--menu] [--force] [--dry-run]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
-(antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below).
-  --to <mkdocs|docusaurus|antora|github-wiki>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
+(antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
+hugo: content/<name>.md, a folder's index doc as its _index.md).
+  --to <mkdocs|docusaurus|antora|github-wiki|hugo>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
                             docusaurus: :::note admonitions, and sidebars.js with one category per folder;
                             antora: modules/ROOT/nav.adoc of nested * xref: lines, and antora.yml (its other keys kept);
                             github-wiki: one page per doc at the folder's top, named as the wiki names pages (its title,
                             spaces as hyphens, -2 on a clash), the folder's index (else first) doc as Home.md, with
-                            GitHub alerts, and _Sidebar.md of nested [[links]] in outline order. Nothing is pushed.
+                            GitHub alerts, and _Sidebar.md of nested [[links]] in outline order. Nothing is pushed;
+                            hugo: render --flavor hugo's shortcodes, +++ front matter with the title, the doc's
+                            meta (date, draft, tags) and a weight in outline order, and each local image under static/.
+  --bundles                 hugo: each page as a bundle, <name>/index.md, its images beside it
+  --menu                    hugo: each page at the top of content/ in the main menu (menus = "main")
   --name <name>             antora: the component name (default: the folder's name, lowercased)
   --version <version>       antora: the component version (default ~, a versionless component)
   -o, --output <folder>     the site folder to write
@@ -44,13 +51,14 @@ Each .json doc under the folder, in file-name order, becomes docs/<name>.md at t
 A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id;
 antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copied beside its page
 (antora: to modules/ROOT/images/, its image:: target set to match; github-wiki: to images/, its src set to match;
-a link or [[wikilink]] to a doc of the folder is [[Page Name]], [[words|Page Name]] or [[Page Name#anchor]]). At most 10,000 docs; nothing outside the folder is read.
+a link or [[wikilink]] to a doc of the folder is [[Page Name]], [[words|Page Name]] or [[Page Name#anchor]];
+hugo: a link to a doc of the folder is {{< ref "/page.md#anchor" >}}). At most 10,000 docs; nothing outside the folder is read.
 Exit: 0 written (or listed), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--force': 'force', '--dry-run': 'dryRun' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--bundles': 'bundles', '--menu': 'menu', '--force': 'force', '--dry-run': 'dryRun' };
 export const MAX_DOCS = 10000;
-const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki'];
+const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'hugo'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
 
@@ -161,13 +169,15 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
-  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora or github-wiki${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
+  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki or hugo${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   const folder = path.resolve(files[0]);
   const out = path.resolve(opts.output);
   if (out === folder) throw new UsageError('-o must not be the folder of docs itself');
   const antora = opts.to === 'antora';
   const wiki = opts.to === 'github-wiki';
+  const hugo = opts.to === 'hugo';
+  if (!hugo && (opts.bundles || opts.menu)) throw new UsageError('--bundles and --menu are for --to hugo');
   if (!antora && (opts.name !== undefined || opts.version !== undefined)) throw new UsageError('--name and --version are for --to antora');
   const name = opts.name ?? (path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'docs');
   if (!/^\w[\w.-]*$/.test(name)) throw new UsageError(`--name takes letters, digits, ., _ and -, not ${shown(name)}`);
@@ -200,6 +210,10 @@ export async function run(args, io) {
   const targets = [];
   const toPage = (to, anchor) => `${sentinel}${targets.push({ name: names.get(to.id), anchor }) - 1}`;
   const pages = wiki ? wikiPages(docs) : [];
+  const nav = navTree(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })));
+  // Hugo: each link to a doc goes in as ./<root>/<its page>.json, which the hugo writer makes a ref; <root>/ becomes / after.
+  const weights = hugo ? hugoWeights(nav) : null;
+  const root = `publish-${crypto.randomBytes(8).toString('hex')}`;
   for (const d of docs) {
     const copy = structuredClone(d.doc);
     for (const a of addresses(blocksOf(copy))) {
@@ -215,6 +229,13 @@ export async function run(args, io) {
         for (const set of a.sets) set(href);
         continue;
       }
+      if (hugo) {
+        const page = hugoPage(to.id, opts.bundles);
+        const anchor = hash === -1 ? '' : a.href.slice(hash);
+        if (refUnsafe(page, anchor)) io.stderr(`${shown(d.name)}: link ${shown(a.href)} at ${shown(a.path)} names a page or anchor a ref cannot hold; left as written\n`);
+        else for (const set of a.sets) set(`./${root}/${page.replace(/\.md$/, '.json')}${anchor}`);
+        continue;
+      }
       const href = antora ? `${via}${to.id}.adoc` : pageHref(opts.to, d.id, to.id);
       for (const set of a.sets) set(href + (hash === -1 ? '' : a.href.slice(hash)));
     }
@@ -226,6 +247,16 @@ export async function run(args, io) {
       else if (wiki) {
         planned.set(`images/${posix(rel)}`, { from: real });
         img.block.src = `./images/${posix(rel)}`;
+      } else if (hugo && opts.bundles) {
+        // A page resource: beside its page, at the path the doc gives it, or under images/ when that leaves the bundle.
+        const own = realOf(path.dirname(d.file));
+        const local = own === null ? '' : path.relative(own, real);
+        const res = inside(local) ? posix(local) : `images/${posix(rel)}`;
+        planned.set(`content/${bundleDir(hugoPage(d.id, true))}${res}`, { from: real });
+        img.block.src = `./${res}`;
+      } else if (hugo) {
+        planned.set(`static/${posix(rel)}`, { from: real });
+        img.block.src = `/${posix(rel)}`;
       } else if (!antora) planned.set(`docs/${posix(rel)}`, { from: real });
       else {
         planned.set(`modules/ROOT/images/${posix(rel)}`, { from: real });
@@ -241,13 +272,15 @@ export async function run(args, io) {
         return to ? toPage(to, cut < 0 ? '' : t.slice(cut + 1).trim()) : null;
       };
       planned.set(`${names.get(d.id)}.md`, { data: wikiLinks(toMarkdown(copy, { callouts: 'github', resolveWikilink }), sentinel, targets) });
+    } else if (hugo) {
+      const doc = hugoFront(copy, d.id, titleOf(d.doc, d.file), weights.get(d.id), opts.menu);
+      planned.set(`content/${hugoPage(d.id, opts.bundles)}`, { data: toMarkdown(doc, { flavor: 'hugo' }).split(`ref "${root}/`).join('ref "/') });
     } else if (!antora) planned.set(`docs/${d.id}.md`, { data: toMarkdown(copy, { callouts: opts.to, frontMatter: true }) });
     else {
       anchorHeadings(blocksOf(copy));
       planned.set(`modules/ROOT/pages/${d.id}.adoc`, { data: toAsciiDoc(copy).split(`xref:${via}`).join('xref:') });
     }
   }
-  const nav = navTree(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })));
   // The config file whose other keys are kept: mkdocs.yml or antora.yml; written whatever is there.
   const ymlName = { mkdocs: 'mkdocs.yml', antora: 'antora.yml' }[opts.to];
   let yml = null;
@@ -263,7 +296,7 @@ export async function run(args, io) {
       yml = antoraYml(old, name, version);
     } else yml = mkdocsYml(old, `nav:\n${yamlNav(nav, '  ')}`, path.basename(folder));
   } else if (wiki) planned.set('_Sidebar.md', { data: sidebar(nav, names) });
-  else planned.set('sidebars.js', { data: `// Written by portable-doc publish from the folder's outline.\nmodule.exports = ${JSON.stringify({ docs: sidebarItems(nav) }, null, 2)};\n` });
+  else if (!hugo) planned.set('sidebars.js', { data: `// Written by portable-doc publish from the folder's outline.\nmodule.exports = ${JSON.stringify({ docs: sidebarItems(nav) }, null, 2)};\n` });
   // Each file's bytes; one already there that publish did not write, or that changed since, is in the way.
   const record = readRecord(out);
   const blocked = [];
@@ -307,7 +340,8 @@ export async function run(args, io) {
     return io.stderr(`${shown(path.join(opts.output, RECORD))}: cannot write: ${writeWords(error)}\n`), 2;
   }
   const pics = [...planned.values()].filter((e) => e.from !== undefined).length;
-  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}, ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''} and ${ymlName ?? (wiki ? '_Sidebar.md' : 'sidebars.js')} written for ${opts.to}\n`);
+  const tail = hugo ? '' : ` and ${ymlName ?? (wiki ? '_Sidebar.md' : 'sidebars.js')}`;
+  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}${hugo ? ' and' : ','} ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''}${tail} written for ${opts.to}\n`);
   return 0;
 }
 
@@ -318,6 +352,7 @@ $ npx portable-doc publish content --to mkdocs -o site
 $ npx portable-doc publish content --to docusaurus -o website --dry-run
 $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
+$ npx portable-doc publish content --to hugo -o site --menu
 \`\`\`
 
 - Writes a folder of docs as a site source: each \`.json\` doc becomes
@@ -350,6 +385,14 @@ $ npx portable-doc publish content --to github-wiki -o wiki
   \`[[Page Name#anchor]]\`; each local image copied under \`images/\` with its
   \`src\` set to match; and \`_Sidebar.md\` of nested \`[[links]]\` by title in
   the outline's order.
+- \`--to hugo\` writes a Hugo content tree: each doc as \`content/<name>.md\`
+  (a folder's \`index\` doc as its \`_index.md\`) by \`render --format markdown
+  --flavor hugo\`, with \`+++\` front matter holding its title, its meta
+  (\`date\`, \`draft\`, \`tags\`) and a \`weight\` in the outline's order; a
+  link to a doc of the folder as \`{{< ref "/page.md#anchor" >}}\`; each local
+  image copied under \`static/\` with its \`src\` set to match. \`--bundles\`
+  writes each page as a bundle, \`content/<name>/index.md\`, its images beside
+  it; \`--menu\` puts each page at the top of \`content/\` in the main menu.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder. \`--dry-run\` lists the
