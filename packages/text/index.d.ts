@@ -587,6 +587,26 @@ export function fromOpml(text: string, limits?: Partial<ImportLimits>): {
 };
 export const OPML_NESTING_FLATTENED: 'opml_nesting_flattened';
 
+/**
+ * A Quarto document (.qmd) as a doc: front matter title, author, date and lang as title and meta
+ * (nested keys such as format: dropped, noticed); ```{python} and ```{r} cells as code blocks, never
+ * run, their #| lines taken off: label the id, fig-cap or tbl-cap a figure's caption around the code,
+ * echo: false and other options noticed; @sec-x and @fig-x as #links; the rest as readMarkdown reads
+ * Pandoc's Markdown. Every pass draws on the import's one meter. Never throws.
+ */
+export function fromQuarto(text: string, limits?: Partial<ImportLimits>): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] };
+  notices: (
+    | { code: 'quarto_keys_dropped'; path: string; line: number; lines: number; keys: string[]; fix: string }
+    | { code: 'quarto_cell_hidden'; path: string; line: number; lines: number; fix: string }
+    | { code: 'quarto_options_dropped'; path: string; line: number; lines: number; options: string[]; count: number }
+    | ImportNotice
+  )[];
+};
+export const QUARTO_CELL_HIDDEN: 'quarto_cell_hidden';
+export const QUARTO_KEYS_DROPPED: 'quarto_keys_dropped';
+export const QUARTO_OPTIONS_DROPPED: 'quarto_options_dropped';
+
 /** True when Markdown reads as an outliner page: a key:: value line leads it, or it opens with a bullet, more than half its lines are bullets and it has a key:: line, a ((ref)), a # heading bullet or a TODO/DONE. */
 export function isOutliner(text: string): boolean;
 

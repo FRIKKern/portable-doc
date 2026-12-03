@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromLatex, fromOpml, fromOrg, fromOutliner, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromLatex, fromOpml, fromOrg, fromOutliner, fromQuarto, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -210,6 +210,7 @@ export const IMPORT_FORMATS = [
   { name: 'reStructuredText', ends: ['rst'], text: true },
   { name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true },
   { name: 'OPML outline', ends: ['opml'], text: true },
+  { name: 'Quarto document', ends: ['qmd'], text: true },
   { name: 'Confluence storage format', ends: ['xml', 'confluence'] },
   { name: 'EPUB book', ends: ['epub'] },
   { name: 'Word file', ends: ['docx'] },
@@ -237,6 +238,7 @@ export function importText(file, text, { ids = false, wholePage = false, allCell
   if (/\.rst$/i.test(file ?? '')) return convertOrg(text, ids, fromRst);
   if (/\.(?:wiki|mediawiki)$/i.test(file ?? '')) return convertOrg(text, ids, fromWikitext);
   if (/\.opml$/i.test(file ?? '')) return convertOrg(text, ids, fromOpml);
+  if (/\.qmd$/i.test(file ?? '')) return convertOrg(text, ids, fromQuarto);
   return convert(text, ids, isMdx(file), outliner);
 }
 
