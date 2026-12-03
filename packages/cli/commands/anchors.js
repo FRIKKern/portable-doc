@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc anchors`: the #anchors a doc answers to (heading anchors and block ids), and with
-// --since <ref> the ones a git commit's version had that the working tree has lost.
+// --since <ref> the ones a git commit's version had that the working tree has lost, and with --unused the ones no doc links to.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { anchors as headingAnchors } from '../anchors.js';
+import { unusedAnchors } from '../anchors-unused.js';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, distance, isNote, isRenderable, jsonText, parseArgs, parseDoc, readWords, utf8Text } from '../shared.js';
 import { shown } from '../words.js';
 import { outline } from './outline.js';
+import { MAX_DOC_BYTES } from './rename.js';
 
 export const order = 7.05;
 export const synopsis = '<file-or-folder>...';
-export const summary = 'list the #anchors a doc answers to, or name the ones lost since a git commit';
+export const summary = 'list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to';
 export const usage = `Usage: portable-doc anchors <file-or-folder>... [--since <ref>] [--json] [--check]
+       portable-doc anchors <file-or-folder>... --unused [--ignore-toc] [--min-level N] [--json]
 
 Each doc's heading anchors (as render --heading-ids writes them) and block ids, the names a
 #link can reach. A folder stands for every .json doc and .md or .markdown note under it.
@@ -27,21 +30,28 @@ Each doc's heading anchors (as render --heading-ids writes them) and block ids, 
   --json     print a list of { file, anchors: [{ anchor, heading }] }; with --since
              { file, removed: [{ anchor, was, closest }] } per doc that lost any, deleted: true for a deleted doc
   --check    with --since, exit 1 when any anchor was removed
+  --unused   name each heading anchor and block id that no doc given links to, top-level headings
+             first: a #name within its doc, a relative address's #name (guide.json#install) and a
+             [[Doc#Heading]] across docs, resolved as links --check resolves them, and the items
+             a toc block shows; --json prints { file, unused: [{ anchor, text, level }] } per doc with any.
+             Each doc at most 32 MiB
+  --ignore-toc   with --unused, a toc block's items are not counted as links
+  --min-level N  with --unused, leave out headings above level N (1 to 6; 2 skips h1s)
 Exit: 0 listed or nothing removed, 1 an anchor was removed under --check, 2 usage error, unreadable file, bad JSON, not a doc, not in a git repository or no such commit.`;
 
-export const flags = { '--since': 'since=', '--json': 'json', '--check': 'check' };
+export const flags = { '--since': 'since=', '--json': 'json', '--check': 'check', '--unused': 'unused', '--ignore-toc': 'ignoreToc', '--min-level': 'minLevel=' };
 
 export const MAX_DOCS = 10000;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 
-/** Every name a #link can reach in `doc`, in order: Map name → { heading (its text, or null for a block id), path, type }. */
+/** Every name a #link can reach in `doc`, in order: Map name → { heading (its text, or null for a block id), level (null for a block id), path, type }. */
 export function namesOf(doc) {
   const blocks = blocksOf(doc);
   const heads = outline(blocks);
-  const out = new Map(headingAnchors(heads).map((a, i) => [a, { heading: heads[i].text, path: heads[i].path, type: 'heading' }]));
+  const out = new Map(headingAnchors(heads).map((a, i) => [a, { heading: heads[i].text, level: heads[i].level, path: heads[i].path, type: 'heading' }]));
   eachBlock(blocks, (b, at) => {
-    if (typeof b.id === 'string' && b.id.trim() !== '' && !out.has(b.id)) out.set(b.id, { heading: null, path: at, type: String(b.type) });
+    if (typeof b.id === 'string' && b.id.trim() !== '' && !out.has(b.id)) out.set(b.id, { heading: null, level: null, path: at, type: String(b.type) });
   });
   return out;
 }
@@ -140,6 +150,14 @@ async function docAt(top, commit, rel) {
   return isRenderable(parsed.doc) ? { doc: parsed.doc } : { failure: 'not a doc' };
 }
 
+const tooBig = (file) => {
+  try {
+    return fs.statSync(file).size > MAX_DOC_BYTES;
+  } catch {
+    return false;
+  }
+};
+
 const isDocPath = (p) => /\.(?:json|md|markdown)$/i.test(p) && path.posix.basename(p) !== 'portable-doc.json';
 
 export async function run(args, io) {
@@ -147,6 +165,9 @@ export async function run(args, io) {
   if (!inputs.length) throw new UsageError('give a file or folder');
   if (inputs.includes('-')) throw new UsageError('anchors reads files, not stdin');
   if (opts.check && opts.since === undefined) throw new UsageError('--check goes with --since <ref>');
+  if (opts.unused && opts.since !== undefined) throw new UsageError('--unused lists what is there now: leave out --since');
+  if (!opts.unused && (opts.ignoreToc || opts.minLevel !== undefined)) throw new UsageError(`${opts.ignoreToc ? '--ignore-toc' : '--min-level'} goes with --unused`);
+  if (opts.minLevel !== undefined && !/^[1-6]$/.test(opts.minLevel)) throw new UsageError(`--min-level takes a whole number from 1 to 6, not ${shown(opts.minLevel)}`);
   const files = inputs.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]));
   if (files.length > MAX_DOCS) throw new UsageError(`${files.length} docs, more than ${MAX_DOCS} at once: give fewer files or folders`);
   const repo = opts.since === undefined ? null : since(opts.since, inputs[0]);
@@ -156,7 +177,13 @@ export async function run(args, io) {
   }
   let failed = false;
   const listed = [];
+  const read = [];
   for (const file of files) {
+    if (opts.unused && tooBig(file)) {
+      failed = true;
+      io.stderr(`${shown(file)}: over 32 MiB, not read\n`);
+      continue;
+    }
     const input = await loadDoc(file, io, { markdown: true });
     if (input.failure) {
       failed = true;
@@ -164,6 +191,10 @@ export async function run(args, io) {
       continue;
     }
     const now = namesOf(input.doc);
+    if (opts.unused) {
+      read.push({ file, name: input.name, doc: input.doc, names: now });
+      continue;
+    }
     if (!repo) {
       listed.push({ file: input.name, anchors: [...now].map(([anchor, n]) => ({ anchor, heading: n.heading, type: n.type })) });
       continue;
@@ -186,6 +217,13 @@ export async function run(args, io) {
       const removed = old.doc ? removedSince(namesOf(old.doc), new Map()) : [];
       listed.push({ file: shown(path.relative(process.cwd(), path.join(repo.top, rel))), deleted: true, removed });
     }
+  }
+  if (opts.unused) {
+    const unused = unusedAnchors(read, { ignoreToc: opts.ignoreToc, minLevel: Number(opts.minLevel ?? 1) });
+    if (opts.json) io.stdout(jsonText(unused.map((d) => ({ file: d.file, unused: d.unused.map(({ anchor, text, level }) => ({ anchor, text, level })) }))));
+    else if (!unused.length) io.stdout(`no unused anchors in ${read.length} ${read.length === 1 ? 'doc' : 'docs'}\n`);
+    else io.stdout(unused.map((d) => `${d.file}:\n${d.unused.map((a) => `  #${shown(a.anchor)}  ${a.level === null ? `(${shown(a.type)})` : `h${a.level} ${shown(a.text)}`}\n`).join('')}`).join(''));
+    return failed ? 2 : 0;
   }
   if (opts.json) io.stdout(jsonText(listed.map((d) => (d.anchors ? { file: d.file, anchors: d.anchors.map(({ anchor, heading }) => ({ anchor, heading })) } : d))));
   else if (!repo) io.stdout(listed.map((d) => `${d.file}:${d.anchors.length ? '' : ' no anchors'}\n${d.anchors.map((a) => `  #${shown(a.anchor)}  ${a.heading === null ? `(${shown(a.type)})` : shown(a.heading)}\n`).join('')}`).join(''));
@@ -226,4 +264,13 @@ name. \`--check\` exits 1 when any anchor was removed, for a docs site's CI;
 that lost any (\`deleted: true\` for a deleted one), or without \`--since\`
 \`{ file, anchors: [{ anchor, heading }] }\`. git runs without a shell. At most
 10,000 docs at once. Exit 2 outside a git repository or for a ref that is not a
-commit.`;
+commit.
+
+\`--unused\` names the sections a reader can reach only by scrolling: each
+heading anchor and block id that no doc given links to, grouped by doc, top-level
+headings first. A \`#name\` link counts within its doc, \`guide.json#install\` and
+\`[[Guide#Install]]\` across docs, each resolved as \`links --check\` resolves it,
+and a toc block counts for the items it shows (\`--ignore-toc\` leaves those out).
+\`--min-level 2\` skips h1s; \`--json\` prints \`{ file, unused: [{ anchor, text,
+level }] }\` for each doc with any, \`text\` and \`level\` null for a block id.
+A doc over 32 MiB is named on stderr and not read, and the run exits 2.`;
