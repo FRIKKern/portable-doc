@@ -2,13 +2,13 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org and XML readers below for those), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org and XML readers below for those, JSON.parse for search chunks), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText } from '../../scripts/lib/writers.mjs';
 import { fromAsciiDoc, fromHtml, fromMarkdown, toEmailHtml, toMarkdown } from './index.js';
 import { inlineText } from './inline.js';
 
@@ -227,6 +227,8 @@ function latexWords(tex) {
 const READERS = {
   markdown: (output, readBack) => blocksText(readBack ?? fromMarkdown(output)),
   text: (output) => output,
+  // Search chunks: each line parsed on its own, so a word that broke out of its JSON string fails here.
+  jsonl: chunkText,
   latex: latexWords,
   xml: xmlWords,
   roff: roffWords,
