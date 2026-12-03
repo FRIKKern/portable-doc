@@ -9,7 +9,8 @@ import { readConfig } from '../config.js';
 import { lossyAt } from '../json.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, errorLine, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
-import { pathHref, wikiTarget } from '../wikilink-links.js';
+import { hrefTo as hrefFrom } from '../move-section-core.js';
+import { wikiTarget } from '../wikilink-links.js';
 import { wikiPages, wikilinks } from '../wikilinks.js';
 import { shown } from '../words.js';
 import { addresses, isRelative, target } from './links.js';
@@ -49,10 +50,7 @@ export function gitTop() {
 }
 
 /** The address of `dest` from the folder `from`: a bare name stays bare, else a path in this folder starts ./ */
-export function hrefTo(from, dest, part) {
-  const bare = pathHref(path.relative(from, dest).split(path.sep));
-  return bare.startsWith('../') || !/^\.\.?\//.test(part) ? bare : `./${bare}`;
-}
+export const hrefTo = (from, dest, part) => hrefFrom(from, dest, part, path);
 
 /**
  * Rewrites in place, in `docs` ([{ file, doc }], files absolute), for the move of `oldAbs` to `newAbs`: each
