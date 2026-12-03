@@ -31,7 +31,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <book.xlsx> [-o <file>] [--sheet <name> | --all-sheets] [--no-head] [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
        portable-doc import <note.textbundle> -o <file> [--json] [--ids]
-       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--drafts] [--from github-wiki] [--report [--strict] [--verbose]]
+       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--drafts] [--from github-wiki | --from zettel] [--keep-ids] [--keep-wikilinks] [--report [--strict] [--verbose]]
        portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
@@ -126,6 +126,11 @@ A GitHub or GitLab wiki clone (Home.md and _Sidebar.md at its top; --from github
 folder: each page a doc at its path (Install-Guide.md as Install-Guide.json), titled by its name; [[Page Name]] and
 [[words|Page Name]] links to its doc (./Install-Guide.json; any case, spaces as hyphens, any subfolder); _Sidebar.md's
 links in order as each page's meta.order and as index.json; _Sidebar and _Footer are no docs (wiki_page_left_out).
+A Zettelkasten folder from The Archive, zk or Zettlr (notes named by a 12- or 14-digit timestamp ID, 202312031200
+Title.md or 202312031200.md; --from zettel for any folder) imports too, -o a folder: one doc per note, named by its title
+(a slug, -2 for a clash; --keep-ids: by its ID), the ID as meta.id and its time as meta.date, the title the name after
+the ID, else the first heading; [[ID]], [[ID Title]] and §ID links to the doc of the note with that ID (--keep-wikilinks:
+a wikilink to its title); an ID no note has is kept as written (zettel_link_kept); #tags as Markdown reads them.
 A Docsify site (index.html setting window.$docsify, and _sidebar.md) or a VuePress site (.vuepress/config.js or .ts at
 its top or under docs/) imports too, -o a folder: each page a doc at its path, README.md its folder's home; links between
 pages (/guide/a, a.md, #/guide/a, a.html) to their docs; the sidebar, _sidebar.md's links or VuePress's when it is a
@@ -187,6 +192,9 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --no-notion           with a folder: never read it as a Notion export
   --drafts              with a Medium export folder: import its draft_ posts too
   --from github-wiki    with a folder: read it as a GitHub or GitLab wiki clone, though it has no Home.md and _Sidebar.md
+  --from zettel         with a folder: read it as a Zettelkasten folder, though few of its notes are ID-named
+  --keep-ids            with a Zettelkasten folder: name each doc by its note's ID, not its title
+  --keep-wikilinks      with a Zettelkasten folder: an ID link becomes a wikilink to the note's title, not a link to its doc
   --published-only      with a WordPress or Ghost export: leave out drafts and every item not published
   --base-url <url>      with a Ghost export: the site's address, written where the export says __GHOST_URL__
   --archived            with an Outline wiki export: import its archived and deleted documents too
@@ -236,7 +244,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun', '--archived': 'archived', '--keep-ids': 'keepIds', '--keep-wikilinks': 'keepWikilinks' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -422,7 +430,7 @@ async function runParsed(files, opts, io) {
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
   if (opts.notion && opts.noNotion) throw new UsageError('--notion and --no-notion do not go together');
   if ((opts.notion || opts.noNotion) && (files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0]))) throw new UsageError(`${opts.notion ? '--notion' : '--no-notion'} goes with a folder`);
-  if (opts.from !== undefined && (opts.from !== 'github-wiki' || files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0]))) throw new UsageError('--from takes github-wiki, with a wiki folder');
+  if (opts.from !== undefined && (!['github-wiki', 'zettel'].includes(opts.from) || files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0]))) throw new UsageError('--from takes github-wiki or zettel, with a folder');
   if (opts.watch) {
     if (files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0])) throw new UsageError('--watch watches a folder of notes; give a folder, not a file or stdin');
     if (output === undefined) throw new UsageError('--watch writes docs, so it needs -o naming a folder, not stdout');
