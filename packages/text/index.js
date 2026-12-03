@@ -306,6 +306,7 @@ export { fromConfluence } from './confluence-import.js';
 export { fromAsciiDoc } from './asciidoc-import.js';
 export { fromRst } from './rst-import.js';
 export { fromWikitext } from './wikitext-import.js';
+export { fromDokuWiki } from './dokuwiki-import.js';
 export { OUTLINER_PROPERTIES_DROPPED, OUTLINER_REF_KEPT_AS_TEXT, fromOutliner, isOutliner } from './outliner-import.js';
 export { OPML_NESTING_FLATTENED, fromOpml } from './opml-import.js';
 export { fromDocBook } from './docbook-import.js';

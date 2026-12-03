@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 127 changes · MCP rename_doc takes title: an agent retitles one of the docs it holds and every [[Old title]] wikilink to it is rewritten, keeping #heading and words ([#1694](https://github.com/FRIKKern/portable-doc/pull/1694))
+- **Today** · 130 changes · import reads DokuWiki pages: headings, marks, [[links]] to each page's doc, {{images}}, &lt;code> and &lt;file>, nested lists and ^ | tables, namespaces kept as folders ([#1683](https://github.com/FRIKKern/portable-doc/pull/1683))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
