@@ -38,6 +38,7 @@ export const LINT_RULES = {
   'footnote-unused': ['A note of the footnote block has no [n] marker in the doc', 'Refer to the note or remove it; --fix-footnotes with --fix removes it and renumbers the rest.'],
   'footnote-missing': ['A marker [n] has no note n in the footnote block', 'Write the note or remove the marker.'],
   'tag-unknown': ['A tag is not in the team\'s allowed tags (portable-doc.json lint.tags)', 'Rename it to the allowed tag named, or add it to lint.tags; lint --fix renames it when exactly one allowed tag is within two edits.'],
+  'link-domain': ['A web address goes to a site not in the team\'s allowed domains (portable-doc.json lint.domains)', 'Link to an allowed site instead, or add the host to lint.domains.'],
   'alt-long': ['Alt text has more than 150 characters', 'Keep what the image shows in alt and put the rest in a caption.'],
   terms: ['A word the team\'s terms list (portable-doc.json lint.terms) replaces', 'Write the team\'s word; lint --fix does.'],
 };
@@ -51,8 +52,8 @@ const longAlt = 'Six fishing boats moored side by side in the harbour at dawn, t
 
 /**
  * Each rule's example: `fails` and `fixed` are blocks; `options` are lint's (maxWords as --max-words,
- * maxSentenceWords as --max-sentence-words, terms, headingCase and tags as portable-doc.json lint.terms,
- * lint.headingCase and lint.tags, dictionary the Set lint.dictionaries' files make); `flags` and
+ * maxSentenceWords as --max-sentence-words, terms, headingCase, tags and domains as portable-doc.json lint.terms,
+ * lint.headingCase, lint.tags and lint.domains, dictionary the Set lint.dictionaries' files make); `flags` and
  * `config` say how to give those options on the command line. The docs site's Lint rules page and
  * lint --explain print them; a test holds each to failing with exactly its rule and its fix to passing.
  */
@@ -117,6 +118,12 @@ export const LINT_EXAMPLES = {
     config: { lint: { tags: ['tides', 'harbour'] } },
     fails: [para('High water is at six. ', { type: 'tag', name: 'Tides' })],
     fixed: [para('High water is at six. ', { type: 'tag', name: 'tides' })],
+  },
+  'link-domain': {
+    options: { domains: ['example.com', '*.example.org'] },
+    config: { lint: { domains: ['example.com', '*.example.org'] } },
+    fails: [para('See the ', link('https://tides.example.net/today', 'tide tables'), '.')],
+    fixed: [para('See the ', link(tides, 'tide tables'), '.')],
   },
   'alt-long': {
     fails: [{ type: 'image', src: 'harbour.jpg', alt: longAlt }],
