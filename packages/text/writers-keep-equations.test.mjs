@@ -134,6 +134,11 @@ const jiraHolds = (output, { tex, display }) =>
   display
     ? output.includes(`{noformat}\n${tex}\n{noformat}`)
     : [...output.matchAll(/\{\{((?:\\.|[^\\}])*)\}\}/g)].some(([, s]) => s.replace(/\\([{}[\]|*_\-+^~!])/g, '$1').replace(/&(?:#(\d+)|(amp));/g, (_, n, e) => (n ? String.fromCodePoint(Number(n)) : JIRA_REF[e])) === tex);
+/** Textile: a displayed equation's TeX as written after bc. or in <pre>; an inline one's in @ @, or in <code> with its references read. */
+const textileHolds = (output, { tex, display }) =>
+  display
+    ? `\n${output}\n`.includes(`\nbc. ${tex}\n`) || output.includes(`<pre>${tex}</pre>`)
+    : [...output.matchAll(/@([^@\n]+)@|<code>([^<]*)<\/code>/g)].some(([, at, code]) => (at ?? code.replace(/&(amp|lt|gt);/g, (_, e) => XML_TEXT[e])) === tex);
 /** AsciiDoc: a [stem] passthrough block of the TeX as written, displayed; stem:[TeX] inline, a ] in it as \]. */
 function asciidocHolds(output, { tex, display }) {
   if (!display) return output.includes(`stem:[${tex.replace(/\]/g, '\\]')}]`);
@@ -171,6 +176,7 @@ const HOLDS = {
   asciidoc: asciidocHolds,
   docbook: docbookHolds,
   jira: jiraHolds,
+  textile: textileHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -185,7 +191,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, jira: /\{noformat\}|\{\{/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, jira: /\{noformat\}|\{\{/, textile: /^bc\. |<pre>|@[^@\n]+@/m, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira and XML readers below for those, JSON.parse for search chunks, a DocBook article's text, an OPML outline's attributes), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org, Jira, Textile and XML readers below for those, JSON.parse for search chunks, a DocBook article's text, an OPML outline's attributes), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -201,6 +201,24 @@ function jiraWords(jira) {
   return text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
 }
 
+const TEXTILE_NAMED = { amp: '&', lt: '<', gt: '>' };
+/**
+ * Textile's words: an image's alt and a link's words as written; outside them, the markup toTextile
+ * writes read away (h1. p. bq. bc. fnN. at a line start, list marks and ☐ ☒ boxes, |_. and | cells,
+ * the effect characters and the [ ] around them, <pre> and <code> tags), then each character
+ * reference read. Markup a doc's words made would be read away too, and those words not found.
+ */
+const textileWords = (textile) =>
+  textile
+    .replace(/!([^\s!(]+)(?:\(([^)]*)\))?!/g, (_, src, alt = '') => ` ${alt} `)
+    .replace(/"([^"\n]*)":[^\s\]]+/g, ' $1 ')
+    .replace(/<\/?(?:pre|code)\b[^>]*>/g, ' ')
+    .split('\n')
+    .map((l) => l.replace(/^(?:h[1-6](?:\(#[\w-]+\))?\. |p\. |bq\. |bc\. |fn\d+\. |[*#]+ (?:[☐☒] )?)/, ''))
+    .join('\n')
+    .replace(/\|_\. |[|*_+@[\]-]/g, ' ')
+    .replace(/&(?:#(\d+)|(amp|lt|gt));/g, (_, n, e) => (n ? String.fromCodePoint(Number(n)) : TEXTILE_NAMED[e]));
+
 // A LaTeX command that writes one character, and the commands whose first argument (or two) is no word.
 const TEX_CHARS = { textbackslash: '\\', textasciitilde: '~', textasciicircum: '^' };
 const TEX_ARGS = { href: 1, begin: 1, end: 1, includegraphics: 1, setcounter: 2 };
@@ -265,6 +283,7 @@ const READERS = {
   rst: rstWords,
   org: orgWords,
   jira: jiraWords,
+  textile: textileWords,
   asciidoc: (output) => blocksText(fromAsciiDoc(output).doc.blocks),
   html: (output) => blocksText(fromHtml(output)),
 };
