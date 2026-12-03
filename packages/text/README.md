@@ -176,6 +176,14 @@ its target instead.
   `::include` and a line opening with `;;;` or `+++` in the doc's words are
   escaped. `fromMarkdown` reads the callout, maths and expandable back. It
   takes no `callouts`, and round-trip mode refuses it.
+  `toMarkdown(doc, { flavor: 'notion' })` writes Markdown that pastes into
+  Notion as blocks: a callout as a quote led by its tone's emoji and title,
+  `> 💡 **Title**` (✅ success, ⚠️ warning, 🛑 danger), an expandable as a
+  `- ▸ summary` toggle with its body indented under it, and an equation as
+  `$$` lines or `$tex$`. Checklists, code with its language, headings and
+  tables are Markdown's own, and footnotes numbered text at the end. `$` and
+  a `▸` opening a line in the doc's words are escaped. It takes no
+  `callouts`, and round-trip mode refuses it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up

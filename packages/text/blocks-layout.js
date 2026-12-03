@@ -10,6 +10,7 @@ import { fieldOf, itemOf } from './read-aliases.js';
 import { slug } from './heading-anchors.js';
 import { flavorOf, flavoredTabs, tabWidth } from './callout-flavors.js';
 import { gitlabDetails, gitlabOf } from './gitlab-flavor.js';
+import { notionOf, notionToggle } from './notion-flavor.js';
 import { hugoOf, hugoVideo } from './hugo-flavor.js';
 import { obsidianFootnotes, obsidianOf } from './obsidian-flavor.js';
 
@@ -72,8 +73,9 @@ function apiEndpoint(b, ctx) {
   return paras(ctx.md ? codeSpan(head) : head, table);
 }
 
-// flavor: 'gitlab': a <details> around its body (gitlab-flavor.js).
+// flavor: 'gitlab': a <details> around its body (gitlab-flavor.js); 'notion': a - ▸ toggle, its body indented under it.
 const expandable = (b, ctx) => {
+  if (notionOf(ctx)) return notionToggle(b, ctx, ctx.narrow(2).blocks(asList(fieldOf(b, 'blocks'))));
   const body = ctx.blocks(asList(fieldOf(b, 'blocks')));
   return gitlabOf(ctx) ? gitlabDetails(b, body) : paras(titled(ctx, str(b.summary)), body);
 };

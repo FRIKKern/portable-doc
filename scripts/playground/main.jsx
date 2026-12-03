@@ -32,6 +32,7 @@ import { folderLinks, linkedHere } from './folder-links.js';
 import { moveAcross, undoMove } from './folder-move.js';
 import { pickTag, shownDocs, tagsPanel } from './tags-panel.js';
 import { renameTag, undoRename } from './tags-rename.js';
+import { relinkAcross, relinkPlan, undoRelink } from './folder-relink.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
 import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
@@ -420,6 +421,8 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
   const tagsView = useMemo(() => (tagsKept.current = folder ? tagsPanel(folder, tagsKept.current) : null), [folder]);
   const [pickedTag, setPickedTag] = useState(null);
   const [renamingTag, setRenamingTag] = useState(null);
+  const [relinkAsk, setRelinkAsk] = useState({ domain: false, prefix: false, from: '', to: '' });
+  const [relinkRows, setRelinkRows] = useState(null);
   const listedDocs = useMemo(() => (tagsView ? new Set(shownDocs(folder, tagsView, pickedTag)) : null), [folder, tagsView, pickedTag]);
   // lint's options with an Open folder: linked-heading-id counts the links of every doc in it, as lint <folder> does.
   const lintHere = useMemo(() => (folderLinkView ? { ...lintOptions, linkedAnchors: linkedHere(folder, folderLinkView.read) } : lintOptions), [lintOptions, folder, folderLinkView]);
@@ -655,6 +658,32 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
     setFolder(back.folder);
     take('typed', back.text);
     setStatus('Took the rename back in every doc it changed.');
+  };
+  // Relink: an address (or prefix) or a domain moved in every doc, as relink and relink --domain move them (folder-relink.js);
+  // Preview relink lists each change, Apply relink makes them all as one step, Undo relink takes it back in every doc.
+  const askRelink = (change) => {
+    setRelinkAsk((ask) => ({ ...ask, ...change }));
+    setRelinkRows(null);
+  };
+  const previewRelink = () => {
+    const plan = relinkPlan(folder, relinkAsk, text);
+    if (plan.error) return setStatus(`Cannot relink: ${plan.error}.`);
+    setRelinkRows(plan.rows);
+  };
+  const applyRelink = () => {
+    const done = relinkAcross(folder, relinkAsk, text);
+    if (done.error) return setStatus(`Cannot relink: ${done.error}.`);
+    setFolder(done.folder);
+    take('typed', done.text);
+    setRelinkRows(null);
+    setStatus(done.message);
+  };
+  const undoLastRelink = () => {
+    const back = undoRelink(folder);
+    if (!back) return setStatus('No relink to undo: a doc it changed was edited since.');
+    setFolder(back.folder);
+    take('typed', back.text);
+    setStatus('Took the relink back in every doc it changed.');
   };
   const isHeadingDrag = (event) => [...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE);
   const downloadAll = async () => {
@@ -1036,6 +1065,7 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
                 <button type="button" title="Step back one edit in this doc" onClick={undoInDoc}>Undo in this doc</button>
                 {folder.lastMove ? <button type="button" data-state="undo-move" title="Take the last section move back in every doc it changed" onClick={undoLastMove}>Undo move</button> : null}
                 {folder.lastRename ? <button type="button" data-state="undo-rename" title="Take the last tag rename back in every doc it changed" onClick={undoLastRename}>Undo rename</button> : null}
+                {folder.lastRelink ? <button type="button" data-state="undo-relink" title="Take the last relink back in every doc it changed" onClick={undoLastRelink}>Undo relink</button> : null}
                 <button type="button" onClick={() => setFolder(null)}>Close folder</button>
               </h2>
               {folder.message ? <p className="pg-hint" data-state="folder-left-out">{folder.message}</p> : null}
@@ -1073,6 +1103,36 @@ function App({ examples, initial, startSettings, startFlavor, startCite }) {
                   </ul>
                 </details>
               ) : null}
+              <details className="pg-relink" data-state="folder-relink">
+                <summary>Relink</summary>
+                <form onSubmit={(e) => { e.preventDefault(); previewRelink(); }}>
+                  <select value={relinkAsk.domain ? 'domain' : 'address'} onChange={(e) => askRelink({ domain: e.target.value === 'domain' })} aria-label="Relink an address or a domain">
+                    <option value="address">Address</option>
+                    <option value="domain">Domain</option>
+                  </select>{' '}
+                  <input value={relinkAsk.from} onChange={(e) => askRelink({ from: e.target.value })} placeholder={relinkAsk.domain ? 'old.example.com' : './old.json'} aria-label={relinkAsk.domain ? 'Old host' : 'Old address'} />{' '}
+                  <input value={relinkAsk.to} onChange={(e) => askRelink({ to: e.target.value })} placeholder={relinkAsk.domain ? 'new.example.com' : './new.json'} aria-label={relinkAsk.domain ? 'New host' : 'New address'} />{' '}
+                  {relinkAsk.domain ? null : (
+                    <label title="Move every address under the old one, keeping the rest, as relink --prefix does">
+                      <input type="checkbox" checked={relinkAsk.prefix} onChange={(e) => askRelink({ prefix: e.target.checked })} /> prefix
+                    </label>
+                  )}{' '}
+                  <button type="submit" disabled={editingMarkdown} title="List each link this would change in every doc; nothing is fetched">Preview relink</button>
+                </form>
+                {relinkRows ? (
+                  <>
+                    <ul className="pg-errors" aria-label="Links the relink would change" data-state="relink-preview">
+                      {relinkRows[0] ? relinkRows.map((row, i) => (
+                        <li key={`${row.file}${row.path}${i}`}>
+                          <button type="button" className="pg-show" disabled={editingMarkdown} title="Open this doc" onClick={() => openDoc(row.index)}>{row.file}</button>{' '}
+                          <span className="pg-hint">{row.path}: {row.from} → {row.to}</span>
+                        </li>
+                      )) : <li className="pg-hint">No link in the folder would change.</li>}
+                    </ul>
+                    {relinkRows[0] ? <button type="button" disabled={editingMarkdown} title="Make every change listed, as one step Undo relink takes back" onClick={applyRelink}>Apply relink</button> : null}
+                  </>
+                ) : null}
+              </details>
               <ul className="pg-errors" aria-label="Docs in the folder">
                 {folder.docs.map((doc, index) => [doc, index]).filter(([, index]) => listedDocs?.has(index) ?? true).map(([doc, index]) => (
                   <li

@@ -72,6 +72,10 @@ export function renameClashes(blocks, used, input, base = '/blocks') {
   return renames;
 }
 
+/** A prefix ends with / or is a whole scheme and host, so /docs never matches /docs-old. */
+const SITE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+$/i;
+export const isPrefix = (p) => p.endsWith('/') || SITE.test(p);
+
 /** `href` with <old> swapped for <new>, its #fragment kept; null when it is not <old>.
  * With `prefix`, any `href` under <old> moves under <new>, the rest of it kept. */
 export function moved(href, from, to, prefix = false) {

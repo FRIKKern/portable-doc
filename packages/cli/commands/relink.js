@@ -6,15 +6,16 @@ import path from 'node:path';
 import { notThere } from '../address-there.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
+import { checkHost, domainMove } from '../relink-domain.js';
 import { readPairs } from '../relink-map.js';
 import { readRedirectsFile, redirectChanges, unvalid } from '../relink-redirects.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { addresses } from './links.js';
-import { moved } from '../move-section-core.js';
+import { isPrefix, moved } from '../move-section-core.js';
 
-export { moved };
+export { isPrefix, moved };
 
 export const order = 8.6;
 export const synopsis = '<old> <new> [file...] [--write]';
@@ -22,6 +23,7 @@ export const summary = 'rewrite one address to another across docs, for a moved 
 export const usage = `Usage: portable-doc relink <old> <new> [file...] [--write] [--prefix] [--json]
        portable-doc relink --map <file> [file...] [--write] [--prefix] [--json]
        portable-doc relink --redirects <map.json> <file-or-folder>... [--dry-run] [--json]
+       portable-doc relink --domain <old> <new> <file-or-folder>... [--include-subdomains] [--https] [--dry-run] [--json]
 
 Finds each address equal to <old>, or <old>#fragment (the fragment is kept), in the places
 links reads: link marks and link nodes, and the href, src, poster and url of blocks, nested
@@ -38,7 +40,14 @@ A folder stands for every .json file under it.
             link to it ending #from and each [[Page#from]] naming it in the docs given, to #to,
             and name each place; an entry whose #from is still in its doc (stale) or whose #to
             is not is skipped and named on stderr, and a doc that would not validate is not written
-  --dry-run with --redirects, name each place and write nothing
+  --domain <old host> <new host>  move every http and https link on a site to its new host: each
+            address whose host is <old host> (case folded) gets <new host>, its scheme, user@, port,
+            path, query and #fragment kept as written; it writes each doc it changes, names each
+            place and then the total, and a doc that would not validate is not written. Nothing is fetched
+  --include-subdomains  with --domain, move hosts under <old host> too, each keeping its own part
+            (api.old.example to api.new.example)
+  --https   with --domain, make the scheme of each address it moves https
+  --dry-run with --redirects or --domain, name each place and write nothing
 A new address that is relative and not there from the doc's folder, or whose #name is not in the doc
 it names, is named on stderr before that doc's places, with the nearest one there when it is close.
   --json    print a JSON list of { file, path, from, to } for each place, with --write of
@@ -46,16 +55,13 @@ it names, is named on stderr before that doc's places, with the nearest one ther
             for each new address not there, then { errors: [{ file, message }] }
             when a file could not be read or was left as it is
 With --redirects, --json lists each place and then { skipped: [{ doc, from, to, why }] }.
-Exit: 0 nothing to relink (with --write or --redirects: rewritten), 1 without --write (or with --dry-run): some address to relink,
+With --domain, --json lists each place as { file, path, from, to } and then { errors }.
+Exit: 0 nothing to relink (with --write, --redirects or --domain: rewritten), 1 without --write (or with --dry-run): some address to relink,
 2 usage error, unreadable file, bad JSON, a file that is not a doc, or one that cannot be written.`;
 
-export const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=', '--redirects': 'redirects=', '--dry-run': 'dryRun' };
+export const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=', '--redirects': 'redirects=', '--dry-run': 'dryRun', '--domain': 'domain', '--include-subdomains': 'subdomains', '--https': 'https' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** A prefix ends with / or is a whole scheme and host, so /docs never matches /docs-old. */
-const SITE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+$/i;
-export const isPrefix = (p) => p.endsWith('/') || SITE.test(p);
 
 /**
  * Write each place's new address (`places`: [{ sets, to }], as addresses gives them with a `to`) into `doc` and
@@ -83,7 +89,9 @@ export function relinkFile(file, doc, places, refuse = () => undefined) {
 export async function run(args, io) {
   const { files: words, opts } = parseArgs(flags, args);
   if (opts.redirects !== undefined) return redirects(words, opts, io);
-  if (opts.dryRun) throw new UsageError('--dry-run goes with --redirects <map.json>');
+  if (opts.domain) return domain(words, opts, io);
+  if (opts.subdomains || opts.https) throw new UsageError(`${opts.https ? '--https' : '--include-subdomains'} goes with --domain <old host> <new host>`);
+  if (opts.dryRun) throw new UsageError('--dry-run goes with --redirects <map.json> or --domain <old host> <new host>');
   const PREFIX_RULE = 'with --prefix, each prefix ends with / or is a whole scheme and host, such as https://docs.example';
   const check = (from, to) => (from === '' || to === '' ? 'an address cannot be empty' : opts.prefix && !(isPrefix(from) && isPrefix(to)) ? PREFIX_RULE : undefined);
   if (!opts.map && words.length < 2) throw new UsageError('give the old address and the new one, or --map <file>');
@@ -153,6 +161,55 @@ export async function run(args, io) {
     io.stdout(jsonText(rows));
   } else if (!found && code === 0) io.stdout(opts.map ? `no address matches a pair in ${shown(opts.map)}\n` : `no address ${opts.prefix ? 'starts with' : 'is'} ${shown(pairs[0].from)}\n`);
   return code || (found && !opts.write ? 1 : 0);
+}
+
+/** relink --domain: every http and https link on the old host, in the docs `words` name after the two hosts, moved to the new host. */
+async function domain(words, opts, io) {
+  if (opts.map || opts.prefix || opts.write) throw new UsageError(`--domain goes without ${opts.map ? '--map' : opts.prefix ? '--prefix' : '--write'}: it writes unless --dry-run`);
+  const [from, to] = [checkHost(words[0], 'old'), checkHost(words[1], 'new')];
+  if (from.toLowerCase() === to.toLowerCase() && !opts.https) throw new UsageError('the old host and the new one are the same');
+  const files = words.slice(2);
+  if (!files.length || files.includes('-')) throw new UsageError('--domain rewrites files, so give files or folders, not stdin');
+  const move = domainMove(from, to, { subdomains: opts.subdomains, https: opts.https });
+  let code = 0;
+  let total = 0;
+  let docs = 0;
+  const rows = [];
+  const errors = [];
+  const fail = (file, message, text = message) => {
+    if (opts.json) errors.push({ file, message });
+    else io.stderr(`${file}: ${text}\n`);
+    code = 2;
+  };
+  for (const file of new Set(files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f])))) {
+    const input = await loadDoc(file, io);
+    if (input.failure) {
+      fail(input.name, input.failure.message);
+      continue;
+    }
+    const doc = input.doc;
+    const places = addresses(Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : [])
+      .map((a) => ({ ...a, to: move(a.href) }))
+      .filter((a) => a.to !== null && a.to !== a.href);
+    if (!places.length) continue;
+    const why = opts.dryRun ? undefined : relinkFile(file, doc, places, unvalid(input.name));
+    if (why) {
+      fail(input.name, why.message, why.shown);
+      continue;
+    }
+    total += places.length;
+    docs++;
+    if (opts.json) for (const a of places) rows.push({ file: input.name, path: a.path, from: a.href, to: a.to });
+    else io.stdout(places.map((a) => `${input.name}: ${shown(a.path)}: ${shown(a.href)} -> ${shown(a.to)}\n`).join(''));
+  }
+  const links = (n) => `${n} link${n === 1 ? '' : 's'}`;
+  const where = `${docs} doc${docs === 1 ? '' : 's'}`;
+  if (opts.json) {
+    if (errors.length) rows.push({ errors });
+    io.stdout(jsonText(rows));
+  } else if (total) io.stdout(opts.dryRun ? `${links(total)} to move in ${where}\n` : `moved ${links(total)} in ${where}\n`);
+  else if (code === 0) io.stdout(`no http or https link is on ${shown(from)}${opts.subdomains ? ' or under it' : ''}\n`);
+  return code || (total && opts.dryRun ? 1 : 0);
 }
 
 /** relink --redirects: every link to a renamed anchor in the map rewritten to its new name, in the docs `words` name. */
@@ -281,4 +338,25 @@ content/notes.json: /blocks/1: ./guide.json#install -> ./guide.json#installation
 An entry whose old anchor is still in its doc is stale and skipped, as is
 one whose new anchor is not there; each is named on stderr, and with
 \`--json\` in a last \`{ skipped: [{ doc, from, to, why }] }\` entry. A
-doc that would not validate after the change is left as it is (exit 2).`;
+doc that would not validate after the change is left as it is (exit 2).
+
+When a site moves to a new domain, \`--domain <old host> <new host>\` moves
+every http and https link on it, in link marks, link nodes and the \`href\`,
+\`src\`, \`poster\` and \`url\` of blocks, to the new host. The host is
+matched case folded; the scheme, any \`user@\` and port, the path, the query
+and the \`#fragment\` stay exactly as written. It writes each doc it
+changes, names each place, then the total; nothing is fetched:
+
+\`\`\`console
+$ npx portable-doc relink --domain old.example.com docs.example.com content/
+content/guide.json: /blocks/2: http://Old.Example.com/a?b=1#c -> http://docs.example.com/a?b=1#c
+content/guide.json: /blocks/5: https://old.example.com/img/boat.png -> https://docs.example.com/img/boat.png
+moved 2 links in 1 doc
+\`\`\`
+
+\`--include-subdomains\` moves hosts under the old one too, each keeping its
+own part (\`api.old.example.com\` becomes \`api.docs.example.com\`);
+\`--https\` makes the scheme of each moved address https. \`--dry-run\`
+names each place and the total and writes nothing (exit 1 when there is
+one); \`--json\` prints the places as \`{ file, path, from, to }\`. A doc
+that would not validate after the change is left as it is (exit 2).`;

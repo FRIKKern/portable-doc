@@ -11,6 +11,7 @@ import { itemOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
 import { obsidianEquation, obsidianOf } from './obsidian-flavor.js';
 import { mystEquation, mystOf } from './myst-flavor.js';
+import { notionOf } from './notion-flavor.js';
 
 const one = (ctx, s) => ctx.text(s, { oneLine: true });
 const STATUS_WORD = { allowed: '✓ allowed', denied: '⊘ denied', canceled: '— canceled' };
@@ -199,8 +200,8 @@ function equation(b, ctx) {
   const tex = str(b.tex).trim();
   if (tex === '') return 'equation — no tex source';
   if (!ctx.md) return texText(tex);
-  // flavor: 'obsidian': $$ … $$ or $tex$, as Obsidian shows maths.
-  const dollars = obsidianOf(ctx) ? obsidianEquation(b, tex) : null;
+  // flavor: 'obsidian' or 'notion': $$ … $$ or $tex$, as Obsidian shows maths and Notion pastes it.
+  const dollars = obsidianOf(ctx) || notionOf(ctx) ? obsidianEquation(b, tex) : null;
   if (dollars) return dollars;
   // flavor: 'myst': a {math} directive or role (myst-flavor.js).
   if (mystOf(ctx)) return mystEquation(b, tex);

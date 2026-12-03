@@ -763,8 +763,11 @@ $ cat notes.json | npx portable-doc render --format text
   `[^1]` and a linked paragraph's id as `^id`, so an imported vault is
   written back as one. `--flavor gitlab` writes GitLab's own forms: a toc as
   `[[_TOC_]]`, callouts as `> [!warning] Title`, maths as a `$`-wrapped code
-  span or a `math` fence, and expandables as `<details><summary>`. Each is a
-  usage error where it does not apply (exit 2).
+  span or a `math` fence, and expandables as `<details><summary>`.
+  `--flavor notion` writes Markdown that pastes into Notion as blocks: callouts
+  as `> 💡 **Title**` quotes, expandables as `- ▸ summary` toggles with
+  their body indented, maths as `$$`, and checklists and code as Markdown. Each
+  is a usage error where it does not apply (exit 2).
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on
@@ -2737,6 +2740,27 @@ An entry whose old anchor is still in its doc is stale and skipped, as is
 one whose new anchor is not there; each is named on stderr, and with
 `--json` in a last `{ skipped: [{ doc, from, to, why }] }` entry. A
 doc that would not validate after the change is left as it is (exit 2).
+
+When a site moves to a new domain, `--domain <old host> <new host>` moves
+every http and https link on it, in link marks, link nodes and the `href`,
+`src`, `poster` and `url` of blocks, to the new host. The host is
+matched case folded; the scheme, any `user@` and port, the path, the query
+and the `#fragment` stay exactly as written. It writes each doc it
+changes, names each place, then the total; nothing is fetched:
+
+```console
+$ npx portable-doc relink --domain old.example.com docs.example.com content/
+content/guide.json: /blocks/2: http://Old.Example.com/a?b=1#c -> http://docs.example.com/a?b=1#c
+content/guide.json: /blocks/5: https://old.example.com/img/boat.png -> https://docs.example.com/img/boat.png
+moved 2 links in 1 doc
+```
+
+`--include-subdomains` moves hosts under the old one too, each keeping its
+own part (`api.old.example.com` becomes `api.docs.example.com`);
+`--https` makes the scheme of each moved address https. `--dry-run`
+names each place and the total and writes nothing (exit 1 when there is
+one); `--json` prints the places as `{ file, path, from, to }`. A doc
+that would not validate after the change is left as it is (exit 2).
 
 ## Rename
 
