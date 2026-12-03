@@ -8,7 +8,8 @@ import { budgetUse } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
 import { applyBaseline, readBaseline } from '../check-baseline.js';
 import { fingerprints } from '../check-gitlab.js';
-import { isFolder, jsonFiles } from '../check.js';
+import { jsonFiles } from '../check.js';
+import { GLOB_FLAGS, GLOB_USAGE, walkFolders } from '../walk-globs.js';
 import { readConfig } from '../config.js';
 import { esc } from '../diff-html.js';
 import { changedFiles } from '../changed-docs.js';
@@ -50,10 +51,11 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
                          out of the lists and counted apart, per doc and in the summary (JSON: baselined)
   --show-baselined       with a baseline, also list them in their own collapsed section (JSON: a baselined list)
   --no-config            leave portable-doc.json out, its baseline too
+${GLOB_USAGE}
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and a new one was found, 2 usage error,
 an -o file it cannot write, a baseline it cannot read, or --since or --new-since outside a git checkout or with an unknown ref.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=', ...GLOB_FLAGS };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
@@ -244,7 +246,7 @@ export async function run(args, io) {
   if (opts.showBaselined && !baseline) throw new UsageError('--show-baselined needs --baseline <file> or a baseline in portable-doc.json');
   if (baseline?.error) return io.stderr(`${baseline.error}\n`), 2;
   // A baseline kept in a reported folder is not a doc, as for check.
-  const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f])))].filter((f) => !baseline || !sameFile(f, baseline.file));
+  const inputs = [...new Set(walkFolders(given, opts, io, (f) => jsonFiles(f, config)))].filter((f) => !baseline || !sameFile(f, baseline.file));
   if (inputs.length > MAX_DOCS) throw new UsageError(`${inputs.length} docs is more than one report reads (${MAX_DOCS}); give a smaller folder`);
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input');

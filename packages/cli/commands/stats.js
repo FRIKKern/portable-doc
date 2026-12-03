@@ -4,6 +4,7 @@
 import { budgetUse, peakOf } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
 import { docsAndNotes, isFolder } from '../check.js';
+import { GLOB_FLAGS, GLOB_USAGE, walkFolders } from '../walk-globs.js';
 import { readConfig } from '../config.js';
 import { csvRow } from '../csv.js';
 import { byName, minutes, stats } from '../doc-stats.js';
@@ -63,12 +64,13 @@ A note is read as import reads it, so block paths in the output are its imported
                links, images; a total row when more than one doc (not with --json or --sections)
   --markdown   print the same counts as a Markdown table, a bold Total row for more than one doc;
                with --sections, each doc's sections as indented rows under it (not with --json or --csv)
+${GLOB_USAGE}
 With a budget in portable-doc.json (as check reads it, paths folders included), each doc and section
 shows the percent of its limits it uses (budget words 95%, minutes 41%), --json as budget: { words,
 minutes, sections }, --csv as budget_words and budget_minutes; with no budget, nothing is added.
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since or --authors not in a git repository or no such commit.`;
 
-export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=' };
+export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails', '--by': 'by=', '--depth': 'depth=', ...GLOB_FLAGS };
 
 /** The sum of `list`'s counts, with the number of docs. */
 export function total(list) {
@@ -132,7 +134,7 @@ async function runSince(files, opts, io) {
   const other = ['csv', 'sections', 'readability', 'top', 'near'].find((k) => opts[k] !== undefined && opts[k] !== false);
   if (other) throw new UsageError(`--since cannot be used with --${other}`);
   if (!files.length || files.includes('-')) throw new UsageError('--since reads files and folders, not stdin: give one');
-  const inputs = files.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]));
+  const inputs = walkFolders(files, opts, io, (f) => docsAndNotes(f));
   const by = opts.by !== undefined;
   const result = await statsSince(opts.since, files, inputs, io, opts.all || by);
   if (result.error) {
@@ -195,7 +197,7 @@ export async function run(args, io) {
     if (other) throw new UsageError(`--near cannot be used with --${other}`);
     if (!config?.budget) throw new UsageError(`--near needs a budget in portable-doc.json${opts.noConfig ? ', which --no-config leaves out' : ''}`);
   }
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
+  const inputs = files.length ? walkFolders(files, opts, io, (f) => docsAndNotes(f)) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));

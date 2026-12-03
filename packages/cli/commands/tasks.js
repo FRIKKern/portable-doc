@@ -4,7 +4,8 @@
 
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock, isHeading } from '../block-walk.js';
-import { isFolder, jsonFiles } from '../check.js';
+import { jsonFiles } from '../check.js';
+import { GLOB_FLAGS, GLOB_USAGE, walkFolders } from '../walk-globs.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -35,6 +36,7 @@ that due date, and is overdue while open past it. The item's words stay as writt
               with --json, a list of { file, open, done }
   --check     exit 1 when any listed item is open, as for a release checklist in CI;
               with --overdue, only when one is overdue
+${GLOB_USAGE}
 Exit: 0 listed, 1 with --check: an item is open, 2 usage error, unreadable file, bad JSON or a
 file that is not a doc.`;
 
@@ -48,6 +50,7 @@ export const flags = {
   '--markdown': 'markdown',
   '--count': 'count',
   '--check': 'check',
+  ...GLOB_FLAGS,
 };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -146,7 +149,7 @@ export async function run(args, io) {
   const rows = [];
   const counts = [];
   let failed = false;
-  for (const file of files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f]))) {
+  for (const file of walkFolders(files, opts, io, (f) => jsonFiles(f))) {
     const input = await loadDoc(file, io);
     if (input.failure) {
       failed = true;

@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
+import { GLOB_FLAGS, GLOB_USAGE, walkFolders } from '../walk-globs.js';
 import { anchorsOf } from '../doc-anchors.js';
 import { fragment, isRelative, links, target } from '../link-list.js';
 import { checkJson, missingRows } from '../links-check-json.js';
@@ -72,10 +73,11 @@ A note is read as import reads it, so block paths in the output are its imported
            each with dead). Not with --by-address, --csv, --fix or --fix-redirects, nor --check without --external.
   --fold-www  with --by-domain, count www.example.org as example.org.
   --top N  with --by-domain, only the N domains with the most links.
+${GLOB_USAGE}
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=' };
+export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=', ...GLOB_FLAGS };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -256,7 +258,7 @@ export async function run(args, io) {
   if (opts.timeout !== undefined && !opts.external) throw new UsageError('--timeout works only with --external');
   const timeout = number('--timeout', opts.timeout, { min: 0.1, max: 600, integer: false, fallback: 10 });
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
+  const inputs = files.length ? walkFolders(files, opts, io, (f) => docsAndNotes(f)) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   if (opts.fix && (!files.length || inputs.includes('-'))) throw new UsageError('--fix rewrites files, so it needs files, not stdin');

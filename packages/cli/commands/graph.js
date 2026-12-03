@@ -4,7 +4,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { docsAndNotes, isFolder } from '../check.js';
+import { docsAndNotes } from '../check.js';
+import { GLOB_FLAGS, GLOB_USAGE, walkFolders } from '../walk-globs.js';
 import { clusterList } from '../graph-clusters.js';
 import { MAX_DOCS, graphPage } from '../graph-html.js';
 import { label, mapDoc, mermaid } from '../graph-map.js';
@@ -53,10 +54,11 @@ A note is read as import reads it, so block paths in the output are its imported
                     (with --to the backlinks, with --orphans the orphan files, with --from
                     { from, maxDepth, rows: [{ file, depth, path }], beyond, unreachable }, path the files;
                     with --clusters { root, clusters: [{ main, files, bridge: { from, to, words } | null }] })
+${GLOB_USAGE}
 Exit: 0 listed, 1 --orphans found one or --check a doc too deep, unreachable or in a second cluster, 2 usage error, a file that
 is not a doc, a --to or --from doc not in the graph, or over the --html limit.`;
 
-export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--html': 'html=', '--json': 'json', '--from': 'from=', '--max-depth': 'maxDepth=', '--check': 'check', '--clusters': 'clusters' };
+export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--html': 'html=', '--json': 'json', '--from': 'from=', '--max-depth': 'maxDepth=', '--check': 'check', '--clusters': 'clusters', ...GLOB_FLAGS };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
@@ -140,7 +142,7 @@ export async function run(args, io) {
   const besides = opts.from !== undefined ? '--from' : other;
   if (opts.clusters && besides) throw new UsageError(`--clusters cannot be used with ${besides}`);
   const maxDepth = number('--max-depth', opts.maxDepth);
-  const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f])))];
+  const inputs = [...new Set(walkFolders(given, opts, io, (f) => docsAndNotes(f)))];
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
   if (opts.html !== undefined && opts.html !== '-' && inputs.some((f) => sameFile(f, opts.html))) throw new UsageError('--html would overwrite an input file');
   const docs = [];

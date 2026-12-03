@@ -22,7 +22,7 @@ export function findConfig(from = process.cwd()) {
 }
 
 /** A glob as a RegExp over a /-separated path: ** any folders, * and ? within one name. */
-function globRegex(glob) {
+export function globRegex(glob) {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
@@ -144,7 +144,12 @@ export function excluder(config) {
     const at = path.join(fs.realpathSync(path.dirname(path.resolve(file))), path.basename(file));
     const rel = path.relative(config.dir, at).split(path.sep).join('/');
     if (rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) return false;
-    const parts = rel.split('/');
-    return parts.some((_, i) => globs.some((g) => g.test(parts.slice(0, i + 1).join('/'))));
+    return onPath(globs, rel);
   };
+}
+
+/** Whether one of `globs` (globRegex's RegExps) matches the /-separated path `rel` or a folder on it. */
+export function onPath(globs, rel) {
+  const parts = rel.split('/');
+  return parts.some((_, i) => globs.some((g) => g.test(parts.slice(0, i + 1).join('/'))));
 }

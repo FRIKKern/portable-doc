@@ -2,7 +2,8 @@
 // `portable-doc search`: the heading sections of a folder of docs that best answer a few words, ranked by BM25.
 
 import fs from 'node:fs';
-import { docsAndNotes, isFolder } from '../check.js';
+import { docsAndNotes } from '../check.js';
+import { GLOB_FLAGS, GLOB_USAGE, walkFolders } from '../walk-globs.js';
 import { readConfig } from '../config.js';
 import { loadDoc } from '../load-doc.js';
 import { createIndex, queryWords } from '../search-index.js';
@@ -30,10 +31,11 @@ A note is read as import reads it, so block paths in the output are its imported
                     portable-doc.json gives it too) while it is current: each doc's size and time, or
                     else its bytes, as stamped there. Stale, missing or not an index: every doc is read
   --update-index    rewrite that file when it is stale, as index writes it, keeping its page addresses
+${GLOB_USAGE}
 Exit: 0 found, 1 nothing found, 2 usage error, unreadable file, bad JSON, a file that is not a doc
 or an index that cannot be rewritten.`;
 
-export const flags = { '--json': 'json', '--limit': 'limit=', '--index': 'index=', '--update-index': 'updateIndex' };
+export const flags = { '--json': 'json', '--limit': 'limit=', '--index': 'index=', '--update-index': 'updateIndex', ...GLOB_FLAGS };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const target = (r) => (r.anchor === null ? r.file : `${r.file}#${r.anchor}`);
@@ -50,7 +52,7 @@ export async function run(args, io) {
   const saved = opts.index ?? readConfig()?.index ?? null;
   if (opts.updateIndex && saved === null) throw new UsageError('--update-index rewrites the --index file; give --index <file>');
   // The index file kept inside the folder is not a doc, as index leaves it out.
-  const docs = files.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f])).filter((f) => saved === null || !sameFile(f, saved));
+  const docs = walkFolders(files, opts, io, (f) => docsAndNotes(f)).filter((f) => saved === null || !sameFile(f, saved));
   const prebuilt = saved === null ? null : readIndex(saved);
   if (prebuilt !== null && isCurrent(prebuilt, docs)) return answer(searchFile(prebuilt, words, { limit }).map(({ url, ...row }) => row), opts, io, false);
   const index = createIndex();

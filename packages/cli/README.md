@@ -3940,7 +3940,14 @@ the team's word in. `lint.headingCase`, `"sentence"` or `"title"`, turns on
 `heading-case` (MCP lint's `heading_case`); `--fix` recases each heading. `exclude` takes globs, from
 the file's folder (`**` any folders, `*` and `?` within a name); a file is left
 out of every folder walk when a glob matches its path or a folder on it. A file
-named on the command line is still read. A flag wins over the file: `--ignore`
+named on the command line is still read. One run can narrow a walk further, as a
+CI job for one area needs, without editing the file: `--include <glob>` keeps only
+the files a glob matches and `--exclude <glob>` leaves out those it matches, each
+given as often as needed, held against the path from the folder given (the same
+glob forms, `/` on every platform, case-sensitive) and applied after `exclude`, on
+`check`, `lint`, `links`, `report`, `stats`, `words`, `tasks`, `graph` and
+`search`. A glob that matches no file prints a warning; a folder they leave
+empty exits 2. A flag wins over the file: `--ignore`
 or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` their numbers, and
 `--no-config` on `lint`, `check` or `validate` leaves the file out.
 `"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`

@@ -9,6 +9,7 @@
 // the team's dictionaries (lint.dictionaries), a footnote no marker uses and a marker with no footnote.
 
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
+import { GLOB_FLAGS, GLOB_USAGE, walkFolders } from '../walk-globs.js';
 import { compactLines, failureRow, formatOf } from '../compact.js';
 import { readConfig, withLint } from '../config.js';
 import { offRules, withSeverity } from '../config-parse.js';
@@ -81,12 +82,13 @@ A note is read as import reads it, so block paths in the output are its imported
              its folder; the file there is never read or written
   --rules    list every rule instead: its name, --fix when lint --fix repairs it, and what it flags
   --explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
+${GLOB_USAGE}
 Then the fixed doc is linted, so the exit says what is left.
 Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON or a file
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
+export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=', ...GLOB_FLAGS };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase, `options.tags` as lint.tags with `options.meta` the doc's meta, `options.domains` as lint.domains. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -143,7 +145,7 @@ export async function run(args, given) {
   const note = opts.fix && files.find(isNote);
   if (note) throw new UsageError(`lint --fix cannot rewrite the Markdown note ${shown(note)}; run portable-doc import on it first, then fix the doc`);
   // --fix rewrites docs, so its folder walk leaves the notes out.
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? (opts.fix ? jsonFiles : docsAndNotes)(f, config) : [f])) : ['-'];
+  const inputs = files.length ? walkFolders(files, opts, io, (f) => (opts.fix ? jsonFiles : docsAndNotes)(f, config)) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));

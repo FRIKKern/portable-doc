@@ -22,7 +22,8 @@ import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
 import { compactLines, formatOf } from '../compact.js';
 import { atRev } from '../diff-rev.js';
-import { githubError, isFolder, jsonFiles } from '../check.js';
+import { githubError, jsonFiles } from '../check.js';
+import { GLOB_FLAGS, GLOB_USAGE, walkFolders } from '../walk-globs.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { offRules } from '../config-parse.js';
 import { bareDiff, diffMode, printFixDiffs } from '../lint-fix-diff.js';
@@ -113,10 +114,11 @@ for a rule portable-doc.json's lint.severity sets); then one line per check with
   --stdin-filename <path>  read the doc from stdin and name it by path, with the portable-doc.json found from
            its folder and relative links resolved from there; the file there is never read or written.
            Cannot go with --fix, --staged, --since, --cache, --sarif, --junit or --gitlab
+${GLOB_USAGE}
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
 --staged, --since or --new-since outside a git checkout, or an unknown ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile', ...GLOB_FLAGS };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -277,6 +279,7 @@ export async function run(args, given) {
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
   if (opts.cacheFile !== undefined && !opts.cache) throw new UsageError('--cache-file goes with --cache');
   if (opts.cache && changed) throw new UsageError('--cache cannot go with --staged or --since');
+  if (changed && (opts.include || opts.exclude)) throw new UsageError(`--${opts.include ? 'include' : 'exclude'} narrows a folder walk, so it cannot go with --staged, --since or --new-since`);
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && named === undefined && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
   // budget runs only when portable-doc.json sets one.
@@ -309,7 +312,7 @@ export async function run(args, given) {
     inputs = preloaded.map((d) => d.name);
     // --fix rewrites these files, so they are read again after it.
     if (opts.fix) preloaded = undefined;
-  } else inputs = named === undefined ? files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f])) : ['-'];
+  } else inputs = named === undefined ? walkFolders(files, opts, io, (f) => jsonFiles(f, config)) : ['-'];
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   // A baseline kept in a checked folder is not a doc.
   if (baselineFile !== undefined && inputs.some((f) => sameFile(f, baselineFile))) {

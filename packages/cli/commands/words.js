@@ -3,7 +3,8 @@
 
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../block-walk.js';
-import { docsAndNotes, isFolder } from '../check.js';
+import { docsAndNotes } from '../check.js';
+import { GLOB_FLAGS, GLOB_USAGE, walkFolders } from '../walk-globs.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, jsonText, number, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -26,9 +27,10 @@ A note is read as import reads it, so block paths in the output are its imported
                    and every block inside them, so a spell check sees prose only
   --min N          hide words seen fewer than N times
   --json           print a JSON list of { word, count, places }, places up to 5 { file, path }
+${GLOB_USAGE}
 Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file, bad JSON or not a doc.`;
 
-export const flags = { '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=' };
+export const flags = { '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=', ...GLOB_FLAGS };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const PLACES = 5; // places kept per word in --json
@@ -135,7 +137,7 @@ export async function run(args, io) {
   const skip = opts.skipType === undefined ? new Set() : skipTypes(opts.skipType);
   if (opts.skipType !== undefined && !skip.size) throw new UsageError('--skip-type needs a block type');
   const known = opts.notIn === undefined ? null : allowed(opts.notIn);
-  const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
+  const inputs = files.length ? walkFolders(files, opts, io, (f) => docsAndNotes(f)) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   const docs = [];

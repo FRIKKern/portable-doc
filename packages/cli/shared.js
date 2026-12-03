@@ -13,10 +13,14 @@ import { shown } from './words.js';
 
 export { UsageError, closest, distance };
 
+/** The value options that may be given more than once, each value kept in order: the folder walk's --include and --exclude globs. */
+export const REPEATABLE = new Set(['include', 'exclude']);
+
 /**
  * Split a command's arguments into { files, opts }, or throw UsageError. `flags` maps each
  * flag to its option name, with a trailing "=" when the flag takes a value. A value option
- * given twice (under any of its flags) is a usage error; a repeated boolean flag is harmless.
+ * given twice (under any of its flags) is a usage error, except one named in REPEATABLE, which
+ * collects each value in a list; a repeated boolean flag is harmless.
  */
 export function parseArgs(flags, args) {
   const files = [];
@@ -53,6 +57,10 @@ export function parseArgs(flags, args) {
     if (value === undefined || value === '') throw new UsageError(`${flag} needs a value`);
     if (inline === undefined && value.startsWith('-') && value !== '-') throw new UsageError(`${flag} needs a value; for a value that starts with -, write ${flag}=${shown(value)}`);
     const name = spec.slice(0, -1);
+    if (REPEATABLE.has(name)) {
+      (opts[name] ??= []).push(value);
+      continue;
+    }
     if (Object.hasOwn(opts, name)) throw new UsageError(`${flag} given twice`);
     opts[name] = value;
   }
