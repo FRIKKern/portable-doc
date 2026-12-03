@@ -43,8 +43,8 @@ name = "json"
 language-servers = ["vscode-json-language-server", "portable-doc"]
 ```
 
-The server also fixes and writes: a lint problem `lint --fix` can repair (a heading jump, an
-empty paragraph, a word the terms list replaces) gets a quick fix on its block, and a fix-all
+The server also fixes and writes: each problem of a lint rule `lint --fix` repairs (a heading
+jump, an empty paragraph, a word the terms list replaces and the rest) gets a quick fix on its block, and a fix-all
 action fixes the whole doc; completion offers every block type and alias inside a `"type"`
 value and, at a block's key, the fields its type has and the block lacks; and the document
 outline lists the headings, nested by level. An open `portable-doc.json` gets the config reader's

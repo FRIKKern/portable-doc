@@ -182,7 +182,7 @@ function join(docs, opts, level) {
 }
 
 /** --by-tag and --all-tags: one topic doc per tag, from the parts topicParts finds, joined as merge joins docs. */
-function topicDoc(docs, tag, opts, { level, depth, output }) {
+export function topicDoc(docs, tag, opts, { level, depth, output }) {
   const parts = topicParts(docs, tag, { withSections: opts.sections, byDate: opts.byDate });
   if (!parts.length) return null;
   const joined = join(parts, { ...opts, headings: true }, level);
