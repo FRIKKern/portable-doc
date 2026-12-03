@@ -10,7 +10,7 @@
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), footnote markers' note text, definition and references (lsp-footnotes.js), Add footnote here and Remove this footnote (lsp-add-footnote.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js), [[Title]] rewrites when its title is renamed (lsp-rename-title.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
-// the doc's words, reading time, problems and budget use on its first line (lsp-doc-lens.js),
+// the doc's words, reading time, problems and budget use on its first line (lsp-doc-lens.js), its backlinks there and above each linked heading (lsp-backlinks.js),
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js),
 // a stale toc block's diagnostic and its refresh lens (lsp-toc.js), a typed doc's diagnostics debounced and capped per doc (lsp-limits.js)
@@ -64,6 +64,7 @@ import { workspaceDiagnostics } from './lsp-workspace.js';
 import { workspaceSymbols } from './lsp-workspace-symbols.js';
 import { codeLenses } from './lsp-lens.js';
 import { docLens } from './lsp-doc-lens.js';
+import { SHOW_BACKLINKS, backlinkIndex } from './lsp-backlinks.js';
 import { checklistActions, checklistLenses } from './lsp-checklist.js';
 import { tableActions } from './lsp-table.js';
 import { splitParagraphActions } from './lsp-split-paragraph.js';
@@ -271,6 +272,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
   let tocAsks = 0;
   let fixAsks = 0;
   const headings = workspaceSymbols((uri) => docs.get(uri));
+  const backlinks = backlinkIndex((uri) => docs.get(uri));
   // A reworded heading's old anchor, kept from open or save, and the links still pointing to it.
   const renamed = headingRenames(() => roots, (uri) => docs.get(uri));
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
@@ -300,12 +302,13 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         canCreate = createsFiles(p.capabilities);
         workspace.start(roots, p.capabilities);
         headings.start(roots);
+        backlinks.start(roots);
         lensRefresh = p.capabilities?.workspace?.codeLens?.refreshSupport === true;
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER, FIX_ALL_FOLDER] }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER, FIX_ALL_FOLDER, SHOW_BACKLINKS] }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -327,6 +330,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         forgetWikiPages();
         renamed.forget();
         headings.changed(p);
+        backlinks.changed(p);
         return later(undefined, workspace.changed(p));
       }
       case 'shutdown':
@@ -338,6 +342,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       case 'textDocument/didOpen':
         docs.set(p.textDocument.uri, p.textDocument.text);
         headings.edited(p.textDocument.uri, p.textDocument.text);
+        backlinks.edited(p.textDocument.uri, p.textDocument.text);
         renamed.opened(p.textDocument.uri, p.textDocument.text);
         return check(p.textDocument.uri);
       case 'textDocument/didChange': {
@@ -345,6 +350,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         if (typeof last?.text !== 'string') return;
         docs.set(p.textDocument.uri, last.text);
         headings.edited(p.textDocument.uri, last.text);
+        backlinks.edited(p.textDocument.uri, last.text);
         addresses.forget();
         forgetWikiPages();
         return typed(p.textDocument.uri);
@@ -359,6 +365,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         renamed.closed(p.textDocument.uri);
         shown.delete(p.textDocument.uri);
         headings.closed(p.textDocument.uri);
+        backlinks.closed(p.textDocument.uri);
         publish(p.textDocument.uri, []);
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
@@ -383,7 +390,10 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         return later(m.id, headings.query(p));
       case 'textDocument/codeLens': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : [...reportLenses(p.textDocument.uri, roots), ...docLens(text, p.textDocument.uri, fileOf(p.textDocument.uri), shown.get(p.textDocument.uri), roots), ...codeLenses(text), ...checklistLenses(text), ...tocLenses(text, p.textDocument.uri)]);
+        if (text === undefined) return reply(m.id, []);
+        const lenses = [...reportLenses(p.textDocument.uri, roots), ...docLens(text, p.textDocument.uri, fileOf(p.textDocument.uri), shown.get(p.textDocument.uri), roots), ...codeLenses(text), ...checklistLenses(text), ...tocLenses(text, p.textDocument.uri)];
+        // The backlink lenses wait for the workspace link index, built on the first ask.
+        return later(m.id, backlinks.lenses(text, p.textDocument.uri).then((more) => [...lenses, ...more]));
       }
       case 'textDocument/definition': {
         const text = docs.get(p.textDocument?.uri);
@@ -436,6 +446,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
       }
       case 'workspace/executeCommand': {
+        if (p.command === SHOW_BACKLINKS) return later(m.id, backlinks.locations(p.arguments));
         if (p.command === SHOW_REPORT) return health.run(p.arguments, roots).then((r) => m.id !== undefined && answer(m.id, r), (error) => m.id !== undefined && send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(error?.message ?? error) } })));
         if (p.command === FIX_LINKS_FOLDER || p.command === FIX_ALL_FOLDER) {
           // The edit goes to the editor as workspace/applyEdit and the summary as a message; the reply holds both.
