@@ -563,6 +563,13 @@ $ cat notes.json | npx portable-doc render --format text
   the TeX in quotes), `#figure(image(…))` for an image file beside the doc,
   `#footnote` at each marker and callouts as a stroked `#block`. Text Typst
   would read as markup gets a backslash. `-o` and `--section` work as for html.
+- `--format dita` prints the doc as a DITA topic for DITA-OT: an `id` from
+  the title, `<title>` and a `<shortdesc>` of the first words, each heading a
+  `<section>` (a deeper one inside it a bold `<p>`), `<b>`, `<i>`, `<codeph>`
+  and `<xref>` links, `<ul>` and `<ol>` lists, steps as an `<ol>`, `<table>`
+  with a `<thead>`, `<codeblock>`, callouts as `<note type>` led by their title
+  in `<b>`, `<fig>` and `<image>` with `<alt>`, and footnotes as `<fn>`. Every
+  piece of text is XML-escaped. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
