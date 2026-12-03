@@ -138,6 +138,8 @@ plain literal, as each page's meta.order and index.json. The config is read as t
 gives the folder order (site_sidebar_unread). _sidebar, _navbar and _coverpage are no docs (site_page_left_out).
 A Joplin RAW export folder (<id>.md items ending in id: and type_: lines) imports too, -o a folder: one doc per note
 under its notebook's folder, its first line the title, tags and dates as meta, :/<id> resources copied to <doc>-files/.
+A Joplin .jex archive (its default export, a tar of that folder) imports the same way, read in memory: only its regular
+files, an entry named from the root or with a .. step refused and links left out, each noticed.
 A Medium export folder (posts/*.html with Medium's graf-- classes) imports too, -o a folder: one doc per post, <slug
 of its file name>.json; graf--title and graf--subtitle as title and meta.description, the published time as meta.date,
 the canonical link as meta.source (never fetched); h3 and h4 as h2 and h3, pullquotes as quotes, pre as code, figures
@@ -481,6 +483,11 @@ async function runParsed(files, opts, io) {
       picked('wordpress');
       return wxr.importWxrExport(files[0], output, opts, io);
     }
+  }
+  if (/\.jex$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+    const joplin = await import('../joplin-import.js');
+    picked('joplin');
+    return joplin.importJexExport(files[0], output, opts, io);
   }
   if (opts.publishedOnly) throw new UsageError('--published-only goes with a WordPress export (.xml holding a <wp:wxr_version>) or a Ghost export');
   if (opts.archived) throw new UsageError('--archived goes with an Outline wiki export (a .zip of collection folders of .md documents)');

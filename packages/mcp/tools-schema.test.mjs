@@ -72,6 +72,7 @@ const SAMPLES = {
     },
   },
   diff: { base: { a: DOC, b: DOC } },
+  digest: { base: { docs: NAMED, since: '2026-11-01', base_url: 'https://example.com/' }, args: { since: ['2026-11-01', '2026-11-01T09:30:00Z'], title: ['Harbour news'] } },
   excerpt: { base: { doc: DOC }, args: { section: ['start'], docs: [NAMED] }, with: { docs: { doc: undefined }, drafts: { doc: undefined, docs: NAMED }, by_tag: { doc: undefined, docs: NAMED } } },
   explain: { base: { errors: [{ code: ERROR_CODE, path: '/blocks/0' }] }, args: { doc: [DOC] } },
   feed: { base: { docs: NAMED, base_url: 'https://example.com/' }, args: { title: ['Harbour news'], author: ['Harbour office'], ext: ['.html', '/'], tags: [['harbour']] }, with: { tags: { per_tag: true } } },
