@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromOutliner, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromLatex, fromOpml, fromOrg, fromOutliner, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -75,6 +75,8 @@ A Confluence page in storage format (.xml or .confluence holding ac: or ri: elem
 callouts, code, expand, toc, task lists, tables, images and page links; other macros keep their words, noticed.
 A MediaWiki page (.wiki or .mediawiki) imports too: headings, marks, [[wikilinks]], files, tables, lists, <ref> notes
 and code; categories as meta.tags; each template keeps its name and plain arguments as text, noticed.
+An OPML outline (.opml, from Workflowy, Dynalist or OmniOutliner) imports too: its title and dateCreated, outlines
+with children at the first two levels as h2 and h3, the rest as nested lists, notes, links and checked items.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
@@ -165,7 +167,7 @@ export const isConfluence = (file, text) => typeof file === 'string' && /\.(?:xm
 /** An Org file's text as { doc, notices }: fromOrg (or `read`, such as fromLatex); with `ids`, withIds. */
 export function convertOrg(text, ids = false, read = fromOrg) {
   const out = read(text);
-  return ids ? withIds(out.doc, out.notices) : out;
+  return ids && out.doc ? withIds(out.doc, out.notices) : out;
 }
 
 /** An HTML page's text as { doc, notices }: readHtml, its <title> the doc's title and its head's lang, author, date and keywords its meta (htmlMeta); with `ids`, withIds; with `wholePage`, all of the page. */
@@ -191,6 +193,7 @@ export const IMPORT_FORMATS = [
   { name: 'AsciiDoc', ends: ['adoc', 'asciidoc'], text: true },
   { name: 'reStructuredText', ends: ['rst'], text: true },
   { name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true },
+  { name: 'OPML outline', ends: ['opml'], text: true },
   { name: 'Confluence storage format', ends: ['xml', 'confluence'] },
   { name: 'EPUB book', ends: ['epub'] },
   { name: 'Word file', ends: ['docx'] },
@@ -216,6 +219,7 @@ export function importText(file, text, { ids = false, wholePage = false, allCell
   if (/\.(?:adoc|asciidoc)$/i.test(file ?? '')) return convertOrg(text, ids, fromAsciiDoc);
   if (/\.rst$/i.test(file ?? '')) return convertOrg(text, ids, fromRst);
   if (/\.(?:wiki|mediawiki)$/i.test(file ?? '')) return convertOrg(text, ids, fromWikitext);
+  if (/\.opml$/i.test(file ?? '')) return convertOrg(text, ids, fromOpml);
   return convert(text, ids, isMdx(file), outliner);
 }
 
