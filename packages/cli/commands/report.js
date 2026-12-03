@@ -45,11 +45,12 @@ const REPORTED = CHECKS.filter((c) => c !== 'budget');
 /**
  * The report's data for `docs` ([{ file, name, doc }]) and `unread` ([{ name, failure }]): { summary, docs, deadLinks, orphans }.
  * With `config` holding a budget, each read doc's row gains budget, its percents as stats --sections gives them.
+ * `run` holds each check as RUN does; the MCP report tool sends a links check that looks only among the docs sent.
  */
-export function reportData(docs, unread, lintOptions, config = null) {
+export function reportData(docs, unread, lintOptions, config = null, run = RUN) {
   const list = edges(docs);
   const rows = docs.map((d) => {
-    const problems = REPORTED.flatMap((check) => RUN[check](d.file, d.doc, lintOptions).map((p) => ({ check, rule: p.rule, path: p.path, message: p.message })));
+    const problems = REPORTED.flatMap((check) => run[check](d.file, d.doc, lintOptions).map((p) => ({ check, rule: p.rule, path: p.path, message: p.message })));
     const { words, minutes } = stats(d.doc);
     const title = isMap(d.doc) && typeof d.doc.title === 'string' ? d.doc.title.trim() : '';
     const row = { file: d.name, title, words, minutes, problems, in: list.filter((e) => e.to === d.file).length, out: list.filter((e) => e.from === d.file).length };
