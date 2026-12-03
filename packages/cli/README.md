@@ -2562,7 +2562,15 @@ explorer rewrites the links to it first, as `portable-doc rename` does: in every
 under the workspace folder, each relative link to it (its `#anchor` kept, the path
 relative to the linking doc) and each `[[wikilink]]` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
-than 1,000 files gets no edit, and the editor shows a message. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+than 1,000 files gets no edit, and the editor shows a message. On a top-level
+heading, the refactor Move section to new doc moves its section into
+`<anchor>.json` beside the doc (`-2`, `-3` when that name is taken), titled
+with the heading's text, leaves a paragraph linking the new doc in its place, and
+rewrites each `#link` to a moved block in the doc and in every doc under the
+workspace folder (`./guide.json#install` becomes `./install.json#install`), as
+`move-section` does. It reads at most 5,000 docs, is offered only when asked (not
+on each cursor move) and only to a client that can create files, and a move a doc
+would not validate after shows why instead. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade

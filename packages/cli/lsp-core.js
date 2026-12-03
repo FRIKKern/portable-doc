@@ -8,7 +8,8 @@
 // Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Insert or Refresh contents in lsp-contents.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
-// warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
+// warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js),
+// Move section to new doc on a heading (lsp-move-section.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) each live in their own module;
 // the server only routes to them.
 
@@ -31,6 +32,7 @@ import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
 import { linkHover } from './lsp-link-hover.js';
+import { canCreate, moveSectionActions } from './lsp-move-section.js';
 import { described, withDiagnostics } from './lsp-explain.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
@@ -167,6 +169,8 @@ export function server(send, version) {
   const shown = new Map();
   let shutdown = false;
   let roots = [];
+  // Whether the client applies an edit that creates a file, as Move section to new doc's does.
+  let create = false;
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
@@ -203,6 +207,7 @@ export function server(send, version) {
     switch (m.method) {
       case 'initialize':
         roots = workspaceRoots(p);
+        create = canCreate(p.capabilities);
         workspace.start(roots, p.capabilities);
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
@@ -254,7 +259,7 @@ export function server(send, version) {
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...moveSectionActions(text, p, { roots, openText: (uri) => docs.get(uri), create })]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);

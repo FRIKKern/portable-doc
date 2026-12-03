@@ -58,42 +58,26 @@ function namesOf(blocks) {
   return (b) => heads.get(b) ?? (hasId(b) ? b.id : null);
 }
 
-export async function run(args, io) {
-  const { files: words, opts } = parseArgs(flags, args);
-  if (words.length !== 3) throw new UsageError('give the doc, the section and the doc it goes to: move-section <from.json> <#anchor | id> <to.json>');
-  const [from, key, to] = words;
-  if (![from, to].every((f) => /\.json$/i.test(f))) throw new UsageError('both docs are .json files');
-  const [fromAbs, toAbs] = [path.resolve(from), path.resolve(to)];
-  if (fromAbs === toAbs) throw new UsageError('the section is in that doc already; name another doc');
-  if (opts.after !== undefined && opts.at !== undefined) throw new UsageError('give --after or --at, not both');
-  if (opts.at !== undefined && opts.at !== 'end') throw new UsageError(`--at takes only end, not "${shown(opts.at)}"`);
-  const root = opts.root ?? gitTop();
-  if (!isFolder(root)) throw new UsageError(`--root ${shown(root)} is not a folder`);
-  const refuse = (why, code = 2) => (io.stderr(`${why}\n`), code);
-
-  const fresh = !fs.existsSync(toAbs);
-  const others = jsonFiles(root, readConfig(root)).map((f) => path.resolve(f)).filter((f) => f !== fromAbs && f !== toAbs);
-  const list = [fromAbs, ...(fresh ? [] : [toAbs]), ...others];
-  if (list.length > MAX_DOCS) throw new UsageError(`${list.length} .json files under ${shown(root)}, more than ${MAX_DOCS}; give a smaller --root`);
-  const docs = [];
-  for (const file of list) {
-    if (fs.existsSync(file) && fs.statSync(file).size > MAX_DOC_BYTES) return refuse(`${shown(path.relative('.', file))} is over 32 MiB; give a --root without it`);
-    const input = await loadDoc(file, io);
-    if (input.failure && file !== fromAbs && file !== toAbs) continue; // a .json that is not a doc holds no link
-    if (input.failure) return refuse(`${shown(input.name)}: ${input.failure.message}`);
-    docs.push({ file, doc: input.doc, existed: true });
-  }
+/**
+ * The move in memory: `docs` ([{ file, doc, existed }], files absolute; the doc the section leaves first, then the
+ * target when it is on disk, then every other doc whose links follow) are changed in place, each marked `changed`,
+ * and a target not there is made, titled with the heading's text. { src, tgt, found, cut, renamed, changed }, or
+ * { missing: { in: 'from' | 'to', key, near } } for a section a doc has not. The editor's Move section uses it too.
+ */
+export function moveSection(docs, key, toAbs, afterKey) {
   const src = docs[0];
+  const fromAbs = src.file;
   const found = locate(blocksOf(src.doc), key);
-  if (found.from === undefined) return refuse(missing(from, key, found.near));
+  if (found.from === undefined) return { missing: { in: 'from', key, near: found.near } };
   const cut = blocksOf(src.doc).slice(found.from, found.to);
   const title = toPlainText([cut[0]]).trim();
+  const fresh = docs[1]?.file !== toAbs;
   const tgt = fresh ? { file: toAbs, doc: { ...(title ? { title } : {}), blocks: [] }, existed: false } : docs[1];
   if (fresh) docs.splice(1, 0, tgt);
   let at = blocksOf(tgt.doc).length;
-  if (opts.after !== undefined) {
-    const after = locate(blocksOf(tgt.doc), opts.after);
-    if (after.from === undefined) return refuse(missing(to, opts.after, after.near));
+  if (afterKey !== undefined) {
+    const after = locate(blocksOf(tgt.doc), afterKey);
+    if (after.from === undefined) return { missing: { in: 'to', key: afterKey, near: after.near } };
     at = after.to;
   }
 
@@ -103,7 +87,7 @@ export async function run(args, io) {
   eachBlock(cut, (b) => void goes.add(b));
   const used = new Set();
   eachBlock(blocksOf(tgt.doc), (b) => void (hasId(b) && used.add(b.id)));
-  const renamed = renameClashes(cut, used, to).map((r) => ({ path: r.path.replace(/^\/blocks\/(\d+)/, (_, k) => `/blocks/${at + Number(k)}`), from: r.from, to: r.to }));
+  const renamed = renameClashes(cut, used, toAbs).map((r) => ({ path: r.path.replace(/^\/blocks\/(\d+)/, (_, k) => `/blocks/${at + Number(k)}`), from: r.from, to: r.to }));
   blocksOf(src.doc).splice(found.from, cut.length);
   const joined = [...blocksOf(tgt.doc).slice(0, at), ...cut, ...blocksOf(tgt.doc).slice(at)];
   tgt.doc = Array.isArray(tgt.doc) ? joined : { ...tgt.doc, blocks: joined };
@@ -136,6 +120,37 @@ export async function run(args, io) {
       d.changed = true;
     }
   }
+  return { src, tgt, found, cut, renamed, changed };
+}
+
+export async function run(args, io) {
+  const { files: words, opts } = parseArgs(flags, args);
+  if (words.length !== 3) throw new UsageError('give the doc, the section and the doc it goes to: move-section <from.json> <#anchor | id> <to.json>');
+  const [from, key, to] = words;
+  if (![from, to].every((f) => /\.json$/i.test(f))) throw new UsageError('both docs are .json files');
+  const [fromAbs, toAbs] = [path.resolve(from), path.resolve(to)];
+  if (fromAbs === toAbs) throw new UsageError('the section is in that doc already; name another doc');
+  if (opts.after !== undefined && opts.at !== undefined) throw new UsageError('give --after or --at, not both');
+  if (opts.at !== undefined && opts.at !== 'end') throw new UsageError(`--at takes only end, not "${shown(opts.at)}"`);
+  const root = opts.root ?? gitTop();
+  if (!isFolder(root)) throw new UsageError(`--root ${shown(root)} is not a folder`);
+  const refuse = (why, code = 2) => (io.stderr(`${why}\n`), code);
+
+  const fresh = !fs.existsSync(toAbs);
+  const others = jsonFiles(root, readConfig(root)).map((f) => path.resolve(f)).filter((f) => f !== fromAbs && f !== toAbs);
+  const list = [fromAbs, ...(fresh ? [] : [toAbs]), ...others];
+  if (list.length > MAX_DOCS) throw new UsageError(`${list.length} .json files under ${shown(root)}, more than ${MAX_DOCS}; give a smaller --root`);
+  const docs = [];
+  for (const file of list) {
+    if (fs.existsSync(file) && fs.statSync(file).size > MAX_DOC_BYTES) return refuse(`${shown(path.relative('.', file))} is over 32 MiB; give a --root without it`);
+    const input = await loadDoc(file, io);
+    if (input.failure && file !== fromAbs && file !== toAbs) continue; // a .json that is not a doc holds no link
+    if (input.failure) return refuse(`${shown(input.name)}: ${input.failure.message}`);
+    docs.push({ file, doc: input.doc, existed: true });
+  }
+  const result = moveSection(docs, key, toAbs, opts.after);
+  if (result.missing) return refuse(missing(result.missing.in === 'from' ? from : to, result.missing.key, result.missing.near));
+  const { cut, renamed, changed } = result;
 
   // Nothing is written until every doc it changes validates and keeps its values.
   const writes = docs.filter((d) => d.changed);
