@@ -2193,7 +2193,12 @@ an edge per linking pair (`|2|` when two links make it) and the orphans dashed;
 over 200 docs it groups each folder in a subgraph. `--doc -o docs/map.json`
 writes a map doc: that flowchart in a diagram block, a table of each doc with
 its counts and a link to it, and a list of the orphans, so `render` and
-`preview` show the folder as one page. Exit 2 for a file that is not a doc or a `--to`
+`preview` show the folder as one page. `--html docs.html` writes one offline page
+that draws the folder: a box per doc in a column per folder, a line per linking
+pair (thicker for more links), the orphans dashed in a warning colour and the
+`--root-doc` starred; hover a box to light its links, click it to list them
+with their words. The same folder always gives the same page; with `--to` or
+`--orphans` the docs they name stand out. Exit 2 for a file that is not a doc or a `--to`
 doc not in the graph.
 
 ## Images
