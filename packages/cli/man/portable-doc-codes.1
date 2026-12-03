@@ -1,0 +1,32 @@
+.\" Generated from packages/cli/commands/codes.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-CODES" "1" "" "portable\-doc"
+.SH NAME
+portable\-doc\-codes \- list the reason codes validate gives, or explain one with an example and the fix
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc codes [code] [\-\-find <words>] [\-\-json | \-\-example | \-\-markdown]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+With no code, every reason code validate and explain give, with what it means.
+With a code, what it means, a small doc that gets it, the error validate gives that doc, and the fix.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-find\f[R] list only the codes whose name or meaning holds all the words, name matches first
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print the same as JSON
+.IP "\[bu]" 4
+\f[B]\-\-example\f[R] with a code, print only its example doc, as JSON to pipe into validate or explain
+.IP "\[bu]" 4
+\f[B]\-\-markdown\f[R] print the list as a Markdown table, each code linked to its section on codes.html
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this page's usage text and exit 0
+.SH "EXIT STATUS"
+.PP
+0 listed, 1 no code holds the \-\-find words, 2 usage error or unknown code (with the closest code).
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)

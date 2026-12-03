@@ -1,0 +1,48 @@
+.\" Generated from packages/cli/commands/table.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-TABLE" "1" "" "portable\-doc"
+.SH NAME
+portable\-doc\-table \- sort, transpose, add or remove a column, or drop the empty rows of one table, if the doc still validates
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc table <file> <id\-or\-path> <action> [\-o file | \-\-write]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Finds the table as get finds a block (its id, or a block path such as /blocks/3) and does one of:
+.IP "\[bu]" 4
+\f[B]sort <column>\f[R] order the body rows by the column's plain text, compared character by character with no locale, the same on every machine; the head row stays
+.IP "\[bu]" 4
+\f[B]transpose\f[R] swap rows and columns: a head row becomes the head column (headCol) and a head column the head row; cols is dropped, as no column stays a column
+.IP "\[bu]" 4
+\f[B]add\-column <title>\f[R] an empty column at the end, <title> its head cell (the table needs a head row)
+.IP "\[bu]" 4
+\f[B]remove\-column <column>\f[R] the column, its head cell and its cols entry
+.IP "\[bu]" 4
+\f[B]drop\-empty\-rows\f[R] the body rows whose cells hold no words
+.PP
+A column is its head cell's text (any case when only one matches) or its number from 1. Cells move
+whole, so marks, links and each cell's align move with them, and a cols entry (a num column, say)
+follows its column. A table with merged cells (spans) is refused. The changed doc must validate,
+else its errors are listed and nothing is written. Without \-o or \-\-write it prints the doc.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-desc\f[R] sort from the largest down
+.IP "\[bu]" 4
+\f[B]\-\-numeric\f[R] sort by number: a cell's text read as numberText writes a number (12, \-3.5, 1e6); cells that are not a number go last, in the order they were
+.IP "\[bu]" 4
+\f[B]\-\-after <column>\f[R] add\-column puts the new column after this one, not at the end
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <file>\f[R] write the doc to this file, not stdout; never the input
+.IP "\[bu]" 4
+\f[B]\-\-write\f[R] rewrite the file itself, laid out as format lays it out
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this page's usage text and exit 0
+.SH "EXIT STATUS"
+.PP
+0 changed, 1 no such table, a column the table has not (naming its columns), a table these edits cannot change, or a changed doc that would not validate, 2 usage error, unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number a rewrite would change, or a file that cannot be written.
+.SH "SEE ALSO"
+.PP
+\f[B]portable\-doc\f[R](1)
