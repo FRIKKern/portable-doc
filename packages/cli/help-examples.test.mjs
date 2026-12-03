@@ -55,6 +55,7 @@ const FILES = {
   'analysis.ipynb': { cells: [{ cell_type: 'markdown', metadata: {}, source: ['# Analysis\n'] }], metadata: {}, nbformat: 4, nbformat_minor: 5 },
   'words.txt': 'fuel\ndock\n',
   'moves.txt': './tides.json ./harbour/tides.json\n',
+  'map.json': [{ doc: 'guide.json', from: 'install', to: 'installation' }],
   'cover.png': Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64'),
   'content/': TWO_DOCS,
   'docs/': { ...TWO_DOCS, 'index.json': { title: 'Index', blocks: [{ id: 'toc', type: 'toc' }, ...PLAIN('Index', 'Start here.').blocks] } },
@@ -95,7 +96,7 @@ const PLACEHOLDERS = {
   '<format>': 'markdown',
   '<rule>': 'table-head',
 };
-const FLAG_VALUES = { '-o': (p) => (/folder/.test(p) ? 'out/' : 'out.json'), '--block': () => 'block.json', '--map': () => 'moves.txt' };
+const FLAG_VALUES = { '-o': (p) => (/folder/.test(p) ? 'out/' : 'out.json'), '--block': () => 'block.json', '--map': () => 'moves.txt', '--redirects': () => 'map.json' };
 
 // Examples that cannot run here, by their line, with why. Each must still be an example.
 const SKIP = {
