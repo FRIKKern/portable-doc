@@ -2,10 +2,13 @@
 // `portable-doc relink`: rewrite one address to another across docs, for a page or image that moved.
 
 import fs from 'node:fs';
+import path from 'node:path';
+import { validate } from '@portable-doc/validate';
 import { notThere } from '../address-there.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { readPairs } from '../relink-map.js';
+import { readRedirectsFile, redirectPlaces } from '../relink-redirects.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { shown } from '../words.js';
@@ -29,14 +32,21 @@ A folder stands for every .json file under it.
             matches, and a pair that moved nothing is named on stderr
 A new address that is relative and not there from the doc's folder, or whose #name is not in the doc
 it names, is named on stderr before that doc's places, with the nearest one there when it is close.
+  --redirects <map.json>  move each link to an anchor that anchors --since --redirects names as
+            removed to its new anchor, instead of <old> <new>: #from in that doc, and ./doc.json#from
+            or [[Doc#from]] in the other docs given; it rewrites each doc and names each place, one line
+            each; an entry whose old anchor is still in its doc is skipped and named on stderr, and a doc
+            that would not validate after the change is left as it is
+  --dry-run with --redirects, name each place and write nothing
   --json    print a JSON list of { file, path, from, to } for each place, with --write of
             { file, relinked } for each file rewritten, then { warnings: [{ file, to, near }] }
-            for each new address not there, then { errors: [{ file, message }] }
-            when a file could not be read or was left as it is
-Exit: 0 nothing to relink (with --write: rewritten), 1 without --write: some address to relink,
+            for each new address not there, with --redirects { skipped: [{ doc, from, to, why }] },
+            then { errors: [{ file, message }] } when a file could not be read or was left as it is
+Exit: 0 nothing to relink (with --write or --redirects: rewritten), 1 without --write
+(with --redirects: with --dry-run): some address to relink,
 2 usage error, unreadable file, bad JSON, a file that is not a doc, or one that cannot be written.`;
 
-export const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=' };
+export const flags = { '--write': 'write', '--prefix': 'prefix', '--json': 'json', '--map': 'map=', '--redirects': 'redirects=', '--dry-run': 'dryRun' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -85,6 +95,8 @@ export function relinkFile(file, doc, places, refuse = () => undefined) {
 
 export async function run(args, io) {
   const { files: words, opts } = parseArgs(flags, args);
+  if (opts.redirects !== undefined) return redirects(opts, words, io);
+  if (opts.dryRun) throw new UsageError('--dry-run goes with --redirects <map.json>; without it relink writes only with --write');
   const PREFIX_RULE = 'with --prefix, each prefix ends with / or is a whole scheme and host, such as https://docs.example';
   const check = (from, to) => (from === '' || to === '' ? 'an address cannot be empty' : opts.prefix && !(isPrefix(from) && isPrefix(to)) ? PREFIX_RULE : undefined);
   if (!opts.map && words.length < 2) throw new UsageError('give the old address and the new one, or --map <file>');
@@ -156,6 +168,45 @@ export async function run(args, io) {
   return code || (found && !opts.write ? 1 : 0);
 }
 
+/** --redirects: each link to a renamed anchor in `files`, moved to its new anchor and written (not with --dry-run). */
+async function redirects(opts, files, io) {
+  if (opts.map || opts.prefix) throw new UsageError(`--redirects goes without ${opts.map ? '--map' : '--prefix'}`);
+  if (!files.length || files.includes('-')) throw new UsageError('--redirects rewrites docs, so it needs a folder or files, not stdin');
+  const entries = readRedirectsFile(opts.redirects);
+  const self = path.resolve(opts.redirects);
+  const inputs = [...new Set(files.flatMap((f) => (isFolder(f) ? jsonFiles(f) : [f])))].filter((f) => path.resolve(f) !== self);
+  const [docs, rows, errors] = [[], [], []];
+  let code = 0;
+  let found = 0;
+  const fail = (file, message, text = message) => {
+    if (opts.json) errors.push({ file, message });
+    else io.stderr(`${file}: ${text}\n`);
+    code = 2;
+  };
+  for (const file of inputs) {
+    const input = await loadDoc(file, io);
+    if (input.failure) fail(input.name, input.failure.message);
+    else docs.push({ file, name: input.name, doc: input.doc });
+  }
+  const { places, skipped } = redirectPlaces(docs, entries);
+  if (!opts.json) for (const s of skipped) io.stderr(`${shown(opts.redirects)}: ${shown(s.doc)}#${shown(s.from)} -> #${shown(s.to)} skipped: ${s.why}\n`);
+  for (const d of docs) {
+    const list = places.get(d.file);
+    if (!list) continue;
+    found += list.length;
+    const why = opts.dryRun ? undefined : relinkFile(d.file, d.doc, list, (doc) => (validate(doc).ok ? undefined : 'the doc would no longer validate'));
+    if (why) fail(d.name, why.message, why.shown);
+    else if (opts.json) for (const a of list) rows.push({ file: d.name, path: a.path, from: a.from, to: a.to });
+    else io.stdout(list.map((a) => `${d.name}: ${shown(a.path)}: ${shown(a.from)} -> ${shown(a.to)}\n`).join(''));
+  }
+  if (opts.json) {
+    if (skipped.length) rows.push({ skipped });
+    if (errors.length) rows.push({ errors });
+    io.stdout(jsonText(rows));
+  } else if (!found && code === 0) io.stdout(`no link points at an anchor ${shown(opts.redirects)} moves\n`);
+  return code || (found && opts.dryRun ? 1 : 0);
+}
+
 export const readme = `## Relink
 
 \`\`\`console
@@ -225,4 +276,17 @@ it names, as \`links --check\` looks them up, with the nearest one when it
 is close: \`content/notes.json: ./harbour/tide.json is not there (did you
 mean ./harbour/tides.json?)\`. URLs and \`/paths\` are not looked up. With
 \`--json\` they are one more entry, \`{ warnings: [{ file, to, near }] }\`,
-\`near\` null when nothing is close. The exit codes stay the same.`;
+\`near\` null when nothing is close. The exit codes stay the same.
+
+When \`anchors --since <ref> --redirects map.json\` names headings that were
+renamed, \`--redirects map.json\` (instead of the old and new address) moves
+the repo's own links to them too. For each \`{ doc, from, to }\` it moves
+\`#from\` inside that doc, and \`./doc.json#from\` (relative to each linking
+doc) or \`[[Doc#from]]\` (resolved as \`links --check\` resolves wikilinks) in
+the other docs given, to the new anchor, rewrites each doc and names each
+place as \`content/notes.json: /blocks/3: ./guide.json#install ->
+./guide.json#installation\`. \`--dry-run\` names them and writes nothing (exit
+1 when there is one). An entry whose old anchor is still in its doc is stale:
+it is skipped and named on stderr. A doc that would not validate after the
+change is left as it is (exit 2). \`--json\` gives the places as
+\`{ file, path, from, to }\`, then \`{ skipped: [{ doc, from, to, why }] }\`.`;
