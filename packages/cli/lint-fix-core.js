@@ -19,7 +19,7 @@ import { fixTerms } from './lint-terms.js';
 const WORD_ROUNDS = 8;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function setLevel(b, level) {
+export function setLevel(b, level) {
   if (/^h[1-6]$/.test(b.type)) b.type = `h${level}`;
   else b.level = typeof b.level === 'string' ? String(level) : level;
 }
