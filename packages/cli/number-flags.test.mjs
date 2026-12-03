@@ -46,6 +46,7 @@ const ROWS = [
   ['split', '--max-minutes', [file, '-o', out, '--dry-run'], { max: 999999999 }],
   ['stats', '--top', [file], {}],
   ['stats', '--near', [file, '--no-config'], {}],
+  ['stats', '--depth', [file, '--by', 'folder'], {}],
   ['toc', '--depth', [file], { max: 6 }],
   ['tree', '--depth', [file], {}],
   ['validate', '--max-errors', [file], { max: 1000 }],
