@@ -80,6 +80,9 @@ A Roam Research JSON export (a .json array of pages) imports too, -o a folder: o
 create-time and edit-time as meta.date and meta.updated; top-level blocks as headings (heading 1 to 3) and paragraphs,
 their uids as ids, children as nested lists, {{[[TODO]]}} and {{[[DONE]]}} as checklist items; ((uid)) becomes a link to
 the doc and block that holds it, or stays as written (roam_ref_kept_as_text). Nothing is fetched.
+A BookStack book export (.zip holding data.json) imports too, -o a folder: a folder per chapter, one doc per page in the
+book's order (meta.order) and index.json listing them; tags and dates as meta.tags, meta.date and meta.updated; a link
+to another page becomes its doc's path and a zipped image is copied to <doc>-images/. Nothing is fetched.
 A saved RSS or Atom feed (.rss, .atom, or .xml whose root is <rss> or <feed>; a blog's export) imports too, -o a
 folder: one doc per item or entry, <slug of its slug or title>.json (-2, -3 for a clash), its title, author, date
 (ISO 8601), categories and link as title, meta.author, meta.date, meta.tags and meta.source; its content:encoded,
