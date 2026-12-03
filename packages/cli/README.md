@@ -7,6 +7,8 @@ CI. Plain JavaScript; it uses
 [`@portable-doc/react`](../react/README.md).
 
 Not yet on npm. Inside this repo, after `npm ci`, run it as `npx portable-doc`.
+Each command has a man page in `man/`, written from its usage by `node scripts/generate-cli-man.mjs`;
+an `npm install -g` links them, so `man portable-doc-check` works (here: `man ./man/portable-doc-check.1`).
 A first doc to try it on:
 
 ```console
