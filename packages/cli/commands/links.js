@@ -10,6 +10,7 @@ import { checkJson, missingRows } from '../links-check-json.js';
 import { externalLinks, isWeb } from '../links-external.js';
 import { redirectRun } from '../links-redirects.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
+import { byDomain, domainLine } from '../links-domains.js';
 import { fixRun } from '../links-fix.js';
 import { UsageError, closest, jsonText, load, number, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
@@ -18,7 +19,7 @@ import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>] [--fix-redirects [--dry-run]]] [--fix [--dry-run]]] [--by-address]
+export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>] [--fix-redirects [--dry-run]]] [--fix [--dry-run]]] [--by-address | --by-domain [--fold-www] [--top N]]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
@@ -64,10 +65,17 @@ A note is read as import reads it, so block paths in the output are its imported
   --dry-run  with --fix or --fix-redirects, print '<file>: would fix ...' and write no file; each would-fix counts as missing.
   --by-address  each distinct address once, most used first: its count, the address and the files using it;
            with --json a list of { href, count, places: [{ file, path }] }, with --csv rows of href, count, files. Not with --check.
+  --by-domain  each site the http(s) links point at, most links first (ties by name): its host, lower-cased, then
+           how many links, distinct addresses (#fragment dropped) and docs, as '<domain>  5 links, 3 addresses, 2 docs';
+           with --json a list of { domain, links, addresses, docs }. It asks nothing; with --check --external the
+           check runs as above, then each domain line adds how many of its addresses were dead (--json: domains,
+           each with dead). Not with --by-address, --csv, --fix or --fix-redirects, nor --check without --external.
+  --fold-www  with --by-domain, count www.example.org as example.org.
+  --top N  with --by-domain, only the N domains with the most links.
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects' };
+export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects', '--by-domain': 'byDomain', '--fold-www': 'foldWww', '--top': 'top=' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -167,7 +175,7 @@ export function folderPages(file, cache) {
 }
 
 /** --check: each relative address looked up from its doc's folder, each #name in its doc; exit 1 when one is missing. */
-async function check(inputs, io, json, root, external) {
+async function check(inputs, io, json, root, external, domains) {
   let [checked, missing, skipped, failed] = [0, 0, 0, false];
   const [cache, rows, errors, web, loaded, folders] = [new Map(), [], [], [], [], new Map()];
   for (const file of inputs) loaded.push({ file, input: await load(file, io, { markdown: true }) });
@@ -194,11 +202,13 @@ async function check(inputs, io, json, root, external) {
   const s = (n, word, plural = 's') => `${n} ${word}${n === 1 ? '' : plural}`;
   const out = external ? await externalLinks(web, { ...(io.fetch ? { fetch: io.fetch } : {}), ...(io.addressRefusal ? { refusal: io.addressRefusal } : {}), timeout: external.timeout }) : undefined;
   if (out) skipped -= web.length;
-  if (json) io.stdout(jsonText(out ? { ...checkJson([...rows, ...out.dead.map((r) => ({ ...r, near: null }))], checked, skipped, errors), warnings: out.warnings, asked: out.asked } : checkJson(rows, checked, skipped, errors)));
+  const sites = domains && byDomain(web, { ...domains, dead: out.dead.map((r) => r.href) });
+  if (json) io.stdout(jsonText(out ? { ...checkJson([...rows, ...out.dead.map((r) => ({ ...r, near: null }))], checked, skipped, errors), warnings: out.warnings, asked: out.asked, ...(sites ? { domains: sites } : {}) } : checkJson(rows, checked, skipped, errors)));
   else {
     if (out) for (const [word, list] of [['dead', out.dead], ['warning', out.warnings]]) for (const r of list) io.stdout(`${r.file}: ${word} ${shown(r.href)} at ${shown(r.path)} (${r.status})\n`);
     io.stdout(`${s(checked, wiki ? 'relative, #name or wikilink' : 'relative or #name link')} checked, ${missing} missing; ${s(skipped, 'other link')} skipped (URLs, ${root === undefined ? '/paths' : '//hosts'}, mailto:, tel:, data:)\n`);
     if (out) io.stdout(`${s(out.asked, 'web address', 'es')} asked for ${s(web.length, 'link')}, ${out.dead.length} dead, ${s(out.warnings.length, 'warning')}\n`);
+    if (sites) io.stdout(sites.map(domainLine).join(''));
   }
   return failed ? 2 : missing || out?.dead.length ? 1 : 0;
 }
@@ -231,6 +241,11 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.csv && (opts.json || opts.check)) throw new UsageError(`--csv and ${opts.json ? '--json' : '--check'} cannot be used together`);
   if (opts.byAddress && opts.check) throw new UsageError('--by-address and --check cannot be used together');
+  if (opts.byDomain && (opts.byAddress || opts.csv)) throw new UsageError(`--by-domain and ${opts.byAddress ? '--by-address' : '--csv'} cannot be used together`);
+  if (opts.byDomain && (opts.fix || opts.fixRedirects)) throw new UsageError(`--by-domain and ${opts.fix ? '--fix' : '--fix-redirects'} cannot be used together`);
+  if (opts.byDomain && opts.check && !opts.external) throw new UsageError('--by-domain with --check needs --external');
+  if ((opts.foldWww || opts.top !== undefined) && !opts.byDomain) throw new UsageError(`${opts.foldWww ? '--fold-www' : '--top'} works only with --by-domain`);
+  const domains = opts.byDomain ? { foldWww: Boolean(opts.foldWww), top: number('--top', opts.top) } : undefined;
   if (opts.root !== undefined && !opts.check) throw new UsageError('--root works only with --check');
   if (opts.external && !opts.check) throw new UsageError('--external works only with --check');
   if (opts.fix && !opts.check) throw new UsageError('--fix works only with --check');
@@ -248,7 +263,7 @@ export async function run(args, io) {
   if (opts.fixRedirects && (!files.length || inputs.includes('-'))) throw new UsageError('--fix-redirects rewrites files, so it needs files, not stdin');
   if (opts.fixRedirects) return redirectRun(inputs, io, { dryRun: opts.dryRun, timeout });
   if (opts.fix) return fixRun(inputs, io, { json: opts.json, root: opts.root, dryRun: opts.dryRun });
-  if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined);
+  if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined, domains);
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
   const docs = [];
   let failed = false;
@@ -264,6 +279,11 @@ export async function run(args, io) {
   }
   if (opts.csv) {
     io.stdout(opts.byAddress ? csvByAddress(byAddress(docs)) : csvRows(docs));
+    return failed ? 2 : 0;
+  }
+  if (domains) {
+    const sites = byDomain(docs.flatMap((d) => (d.error ? [] : d.links.map((l) => ({ file: d.file, href: l.href })))), domains);
+    io.stdout(opts.json ? jsonText(sites) : sites.length ? sites.map(domainLine).join('') : failed ? '' : 'no web links\n');
     return failed ? 2 : 0;
   }
   if (opts.byAddress) {
@@ -312,6 +332,21 @@ many places use it and the files they are in, so before moving a page or
 retiring an image you see what points at it. Addresses that differ only in
 their \`#fragment\` stay separate. \`--json\` prints a list of \`{ href, count,
 places: [{ file, path }] }\`; \`--by-address\` with \`--check\` is a usage error.
+
+\`\`\`console
+$ npx portable-doc links --by-domain --fold-www docs
+docs.example.com  5 links, 3 addresses, 2 docs
+example.org  2 links, 1 address, 2 docs
+\`\`\`
+
+\`--by-domain\` groups every \`http\` and \`https\` link by its host, lower-cased,
+most links first, with how many distinct addresses (the \`#fragment\` dropped) and
+docs use it, so before a vendor changes domain or a site shuts down you see how
+much depends on it. \`--fold-www\` counts \`www.example.org\` as \`example.org\`,
+\`--top N\` keeps the N biggest, and \`--json\` prints a list of \`{ domain, links,
+addresses, docs }\`. It asks no site; with \`--check --external\` the check runs as
+below and each domain line then ends in how many of its addresses were dead
+(\`--json\` adds \`domains\`, each with \`dead\`).
 
 \`--csv\` prints a header row and one RFC 4180 row per link (\`file,href,text,path\`),
 or per address with \`--by-address\` (\`href,count,files\`), for a link audit in a
