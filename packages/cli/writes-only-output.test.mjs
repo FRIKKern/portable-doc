@@ -32,6 +32,7 @@ const ROWS = [
   ['ids', ['ids', 'guide.json', '--write'], ['guide.json']],
   ['images', ['images', '--sizes', '--write', 'guide.json'], ['guide.json']],
   ['import', ['import', 'page.md', '-o', 'out/page.json'], ['out/']],
+  ['index', ['index', 'guide.json', 'notes.json', '-o', 'out/search.json'], ['out/']],
   ['init', ['init', '.', '--yes'], ['portable-doc.json', 'portable-doc.schema.json', '.vscode/', 'docs/', '.git/hooks/pre-commit'], { git: true }],
   ['links', ['links', '--check', '--fix', 'guide.json'], ['guide.json']],
   ['lint', ['lint', 'messy.json', '--fix', '-o', 'out/lint.json'], ['out/']],
