@@ -7,16 +7,11 @@ import { fragment } from './commands/links.js';
 import { eachBlock } from './commands/outline.js';
 import { addresses } from './link-list.js';
 import { hash, headingAnchors } from './merge-links.js';
+import { places } from './move-section-core.js';
+
+export { places };
 
 const hasId = (b) => typeof b.id === 'string' && b.id.trim() !== '';
-
-/** Each #name `blocks` can reach mapped to its block: heading anchors, then block ids; the first one wins. */
-export function places(blocks) {
-  const out = new Map();
-  for (const [anchor, b] of headingAnchors(blocks)) if (!out.has(anchor)) out.set(anchor, b);
-  eachBlock(blocks, (b) => void (hasId(b) && !out.has(b.id) && out.set(b.id, b)));
-  return out;
-}
 
 /**
  * Rewrite, in place, each #link in `parts` ([{ file, doc }], in order, cut from `whole`'s blocks) to
