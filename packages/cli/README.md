@@ -39,7 +39,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
-| [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
+| [`new [file] [--title T] [--template NAME] [--set NAME=VALUE] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
@@ -287,6 +287,17 @@ comes from, its file or `built-in`, and its `meta.description` or first
 heading. An unknown name exits 2 with the closest one, a team's own too. A
 folder that cannot be read or holds over 200 templates, or a template over 32
 MiB, exits 2 naming it.
+
+A team or file template may ask for any `{{name}}`, such as `{{service}}`
+or `{{owner}}`; `--set name=value`, once per name, fills each:
+`--template runbook --set service=billing --set owner=ada`. A value is
+put in as text, never read as JSON or Markdown, and `--set` wins over
+`--title` and today's date. A name no `--set` fills is a usage error naming
+each one and the template, and nothing is written, unless
+`--keep-placeholders` leaves them in. `--list` shows the names each team
+template needs (`set: owner, service`). `--set` also fills a `--like`
+doc's `{{name}}`s, such as one kept by `--keep-text`. The filled doc must
+pass `validate`.
 
 ```console
 $ npx portable-doc new release-2.json --from release-1.json --title "Release 2"

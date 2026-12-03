@@ -76,3 +76,31 @@ export const TEMPLATES = {
   meeting: { about: 'meeting notes: date, attendees, agenda, decisions and actions to check off', make: meeting },
 };
 
+
+/** A {{name}} a template may hold: a letter or _, then letters, digits, _ or -. */
+export const PLACEHOLDER = /\{\{([A-Za-z_][\w-]*)\}\}/g;
+export const PLACEHOLDER_NAME = /^[A-Za-z_][\w-]*$/;
+
+/** Every {{name}} in the string values of `value` (keys left alone), each once, in the order met. */
+export function placeholders(value, names = new Set()) {
+  if (typeof value === 'string') for (const m of value.matchAll(PLACEHOLDER)) names.add(m[1]);
+  else if (Array.isArray(value)) for (const item of value) placeholders(item, names);
+  else if (typeof value === 'object' && value !== null) for (const item of Object.values(value)) placeholders(item, names);
+  return names;
+}
+
+const filled = (value, values) => {
+  if (typeof value === 'string') return value.replace(PLACEHOLDER, (all, name) => (Object.hasOwn(values, name) ? values[name] : all));
+  if (Array.isArray(value)) return value.map((item) => filled(item, values));
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, filled(item, values)]));
+};
+
+/**
+ * `doc` with each {{name}} that `values` holds replaced by its value, as plain text in one pass (a value
+ * holding {{x}} or JSON stays as written): { doc, missing }, missing the names it holds that `values` has not.
+ */
+export function fillTemplate(doc, values) {
+  const missing = [...placeholders(doc)].filter((name) => !Object.hasOwn(values, name));
+  return { doc: filled(doc, values), missing };
+}

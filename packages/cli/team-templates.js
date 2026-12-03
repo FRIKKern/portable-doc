@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // A team's own templates for `portable-doc new --template NAME`: each NAME.json in the folder
 // portable-doc.json's "templates" names. new looks a name up there first, then among the built-in
-// starters (templates.js); --list shows both with where each comes from.
+// starters (templates.js); --list shows both with where each comes from, and each {{name}} a team's needs.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { readConfig } from './config.js';
 import { parseDoc, readUtf8, readWords } from './shared.js';
-import { TEMPLATES } from './templates.js';
+import { TEMPLATES, placeholders } from './templates.js';
 import { shown } from './words.js';
 
 /** The most template files a folder may hold. */
@@ -49,25 +49,36 @@ export function tooBig(file) {
 
 const plain = (nodes) => (Array.isArray(nodes) ? nodes.map((n) => (typeof n?.value === 'string' ? n.value : plain(n?.content))).join('') : '');
 
-/** A team template's one line: its meta.description, else its first heading's words. */
-function about(file) {
-  if (tooBig(file)) return '';
-  let parsed;
+/** A team template's doc, or undefined when it cannot be read. */
+function read(file) {
+  if (tooBig(file)) return undefined;
   try {
-    parsed = parseDoc(relative(file), readUtf8(file).replace(/^﻿/, ''));
+    return parseDoc(relative(file), readUtf8(file).replace(/^\uFEFF/, '')).doc;
   } catch {
-    return '';
+    return undefined;
   }
-  const doc = parsed.doc;
+}
+
+/** A team template's one line: its meta.description, else its first heading's words. */
+function about(doc) {
   if (typeof doc?.meta?.description === 'string' && doc.meta.description.trim()) return doc.meta.description.trim();
   const heading = Array.isArray(doc?.blocks) ? doc.blocks.find((b) => b?.type === 'heading') : undefined;
   return plain(heading?.content).trim();
 }
 
+/** The {{name}}s a team template needs from --set ({{title}} and {{date}} are filled anyway): "", or "set: a, b". */
+function needs(doc) {
+  const names = [...placeholders(doc ?? null)].filter((name) => name !== 'title' && name !== 'date');
+  return names.length ? `set: ${names.join(', ')}` : '';
+}
+
 /** Every template new knows, a line each: name, where it comes from, and its one line; a team's own first. */
 export function allTemplatesList(templates) {
   const rows = [];
-  for (const [name, file] of templates) rows.push([name, relative(file), shown(about(file)).replace(/\s+/g, ' ')]);
+  for (const [name, file] of templates) {
+    const doc = read(file);
+    rows.push([name, relative(file), [shown(about(doc)).replace(/\s+/g, ' '), shown(needs(doc))].filter(Boolean).join('  ')]);
+  }
   for (const name of Object.keys(TEMPLATES)) if (!templates.has(name)) rows.push([name, 'built-in', TEMPLATES[name].about]);
   let nameWidth = 0, fromWidth = 0;
   for (const [name, from] of rows) (nameWidth = Math.max(nameWidth, name.length)), (fromWidth = Math.max(fromWidth, from.length));
