@@ -106,7 +106,7 @@ const SAMPLES = {
   search: { base: { docs: NAMED, query: 'water' } },
   section: { base: { doc: DOC, id: 'start' } },
   set_doc: { base: { doc: DOC, set: { title: 'Harbour notes' } }, args: { set: [{ 'meta.lang': 'nb' }], unset: [['meta.lang']] } },
-  stats: { args: { budget: [{ docWords: 1, sectionMinutes: 5 }] } },
+  stats: { base: { doc: DOC }, args: { docs: [NAMED], budget: [{ docWords: 1, sectionMinutes: 5 }] }, with: { docs: { doc: undefined }, top: { docs: NAMED, doc: undefined } } },
   strings: { base: { action: 'export', doc: DOC, to: 'nb' }, args: { name: ['guide.json'], file: [XLIFF], lang: ['nb'] }, with: { action: (v) => (v === 'import' ? IMPORT : {}), file: IMPORT, lang: IMPORT } },
   tasks: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   terms: { base: { docs: NAMED } },
