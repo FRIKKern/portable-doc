@@ -273,6 +273,16 @@ export function toOpml(doc: Doc | unknown): string;
  */
 export function toJira(doc: Doc | unknown): string;
 
+/**
+ * The document as a DITA topic for DITA-OT: an id from the title's slug, xml:lang, <title>, a
+ * <shortdesc> of the doc's excerpt, then a <body> where each heading opens a <section> (a deeper
+ * one inside it a bold <p>); <b>, <i>, <codeph> and <xref>; <ul> and <ol>, a checklist's items
+ * outputclass checked or unchecked; steps as an <ol>; <table> with <thead>; <codeblock>; a
+ * callout as <note type> led by its title in <b>; <fig> with <image> and <alt>; footnotes as <fn>.
+ * Every piece of text is XML-escaped.
+ */
+export function toDita(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toChunks, toDocBook, toJira, toOpml, toSlackBlocks } from '@portable-doc/text';
+import { toChatMessages, toChunks, toDita, toDocBook, toJira, toOpml, toSlackBlocks } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { TEXT_FORMATS } from './text-formats.js';
@@ -43,6 +43,11 @@ export const FORMATS = [
     // Not a playground tab yet.
     name: 'jira', writer: '@portable-doc/text toJira', about: 'Jira wiki markup to paste into an issue or a comment', key: 'jira', ending: 'txt', mcp: true, options: [], flags: [],
     write: (doc) => toJira(doc),
+  },
+  {
+    // A topic for DITA-OT; not a playground tab yet.
+    name: 'dita', writer: '@portable-doc/text toDita', about: 'a DITA topic for DITA-OT and other DITA publishing tools', key: 'dita', ending: 'dita', mcp: true, options: [], flags: [],
+    write: (doc) => toDita(doc),
   },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.

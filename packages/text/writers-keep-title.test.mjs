@@ -79,6 +79,7 @@ const LANG = {
   DocBook: 'nb',
   OPML: null,
   Jira: null,
+  DITA: 'nb',
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -148,13 +149,19 @@ function epub(parts) {
   return { place: count(/<dc:title>([^<]*)</.exec(opf)?.[1] ?? ''), body: count(textOf(page.slice(page.indexOf('<body>')))), lang: langs[0] === langs[1] ? (langs[0] ?? null) : langs.join(' or ') };
 }
 
+// A DITA topic's own <title> holds the title and its root's xml:lang the language; the rest is its body.
+function dita(out) {
+  const head = /(<topic[^>]*>)\n<title>([^<]*)<\/title>/.exec(out);
+  return { place: head ? count(head[2]) : 0, body: count(head ? out.replace(head[0], '') : out), lang: /<topic[^>]*\sxml:lang="([^"]*)"/.exec(out)?.[1] ?? null };
+}
+
 // An OPML outline's <head> holds the title; its outlines are the body. OPML has no place for a language.
 function opml(out) {
   const head = /<head>([\s\S]*?)<\/head>/.exec(out);
   return { place: head ? count(head[1]) : 0, body: count(head ? out.replace(head[0], '') : out), lang: null };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, dita, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {

@@ -135,6 +135,13 @@ function readDocBook(output) {
   return [...output.matchAll(/<programlisting(?: language="([^"]*)")?>([\s\S]*?)<\/programlisting>/g)].map(([, lang, body]) => ({ source: text(body), lang: lang ?? null }));
 }
 
+/** DITA: each <codeblock>'s text, its entities read (&#13; a carriage return), and its language from outputclass. */
+function readDita(output) {
+  const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#13': '\r' };
+  const text = (s) => s.replace(/&(amp|lt|gt|quot|#13);/g, (_, e) => ENTITIES[e]);
+  return [...output.matchAll(/<codeblock(?: outputclass="language-([^"]*)")?>([\s\S]*?)<\/codeblock>/g)].map(([, lang, body]) => ({ source: text(body), lang: lang ?? null }));
+}
+
 /** roff: each .nf run, a line's leading \& and the \[rs] and \- escapes read back. */
 function readRoff(output) {
   return [...output.matchAll(/^\.nf\n([\s\S]*?)\n\.fi$/gm)].map(([, body]) => ({
@@ -149,7 +156,7 @@ function readRoff(output) {
 /** Read-back blocks: each code, code-tabs and diff block's code, as unitOf reads it. */
 const readBlocks = (blocks) => codeIn(blocks).flatMap(([, b]) => unitOf(b)?.code ?? []);
 
-const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, docbook: readDocBook, roff: readRoff };
+const READERS = { markdown: readFences, html: readHtml, latex: readLatex, xml: readXml, docbook: readDocBook, dita: readDita, roff: readRoff };
 
 /** What a writer loses of a unit's code: a Set of 'source' and 'language'. */
 function losses(writer, unit) {
