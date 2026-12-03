@@ -40,7 +40,7 @@
   {"name":"graph","order":8.52,"synopsis":"<folder or file...>","summary":"map which docs link to which, with backlinks and orphans"},
   {"name":"images","order":8.55,"synopsis":"[file...]","summary":"list every image in docs; name missing files, read and fill in width and height"},
   {"name":"relink","order":8.6,"synopsis":"<old> <new> [file...] [--write]","summary":"rewrite one address to another across docs, for a moved page or image"},
-  {"name":"rename","order":8.61,"synopsis":"<old.json> <new.json> [--root <folder>] [--dry-run]","summary":"move a doc to a new path and rewrite every link to it across the folder"},
+  {"name":"rename","order":8.61,"synopsis":"<old.json> [<new.json>] [--title <title>] [--root <folder>] [--dry-run]","summary":"move or retitle a doc and rewrite every link to it across the folder"},
   {"name":"replace","order":8.65,"synopsis":"<old> <new> [file...] [--write] [--ignore-case] [--type <type>]","summary":"rewrite a word or phrase in the text of docs, leaving ids and addresses alone"},
   {"name":"lint","order":8.7,"synopsis":"[file...]","summary":"list what a valid doc does that readers suffer from"},
   {"name":"check","order":8.8,"synopsis":"<file...>","summary":"run validate, lint, links --check and size budgets over docs with one exit code"},
