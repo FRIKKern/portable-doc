@@ -234,7 +234,17 @@ function manRuns(shapes) {
   return out;
 }
 
-const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, latex: readLatex, roff: readMan };
+/** DocBook: <itemizedlist> and <orderedlist startingnumber> read as <ul> and <ol start>, a checklist item's role="checked" or "unchecked" as its box. */
+const readDocBook = (output) =>
+  readTags(
+    output
+      .replace(/<(\/?)itemizedlist\b[^>]*>/g, '<$1ul>')
+      .replace(/<(\/?)orderedlist(?: startingnumber="(-?\d+)")?>/g, (_, close, n) => `<${close}ol${n ? ` start="${n}"` : ''}>`)
+      .replace(/<listitem role="(un)?checked">/g, (_, un) => `<li><input type="checkbox"${un ? '' : ' checked'}>`)
+      .replace(/<(\/?)listitem>/g, '<$1li>'),
+  );
+
+const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, docbook: readDocBook, latex: readLatex, roff: readMan };
 
 /** The shapes of the top-level lists a writer's output reads back as: from its read-back blocks, where it has them. */
 function writtenShapes(writer, blocks) {
@@ -327,7 +337,7 @@ test('an ordered list from 4 with a checklist of one checked and one open item r
   const want = [shapeOf(FROM_FOUR)];
   assert.deepEqual(want, [{ start: 4, checked: null, items: [[{ start: null, checked: [true, false], items: [[], []] }], []] }]);
   const by = (name) => writtenShapes(WRITERS.find((w) => w.name === name), [FROM_FOUR]);
-  for (const name of ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'round-trip Markdown']) assert.deepEqual(by(name), want, name);
+  for (const name of ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'DocBook', 'man page', 'round-trip Markdown']) assert.deepEqual(by(name), want, name);
   // The HTML keeps the start and nesting; its missing box is the excused row above.
   for (const name of HTML) assert.deepEqual(by(name), [{ ...want[0], items: [[{ ...want[0].items[0][0], checked: null }], []] }], name);
 });

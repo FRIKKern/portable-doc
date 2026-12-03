@@ -429,6 +429,24 @@ a macro or a reference, and a line that would open a block starts with
 `{empty}`. `fromAsciiDoc` reads it back. `portable-doc render --format asciidoc`
 prints it.
 
+## DocBook
+
+`toDocBook(doc)` writes the doc as a DocBook 5 article for DocBook XSL, Oxygen
+and publishing pipelines: the DocBook namespace, `xml:lang` from `meta.lang` and
+an `<info><title>` of the doc's title; each heading opens a `<section>` nested
+by level, its id as `xml:id` (a heading inside another block is a
+`<bridgehead>`); `<emphasis>`, `<emphasis role="strong">`, `<literal>`,
+`<link xlink:href>` and `<link linkend>` for a section of the doc;
+`<itemizedlist>`, `<orderedlist startingnumber>` and checklists as
+`<itemizedlist role="checklist">` with `checked` and `unchecked` items;
+`<informaltable>` with a `<thead>`; `<programlisting language>`; callouts as
+`<note>`, `<tip>`, `<important>`, `<warning>` or `<caution>` with a `<title>`;
+images as `<mediaobject>` with `<alt>`, a `<figure>` when captioned; a `[n]`
+footnote marker as a `<footnote>`, and a `<footnoteref>` where it comes again;
+equations as `<equation>` or `<inlineequation>` of a TeX `<mathphrase>`. Every
+piece of the doc's text and every attribute is XML-escaped; nothing is fetched
+or read. `portable-doc render --format docbook` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
