@@ -40,6 +40,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const wikilink = state.wikilink ?? null;
   // flavor: 'hugo': a link to a relative .json doc is {{< ref "x.md" >}} (hugo-flavor.js).
   const page = md && isMap(options) && options.flavor === 'hugo' ? hugoRef : null;
+  // flavor: 'gitlab': each $ of the text as \$, so GitLab shows no maths the doc does not hold (inline.js).
+  const gitlab = md && isMap(options) && options.flavor === 'gitlab';
   const ctx = {
     md,
     options,
@@ -48,10 +50,10 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, gitlab }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, gitlab }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, gitlab }),
     // An already-rendered string placed at a line start.
     start: (s) => (md ? s.replace(/^[^\n]*/, escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
@@ -196,10 +198,11 @@ function frontMatterFlagOf(options, hugo) {
   return v === undefined ? (hugo ? 'toml' : false) : v;
 }
 
-/** Markdown's `flavor` option and the options only it takes: absent, 'hugo' or 'obsidian', else a TypeError. */
+const FLAVORS = ['hugo', 'obsidian', 'gitlab'];
+/** Markdown's `flavor` option and the options only it takes: absent, 'hugo', 'obsidian' or 'gitlab', else a TypeError. */
 function flavorOf(options) {
   const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds } = isMap(options) ? options : {};
-  if (flavor !== undefined && flavor !== 'hugo' && flavor !== 'obsidian') throw new TypeError("toMarkdown: flavor must be 'hugo' or 'obsidian'");
+  if (flavor !== undefined && !FLAVORS.includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'hugo', 'obsidian' or 'gitlab'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
   const obsidian = flavor === 'obsidian';
@@ -355,6 +358,11 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * ![[Note]], an equation $$ … $$ or $tex$, footnotes [^n] and `[^n]: text`, and the id of a paragraph
  * or list item a trailing ^id when a link in the doc names it, or `linkedIds` (ids other notes link
  * to) does; `blockIds: 'all'` writes every one. It takes no `callouts`; round-trip mode refuses it.
+ * With `{ flavor: 'gitlab' }` the Markdown is in GitLab's own forms (gitlab-flavor.js): a toc as
+ * [[_TOC_]], a callout `> [!warning] Title` (note, tip, important, caution or warning by tone), an
+ * equation $`tex`$ or a ```math fence, an expandable <details><summary>words</summary> with its
+ * body as Markdown inside, and each $ of the text as \$. fromMarkdown reads the callout, maths and
+ * expandable back. It takes no `callouts`; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
