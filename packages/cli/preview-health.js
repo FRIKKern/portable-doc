@@ -4,7 +4,8 @@
 // budget the doc uses. preview.js works them out in batches and lists them on the folder page.
 
 import fs from 'node:fs';
-import { budgetUse, limitsFor, peakOf } from './budget.js';
+import { budgetUse, peakOf } from './budget.js';
+import { limitsFor } from './budget-paths.js';
 import { RUN, lintOptionsOf } from './commands/check.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { readConfig } from './config.js';
