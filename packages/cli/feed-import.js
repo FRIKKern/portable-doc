@@ -171,7 +171,7 @@ function sourceOf(entry, s) {
  * `base`, else `base-2`, `base-3`… the first `taken` lacks (any case), added to it. `next` keeps each
  * base's next suffix to try, so 10,000 entries of one title cost one step each, not one per clash.
  */
-function unique(base, taken, next) {
+export function unique(base, taken, next) {
   const key = base.toLowerCase();
   let n = next.get(key) ?? 1;
   let name = n === 1 ? base : `${base}-${n}`;
