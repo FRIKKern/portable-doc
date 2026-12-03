@@ -79,6 +79,17 @@ export function headings(blocks) {
   return out;
 }
 
+/** The heading-jump rule over `heads` (as headings() gives them): each heading more than one level below the one before it. */
+export function headingJumps(heads) {
+  const out = [];
+  let previous = null;
+  for (const h of heads) {
+    if (previous !== null && h.level > previous + 1) out.push({ rule: 'heading-jump', path: h.path, message: `h${previous} is followed by h${h.level}; make it h${previous + 1}` });
+    previous = h.level;
+  }
+  return out;
+}
+
 // The block path `at` (a text node's pointer) sits in: the longest of `paths` it starts with.
 function blockOf(at, paths) {
   let p = at;
@@ -131,11 +142,7 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   const heads = headings(blocks);
   const linked = links(blocks);
   mark(null);
-  let previous = null;
-  for (const h of heads) {
-    if (previous !== null && h.level > previous + 1) out.push({ rule: 'heading-jump', path: h.path, message: `h${previous} is followed by h${h.level}; make it h${previous + 1}` });
-    previous = h.level;
-  }
+  for (const p of headingJumps(heads)) out.push(p);
   mark('heading-jump');
   const byPath = new Map();
   eachBlock(blocks, (b, path) => {

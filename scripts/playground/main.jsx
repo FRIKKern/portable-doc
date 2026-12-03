@@ -18,6 +18,7 @@ import { nameOf, outputsOf, splitFlavor, storedFlavor, storeFlavor, withFlavor }
 import { EXPORT_FORMATS, exportFileOf, isExportable, sectionDoc } from './section-export.js';
 import { copyRich, richCopyOf, sectionCopyOf } from './rich-copy.js';
 import { headingsOf, moveSection } from './outline.js';
+import { sectionLevelsIn, shiftSection } from './outline-level.js';
 import { outlineSizes, summaryLine } from './outline-sizes.js';
 import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
@@ -185,10 +186,12 @@ function SectionSize({ size }) {
 // heading's Export section menu saves that heading and its blocks as a doc of their own (section-export.js).
 // The selected heading's Move up and Move down (or Alt+Up, Alt+Down, or a drag onto another heading)
 // move it with its section among same-level headings under the same parent (moveSection in outline.js).
+// Its Promote and Demote (or Shift+Alt+Left, Shift+Alt+Right) lift or lower it and every heading in its
+// section one level, offered only when levels stay 1 to 6 and no new heading jump appears (outline-level.js).
 // With a folder open, its Move to… (or a drag onto a doc in the file list) moves the section to that doc.
 // Each top-level heading shows its section's words and minutes, coloured near or over the Settings'
 // budget, under a line with the doc's (outline-sizes.js); `sizes` is null or { tooBig } when not counted.
-function Outline({ headings, sizes, onJump, onExport, onMove, onCopySection, moveTargets = null, onMoveTo }) {
+function Outline({ headings, sizes, onJump, onExport, onMove, onShift, canShift, onCopySection, moveTargets = null, onMoveTo }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -209,11 +212,20 @@ function Outline({ headings, sizes, onJump, onExport, onMove, onCopySection, mov
     setSelected(to);
     refocus.current = true;
   };
+  // Promote (-1) or Demote (1): the heading stays where it is, its level and its subheadings' change.
+  const shift = (path, by) => {
+    if (refocus.current) return;
+    const to = onShift?.(path, by);
+    if (!to) return;
+    setSelected(to);
+    refocus.current = true;
+  };
   const keyMove = (event, path) => {
     const where = actionOf('outline', event, MAC);
     if (!where) return;
     event.preventDefault();
-    move(path, where);
+    if (where === 'promote' || where === 'demote') shift(path, where === 'promote' ? -1 : 1);
+    else move(path, where);
   };
   const ours = (event) => dragged.current !== null && [...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE);
   if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
@@ -258,7 +270,7 @@ function Outline({ headings, sizes, onJump, onExport, onMove, onCopySection, mov
             }}
             onKeyDown={(e) => keyMove(e, heading.path)}
           >
-            <button type="button" className="pg-jump" title="Select it in the JSON; Alt+Up and Alt+Down move its section" onClick={() => (setSelected(heading.path), onJump(heading.path))}>
+            <button type="button" className="pg-jump" title="Select it in the JSON; Alt+Up and Alt+Down move its section, Shift+Alt+Left and Shift+Alt+Right change its level" onClick={() => (setSelected(heading.path), onJump(heading.path))}>
               {numbered ? `${heading.number} ` : null}
               {heading.text === '' ? <em>(no text)</em> : heading.text}
             </button>
@@ -268,6 +280,18 @@ function Outline({ headings, sizes, onJump, onExport, onMove, onCopySection, mov
                 {' '}
                 <button type="button" data-state="move-up" aria-label={`Move section ${heading.text} up`} title="Move this heading and its blocks above the previous heading of its level (Alt+Up)" onClick={() => move(heading.path, 'up')}>Move up</button>{' '}
                 <button type="button" data-state="move-down" aria-label={`Move section ${heading.text} down`} title="Move this heading and its blocks below the next heading of its level (Alt+Down)" onClick={() => move(heading.path, 'down')}>Move down</button>
+                {onShift && canShift?.(heading.path, -1) ? (
+                  <>
+                    {' '}
+                    <button type="button" data-state="promote" aria-label={`Promote section ${heading.text}`} title="Lift this heading and every heading in its section one level (Shift+Alt+Left)" onClick={() => shift(heading.path, -1)}>Promote</button>
+                  </>
+                ) : null}
+                {onShift && canShift?.(heading.path, 1) ? (
+                  <>
+                    {' '}
+                    <button type="button" data-state="demote" aria-label={`Demote section ${heading.text}`} title="Lower this heading and every heading in its section one level (Shift+Alt+Right)" onClick={() => shift(heading.path, 1)}>Demote</button>
+                  </>
+                ) : null}
                 {onCopySection && isExportable(heading.path) ? (
                   <>
                     {' '}
@@ -754,6 +778,25 @@ function App({ examples, initial, startSettings, startFlavor }) {
     setStatus(`Moved the heading and ${moved.count - 1} block${moved.count === 2 ? '' : 's'} under it.`);
     return moved.path;
   };
+  // Promote or Demote a heading's section in the Outline: one edit through the browser's own, so one
+  // Undo takes every level back; the heading stays at its path. That path, or null.
+  const shiftHeading = (path, by) => {
+    const area = editor.current;
+    if (!area) return null;
+    const shifted = shiftSection(area.value, path, by);
+    if (shifted.error) {
+      setStatus(`Cannot ${by < 0 ? 'promote' : 'demote'} that section: ${shifted.error}.`);
+      return null;
+    }
+    replaceRange(area, shifted.start, shifted.end, shifted.replacement);
+    const range = rangeOfPointer(area.value, path);
+    if (range) selectIn(area, range.start, range.end, false);
+    setFieldsPath(path);
+    const more = shifted.changes.length - 1;
+    setStatus(`Made the heading h${shifted.changes[0].to}${more ? ` and moved ${more} heading${more === 1 ? '' : 's'} under it with it` : ''}.`);
+    return path;
+  };
+  const canShift = (path, by) => view.doc !== undefined && !sectionLevelsIn(view.doc, path, by).error;
   // Export section: the heading at `path` and its blocks saved as their own doc in `format`, links
   // out of it pointing at the doc's own download name; the editor's doc stays as it is.
   const exportSection = (path, format) => {
@@ -1058,7 +1101,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
-            <Outline headings={view.outline ?? []} sizes={sizes} onJump={jump} onExport={exportSection} onMove={moveHeading} onCopySection={copyAsRich} moveTargets={folder && !editingMarkdown ? folder.docs.flatMap((d, index) => (index === folder.open ? [] : [{ index, path: d.path }])) : null} onMoveTo={moveToDoc} />
+            <Outline headings={view.outline ?? []} sizes={sizes} onJump={jump} onExport={exportSection} onMove={moveHeading} onShift={shiftHeading} canShift={canShift} onCopySection={copyAsRich} moveTargets={folder && !editingMarkdown ? folder.docs.flatMap((d, index) => (index === folder.open ? [] : [{ index, path: d.path }])) : null} onMoveTo={moveToDoc} />
           </section>
           <section className="pg-pane pg-read-pane" aria-labelledby="pg-read">
             <h2 id="pg-read">Read aloud</h2>
