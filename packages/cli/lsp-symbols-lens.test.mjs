@@ -72,7 +72,7 @@ test('lsp finds headings across the folder, folded as search folds them, and len
     assert.deepEqual(await found('CAFE'), [['Café hours', uri('notes.json'), 2, 'notes.json']]);
     assert.deepEqual(await found('nothing like it'), []);
 
-    // A lens per top-level heading (the h3 is inside Use's section), with stats --sections' words and minutes.
+    // Folder health on the first line, then a lens per top-level heading (the h3 is inside Use's section), with stats --sections' words and minutes.
     const refreshed = (m) => m.method === 'workspace/codeLens/refresh';
     lsp.send({ method: 'textDocument/didOpen', params: { textDocument: { uri: uri('guide.json'), languageId: 'json', version: 1, text: GUIDE } } });
     lsp.send({ id: (await lsp.next(refreshed)).id, result: null });
@@ -83,6 +83,7 @@ test('lsp finds headings across the folder, folded as search folds them, and len
     assert.deepEqual(
       lenses.map((l) => [l.range.start.line, l.command.title]),
       [
+        [0, 'Folder health'],
         [3, `${sections[0].words} words · ${sections[0].minutes} min`],
         [5, `${sections[1].words} words · ${sections[1].minutes} min`],
       ],
@@ -98,7 +99,7 @@ test('lsp finds headings across the folder, folded as search folds them, and len
     assert.deepEqual(await found('instal'), [['Install the tools', uri('tools.json'), 2, 'tools.json']]);
     assert.deepEqual(await found('setup'), [['Setup', uri('guide.json'), 2, 'guide.json']]);
     const after = (await lsp.ask('textDocument/codeLens', { textDocument: { uri: uri('guide.json') } })).result;
-    assert.deepEqual(after.map((l) => [l.range.start.line, l.command.title]), [[2, '12 words · 1 min']]);
+    assert.deepEqual(after.map((l) => [l.range.start.line, l.command.title]), [[0, 'Folder health'], [2, '12 words · 1 min']]);
 
     // Told of the change, the server reads that one file again; a deleted doc leaves the index.
     lsp.send({ method: 'workspace/didChangeWatchedFiles', params: { changes: [{ uri: uri('tools.json'), type: 2 }] } });

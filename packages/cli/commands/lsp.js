@@ -82,6 +82,9 @@ A problem recorded in check's baseline (portable-doc.json's "baseline", or --bas
 ending "(baseline)", matched by check's fingerprint with the doc's path from portable-doc.json's
 folder (from the folder the server starts in, with --baseline), so the editor warns only on what
 check --baseline fails on; the file is read again when it changes, and not at all at 5 MiB or more.
+The command portable-doc.showReport (Show folder health, also a "Folder health" lens on the first line
+of an open doc) writes report's page of the workspace folder to a file in the temp folder, never in
+the workspace, and answers { uri } for the editor to open; at most 10,000 docs, as report.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
   --baseline <file>  hold every doc's problems against this baseline instead of portable-doc.json's
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
@@ -204,5 +207,10 @@ read once, at most 5,000 docs each at most 32 MiB, and then kept per file from t
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
 (\`120 words · 1 min\`), counted as \`stats --sections\` counts them and
-refreshed with the diagnostics as the doc is typed. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+refreshed with the diagnostics as the doc is typed. The command
+\`portable-doc.showReport\` (Show folder health, also a \`Folder health\` lens on
+the first line of an open doc) writes \`report\`'s page of the workspace folder,
+with \`portable-doc.json\`'s lint choices, to a file in the temp folder (never
+in the workspace; each call rewrites it) and answers its \`{ uri }\` for the
+editor to open; at most 10,000 docs, as \`report\`. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;
