@@ -30,7 +30,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <book.xlsx> [-o <file>] [--sheet <name> | --all-sheets] [--no-head] [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
        portable-doc import <note.textbundle> -o <file> [--json] [--ids]
-       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--drafts] [--report [--strict] [--verbose]]
+       portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--drafts] [--from github-wiki] [--report [--strict] [--verbose]]
        portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]
 
 Reads GFM Markdown and prints it as a doc, { "blocks": [...] }, that passes validate.
@@ -104,6 +104,10 @@ out, counted (wxr_items_left_out). Nothing is fetched; entities are never resolv
 A Google Keep folder from Takeout (note .json files with Keep's keys) imports too, -o a folder: one doc per note,
 <slug of its title or first words>.json; text as paragraphs with bare addresses as links, lists as checklists, labels
 as meta.tags, stamps as meta.date and meta.updated, attachments copied to <doc>-files/. Trashed notes are skipped.
+A GitHub or GitLab wiki clone (Home.md and _Sidebar.md at its top; --from github-wiki for any folder) imports too, -o a
+folder: each page a doc at its path (Install-Guide.md as Install-Guide.json), titled by its name; [[Page Name]] and
+[[words|Page Name]] links to its doc (./Install-Guide.json; any case, spaces as hyphens, any subfolder); _Sidebar.md's
+links in order as each page's meta.order and as index.json; _Sidebar and _Footer are no docs (wiki_page_left_out).
 A Joplin RAW export folder (<id>.md items ending in id: and type_: lines) imports too, -o a folder: one doc per note
 under its notebook's folder, its first line the title, tags and dates as meta, :/<id> resources copied to <doc>-files/.
 A Medium export folder (posts/*.html with Medium's graf-- classes) imports too, -o a folder: one doc per post, <slug
@@ -153,6 +157,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --notion              with a folder: read it as a Notion export, though no name ends in a Notion id
   --no-notion           with a folder: never read it as a Notion export
   --drafts              with a Medium export folder: import its draft_ posts too
+  --from github-wiki    with a folder: read it as a GitHub or GitLab wiki clone, though it has no Home.md and _Sidebar.md
   --published-only      with a WordPress export: leave out drafts and every item not published
   --research            with a Scrivener .scriv project: import its Research folder too
   --watch               with a folder: after importing, watch it and re-import each note as it is saved (a burst
@@ -199,7 +204,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--published-only': 'publishedOnly', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -378,6 +383,7 @@ export async function run(args, io) {
   if (opts.prune && !opts.watch) throw new UsageError('--prune goes with --watch');
   if (opts.notion && opts.noNotion) throw new UsageError('--notion and --no-notion do not go together');
   if ((opts.notion || opts.noNotion) && (files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0]))) throw new UsageError(`${opts.notion ? '--notion' : '--no-notion'} goes with a folder`);
+  if (opts.from !== undefined && (opts.from !== 'github-wiki' || files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0]))) throw new UsageError('--from takes github-wiki, with a wiki folder');
   if (opts.watch) {
     if (files[0] === undefined || files[0] === '-' || isWeb(files[0]) || !isFolder(files[0])) throw new UsageError('--watch watches a folder of notes; give a folder, not a file or stdin');
     if (output === undefined) throw new UsageError('--watch writes docs, so it needs -o naming a folder, not stdout');
@@ -405,7 +411,7 @@ export async function run(args, io) {
   for (const row of INPUT_FORMATS) {
     if (!row.module || (row.folder && (opts.notion || !folderGiven))) continue;
     const loaded = await import(`../${row.module}`);
-    if (loaded[row.is](files[0])) return loaded[row.run](files[0], output, opts, io);
+    if (opts.from === row.id || loaded[row.is](files[0])) return loaded[row.run](files[0], output, opts, io);
   }
   const owner = INPUT_FORMATS.find((row) => row.owns?.flags.some((flag) => opts[flag] !== undefined && opts[flag] !== false));
   if (owner) throw new UsageError(owner.owns.said);
