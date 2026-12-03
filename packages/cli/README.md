@@ -1402,6 +1402,17 @@ that lost any (`deleted: true` for a deleted one), or without `--since`
 10,000 docs at once. Exit 2 outside a git repository or for a ref that is not a
 commit.
 
+`--redirects <file>` keeps those outside links working: it also writes a map of
+`{ doc, from, to }`, one for each removed anchor with one clear new anchor (none
+tied, the rule `links --check --fix` uses), `doc` the doc's path from the top
+of the repository. A tied one is named on stderr and left out. With
+`--redirects-format js` the file is a small script instead, no network and no
+eval: loaded on a page whose path ends with the doc's (`/docs/guide`,
+`/docs/guide.html` or `/guide/` for `docs/guide.json`), it swaps an old
+`#install` in the address for `#installation` with `history.replaceState`.
+`--merge` adds to the map already in the file, so redirects pile up across
+releases: an older entry that led to an anchor removed now leads on to its new one.
+
 `--unused` names the sections a reader can reach only by scrolling: each
 heading anchor and block id that no doc given links to, grouped by doc, top-level
 headings first. A `#name` link counts within its doc, `guide.json#install` and
