@@ -59,9 +59,12 @@ export function openCache(file, settings, docs, withLinks, io) {
   const files = new Set(docs.map((d) => path.resolve(d.file)));
   const inside = (d) => links(blocksOf(d.doc)).every((l) => !isRelative(l.href) || files.has(resolved(d.file, l.href)));
   const made = new Map();
+  const hashes = new WeakMap();
+  // A doc read again with other bytes (lsp keeps one cache open) gets an entry of its own.
   const entryOf = (d) => {
-    if (!made.has(d.name)) {
-      const h = hash(d.text);
+    if (!hashes.has(d)) hashes.set(d, hash(d.text));
+    const h = hashes.get(d);
+    if (made.get(d.name)?.hash !== h) {
       const e = old.docs[d.name];
       made.set(d.name, { hash: h, problems: isMap(e) && e.hash === h && isMap(e.problems) ? { ...e.problems } : {} });
     }

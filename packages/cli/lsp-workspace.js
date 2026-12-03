@@ -6,6 +6,8 @@
 // a doc open in the editor is left to that path, which has its live text. portable-doc.json's exclude globs leave
 // docs out. At most MAX_WORKSPACE_DOCS docs are read, each at most MAX_DOC_BYTES, BATCH at a time with a yield
 // between batches so other requests are answered meanwhile; a folder over the limit gets one message instead.
+// A folder with check --cache's file takes each unchanged doc's problems from it and keeps those it checks there
+// (lsp-cache.js); the file itself is no doc.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -13,6 +15,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { jsonFiles } from './check.js';
 import { CONFIG_FILE, excluder, readConfig } from './config.js';
+import { CACHE_FILE } from './check-cache.js';
+import { checkCaches } from './lsp-cache.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 
 export const MAX_WORKSPACE_DOCS = 5000;
@@ -39,7 +43,8 @@ const configAt = (root) => {
 };
 
 /**
- * The workspace side of the server. `check(text, file)` is the open-doc path's diagnostics; `isOpen(uri)` whether
+ * The workspace side of the server. `check(text, file, problems)` is the open-doc path's diagnostics, with
+ * diagnostics()'s `problems` from the check cache; `isOpen(uri)` whether
  * the editor holds the doc; `publish(uri, list)` and `message(text)` send to the client.
  */
 export function workspaceDiagnostics({ check, isOpen, publish, message }) {
@@ -49,9 +54,11 @@ export function workspaceDiagnostics({ check, isOpen, publish, message }) {
   // Each doc's last report by uri, with the size and time it was read at, so an untouched file is not read again.
   let cache = new Map();
   const pushed = new Map();
+  const stored = checkCaches();
+  const isCache = (file) => path.basename(file) === CACHE_FILE;
 
   const inWorkspace = (file) => {
-    if (!file || !/\.json$/i.test(file) || path.basename(file) === CONFIG_FILE) return false;
+    if (!file || !/\.json$/i.test(file) || path.basename(file) === CONFIG_FILE || isCache(file)) return false;
     const root = roots.find((r) => under(r, file));
     if (!root) return false;
     try {
@@ -64,7 +71,7 @@ export function workspaceDiagnostics({ check, isOpen, publish, message }) {
     const files = new Set();
     for (const root of roots) {
       try {
-        for (const f of jsonFiles(root, configAt(root))) files.add(path.resolve(f));
+        for (const f of jsonFiles(root, configAt(root))) if (!isCache(f)) files.add(path.resolve(f));
       } catch {
         // a root that cannot be walked has no docs
       }
@@ -88,7 +95,9 @@ export function workspaceDiagnostics({ check, isOpen, publish, message }) {
     let items = [];
     if (stat.size <= MAX_DOC_BYTES) {
       try {
-        items = check(fs.readFileSync(file, 'utf8'), file);
+        const text = fs.readFileSync(file, 'utf8');
+        const root = roots.find((r) => under(r, file));
+        items = check(text, file, root && stored.problems(root, file, text));
       } catch {
         items = [];
       }
@@ -108,6 +117,7 @@ export function workspaceDiagnostics({ check, isOpen, publish, message }) {
         out.push(isOpen(uri) ? { uri, resultId: 'open', items: [] } : report(file));
       }
     }
+    stored.settle();
     return out;
   };
   const publishAll = async (files) => {
@@ -137,13 +147,17 @@ export function workspaceDiagnostics({ check, isOpen, publish, message }) {
     /** textDocument/diagnostic: an open doc's are pushed live, so it gets none here; another doc its report from disk. */
     document(uri) {
       const file = fileOf(uri);
-      return { kind: 'full', items: isOpen(uri) || !inWorkspace(file) ? [] : report(file).items };
+      const items = isOpen(uri) || !inWorkspace(file) ? [] : report(file).items;
+      stored.settle();
+      return { kind: 'full', items };
     },
     /** Files changed on disk: every report is read again, as a link or budget may have changed with them; a pushed-to client gets the changed docs, or every doc when one came or went. */
     changed(params) {
       cache = new Map();
-      if (!push) return Promise.resolve();
       const changes = (params?.changes ?? []).map((c) => ({ file: fileOf(c?.uri), type: c?.type }));
+      // A changed portable-doc.json may move the settings, and check may have written the cache: it is read again.
+      if (changes.some((c) => path.basename(c.file ?? '') === CONFIG_FILE || isCache(c.file ?? ''))) stored.forget();
+      if (!push) return Promise.resolve();
       if (changes.some((c) => c.type !== 2 || path.basename(c.file ?? '') === CONFIG_FILE)) {
         for (const c of changes) {
           const uri = c.file && pathToFileURL(c.file).href;
@@ -153,6 +167,8 @@ export function workspaceDiagnostics({ check, isOpen, publish, message }) {
       }
       return publishAll(changes.map((c) => c.file).filter(inWorkspace));
     },
+    /** Shutdown: what the check cache gained is written now. */
+    save: () => stored.save(),
     /** A doc closed in the editor: a pushed-to client gets its diagnostics from disk again. */
     closed(uri) {
       pushed.delete(uri);
