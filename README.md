@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 22 changes · portable-doc doctor checks a repo's setup in one run: config, hook, editor schema, React build and Node version, each with the command that fixes it ([#1356](https://github.com/FRIKKern/portable-doc/pull/1356))
+- **Today** · 23 changes · The playground keeps versions of the doc: a snapshot on each download, share link and ten minutes of edits, listed to compare or restore ([#1366](https://github.com/FRIKKern/portable-doc/pull/1366))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
