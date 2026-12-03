@@ -2475,7 +2475,13 @@ Code actions fix what `lint --fix` fixes: a heading that jumps a level, an
 empty paragraph and a word the terms list replaces each get a quick fix that
 rewrites that block as `format` lays it out (or removes the paragraph), and
 one fix-all action fixes the whole doc. A block with no `"type"` gets the type
-its fields suggest, as `validate`'s explanation guesses it. Completion offers
+its fields suggest, as `validate`'s explanation guesses it. Refactors work
+on the block under the cursor: a paragraph becomes an info callout (Make
+callout) or a list of its lines (Split into list, at two lines or more), a
+list a checklist (Make checklist) and back (Make plain list), and a callout
+its content as a paragraph and its body blocks (Unwrap callout); each keeps
+the block id, is laid out as `format` writes it and is offered only when the
+new blocks validate. Completion offers
 every block type and alias with its tier inside a `"type"` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as `portable-doc types <type>` lists them. In an `href` value it offers,
