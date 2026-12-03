@@ -62,9 +62,10 @@ export interface TextOptions {
    * with a layout, and each {{ and {% of the doc's text in {% raw %}.
    * 'gitlab' writes GitLab Flavored Markdown: a toc as [[_TOC_]], callouts as `> [!note] Title`,
    * equations as $`tex`$ or a math fence, and expandables as <details><summary>.
+   * 'github', 'mkdocs' and 'docusaurus' write those callouts, the same as the `callouts` option.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo' | 'obsidian' | 'myst' | 'jekyll' | 'gitlab';
+  flavor?: MarkdownFlavor;
   /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
   blockIds?: 'linked' | 'all';
   /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */
@@ -149,6 +150,12 @@ export interface LostBlock {
 
 /** Every block type, aliases included, that has its own text handler. */
 export const BLOCK_TYPES: readonly string[];
+
+/** A Markdown site flavor toMarkdown's `flavor` takes. */
+export type MarkdownFlavor = 'github' | 'gitlab' | 'mkdocs' | 'docusaurus' | 'obsidian' | 'hugo' | 'myst' | 'jekyll';
+
+/** Every flavor toMarkdown's `flavor` takes, in the order a picker lists them. */
+export const MARKDOWN_FLAVORS: readonly MarkdownFlavor[];
 
 /** The block types a ```portabledoc fence may hold, sorted: at the top and nested anywhere the schema puts blocks. */
 export const FENCE_TYPES: readonly string[];

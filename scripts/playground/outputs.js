@@ -111,7 +111,8 @@ function rootLangOf(doc) {
  * extension and media type its row of `rows` (text-formats.js) gives, such as .tex for LaTeX.
  * Files are named after `doc` (the parsed doc) by nameOf, and the page carries its title and,
  * when the doc has words, a meta description of its first 30 as toExcerpt writes them. Its
- * <html> takes lang and dir from the doc's meta by rootLangOf.
+ * <html> takes lang and dir from the doc's meta by rootLangOf. Markdown in a site's flavor
+ * (`view.flavor`, from the tab's picker) is named for it: guide.mkdocs.md.
  */
 export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', doc = undefined, rows = TEXT_FORMATS) {
   const { title, slug } = nameOf(doc);
@@ -125,7 +126,8 @@ export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', do
     return { name: `${slug}.html`, type: 'text/html;charset=utf-8', text };
   }
   const file = rows.find((row) => row.name === tab)?.file;
-  return file && view?.[tab] ? { name: `${slug}.${file[0]}`, type: file[1], text: view[tab] } : null;
+  const flavor = tab === 'markdown' && typeof view?.flavor === 'string' && /^[a-z]+$/.test(view.flavor) ? `${view.flavor}.` : '';
+  return file && view?.[tab] ? { name: `${slug}.${flavor}${file[0]}`, type: file[1], text: view[tab] } : null;
 }
 
 const COPY_LABELS = { html: 'HTML', email: 'email HTML', markdown: 'Markdown', text: 'text', latex: 'LaTeX', confluence: 'Confluence storage format' };

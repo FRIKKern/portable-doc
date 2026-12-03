@@ -211,10 +211,15 @@ function frontMatterFlagOf(options, flavor) {
   return v === undefined ? (flavor === 'hugo' ? 'toml' : false) : v;
 }
 
-/** Markdown's `flavor` option and the options only it takes: absent, 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian', else a TypeError. */
+// The flavours that are only a site's callouts, as the `callouts` option writes them.
+const CALLOUT_FLAVORS = ['github', 'mkdocs', 'docusaurus'];
+/** Every `flavor` toMarkdown takes, in the order a picker lists them (the playground's Markdown tab does). */
+export const MARKDOWN_FLAVORS = Object.freeze(['github', 'gitlab', 'mkdocs', 'docusaurus', 'obsidian', 'hugo', 'myst', 'jekyll']);
+
+/** Markdown's `flavor` option and the options only it takes: absent or one of MARKDOWN_FLAVORS, else a TypeError. */
 function flavorOf(options) {
   const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds, jekyllLayout } = isMap(options) ? options : {};
-  if (flavor !== undefined && !['gitlab', 'jekyll', 'hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian'");
+  if (flavor !== undefined && !MARKDOWN_FLAVORS.includes(flavor)) throw new TypeError(`toMarkdown: flavor must be ${MARKDOWN_FLAVORS.slice(0, -1).map((f) => `'${f}'`).join(', ')} or '${MARKDOWN_FLAVORS.at(-1)}'`);
   if (jekyllLayout !== undefined && (flavor !== 'jekyll' || !isLayout(jekyllLayout))) throw new TypeError("toMarkdown: jekyllLayout is for flavor 'jekyll', a layout name such as 'post'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
@@ -243,7 +248,7 @@ function baseUrlOf(options, name) {
   return u.href;
 }
 
-const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
+const CALLOUTS = ['label', ...CALLOUT_FLAVORS];
 /** Markdown's `callouts` option: absent or 'label' (the default), 'github', 'mkdocs' or 'docusaurus', else a TypeError. */
 function calloutsOf(options) {
   const v = isMap(options) ? options.callouts : undefined;
@@ -361,6 +366,7 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * With `{ resolveWikilink: (target) => address or null }` each [[target]] it gives an address is
  * written [words](address), so a site follows it; one it gives none stays [[target]]. Not a
  * function is a TypeError; round-trip mode refuses it.
+ * `{ flavor: 'github' }`, `'mkdocs'` or `'docusaurus'` is the same as those `callouts`; MARKDOWN_FLAVORS lists every flavor.
  * With `{ flavor: 'hugo' }` the Markdown is a Hugo page (hugo-flavor.js): a figure of an image is
  * {{< figure src alt caption width height >}}, a YouTube or Vimeo video or embed {{< youtube id >}}
  * or {{< vimeo id >}} (a figure's caption its title), a callout {{< notice type "Title" >}} …
@@ -403,6 +409,8 @@ export const toMarkdown = (doc, options) => {
   const ids = headingIdsOf(options);
   const images = imagesOf(options, 'toMarkdown');
   const flavor = flavorOf(options);
+  // flavor 'github', 'mkdocs' or 'docusaurus' is those callouts and nothing more.
+  if (CALLOUT_FLAVORS.includes(flavor)) options = { ...options, flavor: undefined, callouts: flavor };
   const hugo = flavor === 'hugo';
   const withFront = frontMatterFlagOf(options, flavor);
   const callouts = calloutsOf(options);
