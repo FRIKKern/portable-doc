@@ -19,7 +19,7 @@ import { distance } from './shared.js';
 
 const WORDS = 30;
 const DISK = { size: (file) => fs.statSync(file).size, read: (file) => fs.readFileSync(file, 'utf8') };
-const md = (s) => s.replace(/[\\`*_{}[\]()#+!|<>]/g, '\\$&');
+export const md = (s) => s.replace(/[\\`*_{}[\]()#+!|<>]/g, '\\$&');
 
 /** The text of the doc a link's relative path names from `file`: the open one, else from disk when small enough; else undefined. */
 function otherText(link, file, open, io) {
