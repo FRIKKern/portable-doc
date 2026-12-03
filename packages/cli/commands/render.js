@@ -43,7 +43,7 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab|notion] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [--cite numeric|author-year [--references doc] [--latex-bib]] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
@@ -69,7 +69,8 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         Obsidian note with callouts, [[wikilinks]], ![[embeds]], ^ids and $$ maths,
                         or MyST for Jupyter Book and Sphinx with directives and roles (myst),
                         or a Jekyll page: kramdown callouts and ids, Liquid highlight (jekyll),
-                        or GitLab's [[_TOC_]], > [!note] alerts, maths and <details> (gitlab)
+                        or GitLab's [[_TOC_]], > [!note] alerts, maths and <details> (gitlab),
+                        or Markdown that pastes into Notion as callouts, toggles and maths (notion)
   --round-trip          markdown that import reads back as the same blocks; lists any it cannot keep
                         and says how many it kept
   --section <name>      only the top-level heading with id, slug or anchor name (#anchor too, as
@@ -590,8 +591,11 @@ $ cat notes.json | npx portable-doc render --format text
   \`[^1]\` and a linked paragraph's id as \`^id\`, so an imported vault is
   written back as one. \`--flavor gitlab\` writes GitLab's own forms: a toc as
   \`[[_TOC_]]\`, callouts as \`> [!warning] Title\`, maths as a \`$\`-wrapped code
-  span or a \`math\` fence, and expandables as \`<details><summary>\`. Each is a
-  usage error where it does not apply (exit 2).
+  span or a \`math\` fence, and expandables as \`<details><summary>\`.
+  \`--flavor notion\` writes Markdown that pastes into Notion as blocks: callouts
+  as \`> 💡 **Title**\` quotes, expandables as \`- ▸ summary\` toggles with
+  their body indented, maths as \`$$\`, and checklists and code as Markdown. Each
+  is a usage error where it does not apply (exit 2).
 - \`--round-trip\` writes Markdown that \`import\` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on
