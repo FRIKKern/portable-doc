@@ -262,6 +262,16 @@ export function toDocBook(doc: Doc | unknown): string;
  */
 export function toOpml(doc: Doc | unknown): string;
 
+/**
+ * The document as Typst markup: #set document with the title and meta.author, #set text with
+ * meta.lang, the title shown, = to ====== headings with their id as a <label>, *strong*, _emph_,
+ * `raw`, #link, - and + lists (- ☐ and - ☒ for a checklist), #table with a table.header row,
+ * raw blocks, $ … $ maths from the TeX, #figure, #footnote at its marker and callouts as a
+ * stroked #block. The doc's text is escaped for Typst; an image is #image only for a file
+ * inside the doc's folder.
+ */
+export function toTypst(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

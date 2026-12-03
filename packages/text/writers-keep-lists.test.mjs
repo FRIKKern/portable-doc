@@ -245,7 +245,21 @@ const readDocBook = (output) =>
       .replace(/<(\/?)listitem>/g, '<$1li>'),
   );
 
-const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, docbook: readDocBook, latex: readLatex, roff: readMan };
+/**
+ * Typst: - items and + numbered ones (the first n. when it starts at n), ☐ and ☒ boxes, read as
+ * Markdown's 1. and [ ] [x]. Typst nests by indent alone, so each indent is doubled (1. is wider
+ * than +) and the lines are parted by blank ones (no list of Typst's reads as more words).
+ */
+const readTypst = (output) =>
+  readLines(
+    output
+      .split('\n')
+      .map((l) => l.replace(/^ */, (sp) => sp + sp).replace(/^( *)\+(?= |$)/, (_, sp) => `${sp}1.`).replace(/^( *)- ([☐☒])(?= |$)/, (_, sp, box) => `${sp}- [${box === '☒' ? 'x' : ' '}]`))
+      .join('\n\n'),
+    { blankParts: false },
+  );
+
+const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, docbook: readDocBook, typst: readTypst, latex: readLatex, roff: readMan };
 
 /** The shapes of the top-level lists a writer's output reads back as: from its read-back blocks, where it has them. */
 function writtenShapes(writer, blocks) {

@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toChunks, toDocBook, toOpml, toSlackBlocks } from '@portable-doc/text';
+import { toChatMessages, toChunks, toDocBook, toOpml, toSlackBlocks, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { TEXT_FORMATS } from './text-formats.js';
@@ -38,6 +38,11 @@ export const FORMATS = [
     // For outliners: headings, lists, notes, links and checked items as nested outlines.
     name: 'opml', writer: '@portable-doc/text toOpml', about: 'an OPML outline for Workflowy, Dynalist, OmniOutliner and other outliners', key: 'opml', ending: 'opml', mcp: true, options: [], flags: [],
     write: (doc) => toOpml(doc),
+  },
+  {
+    // For papers and reports: Typst reads only files in the doc's folder, so a web image is a link.
+    name: 'typst', writer: '@portable-doc/text toTypst', about: 'Typst markup for papers and reports, built with typst compile', key: 'typst', ending: 'typ', mcp: true, options: [], flags: [],
+    write: (doc) => toTypst(doc),
   },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.

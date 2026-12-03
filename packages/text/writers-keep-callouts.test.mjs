@@ -60,6 +60,8 @@ const SHOWS = {
   email: LABEL,
   'Slack messages': LABEL,
   'Discord messages': LABEL,
+  // Typst: a stroked #block opening with the label in bold.
+  Typst: LABEL,
   Confluence: {
     read: (xml) => /<ac:structured-macro ac:name="([\w-]+)"/.exec(xml)?.[1],
     kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },

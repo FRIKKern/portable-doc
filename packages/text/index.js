@@ -271,6 +271,7 @@ export { toOrg } from './org.js';
 export { toAsciiDoc } from './asciidoc.js';
 export { toDocBook } from './docbook.js';
 export { toOpml } from './opml.js';
+export { toTypst } from './typst.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';
 export { SLACK_BLOCK_LIMITS, toSlackBlocks } from './slack-blocks.js';
 export { toChunks } from './chunks.js';

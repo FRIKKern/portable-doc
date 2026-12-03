@@ -461,6 +461,26 @@ an outline of their plain words. Every attribute value is XML-escaped; nothing
 is fetched or read. `fromOpml` reads it back, and
 `portable-doc render --format opml` prints it.
 
+## Typst
+
+`toTypst(doc)` writes the doc as Typst markup for papers and reports:
+`#set document(title:, author:)` from the doc's title and `meta.author`,
+`#set text(lang:)` from `meta.lang`, the title shown centred (not when the
+first block is a heading that says it); `=` to `======` headings with the
+heading's id as a `<label>`; `*strong*`, `_emph_`, `` `raw` ``,
+`#link("url")[words]` and `#link(<id>)[words]` to a section; `-` and `+`
+lists nested by indent, a checklist's items as `- ☐` and `- ☒`; `#table` with
+the head row in `table.header`; raw blocks whose fence is longer than any run
+of backticks in the code; display maths as `$ … $` on its own line and inline
+as `$…$`, written from the TeX through a small table (`\frac`, `\sqrt`, `^`, `_`,
+Greek, `\le` and the common relations), any other TeX as a quoted string of
+it; `#figure` with its caption; `#footnote[…]` at a note's marker; and
+callouts as a `#block` with a stroke and the tone's label in bold. Every piece
+of the doc's text is escaped for Typst (``# * _ ` $ @ < > [ ] \ ~`` and a line
+opening with `=`, `-`, `+`, `/` or `1.`). Nothing is fetched or read: an image
+is `#image` only for a file inside the doc's folder, any other a `#link`.
+`portable-doc render --format typst` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

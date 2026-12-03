@@ -522,6 +522,14 @@ $ cat notes.json | npx portable-doc render --format text
   address in `url` with `type="link"`, and code, tables and other blocks as
   an outline of their plain words. Every attribute is XML-escaped. `-o` and
   `--section` work as for html.
+- `--format typst` prints the doc as Typst markup for papers and reports,
+  built with `typst compile`: `#set document` with the title and author,
+  `#set text(lang:)`, `=` headings with their id as a `<label>`, `#link`s,
+  `-` and `+` lists (checklists as ☐ and ☒), `#table` with a `table.header`
+  row, raw blocks, `$ … $` maths from the TeX, `#figure`s, `#footnote`s at
+  their markers and callouts as a stroked `#block`. Every piece of text is
+  escaped for Typst; an image is `#image` only for a file in the doc's
+  folder, a web image a `#link`. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

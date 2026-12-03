@@ -2,7 +2,7 @@
 // markup as words: <script>, *stars*, [x](y), \section, a line opening with . or #. Each writer
 // in the registry (scripts/lib/writers.mjs), and the email writer, writes a doc whose words hold
 // markup of every format, and its output, read back by that format's reader (fromMarkdown for
-// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org and XML readers below for those, JSON.parse for search chunks, a DocBook article's text, an OPML outline's attributes), gives each
+// Markdown, fromHtml for HTML, fromAsciiDoc for AsciiDoc, the small LaTeX, roff, wikitext, rst, Org and XML readers below for those, JSON.parse for search chunks, a DocBook article's text, an OPML outline's attributes, the small Typst reader below), gives each
 // place's words as written. Each HTML and XML output holds the elements and attributes the same doc
 // with plain words gives, so no word becomes an element or an attribute. The HTML writers are
 // @portable-doc/react's built dist: the root test run builds it first.
@@ -224,6 +224,26 @@ function latexWords(tex) {
   return out;
 }
 
+/**
+ * Typst's words: each backslash escape as its character; outside them, the markup toTypst writes
+ * read away (a #call and its ( ) arguments and closing ;, [ ] content brackets, * and _ marks, <label>s, and a
+ * heading's = or a list's - + or n. at a line's start). Markup a doc's words made would be read
+ * away too, and those words not found.
+ */
+function typstWords(typ) {
+  const kept = [];
+  const hold = (s) => `\u0000${kept.push(s) - 1}\u0000`;
+  const text = typ
+    .replace(/\\([\s\S])/g, (_, ch) => hold(ch))
+    .split('\n')
+    .map((l) => l.replace(/^(\s*)(?:=+|[-+]|\d+\.)(?= )/, '$1').replace(/^\s*columns: \d+,$/, ''))
+    .join('\n')
+    .replace(/#[\w.]+(?:\((?:"[^"]*"|[^()"])*\))?|\btable\.header\(/g, ' ')
+    .replace(/([\])]);/g, '$1')
+    .replace(/<[\w.:-]*>|[[\]*_]/g, ' ');
+  return text.replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
+}
+
 const READERS = {
   markdown: (output, readBack) => blocksText(readBack ?? fromMarkdown(output)),
   text: (output) => output,
@@ -240,6 +260,7 @@ const READERS = {
   rst: rstWords,
   org: orgWords,
   asciidoc: (output) => blocksText(fromAsciiDoc(output).doc.blocks),
+  typst: typstWords,
   html: (output) => blocksText(fromHtml(output)),
 };
 
