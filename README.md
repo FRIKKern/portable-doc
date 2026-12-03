@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 119 changes · The playground's outline shows each top-level section's words and reading time, near or over the Settings' budget in colour with the percent in its tooltip, under a line with the doc's total ([#1655](https://github.com/FRIKKern/portable-doc/pull/1655))
+- **Today** · 121 changes · Every importer's notices use codes from one table in notice-codes.js, merged where the situation is the same, generated into the text README and held by a test ([#1668](https://github.com/FRIKKern/portable-doc/pull/1668))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change

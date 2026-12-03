@@ -49,7 +49,7 @@ test('a storage-format page imports as a valid doc: a titled info panel, python 
     { type: 'toc', depth: 3 },
     { type: 'image', src: './plan%20map.png', alt: 'Plan' },
   ]);
-  assert.deepEqual(notices.map((n) => n.code), ['confluence_macro_kept_as_text', 'confluence_attachment_relative']);
+  assert.deepEqual(notices.map((n) => n.code), ['markup_kept_as_text', 'confluence_attachment_relative']);
   assert.match(notices[0].fix, /jira/);
   assert.equal(notices[0].line, 12);
 });

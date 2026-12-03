@@ -105,7 +105,7 @@ function parse(xml, c) {
     const closed = inner.trimEnd().endsWith('/') || VOID.has(name);
     if (stack.length > LIMIT) {
       if (!closed) dropped.set(name, (dropped.get(name) ?? 0) + 1);
-      if (!c.seen.has('#deep')) notice(c, 'confluence_nesting_kept_as_text', '#deep', at, `elements nested past ${LIMIT} levels keep their words in the one above`);
+      if (!c.seen.has('#deep')) notice(c, 'nesting_kept_as_text', '#deep', at, `elements nested past ${LIMIT} levels keep their words in the one above`);
       continue;
     }
     top.children.push(node);
@@ -118,7 +118,7 @@ function parse(xml, c) {
 
 function notice(c, code, key, line, fix) {
   c.seen.add(key);
-  c.notices.push({ code, path: `/blocks/${c.top}`, line, fix });
+  c.notices.push({ code, path: `/blocks/${c.top}`, line, fix, ...(code === 'confluence_attachment_relative' ? {} : { importer: 'confluence' }) });
 }
 
 const kids = (n, name) => n.children.filter((k) => typeof k !== 'string' && k.name === name);
@@ -147,7 +147,7 @@ function inline(nodes, c, st) {
 
 function unknown(n, c) {
   const name = macroName(n);
-  if (!c.seen.has(`macro ${name}`)) notice(c, 'confluence_macro_kept_as_text', `macro ${name}`, n.line, `the ${name || 'unnamed'} macro has no doc block; its body's words are kept`);
+  if (!c.seen.has(`macro ${name}`)) notice(c, 'markup_kept_as_text', `macro ${name}`, n.line, `the ${name || 'unnamed'} macro has no doc block; its body's words are kept`);
 }
 
 function inlineNode(n, c, st) {

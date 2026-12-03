@@ -104,7 +104,7 @@ test('an unknown element keeps its words with one notice per name, and an outsid
     { type: 'paragraph', content: [{ type: 'text', value: 'a b c d' }] },
     { type: 'paragraph', content: [{ type: 'text', value: 'Up' }] },
   ]);
-  assert.deepEqual(notices.map((n) => [n.code, n.element]), [['docbook_element_kept', 'gadget'], ['docbook_image_dropped', undefined]]);
+  assert.deepEqual(notices.map((n) => [n.code, n.element]), [['markup_kept_as_text', 'gadget'], ['docbook_image_dropped', undefined]]);
 });
 
 test('hostile DocBook is cut by the work meter: a billion-laughs file, 10,000 deep and a huge text node each finish under 2 s', () => {
@@ -118,7 +118,7 @@ test('hostile DocBook is cut by the work meter: a billion-laughs file, 10,000 de
   assert.ok(validate(deep.doc).ok);
   const codes = deep.notices.map((n) => n.code);
   assert.ok(codes.includes('import_work_spent'), codes.join());
-  assert.ok(codes.includes('docbook_nesting_flattened'), codes.join());
+  assert.ok(codes.includes('nesting_flattened'), codes.join());
 
   const huge = underBudget(2000, () => fromDocBook(`<article><section><title>T</title><para>${'word '.repeat(1_000_000)}</para></section></article>`));
   assert.ok(validate(huge.doc).ok);

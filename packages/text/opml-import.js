@@ -21,7 +21,7 @@ import { importMeta } from './import-meta.js';
 import { meterFor } from './import-work.js';
 
 /** The code of the one notice that outlines nested past LIMIT levels were read as siblings. */
-export const OPML_NESTING_FLATTENED = 'opml_nesting_flattened';
+export const OPML_NESTING_FLATTENED = 'nesting_flattened';
 
 const LIMIT = 16;
 const ENTITY = /&([a-z#][a-z0-9]{1,31});/gi;
@@ -215,7 +215,7 @@ export function fromOpml(text, limits) {
   };
   blocks(file.outlines, 1);
   const notices = [];
-  if (file.deep) notices.push({ code: OPML_NESTING_FLATTENED, path: '/blocks', line: file.deep, fix: `outlines nested past ${LIMIT} levels are read as siblings; every word is kept` });
+  if (file.deep) notices.push({ code: OPML_NESTING_FLATTENED, importer: 'opml', path: '/blocks', line: file.deep, fix: `outlines nested past ${LIMIT} levels are read as siblings; every word is kept` });
   if (file.cut?.words) {
     gap(file.cut.line);
     meter.stop = out.length;
