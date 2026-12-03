@@ -52,6 +52,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`index <folder> -o <search.json>`](#index) | write a folder's search index as one JSON file a static site loads and ranks as search does |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
@@ -1551,6 +1552,27 @@ score, snippet, blocks }`: `path` the heading's block path and `blocks` the
 paths of the section's blocks that hold a word. Exit 0 when a section holds a
 word, 1 when none does, 2 for an unreadable file, bad JSON or a file that is not
 a doc.
+
+## Index
+
+```console
+$ npx portable-doc index docs -o search.json --base-url https://example.org/docs/
+search.json: 42 sections from 9 docs
+```
+
+A static docs site gets the search `portable-doc search` gives, with no
+server. `index` writes each heading section of every doc and note under the
+folder as one compact JSON file: its file, heading, `#anchor`, block paths and
+text, and its words with their weights, folded and with common words left out
+as search does. The page loads it with `readIndex` from
+`@portable-doc/cli/search-reader`, which imports nothing from Node, and
+`readIndex(data).search('install windows')` gives the rows `search --json`
+gives on the folder, in the same order with the same snippets. `--base-url`
+adds each row's page address, the doc's path with its extension replaced by
+`--ext` (`.html` by default, or `/`) and the `#anchor`. `-o` writes a
+file, left out of the docs when it sits in the folder. At most 10,000 docs, each
+at most 32 MiB; an unreadable doc, bad JSON or an index over 20 MB exits 2 and
+writes nothing.
 
 ## Tasks
 

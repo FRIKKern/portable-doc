@@ -22,6 +22,7 @@
   {"name":"stats","order":7.5,"synopsis":"[file...]","summary":"count a doc's blocks by type, words, headings, links and reading time"},
   {"name":"find","order":7.6,"synopsis":"<words> [file...]","summary":"list the blocks whose text holds the words, with file and block path"},
   {"name":"search","order":7.61,"synopsis":"<words> <file or folder...>","summary":"rank the heading sections of docs by how well they answer the words, with a snippet and #anchor"},
+  {"name":"index","order":7.611,"synopsis":"<folder> -o <search.json>","summary":"write a folder's search index as one JSON file a static site loads and ranks as search does"},
   {"name":"tasks","order":7.62,"synopsis":"<file or folder...>","summary":"list the open checklist items across docs, with file, the heading above and block path"},
   {"name":"words","order":7.65,"synopsis":"[file...]","summary":"list every distinct word in docs with its count and first place, for spell checks"},
   {"name":"terms","order":7.651,"synopsis":"--suggest <file or folder...>","summary":"list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms"},
