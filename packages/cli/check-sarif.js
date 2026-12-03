@@ -44,6 +44,31 @@ export const LINT_RULES = {
 };
 
 /**
+ * Each lint rule's own portable-doc.json keys under "lint", as { key, type, default, meaning, example }; `example` is
+ * the value the docs site's Lint rules page sets in its snippet. LINT_ALL_OPTIONS are the keys that apply to every rule.
+ * The page checks each snippet with the config reader, and fails when a key the reader takes under "lint" is in neither list.
+ */
+export const LINT_OPTIONS = {
+  'long-paragraph': [{ key: 'maxWords', type: 'whole number from 20', default: '150', meaning: 'The most words a paragraph may hold; --max-words sets it for one run.', example: 120 }],
+  'long-sentence': [{ key: 'maxSentenceWords', type: 'whole number from 10', default: '35', meaning: 'The most words a sentence of prose may hold; --max-sentence-words sets it for one run.', example: 25 }],
+  'heading-case': [{ key: 'headingCase', type: '"sentence" or "title"', default: 'unset: the rule is off', meaning: 'The case every heading is written in.', example: 'sentence' }],
+  spelling: [
+    { key: 'dictionaries', type: 'list of word-list or .dic files, from the config\'s folder', default: 'unset: the rule is off', meaning: 'The dictionaries a word must be in.', example: ['words/en.dic'] },
+    { key: 'words', type: 'list of words', default: 'none', meaning: 'More words spelling takes as right, such as product names.', example: ['portable-doc'] },
+  ],
+  'tag-unknown': [{ key: 'tags', type: 'list of tags', default: 'unset: the rule is off', meaning: 'The tags a doc may use.', example: ['ops', 'billing'] }],
+  'link-domain': [{ key: 'domains', type: 'list of hosts, *. for a host and its subdomains', default: 'unset: the rule is off', meaning: 'The sites a web address may go to.', example: ['example.com', '*.example.org'] }],
+  terms: [{ key: 'terms', type: 'object of word to the team\'s word, or the path of a JSON file of one', default: 'unset: the rule is off', meaning: 'The words the team writes another way.', example: { 'e-mail': 'email' } }],
+};
+
+/** The portable-doc.json keys under "lint" that apply to every rule, as LINT_OPTIONS lists a rule's own. */
+export const LINT_ALL_OPTIONS = [
+  { key: 'ignore', type: 'list of rule names', default: 'none', meaning: 'The rules lint leaves out.' },
+  { key: 'only', type: 'list of rule names', default: 'every rule', meaning: 'The only rules lint runs; not with lint.ignore.' },
+  { key: 'severity', type: 'object of rule name to "error", "warning" or "off"', default: '"warning" for every rule', meaning: 'Each rule\'s severity; check --fail-on error fails on "error" rules only, and "off" leaves the rule out.' },
+];
+
+/**
  * The rules lint --fix repairs problem by problem, each with its own fix in lint-fix-core.js or lint-tags.js
  * (a tag-unknown only when one allowed tag is clear): lint --rules marks them --fix, and portable-doc lsp
  * offers a "Fix: <rule>" quick fix on each of their problems that the fix changes, with no LSP code per rule.
