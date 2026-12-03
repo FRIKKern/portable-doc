@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source or an Antora component, pages, images and the nav file.
+// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component or a GitHub wiki, pages, images and the nav file.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -16,20 +16,26 @@ import { addresses } from '../link-list.js';
 import { titleOf } from '../outline-folder.js';
 import { shown } from '../words.js';
 import { images } from './images.js';
+import { homeOf, pageNames, sidebar, wikiLinks } from '../publish-wiki.js';
+import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 
 export const order = 3.25;
-export const synopsis = '<folder> --to <mkdocs, docusaurus or antora> -o <folder>';
-export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source: pages, images and the nav from the folder's outline";
+export const synopsis = '<folder> --to <mkdocs, docusaurus, antora or github-wiki> -o <folder>';
+export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source or a GitHub wiki: pages, images and the nav from the folder's outline";
 export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run]
        portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run]
        portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run]
+       portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--dry-run]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
-(antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer).
-  --to <mkdocs|docusaurus|antora>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
+(antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below).
+  --to <mkdocs|docusaurus|antora|github-wiki>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
                             docusaurus: :::note admonitions, and sidebars.js with one category per folder;
-                            antora: modules/ROOT/nav.adoc of nested * xref: lines, and antora.yml (its other keys kept)
+                            antora: modules/ROOT/nav.adoc of nested * xref: lines, and antora.yml (its other keys kept);
+                            github-wiki: one page per doc at the folder's top, named as the wiki names pages (its title,
+                            spaces as hyphens, -2 on a clash), the folder's index (else first) doc as Home.md, with
+                            GitHub alerts, and _Sidebar.md of nested [[links]] in outline order. Nothing is pushed.
   --name <name>             antora: the component name (default: the folder's name, lowercased)
   --version <version>       antora: the component version (default ~, a versionless component)
   -o, --output <folder>     the site folder to write
@@ -37,13 +43,14 @@ Each .json doc under the folder, in file-name order, becomes docs/<name>.md at t
   --dry-run                 list each file it would write; write nothing
 A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id;
 antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copied beside its page
-(antora: to modules/ROOT/images/, its image:: target set to match). At most 10,000 docs; nothing outside the folder is read.
+(antora: to modules/ROOT/images/, its image:: target set to match; github-wiki: to images/, its src set to match;
+a link or [[wikilink]] to a doc of the folder is [[Page Name]], [[words|Page Name]] or [[Page Name#anchor]]). At most 10,000 docs; nothing outside the folder is read.
 Exit: 0 written (or listed), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
 export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--force': 'force', '--dry-run': 'dryRun' };
 export const MAX_DOCS = 10000;
-const SITES = ['mkdocs', 'docusaurus', 'antora'];
+const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
 
@@ -52,6 +59,13 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
 const posix = (rel) => rel.split(path.sep).join('/');
 const sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const inside = (rel) => rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+const decoded = (s) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
 const realOf = (at) => {
   try {
     return fs.realpathSync(at);
@@ -147,12 +161,13 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
-  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus or antora${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
+  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora or github-wiki${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   const folder = path.resolve(files[0]);
   const out = path.resolve(opts.output);
   if (out === folder) throw new UsageError('-o must not be the folder of docs itself');
   const antora = opts.to === 'antora';
+  const wiki = opts.to === 'github-wiki';
   if (!antora && (opts.name !== undefined || opts.version !== undefined)) throw new UsageError('--name and --version are for --to antora');
   const name = opts.name ?? (path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'docs');
   if (!/^\w[\w.-]*$/.test(name)) throw new UsageError(`--name takes letters, digits, ., _ and -, not ${shown(name)}`);
@@ -179,6 +194,12 @@ export async function run(args, io) {
   // Antora: the AsciiDoc writer keeps a relative link only when it starts ./, so each link to a doc
   // goes in under a ./ folder no doc can name, taken off once written: its xref is the component's.
   const via = `./.publish-${crypto.randomBytes(8).toString('hex')}/`;
+  // GitHub wiki: each link to a doc goes in as an address no doc can hold, numbered, and comes out a [[link]] (publish-wiki.js).
+  const names = wiki ? pageNames(docs.map((d) => ({ id: d.id, title: titleOf(d.doc, d.file) })), homeOf(docs)) : null;
+  const sentinel = `https://publish-${crypto.randomBytes(8).toString('hex')}.invalid/`;
+  const targets = [];
+  const toPage = (to, anchor) => `${sentinel}${targets.push({ name: names.get(to.id), anchor }) - 1}`;
+  const pages = wiki ? wikiPages(docs) : [];
   for (const d of docs) {
     const copy = structuredClone(d.doc);
     for (const a of addresses(blocksOf(copy))) {
@@ -189,6 +210,11 @@ export async function run(args, io) {
         continue;
       }
       const hash = a.href.indexOf('#');
+      if (wiki) {
+        const href = toPage(to, hash === -1 ? '' : decoded(a.href.slice(hash + 1)));
+        for (const set of a.sets) set(href);
+        continue;
+      }
       const href = antora ? `${via}${to.id}.adoc` : pageHref(opts.to, d.id, to.id);
       for (const set of a.sets) set(href + (hash === -1 ? '' : a.href.slice(hash)));
     }
@@ -197,13 +223,25 @@ export async function run(args, io) {
       const real = realOf(path.resolve(path.dirname(d.file), target(img.src)));
       const rel = real === null || realFolder === null ? '' : path.relative(realFolder, real);
       if (!inside(rel)) io.stderr(`${shown(d.name)}: image ${shown(img.src)} at ${shown(img.path)} is not a file in the folder; not copied\n`);
-      else if (!antora) planned.set(`docs/${posix(rel)}`, { from: real });
+      else if (wiki) {
+        planned.set(`images/${posix(rel)}`, { from: real });
+        img.block.src = `./images/${posix(rel)}`;
+      } else if (!antora) planned.set(`docs/${posix(rel)}`, { from: real });
       else {
         planned.set(`modules/ROOT/images/${posix(rel)}`, { from: real });
         img.block.src = posix(rel);
       }
     }
-    if (!antora) planned.set(`docs/${d.id}.md`, { data: toMarkdown(copy, { callouts: opts.to, frontMatter: true }) });
+    if (wiki) {
+      // A [[wikilink]] to a doc of the folder: by file name, else title, case ignored; [[#heading]] is this page.
+      const resolveWikilink = (t) => {
+        const cut = t.indexOf('#');
+        const page = (cut < 0 ? t : t.slice(0, cut)).trim();
+        const to = page === '' ? d : byFile.get(wikiMatches(page, pages)[0]?.file);
+        return to ? toPage(to, cut < 0 ? '' : t.slice(cut + 1).trim()) : null;
+      };
+      planned.set(`${names.get(d.id)}.md`, { data: wikiLinks(toMarkdown(copy, { callouts: 'github', resolveWikilink }), sentinel, targets) });
+    } else if (!antora) planned.set(`docs/${d.id}.md`, { data: toMarkdown(copy, { callouts: opts.to, frontMatter: true }) });
     else {
       anchorHeadings(blocksOf(copy));
       planned.set(`modules/ROOT/pages/${d.id}.adoc`, { data: toAsciiDoc(copy).split(`xref:${via}`).join('xref:') });
@@ -224,7 +262,8 @@ export async function run(args, io) {
       planned.set('modules/ROOT/nav.adoc', { data: `${adocNav(nav, 1)}\n` });
       yml = antoraYml(old, name, version);
     } else yml = mkdocsYml(old, `nav:\n${yamlNav(nav, '  ')}`, path.basename(folder));
-  } else planned.set('sidebars.js', { data: `// Written by portable-doc publish from the folder's outline.\nmodule.exports = ${JSON.stringify({ docs: sidebarItems(nav) }, null, 2)};\n` });
+  } else if (wiki) planned.set('_Sidebar.md', { data: sidebar(nav, names) });
+  else planned.set('sidebars.js', { data: `// Written by portable-doc publish from the folder's outline.\nmodule.exports = ${JSON.stringify({ docs: sidebarItems(nav) }, null, 2)};\n` });
   // Each file's bytes; one already there that publish did not write, or that changed since, is in the way.
   const record = readRecord(out);
   const blocked = [];
@@ -268,7 +307,7 @@ export async function run(args, io) {
     return io.stderr(`${shown(path.join(opts.output, RECORD))}: cannot write: ${writeWords(error)}\n`), 2;
   }
   const pics = [...planned.values()].filter((e) => e.from !== undefined).length;
-  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}, ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''} and ${ymlName ?? 'sidebars.js'} written for ${opts.to}\n`);
+  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}, ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''} and ${ymlName ?? (wiki ? '_Sidebar.md' : 'sidebars.js')} written for ${opts.to}\n`);
   return 0;
 }
 
@@ -278,6 +317,7 @@ export const readme = `## Publish
 $ npx portable-doc publish content --to mkdocs -o site
 $ npx portable-doc publish content --to docusaurus -o website --dry-run
 $ npx portable-doc publish content --to antora -o component --name harbour
+$ npx portable-doc publish content --to github-wiki -o wiki
 \`\`\`
 
 - Writes a folder of docs as a site source: each \`.json\` doc becomes
@@ -301,6 +341,15 @@ $ npx portable-doc publish content --to antora -o component --name harbour
   \`modules/ROOT/nav.adoc\` as nested \`* xref:\` lines, and \`antora.yml\` with
   \`name\` (\`--name\`, or the folder's name), \`version\` (\`--version\`, default
   \`~\`) and \`nav\`, its other keys kept as written.
+- \`--to github-wiki\` writes a folder to commit to a GitHub wiki's repository
+  (nothing is pushed): each doc as one page at the top, named as the wiki
+  names pages (its title, spaces as hyphens, \`-2\` on a clash), the folder's
+  \`index\` (else first) doc as \`Home.md\`, written by \`render --format
+  markdown --callouts github\`; a link or \`[[wikilink]]\` to a doc of the
+  folder as \`[[Page Name]]\`, \`[[words|Page Name]]\` or
+  \`[[Page Name#anchor]]\`; each local image copied under \`images/\` with its
+  \`src\` set to match; and \`_Sidebar.md\` of nested \`[[links]]\` by title in
+  the outline's order.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder. \`--dry-run\` lists the
