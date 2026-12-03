@@ -18,6 +18,7 @@ import { nameOf, outputsOf } from './outputs.js';
 import { EXPORT_FORMATS, exportFileOf, isExportable, sectionDoc } from './section-export.js';
 import { copyRich, richCopyOf, sectionCopyOf } from './rich-copy.js';
 import { headingsOf, moveSection } from './outline.js';
+import { outlineSizes, summaryLine } from './outline-sizes.js';
 import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
 import { ID_PREFIX, targetIdOf } from './anchor-jump.js';
@@ -163,13 +164,26 @@ function Size({ view }) {
   );
 }
 
+// A section's words and minutes in the Outline, its budget state (near, over) in words and colour
+// and each limit's percent in its tooltip; nothing for a heading with no size.
+function SectionSize({ size }) {
+  if (!size) return null;
+  return (
+    <span className="pg-size" data-budget={size.state ?? undefined} title={size.title}>
+      {size.words} words · {size.minutes} min{size.state ? ` · ${size.state}` : ''}
+    </span>
+  );
+}
+
 // The doc's headings, indented by level; one click selects a heading's block in the JSON.
 // Follows the last good parse, so it stays put while the JSON is broken. Copy contents copies
 // them as a linked Markdown list, as `portable-doc outline --markdown` prints it. Each top-level
 // heading's Export section menu saves that heading and its blocks as a doc of their own (section-export.js).
 // The selected heading's Move up and Move down (or Alt+Up, Alt+Down, or a drag onto another heading)
 // move it with its section among same-level headings under the same parent (moveSection in outline.js).
-function Outline({ headings, onJump, onExport, onMove, onCopySection }) {
+// Each top-level heading shows its section's words and minutes, coloured near or over the Settings'
+// budget, under a line with the doc's (outline-sizes.js); `sizes` is null or { tooBig } when not counted.
+function Outline({ headings, sizes, onJump, onExport, onMove, onCopySection }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -209,6 +223,11 @@ function Outline({ headings, onJump, onExport, onMove, onCopySection }) {
         <label title="Number each heading 1, 1.1, 1.2 as outline --numbered does"><input type="checkbox" data-state="outline-numbered" checked={numbered} onChange={(e) => setNumbered(e.target.checked)} /> Numbered</label>{' '}
         <span role="status" data-state="contents-copied">{copied}</span>
       </p>
+      {sizes?.doc ? (
+        <p className="pg-hint pg-size" data-state="outline-sizes" data-budget={sizes.doc.state ?? sizes.intro?.state ?? undefined} title={[sizes.doc.title, sizes.intro ? `intro: ${sizes.intro.title}` : null].filter(Boolean).join('\n')}>
+          {summaryLine(sizes)}
+        </p>
+      ) : null}
       <ul className="pg-outline" ref={list}>
         {headings.map((heading, index) => (
           <li
@@ -238,6 +257,7 @@ function Outline({ headings, onJump, onExport, onMove, onCopySection }) {
               {numbered ? `${heading.number} ` : null}
               {heading.text === '' ? <em>(no text)</em> : heading.text}
             </button>
+            <SectionSize size={sizes?.rows?.get(heading.path)} />
             {onMove && heading.path === selected ? (
               <span className="pg-move">
                 {' '}
@@ -297,6 +317,8 @@ function App({ examples, initial, startSettings }) {
     if (startSettings.error) setStatus(`The link's settings are not used: ${startSettings.error}.`);
   }, []);
   const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [], links: { list: [], more: 0 } }));
+  // The Outline's section sizes: counted once per pause (view.doc follows the settled text) or settings change.
+  const sizes = useMemo(() => (view.doc ? outlineSizes(view.doc, settings.config) : null), [view.doc, settings]);
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
@@ -931,7 +953,7 @@ function App({ examples, initial, startSettings }) {
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
-            <Outline headings={view.outline ?? []} onJump={jump} onExport={exportSection} onMove={moveHeading} onCopySection={copyAsRich} />
+            <Outline headings={view.outline ?? []} sizes={sizes} onJump={jump} onExport={exportSection} onMove={moveHeading} onCopySection={copyAsRich} />
           </section>
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
