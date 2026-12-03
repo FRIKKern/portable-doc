@@ -801,6 +801,27 @@ inline code (`pandoc-import.js`), each line kept where it was:
   written, with one `{ code: 'pandoc_citations_kept', path, line, lines, keys }`
   (`PANDOC_CITATIONS_KEPT`) listing every key.
 
+Quarto (`.qmd`) is that Markdown with executable cells, and `fromQuarto(text)`
+reads it into `{ doc, notices }`, one pass before the parse (`quarto-import.js`):
+- Front matter `title`, `author` (a name, a list, or `- name:` items), `date`
+  and `lang` are the doc's title and meta, through the shared import meta. Any
+  other top-level key (`format`, `jupyter`, `execute`) is a render setting:
+  one `{ code: 'quarto_options_dropped', path, line, keys }` names them.
+- A cell, a fence opened with `{python}` or `{r}`, is a code block of that `lang`. Its
+  leading `#|` option lines come off its source: `#| label: fig-plot` is the
+  block's `id` (unless a block has it already), `#| fig-cap:` or `#| tbl-cap:`
+  its `caption`, and `#| echo: false` one `quarto_echo_false` notice. A cell is
+  never run and no output is made up. A plain `python` fence keeps its `#|`
+  lines as code.
+- `@sec-intro`, `@fig-plot` or `@tbl-sum` is a link to `#sec-intro`, its text
+  the heading (`## Intro {#sec-intro}`) or the cell's caption; a reference
+  nothing in the file names, one in inline code or a mail address stays as written.
+
+Callout divs, `::: {.callout-note}`, are the Pandoc ones above. Each line the
+pass reads is charged on the import's meter; where it runs out the rest is kept
+as plain text with the `budget` notice. Nothing is fetched and no file is read.
+`import report.qmd` reads it.
+
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Five fences do more:
