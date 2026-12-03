@@ -1,8 +1,10 @@
 {
-  "description": "stats <folder> --json: each doc's counts and the total; with --since, since names the ref and each doc has then, now and delta", "type": "object",
-  "additionalProperties": false, "required": ["docs", "total"],
+  "description": "stats <folder> --json: each doc's counts and the total; with --since, since names the ref and each doc has then, now and delta; with --by folder, folders in place of docs", "type": "object",
+  "additionalProperties": false, "required": ["total"],
   "properties": {
     "since": {"type": "string"},
+    "by": {"type": "string"}, "depth": {"type": "number"},
+    "folders": {"type": "array", "items": {"type": "object", "required": ["folder"], "properties": {"folder": {"type": "string"}}}},
     "docs": {
       "type": "array",
       "items": {
