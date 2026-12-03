@@ -5,6 +5,7 @@
 
 import { BUDGET_KEYS, budgetWrong, overBudget } from '../../cli/budget.js';
 import { CHECKS } from '../../cli/commands/check.js';
+import { RULE_NAMES, checksOf, isWanted, unreached, wantedRules } from '../../cli/check-rules.js';
 import { closest } from '../../cli/shared.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
 import { configSchema, withConfig } from '../lint-config.js';
@@ -42,12 +43,15 @@ export const schema = {
     `skip leaves checks out (${CHECKS.join(', ')}). ignore and only take lint rule names (${RULES.join(', ')}). ignore, only, max_words (default ${MAX_WORDS}), max_sentence_words (default ${MAX_SENTENCE_WORDS}) and terms set lint as the lint tool takes them. ` +
     'fix: true fixes what lint fix fixes on a copy and gives { doc, fixed } first, then the checks of the fixed doc. Fix each problem with one apply_ops edit to the block at its path. ' +
     'config takes a repo\'s portable-doc.json as an object and applies its lint section and budget as portable-doc check applies the file; ignore, only, max_words, max_sentence_words, terms or budget given beside it wins. ' +
-    'baseline takes the list portable-doc check --write-baseline writes ([{ file, check, rule, path, fingerprint }]) as a value: a problem whose fingerprint, taken as if the doc were a file the baseline names, is an entry is left out and counted in baselined, as check --baseline does, so only new problems are reported and ok is true when no new one was found. Pass the entries of this doc\'s file to keep another file\'s entries from hiding a problem here.',
+    'baseline takes the list portable-doc check --write-baseline writes ([{ file, check, rule, path, fingerprint }]) as a value: a problem whose fingerprint, taken as if the doc were a file the baseline names, is an entry is left out and counted in baselined, as check --baseline does, so only new problems are reported and ok is true when no new one was found. Pass the entries of this doc\'s file to keep another file\'s entries from hiding a problem here. ' +
+    'only_checks runs just the checks it names, as portable-doc check --only; not with skip. rule reports, counts and judges ok on just the rules it names (a lint rule, validate reason code, dead-link for links\' missing rows, or a budget rule), as check --rule, and a check reporting none of them does not run.',
   inputSchema: {
     type: 'object',
     properties: {
       doc: DOC,
       skip: { type: 'array', items: { type: 'string', enum: CHECKS }, description: 'checks to leave out, as portable-doc check --skip' },
+      only_checks: { type: 'array', items: { type: 'string', enum: CHECKS }, description: 'just these checks, as portable-doc check --only; not with skip' },
+      rule: { type: 'array', items: { type: 'string', enum: RULE_NAMES }, description: 'just these rules, as portable-doc check --rule: lint rules, validate reason codes, dead-link, budget rules' },
       ignore: { type: 'array', items: { type: 'string', enum: RULES }, description: 'lint rules to leave out, as the lint tool' },
       only: { type: 'array', items: { type: 'string', enum: RULES }, description: 'just these lint rules, as the lint tool; not with ignore' },
       max_words: { type: 'integer', minimum: MIN_WORDS, default: MAX_WORDS, description: 'the long-paragraph limit, as the lint tool' },
@@ -72,27 +76,39 @@ export const schema = {
   },
 };
 
-/** The checks `args.skip` leaves out; anything but an array of check names is InvalidParams naming them. */
-function skipped(args) {
-  if (!Object.hasOwn(args, 'skip')) return new Set();
-  if (!Array.isArray(args.skip)) throw bad(`skip must be an array of check names: ${CHECKS.join(', ')}`);
-  for (const name of args.skip) {
-    if (typeof name === 'string' && CHECKS.includes(name)) continue;
-    const near = typeof name === 'string' ? closest(name, CHECKS) : undefined;
-    throw bad(`unknown check ${JSON.stringify(typeof name === 'string' ? [...name].slice(0, 100).join('') : name)} in skip; the checks: ${CHECKS.join(', ')}${near === undefined ? '' : `. Did you mean ${near}?`}`);
+/** The names `args[key]` holds; anything but an array of names in `known` is InvalidParams naming the closest. */
+function names(args, key, what, known, list) {
+  if (!Array.isArray(args[key])) throw bad(`${key} must be an array of ${what} names: ${list}`);
+  for (const name of args[key]) {
+    if (typeof name === 'string' && known.includes(name)) continue;
+    const hint = typeof name === 'string' ? closest(name, known) : undefined;
+    throw bad(`unknown ${what} ${JSON.stringify(typeof name === 'string' ? [...name].slice(0, 100).join('') : name)} in ${key}; the ${what}s: ${list}${hint === undefined ? '' : `. Did you mean ${hint}?`}`);
   }
-  return new Set(args.skip);
+  return args[key];
+}
+
+/** The checks `args.skip` leaves out, or every check `args.only_checks` does not name; both is InvalidParams. */
+function skipped(args) {
+  const only = Object.hasOwn(args, 'only_checks');
+  if (only && Object.hasOwn(args, 'skip')) throw bad('give skip or only_checks, not both');
+  if (only) {
+    const kept = names(args, 'only_checks', 'check', CHECKS, CHECKS.join(', '));
+    return new Set(CHECKS.filter((c) => !kept.includes(c)));
+  }
+  return Object.hasOwn(args, 'skip') ? new Set(names(args, 'skip', 'check', CHECKS, CHECKS.join(', '))) : new Set();
 }
 
 export function handler(args, size) {
   checkDoc(args.doc, size);
   const skip = skipped(args);
+  const leftOut = (c) => (Object.hasOwn(args, 'only_checks') ? `only_checks without ${c}` : `skip ${c}`);
+  const wanted = Object.hasOwn(args, 'rule') ? wantedRules(names(args, 'rule', 'rule', RULE_NAMES, 'lint rules, validate reason codes, dead-link and budget rules')) : null;
   const lintSet = LINT_KEYS.filter((k) => Object.hasOwn(args, k));
-  if (skip.has('lint') && lintSet.length) throw bad(`${lintSet.join(', ')} set lint, so ${lintSet.length === 1 ? 'it cannot' : 'they cannot'} go with skip lint`);
+  if (skip.has('lint') && lintSet.length) throw bad(`${lintSet.join(', ')} set lint, so ${lintSet.length === 1 ? 'it cannot' : 'they cannot'} go with ${leftOut('lint')}`);
   const budget = Object.hasOwn(args, 'budget') ? args.budget : undefined;
   const budgetBad = budget === undefined ? null : budgetWrong(budget);
   if (budgetBad) throw bad(budgetBad);
-  if (budget !== undefined && skip.has('budget')) throw bad('budget sets the budget check, so it cannot go with skip budget');
+  if (budget !== undefined && skip.has('budget')) throw bad(`budget sets the budget check, so it cannot go with ${leftOut('budget')}`);
   // config is portable-doc.json: with skip, its lint and budget are left out as the CLI leaves them, no error.
   const given = withConfig(args, true);
   const limits = Object.hasOwn(given, 'budget') ? given.budget : undefined;
@@ -106,15 +122,25 @@ export function handler(args, size) {
   const fixedBy = fix ? lintFix(lintArgs) : null;
   const doc = fixedBy ? fixedBy.doc : args.doc;
   // budget runs only when given or config sets one, as check runs it only when portable-doc.json sets one.
-  const run = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || limits !== undefined));
+  const ran = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || limits !== undefined));
+  // rule runs only the checks that report a rule it names; each must run.
+  const away = wanted && unreached(wanted, ran);
+  if (away) throw bad(`rule ${away.rule} is a ${away.check} rule, and ${away.check} does not run${away.check === 'budget' && limits === undefined ? ': give budget' : ''}`);
+  const run = wanted ? ran.filter((c) => checksOf(wanted).has(c)) : ran;
+  if (Object.hasOwn(args, 'only_checks') && !run.length) throw bad('only_checks budget runs nothing without budget');
   const checked = checkRows(doc, run, { lint: () => (fixedBy ? fixedBy.problems : lintProblems(lintArgs)), budget: () => overBudget(doc, limits) });
   const { valid, counts } = checked;
+  if (wanted) {
+    checked.problems = checked.problems.filter(isWanted(wanted));
+    for (const c of Object.keys(counts)) counts[c] = checked.problems.filter((p) => p.check === c).length;
+  }
   // With a baseline, the problems it names are left out, as check --baseline leaves them out; a hidden validate row counts as fixed for ok.
   const held = Object.hasOwn(args, 'baseline') ? baselined(checked.problems, args.baseline) : null;
   const problems = held ? held.kept : checked.problems;
   if (held) for (const c of Object.keys(counts)) counts[c] = problems.filter((p) => p.check === c).length;
   const why = {};
-  for (const c of CHECKS) if (skip.has(c)) why[c] = 'left out by skip';
+  for (const c of CHECKS) if (skip.has(c)) why[c] = `left out by ${Object.hasOwn(args, 'only_checks') ? 'only_checks' : 'skip'}`;
+  for (const c of CHECKS) if (ran.includes(c) && !run.includes(c)) why[c] = 'reports none of the rules rule names';
   Object.assign(why, checked.skipped);
   const reply = {
     ...(fixedBy ? { doc, fixed: fixedBy.fixed } : {}),

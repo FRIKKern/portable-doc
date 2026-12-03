@@ -10,6 +10,7 @@ import { overBudget } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { applyBaseline, entriesOf, fixedLine, readBaseline } from '../check-baseline.js';
+import { RULE_NAMES, checksOf, isWanted, near, unknownOf, unreached, wantedRules } from '../check-rules.js';
 import { fixFiles } from '../check-fix.js';
 import { fingerprints, gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
@@ -20,13 +21,14 @@ import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
+import { RULES } from '../lint-core.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { missingLinks } from './links.js';
 
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check] | --only check[,check]] [--rule rule[,rule]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
              [--baseline file [--prune-baseline] | --write-baseline file]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
@@ -56,6 +58,10 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            others major) and its file and line
   -o, --output <file>   with --sarif, --junit or --gitlab, write the report to this file instead of stdout ("-" is stdout); never an input
   --skip   leave these checks out, comma-separated: validate, lint, links, budget
+  --only   run just these checks, comma-separated, the others not at all; cannot go with --skip
+  --rule   report and fail on just these rules, comma-separated: any lint rule, validate reason code,
+           dead-link (links' missing) or budget rule (doc-words, doc-minutes, section-words,
+           section-minutes); a check with none of them does not run. Cannot go with --write-baseline
   --ignore leave these lint rules out (and unfixed with --fix), as lint --ignore
   --max-words <n>   the most words a paragraph may hold, as lint --max-words (default 150)
   --fix    first rewrite each doc in place as upgrade --write, lint --fix and links --check --fix do, naming each
@@ -77,7 +83,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary or baseline file it cannot read or write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -112,6 +118,22 @@ export function skipped(value) {
   return new Set(names);
 }
 
+/** The checks --only leaves out: every check it does not name; an unknown name is a usage error naming the closest. */
+export function onlyChecks(value) {
+  const names = value.split(',').map((n) => n.trim());
+  const bad = unknownOf(names, CHECKS);
+  if (bad !== undefined) throw new UsageError(`unknown check ${shown(bad)} in --only; the checks: ${CHECKS.join(', ')}${near(bad, CHECKS)}`);
+  return new Set(CHECKS.filter((c) => !names.includes(c)));
+}
+
+/** The rules --rule names, as the rows name them; an unknown name is a usage error naming the closest. */
+export function ruled(value) {
+  const names = value.split(',').map((n) => n.trim());
+  const bad = unknownOf(names, RULE_NAMES);
+  if (bad !== undefined) throw new UsageError(`unknown rule ${shown(bad)} in --rule${near(bad, RULE_NAMES) || `; it takes lint rules, validate reason codes, dead-link and budget rules`}`);
+  return wantedRules(names);
+}
+
 /** Whether a changed doc is left out as a folder walk leaves it out: portable-doc.json itself, or one the config excludes. */
 function left(config) {
   const excluded = excluder(config);
@@ -139,11 +161,17 @@ export async function run(args, io) {
   const compact = formatOf(opts.format);
   if (compact && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
   if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
-  const skip = skipped(opts.skip);
-  if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
+  if (opts.onlyChecks !== undefined && opts.skip !== undefined) throw new UsageError('--only and --skip cannot be used together: --only names the checks to run, --skip those to leave out');
+  const skip = opts.onlyChecks !== undefined ? onlyChecks(opts.onlyChecks) : skipped(opts.skip);
+  if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError(`--ignore and --max-words set lint, so they cannot go with ${opts.onlyChecks !== undefined ? '--only without lint' : '--skip lint'}`);
+  const wanted = opts.rule !== undefined ? ruled(opts.rule) : null;
+  if (wanted && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem, so it cannot go with --rule');
+  if (opts.onlyChecks !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--write-baseline records every problem, so it cannot go with --only');
   const config = opts.noConfig ? null : readConfig();
   const lintOptions = lintOptionsOf(opts, config);
-  const options = { ...lintOptions, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null };
+  // With --rule, lint leaves out each rule it does not name (--fix still fixes as before).
+  const lintIgnore = wanted ? new Set([...lintOptions.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lintOptions.ignore;
+  const options = { ...lintOptions, ignore: lintIgnore, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null };
   if (opts.baseline !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--baseline and --write-baseline cannot be used together');
   if (opts.pruneBaseline && opts.writeBaseline !== undefined) throw new UsageError('--prune-baseline and --write-baseline cannot be used together');
   // The baseline: --baseline's file, else portable-doc.json's baseline from its folder; --write-baseline sets its own.
@@ -154,7 +182,12 @@ export async function run(args, io) {
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
   // budget runs only when portable-doc.json sets one.
-  const checks = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || options.budget));
+  const ran = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || options.budget));
+  // --rule runs only the checks that report a rule it names; each must run.
+  const away = wanted && unreached(wanted, ran);
+  if (away) throw new UsageError(`--rule ${away.rule} is a ${away.check} rule, and ${away.check} does not run${away.check === 'budget' && !options.budget ? ': portable-doc.json sets no budget' : ''}`);
+  const checks = wanted ? ran.filter((c) => checksOf(wanted).has(c)) : ran;
+  if (opts.onlyChecks !== undefined && !checks.length) throw new UsageError('--only budget runs nothing: portable-doc.json sets no budget');
   let inputs;
   let preloaded; // under --staged or --since, the changed docs as git gave them, read once
   if (changed) {
@@ -202,6 +235,7 @@ export async function run(args, io) {
       for (const p of RUN[check](d.file, d.doc, options)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
     }
   }
+  if (wanted) problems = problems.filter(isWanted(wanted));
   let held = null; // with a baseline, { kept, hidden, fixed }
   if (baselineFile !== undefined) {
     const prints = fingerprints(problems, sources);
@@ -215,7 +249,9 @@ export async function run(args, io) {
       }
       entries = read.entries;
     }
-    held = applyBaseline(problems, prints, entries, new Set(docs.map((d) => d.name)), checks);
+    // With --rule, an entry for another rule is neither held against this run nor named fixed.
+    const asked = wanted ? entries.filter((e) => wanted.has(e?.rule)) : entries;
+    held = applyBaseline(problems, prints, asked, new Set(docs.map((d) => d.name)), checks);
     const rewrite = opts.writeBaseline !== undefined ? entries : opts.pruneBaseline && held.fixed.length ? entries.filter((e) => !held.fixed.includes(e)) : null;
     if (rewrite) {
       try {
@@ -299,6 +335,16 @@ more there are. It only appends, and writes nothing when the variable is unset.
 Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
+
+\`--only lint,links\` runs just the checks it names, the others not at all, so a
+CI step can look at one thing; it cannot go with \`--skip\`. \`--rule
+heading-jump,dead-link\` reports, counts and fails on just the rules it names:
+any lint rule, validate reason code, \`dead-link\` (the links check's
+\`missing\` rows) or budget rule, in every output form, and a check that
+reports none of them does not run. An unknown check or rule is a usage error
+naming the closest (\`headin-jump\`: did you mean \`heading-jump\`), as is a
+rule whose check does not run, or either flag with \`--write-baseline\`. MCP
+\`check\` takes them as \`only_checks\` and \`rule\`.
 
 \`\`\`json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }
