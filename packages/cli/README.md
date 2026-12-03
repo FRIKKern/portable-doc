@@ -1219,6 +1219,15 @@ worst of the files': 2 a usage error or a file that cannot be read or written,
 else 1 an invalid doc (without `--force`), else 3 converted with
 `--round-trip` but some blocks not kept, else 0.
 
+`--report` then prints one table on stdout of what each file lost on the
+way, lossiest first: its import notices (counted by code), its render losses
+(each block `--round-trip` did not keep, each one a `.docx` wrote as its
+words) and the worst of them, then a total line, so the few files of a folder
+that lost something are not buried in stderr. `--json` prints `{ files: [{
+input, output, notices, losses }] }` instead, `notices` a code's count and
+each loss `{ path, reason }`; `--strict` exits 1 when any file has a notice
+or a loss. The conversion itself is the same.
+
 ## Outline
 
 ```console
