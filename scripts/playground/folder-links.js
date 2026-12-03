@@ -6,6 +6,7 @@ import { anchors, slug } from '../../packages/cli/anchors.js';
 import { closest } from '../../packages/cli/closest.js';
 import { anchorsOf } from '../../packages/cli/doc-anchors.js';
 import { fragment, isRelative, target } from '../../packages/cli/link-list.js';
+import { anchorLinks } from '../../packages/cli/lint-linked.js';
 import { allLinks, missingWikilinks, wikiPages } from '../../packages/cli/wikilinks.js';
 import { safeUrl } from '../../packages/text/util.js';
 import { resolve } from './folder.js';
@@ -99,4 +100,14 @@ export function folderLinks(folder, kept = null) {
     return { list: all.slice(0, MAX_LINKS), more: Math.max(0, all.length - MAX_LINKS) };
   });
   return { dead, docs, read: new Map(folder.docs.map((d, i) => [d.path, read[i]])) };
+}
+
+/**
+ * For the Lint and Check tabs with an Open folder: the links of every doc in `folder` that reach each #name of the
+ * open one, as linked-heading-id counts them (lint's linkedAnchors), each doc as folderLinks read it (`read`, its
+ * result's read) and each relative link resolved as above; undefined when the open doc does not parse.
+ */
+export function linkedHere(folder, read) {
+  const docs = folder.docs.flatMap((d) => (read.get(d.path)?.doc ? [{ name: d.path, blocks: blocksOf(read.get(d.path).doc) }] : []));
+  return anchorLinks(docs, (from, href) => resolve(from, target(href))).get(folder.docs[folder.open].path);
 }
