@@ -20,6 +20,8 @@ const BUDGET_MS = {
   lint: 3000,
   // validate, lint and the links check in one call.
   check: 4000,
+  // check's validate, lint and links, then stats and graph's links, on the 2 MiB doc.
+  report: 4000,
   // validate, then two writers; the text part wraps every line at 72 cells, counted per character.
   'render email': 4000,
   // Writes each of about 100,000 blocks and reads it back on its own (text/round-trip.js), then the
@@ -126,6 +128,8 @@ const CASES = [
   ['anchors', 'anchors', { doc: DOC, before: REVERSED }],
   // The 2 MiB doc alone: the reply holds at most MAX_GROUPS groups however many docs are read.
   ['terms', 'terms', { docs: [{ name: 'doc.json', doc: DOC }], min: 1 }],
+  // The 2 MiB doc alone: report lints every doc it is sent, and the 50 docs are 15 MB of lint.
+  ['report', 'report', { docs: [{ name: 'doc.json', doc: DOC }] }],
 ];
 
 /** 'complete' for a reply under the cap whose content is the whole JSON, 'refused' for a size-naming refusal; anything else fails, naming the call. */
