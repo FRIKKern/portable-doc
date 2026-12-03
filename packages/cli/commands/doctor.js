@@ -8,6 +8,7 @@ import { validate } from '@portable-doc/validate';
 import { CONFIG_FILE, excluder, findConfig, readConfig } from '../config.js';
 import { UsageError, htmlMissing, parseArgs, parseDoc, stylesheet } from '../shared.js';
 import { shown } from '../words.js';
+import { arg, fail, fileChecks, pass } from '../doctor-files.js';
 import { hookFile, isOurs } from './hook.js';
 
 export const order = 1.2;
@@ -24,6 +25,13 @@ problem and the command that fixes it. It writes nothing.
   react    @portable-doc/react is built, as render --format html and slides need it
   docs     the docs folder is there; how many docs it holds and how many fail validate, counting
            at most its first 10,000 files
+Then one check for each of these portable-doc.json names, read as the command that uses it reads it:
+  baseline      check's baseline file is there and is a baseline
+  cache         with .portable-doc-cache.json beside it: check can read it, and git ignores it
+  templates     the templates folder is there and each template in it passes validate
+  dictionaries  each lint.dictionaries file is there, under the repo, all of them 50 MB at most
+  index         the search index is current with the docs folder's docs, or it is stale
+  lsp           the lsp settings are known and in range
   --docs <folder>   the docs folder, inside the folder (default docs)
   --json            print { checks: [{ name, ok, detail, fix }] }, fix null when ok
 Exit: 0 every check passed, 1 some check failed, 2 usage error.`;
@@ -32,10 +40,6 @@ export const flags = { '--docs': 'docs=', '--json': 'json' };
 
 const MAX_FILES = 10_000;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-/** A word as a shell takes it: quoted when it holds anything but letters, digits and ./_- */
-const arg = (s) => (/^[\w./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
-const pass = (detail) => ({ ok: true, detail, fix: null });
-const fail = (detail, fix) => ({ ok: false, detail, fix });
 
 function nodeCheck() {
   const engines = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).engines?.node;
@@ -160,6 +164,7 @@ export async function run(args, io) {
     ['editor', () => editorCheck(dir, docs, init)],
     ['react', () => reactCheck()],
     ['docs', () => docsCheck(dir, docs, init)],
+    ...fileChecks(dir, docs),
   ].map(([name, check]) => {
     try {
       return { name, ...check() };
