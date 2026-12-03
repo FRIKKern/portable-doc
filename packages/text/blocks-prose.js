@@ -7,6 +7,7 @@ import { flavorOf, flavoredCallout } from './callout-flavors.js';
 import { calloutLabel, calloutTone } from './callout-tone.js';
 import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hugo-flavor.js';
 import { inlineText, spaced, unknownPieces } from './inline.js';
+import { jekyllCallout, jekyllCode, jekyllHeadingId, jekyllOf } from './jekyll-flavor.js';
 import { mystCallout, mystCode, mystFigure, mystOf, mystTarget } from './myst-flavor.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
@@ -47,8 +48,8 @@ function heading(b, ctx) {
   const level = Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : 2;
   // toMarkdown's headingOffset (checked there: 0 to 5) nests the doc deeper, capped at 6.
   const offset = ctx.options.headingOffset ?? 0;
-  // flavor: 'myst': its id as an (id)= target on the line before it.
-  return `${mystTarget(ctx, b)}${'#'.repeat(Math.min(level + offset, 6))} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}${id}`;
+  // flavor: 'myst': its id as an (id)= target on the line before it; 'jekyll': as {: #id } under it.
+  return `${mystTarget(ctx, b)}${'#'.repeat(Math.min(level + offset, 6))} ${t.replace(/(^|\s)(#+)$/, '$1\\$2')}${id}${seen ? '' : jekyllHeadingId(ctx, b)}`;
 }
 
 const headingAt = (level) => (b, ctx) => heading({ ...b, level }, ctx);
@@ -156,6 +157,8 @@ function callout(b, ctx) {
   const rest = within.blocks(isMap(b.slots) ? asList(b.slots.body) : []);
   // flavor: 'obsidian': `> [!tip]- Title`, its fold sign kept (obsidian-flavor.js).
   if (obsidianOf(ctx)) return obsidianCallout(b, ctx, tone, within.wrap(content), rest);
+  // flavor: 'jekyll': a quote with {: .note } under it (jekyll-flavor.js).
+  if (jekyllOf(ctx)) return jekyllCallout(b, ctx, tone, within.wrap(content), rest);
   // A GitHub alert: its marker alone on the first line, the title in bold under it, then text and body.
   if (ctx.md && ctx.options.callouts === 'github') {
     const title = ctx.bold(ctx.text(nonblank(b.title), { oneLine: true }));
@@ -192,7 +195,7 @@ function code(b, ctx) {
   const source = codeSource(b);
   const lang = str(fieldOf(b, 'lang'));
   if (source.trim() === '') return ctx.md ? fence(source, lang) : '';
-  const titled = hugoOf(ctx) ? hugoHighlight(b, ctx, source, lang) : mystOf(ctx) ? mystCode(b, ctx, source, lang) : null;
+  const titled = hugoOf(ctx) ? hugoHighlight(b, ctx, source, lang) : mystOf(ctx) ? mystCode(b, ctx, source, lang) : jekyllOf(ctx) ? jekyllCode(b, ctx, source, lang) : null;
   if (titled) return titled;
   return ctx.md ? fence(source, lang) : source.replace(/\n+$/, '');
 }
