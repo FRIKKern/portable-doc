@@ -76,6 +76,7 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'bear', name: 'Bear backup', ends: ['bear2bk'], module: 'bear-import.js', is: 'isBear', run: 'runBear' },
   { id: 'textbundle', name: 'TextBundle or TextPack', ends: ['textbundle', 'textpack'], module: 'textbundle-import.js', is: 'isTextBundle', run: 'runTextBundle' },
   { id: 'scrivener', name: 'Scrivener project (.scriv)', ends: [], folder: true, module: 'scrivener-import.js', is: 'isScrivener', run: 'runScrivener', owns: { flags: ['research'], said: '--research goes with a Scrivener .scriv project' } },
+  { id: 'sidebar-site', name: 'Docsify or VuePress site', ends: [], folder: true, module: 'sidebar-site-import.js', is: 'isSidebarSite', run: 'runSidebarSite' },
   { id: 'github-wiki', name: 'GitHub or GitLab wiki clone', ends: [], folder: true, module: 'github-wiki-import.js', is: 'isWiki', run: 'runWiki' },
   { id: 'joplin', name: 'Joplin export folder', ends: [], folder: true, module: 'joplin-import.js', is: 'isJoplin', run: 'runJoplin' },
   { id: 'keep', name: 'Google Keep export folder', ends: [], folder: true, module: 'keep-import.js', is: 'isKeep', run: 'runKeep' },

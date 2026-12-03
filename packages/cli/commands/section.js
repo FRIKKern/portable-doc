@@ -5,16 +5,18 @@
 import fs from 'node:fs';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
-import { anchors } from '../anchors.js';
 import { pointerOffsets } from '../check-sarif.js';
 import { lineColumn, lossyAt } from '../json.js';
 import { stats } from '../doc-stats.js';
-import { UsageError, closest, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, renderHtml, sameFile, writeWords } from '../shared.js';
+import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, renderHtml, sameFile, writeWords } from '../shared.js';
 import { orList, pieceNames, pieceText, renderOnly, wrapList } from '../formats.js';
 import { shown } from '../words.js';
 import { convert, noticeLine } from './import.js';
 import { fillIds } from './ids.js';
 import { isHeading, levelOf } from './outline.js';
+import { heads, locate } from '../move-section-core.js';
+
+export { locate };
 
 export const order = 7.75;
 export const synopsis = '<file> <section>';
@@ -47,24 +49,6 @@ const FORMATS = ['markdown', 'text', 'json', 'round-trip', ...OTHERS];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isTop = (b) => isMap(b) && typeof b.type === 'string' && isHeading(b);
-const textOf = (b) => toPlainText([b]).trim();
-
-/** Each top-level heading: { at, id, anchor }, its anchor counted over the top-level headings as render --section counts it. */
-function heads(blocks) {
-  const list = blocks.flatMap((b, at) => (isTop(b) ? [{ at, id: typeof b.id === 'string' && b.id !== '' ? b.id : null, text: textOf(b) }] : []));
-  return anchors(list).map((anchor, i) => ({ ...list[i], anchor }));
-}
-
-/** The section `key` names: { from, to } (blocks from..to-1), else { near }, the closest id or #anchor. */
-export function locate(blocks, key) {
-  const all = heads(blocks);
-  const path = /^\/blocks\/(0|[1-9][0-9]*)$/.exec(key);
-  const hit = all.find((h) => h.id === key) ?? all.find((h) => h.anchor === key.replace(/^#/, '')) ?? (path ? all.find((h) => h.at === Number(path[1])) : undefined);
-  if (!hit) return { near: closest(key, all.flatMap((h) => [...(h.id === null ? [] : [h.id]), `#${h.anchor}`])) };
-  const level = levelOf(blocks[hit.at]);
-  const to = blocks.findIndex((b, i) => i > hit.at && isTop(b) && levelOf(b) <= level);
-  return { from: hit.at, to: to === -1 ? blocks.length : to };
-}
 
 /**
  * `blocks` with blocks from..to-1 swapped for `fresh` (imported blocks), the rest as they were. A first fresh heading at the
