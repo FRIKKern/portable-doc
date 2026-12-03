@@ -153,6 +153,9 @@ export const BLOCK_TYPES: readonly string[];
 /** The block types a ```portabledoc fence may hold, sorted: at the top and nested anywhere the schema puts blocks. */
 export const FENCE_TYPES: readonly string[];
 
+/** Every Markdown flavour toMarkdown writes: its name, a label to show, and the toMarkdown options that pick it. */
+export const MARKDOWN_FLAVORS: readonly { readonly name: string; readonly label: string; readonly options: Readonly<Pick<TextOptions, 'callouts' | 'flavor' | 'frontMatter'>> }[];
+
 /**
  * The document as CommonMark with GFM tables, task lists and strikethrough.
  * Returns '' for a document with nothing to show, else text ending in exactly

@@ -1,6 +1,6 @@
 // The playground's other views of a doc, and Markdown into a doc. Plain
 // functions, so the tests run them without a browser.
-import { readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
+import { MARKDOWN_FLAVORS, readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { readNotebook } from '../../packages/cli/notebook-read.js';
 import { TEXT_FORMATS } from '../../packages/cli/text-formats.js';
 import { headingsOf } from './outline.js';
@@ -17,6 +17,55 @@ export const outputsOf = (doc) => ({ markdown: toMarkdown(doc, { frontMatter: tr
 
 /** The readable Markdown of outputsOf with each heading ending in {#anchor}, as toMarkdown's headingIds writes it, for site generators. */
 export const markdownWithAnchors = (doc) => toMarkdown(doc, { frontMatter: true, headingIds: true });
+
+/** The Markdown tab's flavour picker: ['', 'Readable'] first, then [name, label] for each flavour of `flavors` (toMarkdown's own list). */
+export const flavorChoicesOf = (flavors = MARKDOWN_FLAVORS) => [['', 'Readable'], ...flavors.map((f) => [f.name, f.label])];
+
+/** `name` when it is one of `flavors`, else '' (readable Markdown). */
+export const flavorNamed = (name, flavors = MARKDOWN_FLAVORS) => (flavors.some((f) => f.name === name) ? name : '');
+
+/**
+ * The readable Markdown of outputsOf in `flavor` (a name of `flavors`; '' or another name: readable), each heading
+ * ending in {#anchor} with `headingIds`, as toMarkdown writes it with that flavour's options.
+ */
+export function flavoredMarkdownOf(doc, flavor, headingIds = false, flavors = MARKDOWN_FLAVORS) {
+  const options = flavors.find((f) => f.name === flavor)?.options ?? {};
+  return toMarkdown(doc, { frontMatter: true, ...(headingIds ? { headingIds } : {}), ...options });
+}
+
+/** A Markdown download named for `flavor`: guide.md as guide.mkdocs.md; as it is with no flavour or no file. */
+export const flavoredFile = (file, flavor) => (file && flavor ? { ...file, name: file.name.replace(/\.md$/, `.${flavor}.md`) } : file);
+
+export const FLAVOR_KEY = 'portable-doc:playground-flavor';
+const FLAVOR_FIELD = /&flavor=([a-z]*)/;
+
+/** A share hash split into the rest and its flavour field: { hash, flavor }, flavor '' when there is none or it names no flavour. */
+export function splitFlavor(hash, flavors = MARKDOWN_FLAVORS) {
+  const found = FLAVOR_FIELD.exec(hash);
+  return found ? { hash: hash.slice(0, found.index) + hash.slice(found.index + found[0].length), flavor: flavorNamed(found[1], flavors) } : { hash, flavor: '' };
+}
+
+/** `hash` with `&flavor=<name>` at its end for a flavour; as it is for readable Markdown. */
+export const withFlavor = (hash, flavor) => (flavor ? `${hash}&flavor=${flavor}` : hash);
+
+/** The flavour kept from the last visit, '' when there is none, it names no flavour or the store refuses. */
+export function storedFlavor(storage) {
+  try {
+    return flavorNamed(storage?.getItem(FLAVOR_KEY));
+  } catch {
+    return '';
+  }
+}
+
+/** Keeps `flavor` for the next visit; readable Markdown forgets it. */
+export function storeFlavor(storage, flavor) {
+  try {
+    if (flavor) storage?.setItem(FLAVOR_KEY, flavor);
+    else storage?.removeItem(FLAVOR_KEY);
+  } catch {
+    // A full or blocked store keeps nothing.
+  }
+}
 
 /** The Email tab: the doc as toEmailHtml writes it, every element inline-styled for a mail app, with a final newline. */
 export const emailHtmlOf = (doc) => `${toEmailHtml(doc)}\n`;

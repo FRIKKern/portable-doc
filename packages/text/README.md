@@ -706,6 +706,10 @@ readMarkdown('```portabledoc\nnope\n```');
 `BLOCK_TYPES` lists, sorted, every block type (aliases included) that has its
 own text handler; any other type is read as an unknown block.
 
+`MARKDOWN_FLAVORS` lists every Markdown flavour `toMarkdown` writes, as
+`{ name, label, options }`: `github`, `mkdocs` and `docusaurus` pick their
+`callouts`, the rest their `flavor`, so `toMarkdown(doc, f.options)` writes `f`.
+
 The rules are Barkpark's `FromMarkdown`: headings keep their level, inline
 marks become `strong`, `em`, `strikethrough`, `code` and `link` nodes, in a
 heading's `content` as in a paragraph's, a

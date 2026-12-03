@@ -212,9 +212,10 @@ function frontMatterFlagOf(options, flavor) {
 }
 
 /** Markdown's `flavor` option and the options only it takes: absent, 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian', else a TypeError. */
+const FLAVORS = ['gitlab', 'jekyll', 'hugo', 'myst', 'obsidian'];
 function flavorOf(options) {
   const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds, jekyllLayout } = isMap(options) ? options : {};
-  if (flavor !== undefined && !['gitlab', 'jekyll', 'hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian'");
+  if (flavor !== undefined && !FLAVORS.includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian'");
   if (jekyllLayout !== undefined && (flavor !== 'jekyll' || !isLayout(jekyllLayout))) throw new TypeError("toMarkdown: jekyllLayout is for flavor 'jekyll', a layout name such as 'post'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
@@ -250,6 +251,18 @@ function calloutsOf(options) {
   if (v !== undefined && !CALLOUTS.includes(v)) throw new TypeError("toMarkdown: callouts must be 'label', 'github', 'mkdocs' or 'docusaurus'");
   return v ?? 'label';
 }
+
+const FLAVOR_LABELS = { github: 'GitHub', mkdocs: 'MkDocs', docusaurus: 'Docusaurus', gitlab: 'GitLab', jekyll: 'Jekyll', hugo: 'Hugo', myst: 'MyST', obsidian: 'Obsidian' };
+/**
+ * Every Markdown flavour toMarkdown writes, from the lists its options accept: { name, label, options }
+ * each, options the toMarkdown options that pick it ({ callouts } or { flavor }; Hugo's names its +++ front matter,
+ * so it stays TOML beside frontMatter: true).
+ */
+export const MARKDOWN_FLAVORS = Object.freeze(
+  [...CALLOUTS.filter((c) => c !== 'label').map((name) => [name, { callouts: name }]), ...FLAVORS.map((name) => [name, name === 'hugo' ? { flavor: name, frontMatter: 'toml' } : { flavor: name }])].map(([name, options]) =>
+    Object.freeze({ name, label: FLAVOR_LABELS[name] ?? name, options: Object.freeze(options) }),
+  ),
+);
 
 function render(doc, md, options, width = 0, references = false) {
   const key = isMap(options) ? options.section : undefined;
