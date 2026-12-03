@@ -50,7 +50,9 @@ function options(args) {
   if (wrong) throw bad(`terms ${[...wrong].slice(0, 200).join('')}`);
   const headingCase = Object.hasOwn(args, 'heading_case') ? args.heading_case : undefined;
   if (headingCase !== undefined && !HEADING_CASES.includes(headingCase)) throw bad('heading_case must be "sentence" or "title"');
-  return { skip, maxWords, maxSentenceWords, terms, headingCase };
+  // config's lint.dictionaries and lint.words, made one Set by withConfig; never a JSON argument.
+  const dictionary = args.dictionary instanceof Set ? args.dictionary : undefined;
+  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
