@@ -1669,6 +1669,27 @@ with `--json`. Exit 0; with `--check` exit 1 while any item is open, for a
 release checklist in CI. Exit 2 for an unreadable file, bad JSON or a file that
 is not a doc.
 
+```console
+$ npx portable-doc tasks docs --by owner --today 2026-12-03
+@ada
+  [ ] @ada send the draft due:2026-12-01  (under Actions)  (overdue)  docs/monday.json  /blocks/2/items/0
+@bo
+  [ ] @bo review  (under Actions)  docs/monday.json  /blocks/2/items/1
+(no owner)
+  [ ] Book the room  (under Actions)  docs/monday.json  /blocks/2/items/2
+```
+
+Meeting notes become an action list: an item that starts or ends with
+`@name` (letters, digits, `-` and `_`) has that owner, and one with
+`due:YYYY-MM-DD`, `due:today` or `due:tomorrow` has that due date; the
+item's words stay as written. `--owner ada` lists one owner's items,
+`--overdue` only the open items due before today, marked `(overdue)`, and
+`--by owner` groups by owner instead of file, the unowned last. `--today`
+sets the day those count from, the current date in UTC by default. `--json`
+rows carry `owner` and `due` when the item names them, and `--markdown`
+names them after the file. `--check --overdue` exits 1 only while an item is
+overdue.
+
 ## Words
 
 ```console
