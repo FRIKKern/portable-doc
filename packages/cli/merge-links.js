@@ -3,19 +3,14 @@
 // #name, becomes the #anchor that place has in the merged doc, so no link points at a joined file.
 
 import path from 'node:path';
-import { anchors } from './anchors.js';
 import { fragment, isRelative, target } from './commands/links.js';
-import { eachBlock, isHeading, outline } from './commands/outline.js';
+import { eachBlock } from './commands/outline.js';
 import { addresses } from './link-list.js';
+import { hash, headingAnchors } from './move-section-core.js';
+
+export { hash, headingAnchors };
 
 const hasId = (b) => typeof b.id === 'string' && b.id.trim() !== '';
-
-/** Each heading under `blocks` paired with its anchor, in order, as links --check and render --heading-ids read them. */
-export function headingAnchors(blocks) {
-  const heads = [];
-  eachBlock(blocks, (b) => void (isHeading(b) && heads.push(b)));
-  return anchors(outline(blocks)).map((name, i) => [name, heads[i]]);
-}
 
 /**
  * Each input as merge reads it, before any id is renamed: { name, file, list, base, places }, file
@@ -30,9 +25,6 @@ export function targetsOf(docs) {
     return { name, file: file === '-' ? null : path.resolve(file), list, base: Array.isArray(doc) ? '' : '/blocks', places };
   });
 }
-
-// An anchor as a #link: spaces, % and parentheses percent-encoded, as outline --markdown writes them.
-export const hash = (id) => `#${id.replace(/[\s%]/g, encodeURIComponent).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'))}`;
 
 /**
  * Rewrite, in place, each link from an input to an input (its file, file#name, or its own #name)

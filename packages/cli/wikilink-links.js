@@ -4,7 +4,7 @@
 
 import { slug } from './anchors.js';
 import { missingWikilinks } from './wikilinks.js';
-import { shown } from './words.js';
+import { shown } from './shown.js';
 
 /** The { page, anchor } a [[target]] names among `pages` (wikiPages), case ignored, or null; [[#x]] is in `here`. */
 export function wikiTarget(target, pages, here) {
