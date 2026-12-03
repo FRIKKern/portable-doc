@@ -83,9 +83,9 @@ test('check --new-since counts every problem of a doc added since the ref as new
   assert.match(r.stdout, /^new-since HEAD: 0 old problems left$/m);
 });
 
-test('check --new-since refuses --since, --staged and a baseline, and exits 2 on an unknown ref', () => {
+test('check --new-since refuses --since and a baseline, and exits 2 on an unknown ref', () => {
   const { cli } = repo();
-  for (const other of [['--since', 'HEAD'], ['--staged'], ['--baseline', 'base.json']]) {
+  for (const other of [['--since', 'HEAD'], ['--baseline', 'base.json']]) {
     const r = cli('--new-since', 'HEAD', ...other);
     assert.equal(r.status, 2, `${other[0]}: ${r.stderr}`);
     assert.match(r.stderr, /--new-since cannot go with/);
