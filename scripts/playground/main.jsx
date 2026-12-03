@@ -27,6 +27,7 @@ import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
 import { edit, folderZip, linkIn, readFolder, switchTo, undoIn } from './folder.js';
+import { folderIndex, refreshIndex, searchFolder, snippetParts } from './folder-search.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
 import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
@@ -340,6 +341,20 @@ function App({ examples, initial, startSettings }) {
   const [folder, setFolder] = useState(null);
   const folderInput = useRef(null);
   const headingTo = useRef(null);
+  // Folder search: the folder's section index (folder-search.js), brought up to date only when a query asks,
+  // and the editor pointer of a heading to select once the doc a result opens renders.
+  const searchIndex = useRef(folderIndex());
+  const [folderQuery, setFolderQuery] = useState('');
+  const selectTo = useRef(null);
+  const folderHits = useMemo(() => {
+    if (!folder) {
+      searchIndex.current = folderIndex();
+      return [];
+    }
+    if (folderQuery.trim() === '') return [];
+    refreshIndex(searchIndex.current, folder);
+    return searchFolder(searchIndex.current, folder, folderQuery);
+  }, [folder, folderQuery]);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
   useEffect(() => setFolder((f) => f && edit(f, settled)), [settled]);
@@ -349,6 +364,12 @@ function App({ examples, initial, startSettings }) {
     if (!heading) return;
     headingTo.current = null;
     heading.scrollIntoView({ block: 'start' });
+  }, [view]);
+  useEffect(() => {
+    if (!selectTo.current) return;
+    const at = selectTo.current;
+    selectTo.current = null;
+    jump(at);
   }, [view]);
   useEffect(() => {
     if (!altFor.current || altFor.current !== fieldsPath || blockAt(view.doc, fieldsPath)?.type !== 'image') return;
@@ -504,6 +525,13 @@ function App({ examples, initial, startSettings }) {
     headingTo.current = heading;
     take('typed', next.docs[index].text);
     setStatus(`Opened ${next.docs[index].path}.`);
+  };
+  // A folder search result: its doc opened, the preview at its heading and the heading selected in the editor.
+  const openHit = (hit) => {
+    if (hit.index === folder.open) {
+      if (hit.at) jump(hit.at);
+    } else selectTo.current = hit.at || null;
+    openDoc(hit.index, hit.anchor);
   };
   const undoInDoc = () => {
     const back = undoIn(folder, text);
@@ -866,6 +894,19 @@ function App({ examples, initial, startSettings }) {
                 <button type="button" onClick={() => setFolder(null)}>Close folder</button>
               </h2>
               {folder.message ? <p className="pg-hint" data-state="folder-left-out">{folder.message}</p> : null}
+              <input type="search" className="pg-folder-search" value={folderQuery} onChange={(event) => setFolderQuery(event.target.value)} placeholder="Search every doc" aria-label="Search every doc in the folder" />
+              {searchIndex.current.tooBig ? <p className="pg-hint">The folder is past the playground's folder limits, so it is not searched.</p> : null}
+              {folderHits.length ? (
+                <ul className="pg-errors" aria-label="Sections that answer the search">
+                  {folderHits.map((hit) => (
+                    <li key={`${hit.file}#${hit.path}`}>
+                      <button type="button" className="pg-show" disabled={editingMarkdown} onClick={() => openHit(hit)}>{hit.anchor === null ? hit.file : `${hit.file}#${hit.anchor}`}</button>{' '}
+                      <strong>{hit.heading ?? '(before the first heading)'}</strong>{' '}
+                      <span className="pg-hint">{snippetParts(hit.snippet).map((part, i) => (part.hit ? <mark key={i}>{part.text}</mark> : part.text))}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : folderQuery.trim() !== '' && !searchIndex.current.tooBig ? <p className="pg-hint">No section of the folder holds those words.</p> : null}
               <ul className="pg-errors" aria-label="Docs in the folder">
                 {folder.docs.map((doc, index) => (
                   <li key={doc.path}>
