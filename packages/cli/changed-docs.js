@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { UsageError, parseDoc, readWords, utf8Text } from './shared.js';
-import { shown } from './words.js';
+import { shown } from './shown.js';
 
 export const git = (args) => spawnSync('git', args, { maxBuffer: 1 << 30 });
 

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// The `portable-doc` command. Each subcommand is one file in commands/ (see registry.js).
+// The `portable-doc` command. Each subcommand is one file in commands/, loaded when it runs (see registry.js).
 
 import fs from 'node:fs';
-import { BUILT_IN, loadCommands } from './registry.js';
+import { BUILT_IN, listCommands, loadCommand } from './registry.js';
 import { UsageError, closest } from './shared.js';
-import { shown } from './words.js';
+import { shown } from './shown.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
 
@@ -42,7 +42,8 @@ export function closestCommand(word, commands) {
  * Resolves to the exit code.
  */
 export async function main(argv, io) {
-  const commands = await loadCommands();
+  // The list alone, from commands/manifest.json: a command's file loads only when it runs or its --help is asked.
+  const commands = await listCommands();
   // "help <command>" is "<command> --help"; so are "--help <command>" and "-h <command>" for a known command.
   const asHelp = argv.length > 1 && (argv[0] === 'help' || (BUILT_IN.usage.includes(argv[0]) && commands.has(argv[1])));
   const [name, ...args] = asHelp ? [argv[1], '--help'] : argv;
@@ -51,8 +52,7 @@ export async function main(argv, io) {
     return name === undefined ? 2 : 0;
   }
   if (BUILT_IN.version.includes(name)) return io.stdout(`${VERSION}\n`), 0;
-  const command = commands.get(name);
-  if (!command && name.startsWith('-')) {
+  if (!commands.has(name) && name.startsWith('-')) {
     // "--json validate a.json": the options came first; say where they go, keeping the whole line, rather than call --json a command.
     const end = argv.indexOf('--');
     const at = (end === -1 ? argv : argv.slice(0, end)).findIndex((arg) => commands.has(arg));
@@ -62,12 +62,13 @@ export async function main(argv, io) {
       return 2;
     }
   }
-  if (!command) {
+  if (!commands.has(name)) {
     const near = closestCommand(name, commands);
     const hint = near === undefined ? '' : `Did you mean ${near}?\n`;
     io.stderr(`portable-doc: unknown command "${shown(name)}"\n${hint}\n${mainUsage(commands)}\n`);
     return 2;
   }
+  const command = await loadCommand(name);
   // After "--" every argument is a file, so a file named --help is read, not taken as a help request.
   const end = args.indexOf('--');
   const options = end === -1 ? args : args.slice(0, end);
