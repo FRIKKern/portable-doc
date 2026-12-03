@@ -1,0 +1,45 @@
+.\" Generated from packages/cli/commands/digest.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-DIGEST" "1" "" ""
+.SH NAME
+portable\-doc\-digest \- write one HTML and plain\-text email of the docs published or changed since a date or a git commit
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc digest <folder> \-\-since <date or ref> \-\-base\-url <url> [\-o digest.eml] [\-\-html f] [\-\-text f]
+                  [\-\-title T] [\-\-by tag] [\-\-ext .html]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+One email of the .json docs under the folder published or changed since \-\-since, newest first (then
+by path), drafts (meta.draft true) left out. Each doc is its title as a link to its path under
+\-\-base\-url with .json replaced by \-\-ext, its 160\-character excerpt and its date.
+Nothing is sent and nothing is fetched.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-since <when>\f[R] a day (2026\-11\-01): the docs whose meta.date, meta.published or meta.updated is
+on or after it; else a git commit (main, v1.2, HEAD~5): the docs added or changed since it
+.IP "\[bu]" 4
+\f[B]\-\-base\-url <url>\f[R] the http or https address the pages live under (required); only written into links
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <f>\f[R] write a .eml file with a plain\-text and an HTML part (stdout when no file is given)
+.IP "\[bu]" 4
+\f[B]\-\-html <f>\f[R] write the HTML body to this file instead
+.IP "\[bu]" 4
+\f[B]\-\-text <f>\f[R] write the plain\-text body, wrapped at 72 with numbered link notes, to this file instead
+.IP "\[bu]" 4
+\f[B]\-\-title <T>\f[R] the subject and heading ("Docs since <when>" when not given)
+.IP "\[bu]" 4
+\f[B]\-\-by tag\f[R] group the docs under each tag in their meta.tags (a doc with none under Other)
+.IP "\[bu]" 4
+\f[B]\-\-ext <e>\f[R] what replaces .json in each link: .html (the default), another .ext or /
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 written, 2 usage error, unreadable file, bad JSON, not a doc, no such commit, or an output that
+cannot be written.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1)

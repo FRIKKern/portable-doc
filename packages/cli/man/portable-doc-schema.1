@@ -1,0 +1,36 @@
+.\" Generated from packages/cli/commands/schema.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-SCHEMA" "1" "" ""
+.SH NAME
+portable\-doc\-schema \- print a JSON Schema for a whole doc, for editor autocompletion
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc schema [\-\-config] [\-o file]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Prints a draft\-07 JSON Schema for a whole doc: a blocks array, or an object with
+blocks (title, meta and any other key beside it). Each block is the schema validate
+checks, inlined, so the file stands alone. Give it to an editor to complete block
+types and field names and flag unknown types.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-type <type>\f[R] the schema for one block of that type instead, for a CMS
+field or a form (an alias such as h2 gives its type)
+.IP "\[bu]" 4
+\f[B]\-\-ts\f[R] TypeScript declarations instead (with \-\-type, one interface)
+.IP "\[bu]" 4
+\f[B]\-\-config\f[R] the schema for portable\-doc.json instead, built from the keys
+the config reader takes
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <file>\f[R] write there instead of stdout ("\-" is stdout)
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 printed or written, 2 usage error, unknown type or file cannot be written.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1)

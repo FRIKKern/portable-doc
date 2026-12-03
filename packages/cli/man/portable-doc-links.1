@@ -1,0 +1,87 @@
+.\" Generated from packages/cli/commands/links.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-LINKS" "1" "" ""
+.SH NAME
+portable\-doc\-links \- list every link in a doc with its words and block path
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc links [file...] [\-\-json | \-\-csv | \-\-check [\-\-root <folder>] [\-\-external [\-\-timeout <s>] [\-\-fix\-redirects [\-\-dry\-run]]] [\-\-fix [\-\-dry\-run]]] [\-\-by\-address | \-\-by\-domain [\-\-fold\-www] [\-\-top N]]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Each address in a doc, nested blocks too: inline links (link marks and link nodes),
+and the href, src, poster and url of blocks such as image, video and a card's action.
+A wikilink node is listed as [[target]]; in \-\-json it also has kind 'wikilink' and its target.
+One line each: the address, its words and the block path it sits in.
+A folder stands for every .json doc and .md or .markdown note under it; each doc's links are listed under its name.
+A note is read as import reads it, so block paths in the output are its imported doc's.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print the links as a JSON list of { href, text, path }; more than one doc as a list of { file, links }
+.IP "\[bu]" 4
+\f[B]\-\-csv\f[R] print a header row, then one RFC 4180 row per link: file, href, text, path; a cell starting with
+=, +, \- or @ gets a leading ' so a spreadsheet does not run it. Not with \-\-json or \-\-check.
+.IP "\[bu]" 4
+\f[B]\-\-check\f[R] look up each relative address (./guide.json, ../img/a.png, other.html#part) from the doc's folder,
+and each #name against the doc's heading anchors and block ids (a .json file's #name against
+that file's), and print '<file>: missing <address> at <block path>' for each that is not there,
+ending in '; did you mean <address>?' when an anchor, id or file is within 2 edits;
+URLs, /paths, mailto:, tel: and data: are skipped and counted on one summary line.
+Each [[target]] must name a doc given (folder or files), else a .json doc in its own folder, by its title
+or file name without .json, and a [[target#heading]] a heading anchor or block id in it, case ignored;
+else it is missing, with the nearest title.
+Relative addresses are not for stdin. With \-\-json: { missing: [{ file, href, path, near }], checked,
+skipped }, near null when nothing is close, and errors: [{ file, message }] when a file cannot be read.
+.IP "\[bu]" 4
+\f[B]\-\-root <folder>\f[R] with \-\-check, look up each /path (/guide.json#install, /img/a.png) from that folder, as a
+site serves it, instead of skipping it; //host addresses stay skipped.
+.IP "\[bu]" 4
+\f[B]\-\-external\f[R] with \-\-check, ask each distinct http(s) address once (HEAD, GET when HEAD is refused, 8 at a time,
+up to 5 redirects) and print '<file>: dead <address> at <block path> (<status>)' for each place using one
+that answers 4xx or 5xx, times out or does not resolve (status 404, timeout, dns); 403 and 429 print
+\&'warning' instead and do not fail. An address that is not public (localhost, a private, loopback or
+link\-local address, or a host or redirect that leads to one) is never asked: it prints 'warning'
+with status refused. With \-\-json the dead ones join missing with a status, the warnings
+are listed under warnings, and asked counts the addresses.
+.IP "\[bu]" 4
+\f[B]\-\-timeout <s>\f[R] with \-\-external, seconds to wait for each address, 0.1 to 600; default 10.
+.IP "\[bu]" 4
+\f[B]\-\-fix\-redirects\f[R] with \-\-external, instead of the check: follow each address's redirects (at most 5, each one
+only when it is public) and, when all are permanent (301, 308) and the last answers 200, rewrite the
+link in place to that address, as relink writes it, its #fragment kept; print '<file>: fixed <from> \->
+<to> at <block path>' for each. A temporary redirect (302, 303, 307) is listed and left, a redirect to an
+address that is not public is refused and named, and more than 5 redirects stop with a message.
+A .md note, or a doc that would no longer validate, is not written. Only this CLI asks the web:
+no MCP tool or playground does. Not with \-\-json or \-\-fix.
+.IP "\[bu]" 4
+\f[B]\-\-fix\f[R] with \-\-check, rewrite in place each missing relative .json address, #name or [[target]] that has one
+clear match (one nearest within 2 edits, none tied), as relink writes it, the #name kept when only the
+file moved; print '<file>: fixed <from> \-> <to> at <block path>' for each, then list the rest as \-\-check
+does. A .md note, or a doc that would no longer validate, is not written. With \-\-json: { fixed:
+[{ file, path, from, to }], left: [{ file, href, path, near }] }. Exit 0 when nothing is left missing.
+.IP "\[bu]" 4
+\f[B]\-\-dry\-run\f[R] with \-\-fix or \-\-fix\-redirects, print '<file>: would fix ...' and write no file; each would\-fix counts as missing.
+.IP "\[bu]" 4
+\f[B]\-\-by\-address\f[R] each distinct address once, most used first: its count, the address and the files using it;
+with \-\-json a list of { href, count, places: [{ file, path }] }, with \-\-csv rows of href, count, files. Not with \-\-check.
+.IP "\[bu]" 4
+\f[B]\-\-by\-domain\f[R] each site the http(s) links point at, most links first (ties by name): its host, lower\-cased, then
+how many links, distinct addresses (#fragment dropped) and docs, as '<domain>  5 links, 3 addresses, 2 docs';
+with \-\-json a list of { domain, links, addresses, docs }. It asks nothing; with \-\-check \-\-external the
+check runs as above, then each domain line adds how many of its addresses were dead (\-\-json: domains,
+each with dead). Not with \-\-by\-address, \-\-csv, \-\-fix or \-\-fix\-redirects, nor \-\-check without \-\-external.
+.IP "\[bu]" 4
+\f[B]\-\-fold\-www\f[R] with \-\-by\-domain, count www.example.org as example.org.
+.IP "\[bu]" 4
+\f[B]\-\-top N\f[R] with \-\-by\-domain, only the N domains with the most links.
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
+2 usage error, unreadable file or bad JSON.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1)

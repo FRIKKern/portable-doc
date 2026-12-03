@@ -1,0 +1,46 @@
+.\" Generated from packages/cli/commands/tags.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-TAGS" "1" "" ""
+.SH NAME
+portable\-doc\-tags \- list the tags across docs with their counts, group near\-duplicates, or rename or remove one everywhere
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc tags <file or folder...> [\-\-docs] [\-\-similar] [\-\-json]
+                  [\-\-rename <old> <new> | \-\-remove <tag>] [\-\-write | \-\-dry\-run]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Lists each tag the docs use, in meta.tags and as #tag nodes or marks in their text, with its
+count of uses, most used first. A nested tag such as ops/oncall is a tag of its own.
+A folder stands for every .json doc under it; at most 10000 docs, each at most 32 MiB.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-docs\f[R] list the docs that use each tag under it
+.IP "\[bu]" 4
+\f[B]\-\-similar\f[R] list the groups of tags that differ only by case, a plural s or a hyphen
+(ops, Ops and op; on\-call and oncall), each tag with its count
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print a JSON list of { tag, count, docs }, with \-\-similar of { uses, tags }
+.IP "\[bu]" 4
+\f[B]\-\-rename\f[R] rewrite the tag <old> to <new> in each doc's meta.tags (a tag already there is
+not repeated) and in each #tag node or mark, nested ones too: renaming ops turns
+#ops/oncall into #operations/oncall. Prints each change
+.IP "\[bu]" 4
+\f[B]\-\-remove\f[R] drop the tag, and the tags nested under it, from meta.tags; a #tag node goes
+from the text and a tag mark from its text. Prints each change
+.IP "\[bu]" 4
+\f[B]\-\-write\f[R] write each changed doc that still validates; one that would not is left as it is
+.IP "\[bu]" 4
+\f[B]\-\-dry\-run\f[R] print the changes and write nothing (the default)
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 listed or changed, 1 a doc would not validate after the change and is not written,
+2 usage error, unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number
+a rewrite would change, or a file that cannot be written.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1)

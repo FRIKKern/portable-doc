@@ -1,0 +1,46 @@
+.\" Generated from packages/cli/commands/init.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-INIT" "1" "" ""
+.SH NAME
+portable\-doc\-init \- set a repo up: portable\-doc.json, the pre\-commit hook, the editor schema setting and a starter doc
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc init [folder] [\-\-docs <folder>] [\-\-no\-hook] [\-\-no\-editor] [\-\-yes] [\-\-json]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Sets the folder (default the working one) up for PortableDoc, one step at a time; each prints
+what it wrote, or why it skipped: already there.
+.PP
+.EX
+.nf
+  config   portable\-doc.json with the default lint, exclude and format choices
+  hook     the pre\-commit hook "hook install \-\-check" writes; outside git it skips
+  schema   portable\-doc.schema.json, what "portable\-doc schema" prints
+  editor   a json.schemas entry in .vscode/settings.json mapping the docs' .json files to that
+           schema, kept beside the file's other keys; a file that is not plain JSON is refused
+  doc      a starter doc, index.json, when the docs folder is missing or empty
+.fi
+.EE
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-docs <folder>\f[R] the docs folder, inside the folder (default docs)
+.IP "\[bu]" 4
+\f[B]\-\-no\-hook\f[R] skip the hook
+.IP "\[bu]" 4
+\f[B]\-\-no\-editor\f[R] skip the schema and the editor setting
+.IP "\[bu]" 4
+\f[B]\-\-yes\f[R] overwrite portable\-doc.json and the schema file, and add our lines to the
+end of a pre\-commit hook that is not ours
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print { steps: [{ step, file, done, why }] }, done wrote, skipped or refused
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 each step wrote or skipped, 1 a step was refused, 2 usage error or a file that cannot be written.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1), portable\-doc\-schema(1), portable\-doc\-hook(1)

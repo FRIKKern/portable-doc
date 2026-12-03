@@ -1,0 +1,57 @@
+.\" Generated from packages/cli/commands/report.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-REPORT" "1" "" ""
+.SH NAME
+portable\-doc\-report \- write one HTML page of a docs folder's problems, sizes, links and orphans
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc report <folder|file...> [\-o <file>] [\-\-json | \-\-markdown [\-\-since <ref>]] [\-\-fail\-on problems]
+                [\-\-new\-since <ref>] [\-\-no\-config] [\-\-baseline <file> [\-\-show\-baselined]]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
+portable\-doc.json's lint choices and exclude globs included), counts each doc as stats does and links
+the docs as graph does, then writes one standalone HTML page: a summary line (docs, problems per check,
+orphans, dead links), a table of the docs (file, title, words, minutes, problems, links in and out)
+sorted by a click on a column head, each row opening on its problems with their block paths, and the
+lists of dead links and orphans. With a budget in portable\-doc.json, each doc's row opens on the
+percent of its size budget it uses, as stats shows it (JSON: budget { words, minutes, sections }). No script, no outside assets, render \-\-standalone's
+Content\-Security\-Policy, so it opens offline. At most 10,000 docs.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <file>\f[R] write the page (or the JSON) to this file, not stdout; never an input
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] write the same data as JSON: { summary, docs, deadLinks, orphans }
+.IP "\[bu]" 4
+\f[B]\-\-markdown\f[R] write it as Markdown to paste into a pull request or wiki: the totals, a table of
+problems by check, the 20 docs with the most problems (file linked, title, words,
+problems), and the dead links and orphans, 50 of each at most; all text escaped
+.IP "\[bu]" 4
+\f[B]\-\-since <ref>\f[R] with \-\-markdown, list only the docs added or changed since the merge base of <ref>
+and HEAD, as check \-\-since picks them; the totals still count every doc
+.IP "\[bu]" 4
+\f[B]\-\-new\-since <ref>\f[R] list only the docs changed since the merge base of <ref> and HEAD, each with only the
+problems check \-\-new\-since calls new (its fingerprints, against the doc at the ref),
+and the folder's problem totals at the ref and now; \-\-markdown leads with
+"N new problems in M docs" (JSON: summary since, new { problems, docs }, totals { then, now })
+.IP "\[bu]" 4
+\f[B]\-\-fail\-on problems\f[R] exit 1 when any check lists a problem or a doc cannot be read
+.IP "\[bu]" 4
+\f[B]\-\-baseline <file>\f[R] check \-\-baseline's file (default: portable\-doc.json's baseline): its problems are left
+out of the lists and counted apart, per doc and in the summary (JSON: baselined)
+.IP "\[bu]" 4
+\f[B]\-\-show\-baselined\f[R] with a baseline, also list them in their own collapsed section (JSON: a baselined list)
+.IP "\[bu]" 4
+\f[B]\-\-no\-config\f[R] leave portable\-doc.json out, its baseline too
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 written (a report, whatever it holds), 1 \-\-fail\-on problems and a new one was found, 2 usage error,
+an \-o file it cannot write, a baseline it cannot read, or \-\-since or \-\-new\-since outside a git checkout or with an unknown ref.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1), portable\-doc\-render(1), portable\-doc\-check(1)

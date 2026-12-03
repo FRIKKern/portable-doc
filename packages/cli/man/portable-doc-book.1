@@ -1,0 +1,57 @@
+.\" Generated from packages/cli/commands/book.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-BOOK" "1" "" ""
+.SH NAME
+portable\-doc\-book \- make an EPUB e\-book from a doc or a folder of docs, with a contents list from the headings
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc book <file | folder> \-o <out.epub> [\-\-title <text>] [\-\-author <name>]... [\-\-cover <image>]
+  [\-\-lang <tag>] [\-\-date <yyyy\-mm\-dd>] [\-\-force] [\-\-verify]
+portable\-doc book \-\-check <book.epub>
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+A folder stands for every .json doc under it, in file\-name order, one chapter each.
+Each problem is named on stderr with the file inside the book.
+Local images and base64 data: images are packed in; web images stay links. A [[Target]] wikilink naming
+a chapter's doc (title, file name, Target#heading) links to that chapter; an unmatched one stays as written
+and is listed on stderr.
+Footnote markers [n] become pop\-up notes; the nav holds landmarks and, past one chapter, a page list; the
+package carries accessibility metadata.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <file>\f[R] the EPUB to write; never the input file
+.IP "\[bu]" 4
+\f[B]\-\-title <text>\f[R] the book's title; else the doc's title, or for a folder its name
+.IP "\[bu]" 4
+\f[B]\-\-author <name>\f[R] a writer of the book, given once per writer; else the first doc's meta.author
+or meta.authors; none is fine
+.IP "\[bu]" 4
+\f[B]\-\-cover <image>\f[R] a png or jpeg shown as the cover, a cover page first; else the first doc's
+meta.cover, a path from that doc's folder
+.IP "\[bu]" 4
+\f[B]\-\-lang <tag>\f[R] the book's language, such as nb; else the first doc's meta.lang, else en
+.IP "\[bu]" 4
+\f[B]\-\-date <yyyy\-mm\-dd>\f[R] the book's date; else the first doc's meta.date
+.IP "\[bu]" 4
+\f[B]\-\-force\f[R] make the book even when a doc fails validation
+.IP "\[bu]" 4
+\f[B]\-\-verify\f[R] check the book just written, as \-\-check does
+.IP "\[bu]" 4
+\f[B]\-\-check\f[R] check an EPUB instead of writing one: mimetype first, stored and exact; the
+container's package; each manifest file there and each XHTML page listed;
+unique ids; the spine; one nav, its links and fragments found, each landmark
+typed; each noteref's note found and marked a footnote; the metadata; each
+XHTML page well\-formed XML. A structural check, not epubcheck.
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 written (or checked sound), 1 a doc is invalid (without \-\-force) or the check found a problem,
+2 usage error, unreadable file, bad JSON, html asked for before @portable\-doc/react is built,
+or an output that cannot be written.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1)

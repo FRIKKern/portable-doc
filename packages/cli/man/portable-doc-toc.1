@@ -1,0 +1,49 @@
+.\" Generated from packages/cli/commands/toc.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-TOC" "1" "" ""
+.SH NAME
+portable\-doc\-toc \- write or refresh a doc's toc block from its headings
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc toc <file...> [\-\-depth N] [\-\-numbered] [\-o file | \-\-write | \-\-check]
+portable\-doc toc \-\-check | \-\-write \-\-staged [\-\- pathspec...]
+portable\-doc toc \-\-check | \-\-write \-\-since <ref> [\-\- pathspec...]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Sets the items of the doc's toc block (the first block of type toc, nested ones too) to its
+headings, each { text, level, anchor }, the anchor the heading's id or the one
+render \-\-format html \-\-heading\-ids gives it. A doc with no toc block gets one after its first
+top\-level heading, or at the top. The changed doc must validate, else nothing is written.
+Without \-o, \-\-write or \-\-check it prints the doc. \-\-check and \-\-write take many files and
+folders; a folder's .json docs without a toc block are left alone.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-depth N\f[R] set the block's depth: levels shown from the top one present (1 to 6)
+.IP "\[bu]" 4
+\f[B]\-\-numbered\f[R] set the block's numbered field, so it shows 1, 1.1, 2
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <file>\f[R] write the doc to this file, not stdout; never the input
+.IP "\[bu]" 4
+\f[B]\-\-write\f[R] rewrite the file itself, laid out as format lays it out
+.IP "\[bu]" 4
+\f[B]\-\-check\f[R] write nothing; exit 1 when the toc block is missing or out of date
+.IP "\[bu]" 4
+\f[B]\-\-staged\f[R] only the staged .json docs with a toc block, as validate \-\-staged picks them;
+.IP "\[bu]" 4
+\f[B]\-\-check reads each from the git index, \-\-write rewrites it in the working tree\f[R]
+.IP "\[bu]" 4
+\f[B]\-\-since <ref>\f[R] only the .json docs with a toc block changed since the merge base of <ref> and
+HEAD. Both take git pathspecs and \-\-check or \-\-write; nothing changed is exit 0
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 written or up to date, 1 out of date (\-\-check) or the changed doc does not validate,
+2 usage error, \-\-staged or \-\-since outside a git checkout or an unknown ref, unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact
+number a rewrite would change, or a file that cannot be written.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1), portable\-doc\-validate(1), portable\-doc\-render(1)

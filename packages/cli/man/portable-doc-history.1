@@ -1,0 +1,42 @@
+.\" Generated from packages/cli/commands/history.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-HISTORY" "1" "" ""
+.SH NAME
+portable\-doc\-history \- list the git commits that changed a doc, with words and blocks added and removed
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc history <file.json> [\-\-section <#anchor | id>] [\-\-limit N] [\-\-since <date>] [\-\-json | \-\-markdown]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Each git commit that changed the doc, newest first, following renames (git log \-\-follow): its
+short hash, date, subject, words added and removed, and top\-level blocks added (+), removed (\-),
+moved (>) and changed (~) against the commit before, blocks matched as diff matches them (by id,
+else by content). A commit where the file is not valid JSON or not a doc gets a note instead.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-section <key>\f[R] list only the commits that changed one top\-level heading's section, cut as
+section cuts it, with its words added and removed and the commit's author; the
+heading is followed back through a rename by its id, else by diff's block match,
+else by the closest heading text, and the list stops where the section first
+appears. At most 500 commits are read, each version at most 32 MiB
+.IP "\[bu]" 4
+\f[B]\-\-limit N\f[R] list at most the N newest commits
+.IP "\[bu]" 4
+\f[B]\-\-since <date>\f[R] list only commits since the date (anything git log \-\-since takes)
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print a JSON list of { commit, short, author, date, subject, path, words, blocks, note }
+(with \-\-section: { commit, short, author, date, subject, path, heading, words })
+.IP "\[bu]" 4
+\f[B]\-\-markdown\f[R] print a Markdown table for a pull request
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 listed, 2 usage error, not in a git repository, no commit holds the file or the newest
+version has no such section.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1)

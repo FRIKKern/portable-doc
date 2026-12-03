@@ -1,0 +1,46 @@
+.\" Generated from packages/cli/commands/upgrade.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-UPGRADE" "1" "" ""
+.SH NAME
+portable\-doc\-upgrade \- move fields stored under old names to their current names
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc upgrade [file] [\-o out] [\-\-json]
+portable\-doc upgrade <file...> \-\-write [\-\-json]
+portable\-doc upgrade [file...] \-\-check [\-\-json]
+portable\-doc upgrade \-\-names [\-\-json]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Writes the doc with each old field name (a heading's text, a code block's code, ...) moved to its
+current name, by the rule every renderer reads it with, so it renders the same. stderr lists each
+place it changed, and each value that lost to the current name and was dropped.
+A folder stands for every .json file under it, as validate reads it (with \-\-write or \-\-check).
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-o, \-\-output <file>\f[R] write there instead of stdout ("\-" is stdout); never the input file
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print what changed as JSON on stdout (needs \-o to a file); with \-\-check or
+.IP "\[bu]" 4
+\f[B]\-\-write: { ok, files: [{ file, changes }], errors: [{ file, message }] },\f[R]
+.IP "\[bu]" 4
+\f[B]\-\-write adding each file's dropped\f[R]
+.IP "\[bu]" 4
+\f[B]\-\-write\f[R] rewrite in place each file that holds old names, and name it
+.IP "\[bu]" 4
+\f[B]\-\-check\f[R] name each file that holds old names, and each place under it as
+<file>: <path>: <old> \-> <current>, and change nothing
+.IP "\[bu]" 4
+\f[B]\-\-names\f[R] print each old name as <owner>.<old> \-> <current>: <reason> (\-\-json: rows)
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 written, changed or not (with \-\-check: no file holds old names), 1 with \-\-check: some file
+does, 2 usage error, unreadable file, bad JSON, not a doc, an output that cannot be written, or a
+file whose repeated key or inexact number a rewrite would change (left as it is).
+.SH "SEE ALSO"
+.PP
+portable\-doc(1)

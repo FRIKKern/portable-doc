@@ -1,0 +1,54 @@
+.\" Generated from packages/cli/commands/relink.js by node scripts/generate-cli-man.mjs; do not edit.
+.TH "PORTABLE\-DOC\-RELINK" "1" "" ""
+.SH NAME
+portable\-doc\-relink \- rewrite one address to another across docs, for a moved page or image
+.SH "SYNOPSIS"
+.PP
+.EX
+.nf
+portable\-doc relink <old> <new> [file...] [\-\-write] [\-\-prefix] [\-\-json]
+portable\-doc relink \-\-map <file> [file...] [\-\-write] [\-\-prefix] [\-\-json]
+portable\-doc relink \-\-redirects <map.json> <file\-or\-folder>... [\-\-dry\-run] [\-\-json]
+.fi
+.EE
+.SH "DESCRIPTION"
+.PP
+Finds each address equal to <old>, or <old>#fragment (the fragment is kept), in the places
+links reads: link marks and link nodes, and the href, src, poster and url of blocks, nested
+ones too. Without \-\-write it names each place, one line each: the file, the block path, old \-> new.
+A folder stands for every .json file under it.
+A new address that is relative and not there from the doc's folder, or whose #name is not in the doc
+it names, is named on stderr before that doc's places, with the nearest one there when it is close.
+With \-\-redirects, \-\-json lists each place and then { skipped: [{ doc, from, to, why }] }.
+.SH "OPTIONS"
+.IP "\[bu]" 4
+\f[B]\-\-write\f[R] rewrite each file that has one, laid out as format lays it out, and name it
+.IP "\[bu]" 4
+\f[B]\-\-prefix\f[R] move every address under <old> to <new>, keeping the rest (path, query, #fragment);
+each prefix ends with / or is a whole scheme and host, such as https://docs.example
+.IP "\[bu]" 4
+\f[B]\-\-map <file>\f[R] move many addresses in one run: one old and new pair per line, separated by
+spaces or a tab (blank and # lines skipped); each address takes the first pair that
+matches, and a pair that moved nothing is named on stderr
+.IP "\[bu]" 4
+\f[B]\-\-redirects <map.json>\f[R] rewrite links to anchors that moved, as anchors \-\-since \-\-redirects maps
+them ({ doc, from, to }, json or js): each #from link in that doc, each relative
+link to it ending #from and each [[Page#from]] naming it in the docs given, to #to,
+and name each place; an entry whose #from is still in its doc (stale) or whose #to
+is not is skipped and named on stderr, and a doc that would not validate is not written
+.IP "\[bu]" 4
+\f[B]\-\-dry\-run with \-\-redirects, name each place and write nothing\f[R]
+.IP "\[bu]" 4
+\f[B]\-\-json\f[R] print a JSON list of { file, path, from, to } for each place, with \-\-write of
+{ file, relinked } for each file rewritten, then { warnings: [{ file, to, near }] }
+for each new address not there, then { errors: [{ file, message }] }
+when a file could not be read or was left as it is
+.IP "\[bu]" 4
+\f[B]\-\-help, \-h\f[R] print this usage and exit 0
+.SH "EXIT STATUS"
+.PP
+0 nothing to relink (with \-\-write or \-\-redirects: rewritten), 1 without \-\-write (or with \-\-dry\-run): some address to relink,
+2 usage error, unreadable file, bad JSON, a file that is not a doc, or one that cannot be written.
+.SH "SEE ALSO"
+.PP
+portable\-doc(1), portable\-doc\-anchors(1)
