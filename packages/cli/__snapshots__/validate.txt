@@ -1,0 +1,4 @@
+$ portable-doc validate docs/guide.json docs/tides.json
+docs/guide.json: ok
+docs/tides.json: ok
+[exit 0]
