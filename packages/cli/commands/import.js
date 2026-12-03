@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { isBear, runBear } from '../bear-import.js';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -409,6 +410,7 @@ export async function run(args, io) {
   if (opts.sheet !== undefined || opts.allSheets || opts.noHead) throw new UsageError('--sheet, --all-sheets and --no-head go with an Excel .xlsx workbook');
   if (isMhtml(files[0])) return runMhtml(files[0], output, opts, io);
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
+  if (isBear(files[0])) return runBear(files[0], output, opts, io);
   if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
   if (isFeed(files[0])) return runFeed(files[0], output, opts, io);
   if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isJoplin(files[0])) return runJoplin(files[0], output, opts, io);
