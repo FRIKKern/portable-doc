@@ -18,6 +18,8 @@ import { appendStepSummary } from '../check-step-summary.js';
 import { compactLines, formatOf } from '../compact.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
+import { bareDiff, diffMode, printFixDiffs } from '../lint-fix-diff.js';
+import { fixedLine as linkLine } from '../links-fix.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
@@ -26,7 +28,7 @@ import { missingLinks } from './links.js';
 export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
-export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+export const usage = `Usage: portable-doc check <file...> [--json | --github | --format compact | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix [--dry-run [--diff=json]]] [--ignore rule[,rule]] [--max-words n] [--no-config]
              [--baseline file [--prune-baseline] | --write-baseline file]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
@@ -62,6 +64,10 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            file it changed (file: fixed 3 (upgrade 1, lint 2)) and each link it mended, then check what is left; a doc
            whose repeated key or inexact number a rewrite would change is left as it is, named;
            with --skip links, links are left as written
+  --dry-run  with --fix, write nothing and check nothing: print what the fixes would change as diff
+           prints it, each doc as read against the doc fixed, then a would-fix line per link
+           links --check --fix would mend; exit 1 when anything would change
+  --diff=json  with --dry-run, print diff --json's objects, a list of one per doc that would change
   --staged the staged version of each added, copied, modified or renamed .json doc, as validate
            --staged reads it; the files given are git pathspecs. Cannot go with --fix
   --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
@@ -77,7 +83,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary or baseline file it cannot read or write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -131,13 +137,16 @@ const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
 const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
 
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  const { files, opts } = parseArgs(flags, bareDiff(args));
+  if (opts.diff !== undefined && !opts.dryRun) throw new UsageError('--diff goes with --fix --dry-run');
+  const diff = diffMode(opts);
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
   const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
   if (forms.length > 1) throw new UsageError(`--${forms[1]} cannot be used with --${forms[0]}`);
   const compact = formatOf(opts.format);
   if (compact && forms.length) throw new UsageError(`--format cannot be used with --${forms[0]}`);
+  if (opts.dryRun && (forms.length || compact || opts.writeBaseline !== undefined)) throw new UsageError(`--dry-run prints the fixes as a diff, so it cannot go with ${compact ? '--format' : forms.length ? `--${forms[0]}` : '--write-baseline'}; --diff=json prints them as JSON`);
   if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
@@ -180,6 +189,13 @@ export async function run(args, io) {
   const sources = new Map(); // under --sarif, --junit, --gitlab or --format compact, each shown name's file
   const unread = []; // under --json, --sarif, --junit, --gitlab or --format compact, a file it cannot read or parse, as a row
   const summaryRead = []; // under --github, those rows for the job summary only
+  if (opts.dryRun) {
+    const preview = { diffs: [], links: [] };
+    const failed = await fixFiles(inputs, io, io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase, preview);
+    await printFixDiffs(preview.diffs, diff ?? 'text', true, io);
+    (diff === 'json' ? io.stderr : io.stdout)(preview.links.map((f) => linkLine(f, true)).join(''));
+    return failed ? 2 : preview.diffs.length || preview.links.length ? 1 : 0;
+  }
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
   let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report || compact ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
   for (const [i, file] of inputs.entries()) {
@@ -348,7 +364,11 @@ checks on the fixed files, so what is left is what needs a person. A doc with a
 key repeated in one object, or a number JSON cannot keep exactly, is left as it
 is and named on stderr. With \`--skip links\` the links are left as written.
 With \`--json\` the fixed files are named on stderr;
-with \`--github\` what is left is still annotated.
+with \`--github\` what is left is still annotated. \`--fix --dry-run\` writes
+nothing and runs no check: it prints what the fixes would change as \`diff\`
+prints it, each doc as read against the doc fixed, then a \`would fix\` line
+per link, and exits 1 when anything would change, 0 when nothing would;
+\`--diff=json\` prints a list of \`diff --json\`'s objects instead.
 
 \`\`\`console
 $ npx portable-doc check --github --since origin/main -- 'docs/*.json'
