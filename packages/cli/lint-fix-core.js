@@ -13,6 +13,8 @@ import { fixCases } from './lint-case.js';
 import { fixRepeats } from './lint-repeat.js';
 import { fixTerms } from './lint-terms.js';
 
+// Word fix rounds at most: a terms list that turns words round in a ring ({ "a": "b", "b": "a" }) never settles.
+const WORD_ROUNDS = 8;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function setLevel(b, level) {
@@ -54,11 +56,18 @@ export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase 
   // Before empty paragraphs go, so each path is the doc's as given.
   const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case'));
   const before = wording ? anchors(outline(blocks)) : [];
-  const words = [
-    ...(skip.has('terms') ? [] : fixTerms(blocks, terms)),
-    ...(skip.has('repeated-word') ? [] : fixRepeats(blocks)),
-    ...(skip.has('heading-case') ? [] : fixCases(blocks, headingCase, terms)),
-  ];
+  // Again until a round fixes nothing, so a second fix finds nothing: a recased heading can make a
+  // term ("node setup" -> "Node Setup"), a term a doubled word, and "the the the" loses one word a round.
+  const words = [];
+  for (let round = 0; round < WORD_ROUNDS; round++) {
+    const found = [
+      ...(skip.has('terms') ? [] : fixTerms(blocks, terms)),
+      ...(skip.has('repeated-word') ? [] : fixRepeats(blocks)),
+      ...(skip.has('heading-case') ? [] : fixCases(blocks, headingCase, terms)),
+    ];
+    if (!found.length) break;
+    for (const fix of found) words.push(fix);
+  }
   if (words.length) keepAnchors(blocks, before);
   const headings = [];
   const empty = [];
