@@ -539,6 +539,29 @@ test('Copy on the HTML tab of a page that never rendered says there is nothing t
   assert.deepEqual(copied, [], 'the clipboard was not written');
 });
 
+test('Copy as rich text writes one HTML and plain-text item, and plain text alone where the browser has no ClipboardItem', async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const copied = [];
+  const written = [];
+  Object.defineProperty(page.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => void copied.push(text), write: async (items) => void written.push(items) } });
+  page.click('Copy as rich text');
+  const plainOnly = 'Copied the doc as plain text only: this browser blocks rich clipboard writes.';
+  await page.until(() => page.status() === plainOnly, () => `"${plainOnly}", not "${page.status()}"`);
+  assert.deepEqual(copied, [toPlainText(TINY.doc)]);
+  assert.deepEqual(written, [], 'jsdom has no ClipboardItem, so nothing rich was written');
+  page.window.ClipboardItem = class {
+    constructor(items) {
+      this.types = Object.keys(items);
+    }
+  };
+  page.click('Copy as rich text');
+  const rich = 'Copied the doc as rich text: it pastes formatted into Google Docs, Word or an email.';
+  await page.until(() => page.status() === rich, () => `"${rich}", not "${page.status()}"`);
+  assert.equal(written.length, 1);
+  assert.deepEqual(written[0].map((item) => item.types), [['text/html', 'text/plain']]);
+  assert.equal(copied.length, 1, 'no plain-text fallback this time');
+});
+
 test('Share link on broken JSON names the line and column and says the link opens it as typed', async () => {
   const page = await mountPage({ examples: [TINY] });
   const copied = [];
