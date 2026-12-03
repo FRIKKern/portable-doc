@@ -2587,7 +2587,11 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as `format` writes it and is offered only when the
-doc it gives validates. Completion offers
+doc it gives validates. On a heading, Copy link to this heading runs the
+command `portable-doc.copyLink`, which answers `./<path from the workspace
+folder>#<anchor>` (the anchor `render --heading-ids` writes) for the client to
+put on the clipboard, and Give this heading an id sets, on a heading with none,
+the slug `ids` writes, unique in the doc, so its links outlast word changes. Completion offers
 every block type and alias with its tier inside a `"type"` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as `portable-doc types <type>` lists them. In an `href` value it offers,

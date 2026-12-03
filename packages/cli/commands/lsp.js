@@ -31,6 +31,10 @@ toc --check calls out of date) rewrite the doc as toc --write does.
 Refactors on the block under the cursor turn a paragraph into an info callout or, cut at its
 hard breaks, a list; a list into a checklist and back; and a callout into its content and body
 blocks. Each keeps the block id and is offered only when the doc it gives validates.
+On a heading, Copy link to this heading runs the command portable-doc.copyLink, which answers
+./<path from the workspace folder>#<anchor>, the anchor render --heading-ids writes, for the
+clipboard; Give this heading an id sets, on a heading with none, the slug ids writes, unique in
+the doc, so links to it outlast changes to its words.
 Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a

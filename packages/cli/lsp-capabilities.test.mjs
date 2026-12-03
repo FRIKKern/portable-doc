@@ -133,6 +133,11 @@ const ROWS = {
     shape: some(fields({ name: string, kind: (k, at) => (Number.isInteger(k) && k >= 1 && k <= 26) || bad(at, 'is not a SymbolKind'), location, containerName: optional(string) })),
   },
   codeLensProvider: { method: 'textDocument/codeLens', params: (u) => ({ textDocument: { uri: u.main } }), shape: some(fields({ range, command: fields({ title: string, command: string }) })) },
+  executeCommandProvider: {
+    method: 'workspace/executeCommand',
+    params: (u) => ({ command: 'portable-doc.copyLink', arguments: [u.main, '/blocks/0'] }),
+    shape: (v, w) => v === './main.json#moorings' || bad(w, 'is not the link ./main.json#moorings'),
+  },
   'workspace.fileOperations.willRename': { method: 'workspace/willRenameFiles', params: (u) => ({ files: [{ oldUri: u.other, newUri: u.renamed }] }), shape: workspaceEdit },
 };
 
