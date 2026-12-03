@@ -3332,7 +3332,10 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as `format` writes it and is offered only when the
-doc it gives validates. On a link to a relative `.json` doc in its
+doc it gives validates. Promote section and Demote section, on a top-level
+heading, move it and every heading in its section one level up or down,
+ids kept, offered only when every level stays 1 to 6 and lint's
+heading-jump rule finds no new jump. On a link to a relative `.json` doc in its
 folder, Convert to wikilink puts `[[Title#Heading]]` in its place (the file
 name when titles clash), the link's words as its alias; on a wikilink that
 resolves, Convert to relative link puts `./page.json#anchor` there with the
