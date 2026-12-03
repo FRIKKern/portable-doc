@@ -21,6 +21,7 @@ import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
 import { budgetDiagnostics, configChanged } from './lsp-budget.js';
+import { CONFIG_MAX, configDiagnostics, isConfig } from './lsp-config.js';
 import { completion } from './lsp-complete.js';
 import { linkCompleter } from './lsp-complete-links.js';
 import { linkFixes } from './lsp-fix-links.js';
@@ -90,8 +91,13 @@ const fileOf = (uri) => {
   }
 };
 
-/** The diagnostics of a doc's text: bad JSON, validate errors, lint warnings and, with portable-doc.json's budget, budget warnings. A file that is not a doc gets none. */
+/**
+ * The diagnostics of a doc's text: bad JSON, validate errors, lint warnings and, with portable-doc.json's budget, budget warnings.
+ * A portable-doc.json gets the config reader's error instead (none at 1 MiB or more); another file that is not a doc gets none.
+ */
 export function diagnostics(text, file) {
+  const config = isConfig(file);
+  if (config && Buffer.byteLength(text, 'utf8') >= CONFIG_MAX) return [];
   const starts = lineStarts(text);
   const body = text.replace(/^﻿/, '');
   const shift = text.length - body.length;
@@ -104,6 +110,7 @@ export function diagnostics(text, file) {
     const start = positionAt(starts, (at ?? 0) + shift);
     return [{ range: { start, end: { line: start.line, character: start.character + 1 } }, severity: ERROR, source: 'portable-doc', code: 'json', message: `bad JSON: ${what}` }];
   }
+  if (config) return configDiagnostics(doc, text, body, shift, file);
   if (!isRenderable(doc)) return [];
   const at = pointerOffsets(body);
   // Lint names blocks /blocks/N; a doc that is a bare blocks array has them at /N.
