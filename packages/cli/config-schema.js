@@ -58,6 +58,12 @@ export function configSchema() {
             items: { type: 'string', minLength: 1 },
             description: 'The team\'s allowed tags, such as ["ops", "billing"]: tag-unknown names each other tag in meta.tags or a #tag node with the closest one (ops/oncall counts under ops); off without them.',
           },
+          domains: {
+            type: 'array',
+            minItems: 1,
+            items: { type: 'string', minLength: 1 },
+            description: 'The hosts docs may link to, such as ["example.com", "*.example.org"] (*. adds its subdomains): link-domain names each other http or https host with the closest one; off without them.',
+          },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },
