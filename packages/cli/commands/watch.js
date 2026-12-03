@@ -12,7 +12,7 @@ import { fixDoc } from '../lint-fix.js';
 import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, readWords, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
-import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
+import { ignored, maxSentenceWords, maxWords, only, ranges as lintRanges } from './lint.js';
 import { findToc, writeToc } from './toc.js';
 import { upgraded } from './upgrade.js';
 
@@ -35,6 +35,7 @@ Runs until Ctrl-C. Not for stdin.
 Exit: 0 stopped, 2 usage error or a folder that cannot be watched.`;
 
 export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--fix': 'fix' };
+export const ranges = { '--max-words': lintRanges['--max-words'] };
 export const DEBOUNCE_MS = 150;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

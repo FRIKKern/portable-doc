@@ -8,7 +8,7 @@ import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { droppedKeys } from '../merge-dropped.js';
 import { relinkInputs, targetsOf } from '../merge-links.js';
-import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonText, numberFlag, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { slug } from './ids.js';
 import { eachBlock } from './outline.js';
@@ -40,6 +40,9 @@ unreadable file, bad JSON, not a doc, a doc whose repeated key or inexact number
 change, or a file that cannot be written (nothing is written).`;
 
 export const flags = { '--output': 'output=', '-o': 'output=', '--headings': 'headings', '--level': 'level=', '--nest': 'nest', '--title': 'title=', '--keep-links': 'keepLinks' };
+
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--level': { min: 1, max: 6 } };
 
 /** Give each block id already used by an earlier block a free -2, -3 suffix: [{ input, path, from, to }]. `used` is shared across inputs. */
 export function renameClashes(blocks, used, input, base = '/blocks') {
@@ -113,8 +116,7 @@ export async function run(args, io) {
   if (files.includes('-') && io.stdinIsTTY) throw new UsageError('pipe a doc to stdin for -');
   if (opts.level !== undefined && !opts.headings) throw new UsageError('--level goes with --headings');
   if (opts.nest && !opts.headings) throw new UsageError('--nest goes with --headings');
-  const level = opts.level === undefined ? 2 : /^[1-6]$/.test(opts.level) ? Number(opts.level) : null;
-  if (level === null) throw new UsageError('--level takes a whole number from 1 to 6');
+  const level = numberFlag(ranges, '--level', opts.level) ?? 2;
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (output !== null && files.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
   const docs = [];

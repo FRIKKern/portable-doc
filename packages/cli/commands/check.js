@@ -17,7 +17,7 @@ import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
-import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
+import { ignored, lint, maxSentenceWords, maxWords, only, ranges as lintRanges } from './lint.js';
 import { missingLinks } from './links.js';
 
 export const order = 8.8;
@@ -63,6 +63,7 @@ Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSO
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
 export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
+export const ranges = { '--max-words': lintRanges['--max-words'] };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 

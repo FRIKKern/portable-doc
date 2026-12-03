@@ -6,7 +6,7 @@ import { anchors } from '../anchors.js';
 import { outline } from '../doc-anchors.js';
 import { isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { UsageError, jsonText, numberFlag, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 import { runFolder } from '../outline-folder.js';
 
@@ -27,6 +27,9 @@ A note is read as import reads it, so block paths in the output are its imported
 Exit: 0 listed (a doc without headings says so), 2 usage error, unreadable file, bad JSON or not a doc.`;
 
 export const flags = { '--json': 'json', '--markdown': 'markdown', '--numbered': 'numbered', '--depth': 'depth=', '--anchors': 'anchors' };
+
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--depth': { min: 1, max: 6 } };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -77,7 +80,7 @@ export function pick(all, opts = {}) {
   const nums = opts.numbered ? numbers(all) : null;
   const ids = anchors(all);
   const top = all.reduce((min, h) => Math.min(min, h.level), Infinity);
-  const max = opts.depth === undefined ? Infinity : Number(opts.depth);
+  const max = numberFlag(ranges, '--depth', opts.depth) ?? Infinity;
   const kept = [];
   for (let i = 0; i < all.length; i++) if (all[i].level - top < max) kept.push(i);
   const at = (i) => ({ ...all[i], ...(nums && { number: nums[i] }), ...(opts.anchors && { anchor: ids[i] }) });
@@ -89,7 +92,7 @@ export async function run(args, io) {
   if (opts.json && opts.markdown) throw new UsageError('give --json or --markdown, not both');
   if (opts.anchors && opts.markdown) throw new UsageError('--markdown already links each anchor; give --anchors or --markdown, not both');
   if (files.length > 1) throw new UsageError('outline takes one file or folder');
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
+  numberFlag(ranges, '--depth', opts.depth);
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   if (files.length && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], opts, io);
   const input = await loadDoc(files[0] ?? '-', io, { markdown: true });

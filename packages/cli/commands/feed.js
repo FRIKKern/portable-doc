@@ -6,7 +6,7 @@ import path from 'node:path';
 import { toExcerpt, toPlainText } from '@portable-doc/text';
 import { isHeading } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
-import { UsageError, isRenderable, jsonText, load, parseArgs, renderHtml, sameFile, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonText, load, numberFlag, parseArgs, renderHtml, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 7.67;
@@ -30,6 +30,9 @@ Exit: 0 written (undated docs only named), 2 usage error, unreadable file, bad J
 --content before @portable-doc/react is built, or an output that cannot be written.`;
 
 export const flags = { '--base-url': 'baseUrl=', '--output': 'output=', '-o': 'output=', '--format': 'format=', '--title': 'title=', '--author': 'author=', '--limit': 'limit=', '--ext': 'ext=', '--content': 'content' };
+
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--limit': { min: 1, must: true } };
 
 /** Text safe in XML content and attributes: & < > " ' escaped, characters XML forbids dropped. */
 const xml = (s) =>
@@ -95,8 +98,7 @@ function options(files, opts) {
   if (!url) throw new UsageError(`--base-url must be an http or https address, not ${shown(opts.baseUrl)}`);
   const format = opts.format ?? 'atom';
   if (!['atom', 'json'].includes(format)) throw new UsageError(`--format is atom or json, not ${shown(format)}`);
-  const limit = opts.limit === undefined ? Infinity : /^[0-9]+$/.test(opts.limit) && Number(opts.limit) >= 1 ? Number(opts.limit) : NaN;
-  if (Number.isNaN(limit)) throw new UsageError('--limit must be a whole number, 1 or more');
+  const limit = numberFlag(ranges, '--limit', opts.limit) ?? Infinity;
   const ext = opts.ext ?? '.html';
   if (!EXT.test(ext)) throw new UsageError(`--ext is an extension such as .html, or /, not ${shown(ext)}`);
   return { folder: files[0], root: url, format, limit, ext };

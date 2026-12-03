@@ -59,6 +59,26 @@ export function parseArgs(flags, args) {
   return { files, opts };
 }
 
+/**
+ * A number flag's range in words: "takes a whole number from 1 to 6". `ranges` is a command's
+ * `ranges` table, each flag's row { min, max } (no max: open), with `fraction` for a decimal
+ * such as 2.5; `must` and `bare` keep a command's older words: "must be", and "1 to 6" alone.
+ */
+export const rangeWords = ({ min, max = Infinity, fraction, must, bare }) => `${must ? 'must be' : 'takes'} ${bare ? '' : `a ${fraction ? 'number' : 'whole number'} from `}${min}${max === Infinity ? '' : ` to ${max}`}`;
+
+/**
+ * A number flag's value: undefined when not given, else a number within `ranges[flag]`, written as
+ * plain digits (no sign, exponent, NaN or Infinity), or a UsageError naming the flag and its range.
+ */
+export function numberFlag(ranges, flag, value) {
+  if (value === undefined) return undefined;
+  const range = ranges[flag];
+  const text = String(value);
+  const n = (range.fraction ? /^[0-9]+(?:\.[0-9]+)?$/ : /^[0-9]+$/).test(text) ? Number(text) : NaN;
+  if (n >= range.min && n <= (range.max ?? Infinity)) return n;
+  throw new UsageError(`${flag} ${rangeWords(range)}, not "${shown(text)}"`);
+}
+
 // The engine's text for a read that failed, in plain words where one is known.
 const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8` };
 const worded = (words, error) => (typeof words === 'function' ? words(error) : words);

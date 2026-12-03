@@ -8,7 +8,7 @@ import { eachBlock } from '../block-walk.js';
 import { pickedFiles } from '../changed-docs.js';
 import { isFolder } from '../check.js';
 import { lossyAt } from '../json.js';
-import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, readWords, sameFile, utf8Text, writeWords } from '../shared.js';
+import { UsageError, errorLine, isRenderable, jsonText, moreLine, numberFlag, parseArgs, parseDoc, read, readWords, sameFile, utf8Text, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { tocMany } from '../toc-many.js';
 import { outline } from './outline.js';
@@ -40,6 +40,9 @@ Exit: 0 written or up to date, 1 out of date (--check) or the changed doc does n
 number a rewrite would change, or a file that cannot be written.`;
 
 export const flags = { '--depth': 'depth=', '--numbered': 'numbered', '--output': 'output=', '-o': 'output=', '--write': 'write', '--check': 'check', '--staged': 'staged', '--since': 'since=' };
+
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--depth': { min: 1, max: 6 } };
 
 /** The toc items for `blocks`: every heading, nested ones too, as { text, level, anchor }. */
 export function tocItems(blocks) {
@@ -95,7 +98,7 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.staged || opts.since !== undefined) return tocPicked(files, opts, io);
   if (!files.length) throw new UsageError('give one file ("-" for stdin)');
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
+  numberFlag(ranges, '--depth', opts.depth);
   if ([opts.write, opts.output !== undefined, opts.check].filter(Boolean).length > 1) throw new UsageError('give one of -o, --write and --check');
   if (files.length === 1 && (files[0] === '-' || !isFolder(files[0]))) return tocOne(files[0], opts, io, false);
   return tocMany(files, opts, io, (file, inFolder, many) => tocOne(file, opts, io, inFolder, many));
@@ -107,7 +110,7 @@ export async function run(args, io) {
  * Nothing picked is exit 0, as validate --staged.
  */
 async function tocPicked(pathspecs, opts, io) {
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
+  numberFlag(ranges, '--depth', opts.depth);
   if (opts.output !== undefined || opts.check === opts.write) throw new UsageError('--staged and --since go with --check or --write, one of them');
   const picked = pickedFiles(opts, pathspecs);
   if (picked.error) return io.stderr(`portable-doc toc: ${picked.error}\n`), 2;
@@ -144,7 +147,7 @@ async function tocOne(file, opts, io, inFolder, many = false, given = undefined)
   // A doc whose keys or numbers JSON.parse would not keep as written is refused, as merge refuses it.
   const lossy = lossyAt(raw.text);
   if (lossy) return io.stderr(`${input.name}: ${shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`), 2;
-  const { path, changed } = writeToc(blocks, { depth: opts.depth === undefined ? undefined : Number(opts.depth), numbered: Boolean(opts.numbered) });
+  const { path, changed } = writeToc(blocks, { depth: numberFlag(ranges, '--depth', opts.depth), numbered: Boolean(opts.numbered) });
   if (opts.check) {
     if (changed) return io.stdout(`${input.name}: toc out of date at ${shown(path)}; run portable-doc toc --write\n`), 1;
     return inFolder || many ? 0 : (io.stdout(`${input.name}: toc up to date\n`), 0);

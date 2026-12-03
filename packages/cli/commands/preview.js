@@ -23,6 +23,9 @@ Exit: 0 stopped, 130 in a shell when a second Ctrl-C cuts the stop short, 2 usag
 
 export const flags = { '--port': 'port=', '--open': 'open' };
 
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--port': { min: 0, max: 65535 } };
+
 /** Load a doc file, or import a .md or .markdown one: { name, doc, notices } with each notice as import prints it. */
 export async function loadPreview(file, io) {
   if (!/\.(?:md|markdown)$/.test(file)) return load(file, io);

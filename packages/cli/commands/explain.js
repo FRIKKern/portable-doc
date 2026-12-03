@@ -23,6 +23,7 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON.`;
 
 export const flags = { '--json': 'json', '--github': 'github', '--markdown': 'markdown', '--summary': 'summary', '--quiet': 'quiet', '--max-errors': 'maxErrors=' };
+export { ranges } from '../check.js';
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);

@@ -10,7 +10,7 @@ import { unusedAnchors } from '../anchors-unused.js';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, closest, distance, isNote, isRenderable, jsonText, parseArgs, parseDoc, readWords, utf8Text } from '../shared.js';
+import { UsageError, closest, distance, isNote, isRenderable, jsonText, numberFlag, parseArgs, parseDoc, readWords, utf8Text } from '../shared.js';
 import { shown } from '../words.js';
 import { outline } from './outline.js';
 import { MAX_DOC_BYTES } from './rename.js';
@@ -40,6 +40,9 @@ Each doc's heading anchors (as render --heading-ids writes them) and block ids, 
 Exit: 0 listed or nothing removed, 1 an anchor was removed under --check, 2 usage error, unreadable file, bad JSON, not a doc, not in a git repository or no such commit.`;
 
 export const flags = { '--since': 'since=', '--json': 'json', '--check': 'check', '--unused': 'unused', '--ignore-toc': 'ignoreToc', '--min-level': 'minLevel=' };
+
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--min-level': { min: 1, max: 6 } };
 
 export const MAX_DOCS = 10000;
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -168,7 +171,7 @@ export async function run(args, io) {
   if (opts.check && opts.since === undefined) throw new UsageError('--check goes with --since <ref>');
   if (opts.unused && opts.since !== undefined) throw new UsageError('--unused lists what is there now: leave out --since');
   if (!opts.unused && (opts.ignoreToc || opts.minLevel !== undefined)) throw new UsageError(`${opts.ignoreToc ? '--ignore-toc' : '--min-level'} goes with --unused`);
-  if (opts.minLevel !== undefined && !/^[1-6]$/.test(opts.minLevel)) throw new UsageError(`--min-level takes a whole number from 1 to 6, not ${shown(opts.minLevel)}`);
+  const minLevel = numberFlag(ranges, '--min-level', opts.minLevel) ?? 1;
   const files = inputs.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]));
   if (files.length > MAX_DOCS) throw new UsageError(`${files.length} docs, more than ${MAX_DOCS} at once: give fewer files or folders`);
   const repo = opts.since === undefined ? null : since(opts.since, inputs[0]);
@@ -220,7 +223,7 @@ export async function run(args, io) {
     }
   }
   if (opts.unused) {
-    const unused = unusedAnchors(read, { ignoreToc: opts.ignoreToc, minLevel: Number(opts.minLevel ?? 1) });
+    const unused = unusedAnchors(read, { ignoreToc: opts.ignoreToc, minLevel });
     if (opts.json) io.stdout(jsonText(unused.map((d) => ({ file: d.file, unused: d.unused.map(({ anchor, text, level }) => ({ anchor, text, level })) }))));
     else if (!unused.length) io.stdout(`no unused anchors in ${read.length} ${read.length === 1 ? 'doc' : 'docs'}\n`);
     else io.stdout(unused.map((d) => `${d.file}:\n${d.unused.map((a) => `  #${shown(a.anchor)}  ${a.level === null ? `(${shown(a.type)})` : `h${a.level} ${shown(a.text)}`}\n`).join('')}`).join(''));

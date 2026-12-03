@@ -5,7 +5,7 @@ import { toExcerpt, toPlainText } from '@portable-doc/text';
 import { anchors } from '../anchors.js';
 import { isHeading } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
-import { UsageError, closest, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, closest, isRenderable, jsonText, load, numberFlag, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 7.66;
@@ -27,12 +27,13 @@ bad JSON, not a doc, or a --section the doc has not.`;
 
 export const flags = { '--words': 'words=', '--chars': 'chars=', '--section': 'section=', '--json': 'json' };
 
-const whole = (v) => (v === undefined ? undefined : /^[0-9]+$/.test(v) ? Number(v) : NaN);
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--words': { min: 1, max: 500, must: true }, '--chars': { min: 20, max: 1000, must: true } };
 
 /** toExcerpt's options from the flags; its TypeError for a bad length is a usage error naming the flag. */
 function options(opts) {
-  const chars = whole(opts.chars);
-  const words = whole(opts.words) ?? (chars === undefined ? 40 : undefined);
+  const chars = numberFlag(ranges, '--chars', opts.chars);
+  const words = numberFlag(ranges, '--words', opts.words) ?? (chars === undefined ? 40 : undefined);
   const out = { ...(words === undefined ? {} : { words }), ...(chars === undefined ? {} : { chars }), ...(opts.section === undefined ? {} : { section: opts.section }) };
   try {
     toExcerpt([], out);

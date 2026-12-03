@@ -11,7 +11,7 @@ import { readability } from '../readability.js';
 import { sectionStats } from '../section-stats.js';
 import { statsTable } from '../stats-markdown.js';
 import { sinceLines, sinceTable, statsSince } from '../stats-since.js';
-import { UsageError, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, jsonText, load, numberFlag, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 // The counting lives in doc-stats.js, with no file access, so the playground bundles the same code.
@@ -53,6 +53,9 @@ minutes, sections }, --csv as budget_words and budget_minutes; with no budget, n
 Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since not in a git repository or no such commit.`;
 
 export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all' };
+
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--top': { min: 1 }, '--near': { min: 1 } };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -134,13 +137,12 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, given);
   if (opts.markdown && (opts.json || opts.csv)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--csv'}`);
   if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
-  if (opts.top !== undefined && !/^[1-9][0-9]*$/.test(opts.top)) throw new UsageError(`--top takes a whole number from 1, not ${shown(opts.top)}`);
+  numberFlag(ranges, '--top', opts.top);
   if (opts.all && opts.since === undefined) throw new UsageError('--all goes with --since <ref>');
   if (opts.since !== undefined) return runSince(files, opts, io);
   const config = opts.noConfig ? null : readConfig();
-  const near = opts.near === undefined ? undefined : Number(opts.near);
+  const near = numberFlag(ranges, '--near', opts.near);
   if (near !== undefined) {
-    if (!/^[1-9][0-9]*$/.test(opts.near)) throw new UsageError(`--near takes a whole number from 1, not ${shown(opts.near)}`);
     const other = ['csv', 'markdown', 'top'].find((k) => opts[k] !== undefined);
     if (other) throw new UsageError(`--near cannot be used with --${other}`);
     if (!config?.budget) throw new UsageError(`--near needs a budget in portable-doc.json${opts.noConfig ? ', which --no-config leaves out' : ''}`);

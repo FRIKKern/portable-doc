@@ -4,7 +4,7 @@
 import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { createIndex, queryWords } from '../search-index.js';
-import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { UsageError, jsonText, numberFlag, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 7.61;
@@ -26,6 +26,9 @@ Exit: 0 found, 1 nothing found, 2 usage error, unreadable file, bad JSON or a fi
 
 export const flags = { '--json': 'json', '--limit': 'limit=' };
 
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--limit': { min: 1 } };
+
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const target = (r) => (r.anchor === null ? r.file : `${r.file}#${r.anchor}`);
 const line = (r) => `${shown(target(r))}  ${r.score.toFixed(2)}  ${r.heading === null ? '(before the first heading)' : shown(r.heading)}${r.snippet === '' ? '' : `  ${shown(r.snippet)}`}\n`;
@@ -37,11 +40,7 @@ export async function run(args, io) {
   if (!queryWords(words).length) throw new UsageError(`"${shown(words)}" holds only common words such as "the" or "og"; give a word to rank by`);
   if (!files.length) throw new UsageError('give a file or folder to search');
   if (files.includes('-')) throw new UsageError('search reads files and folders, not stdin');
-  let limit = 10;
-  if (opts.limit !== undefined) {
-    if (!/^[1-9]\d*$/.test(opts.limit)) throw new UsageError(`--limit takes a whole number from 1, not "${shown(opts.limit)}"`);
-    limit = Number(opts.limit);
-  }
+  const limit = numberFlag(ranges, '--limit', opts.limit) ?? 10;
   const index = createIndex();
   let failed = false;
   for (const file of files.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]))) {

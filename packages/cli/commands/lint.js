@@ -11,7 +11,7 @@ import { readConfig, withLint } from '../config.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
-import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, isNote, isRenderable, jsonText, load, numberFlag, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export { RULES };
@@ -63,21 +63,20 @@ would change (left as it is), or an output that cannot be written.`;
 
 export const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
 
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--max-words': { min: 20 }, '--max-sentence-words': { min: MIN_SENTENCE_WORDS } };
+
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
 
 /** --max-words as a number: a whole number from 20; anything else is a usage error. */
 export function maxWords(value) {
-  if (value === undefined) return MAX_WORDS;
-  if (!/^[0-9]+$/.test(value) || Number(value) < 20) throw new UsageError(`--max-words takes a whole number from 20, not ${shown(value)}`);
-  return Number(value);
+  return numberFlag(ranges, '--max-words', value) ?? MAX_WORDS;
 }
 
 /** --max-sentence-words as a number: a whole number from 10; anything else is a usage error. */
 export function maxSentenceWords(value) {
-  if (value === undefined) return MAX_SENTENCE_WORDS;
-  if (!/^[0-9]+$/.test(value) || Number(value) < MIN_SENTENCE_WORDS) throw new UsageError(`--max-sentence-words takes a whole number from ${MIN_SENTENCE_WORDS}, not ${shown(value)}`);
-  return Number(value);
+  return numberFlag(ranges, '--max-sentence-words', value) ?? MAX_SENTENCE_WORDS;
 }
 
 /** The rule names in --ignore's value; an unknown one is a usage error that lists the rules. */

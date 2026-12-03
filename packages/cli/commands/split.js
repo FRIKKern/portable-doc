@@ -8,7 +8,7 @@ import { isFolder } from '../check.js';
 import { WORDS_A_MINUTE, stats } from '../doc-stats.js';
 import { lossyAt } from '../json.js';
 import { parts } from '../section-stats.js';
-import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonText, numberFlag, parseArgs, parseDoc, read, sameFile, writeWords } from '../shared.js';
 import { indexDoc } from '../split-index.js';
 import { relinkParts } from '../split-links.js';
 import { sizedParts } from '../split-size.js';
@@ -45,6 +45,9 @@ written).`;
 
 export const flags = { '--output': 'output=', '-o': 'output=', '--level': 'level=', '--max-words': 'maxWords=', '--max-minutes': 'maxMinutes=', '--force': 'force', '--index': 'index', '--keep-links': 'keepLinks', '--dry-run': 'dryRun', '--json': 'json' };
 
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--level': { min: 1, max: 6 }, '--max-words': { min: 1, max: 999999999 }, '--max-minutes': { min: 1, max: 999999999 } };
+
 // The cut lives in section-stats.js, with no file access, so the playground bundles the same code.
 export { parts };
 
@@ -69,14 +72,13 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length > 1) throw new UsageError('split takes one file');
   if (opts.output === undefined || opts.output === '-') throw new UsageError('split needs -o naming a folder');
-  const level = opts.level === undefined ? 2 : /^[1-6]$/.test(opts.level) ? Number(opts.level) : null;
-  if (level === null) throw new UsageError('--level takes a whole number from 1 to 6');
+  const level = numberFlag(ranges, '--level', opts.level) ?? 2;
   // --max-words and --max-minutes both given: the smaller budget holds.
   let budget = null;
   for (const [flag, value, per] of [['--max-words', opts.maxWords, 1], ['--max-minutes', opts.maxMinutes, WORDS_A_MINUTE]]) {
     if (value === undefined) continue;
-    if (!/^[1-9][0-9]{0,8}$/.test(value)) throw new UsageError(`${flag} takes a whole number above 0`);
-    if (budget === null || Number(value) * per < budget) budget = Number(value) * per;
+    const n = numberFlag(ranges, flag, value);
+    if (budget === null || n * per < budget) budget = n * per;
   }
   if (opts.json && !opts.dryRun) throw new UsageError('--json goes with --dry-run');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');

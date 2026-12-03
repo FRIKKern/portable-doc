@@ -10,7 +10,7 @@ import { checkJson, missingRows } from '../links-check-json.js';
 import { externalLinks, isWeb } from '../links-external.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
 import { fixRun } from '../links-fix.js';
-import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
+import { UsageError, closest, jsonText, load, numberFlag, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
 
@@ -60,6 +60,9 @@ Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative ad
 2 usage error, unreadable file or bad JSON.`;
 
 export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=' };
+
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--timeout': { min: 0.1, max: 3600, fraction: true } };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -233,8 +236,8 @@ export async function run(args, io) {
   if (opts.dryRun && !opts.fix) throw new UsageError('--dry-run works only with --fix');
   if (opts.fix && opts.external) throw new UsageError('--fix and --external cannot be used together');
   if (opts.timeout !== undefined && !opts.external) throw new UsageError('--timeout works only with --external');
-  const timeout = opts.timeout === undefined ? 10 : Number(opts.timeout);
-  if (!(timeout > 0) || !Number.isFinite(timeout)) throw new UsageError(`--timeout ${shown(opts.timeout)} is not a number of seconds above 0`);
+  // An hour at most: setTimeout fires at once past about 24 days, so 1e9 seconds would time out every address.
+  const timeout = numberFlag(ranges, '--timeout', opts.timeout) ?? 10;
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');

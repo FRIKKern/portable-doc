@@ -5,7 +5,7 @@ import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, closest, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
+import { UsageError, closest, jsonText, numberFlag, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
 import { listTypes } from './types.js';
 
@@ -29,6 +29,9 @@ A note is read as import reads it, so block paths in the output are its imported
 Exit: 0 listed, 1 --not-in listed a word, 2 usage error, unreadable file, bad JSON or not a doc.`;
 
 export const flags = { '--json': 'json', '--not-in': 'notIn=', '--min': 'min=', '--skip-type': 'skipType=' };
+
+/** Each number flag's range, for numberFlag and number-flags.test.mjs. */
+export const ranges = { '--min': { min: 1 } };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const PLACES = 5; // places kept per word in --json
@@ -131,11 +134,7 @@ const line = (r) => `${r.count}  ${shown(r.word)}  ${r.places[0].file}:${shown(r
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  let min = 1;
-  if (opts.min !== undefined) {
-    if (!/^[0-9]+$/.test(opts.min) || Number(opts.min) < 1) throw new UsageError(`--min takes a whole number from 1, not "${shown(opts.min)}"`);
-    min = Number(opts.min);
-  }
+  const min = numberFlag(ranges, '--min', opts.min) ?? 1;
   const skip = opts.skipType === undefined ? new Set() : skipTypes(opts.skipType);
   if (opts.skipType !== undefined && !skip.size) throw new UsageError('--skip-type needs a block type');
   const known = opts.notIn === undefined ? null : allowed(opts.notIn);

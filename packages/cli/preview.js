@@ -16,11 +16,12 @@ import { anchors } from './anchors.js';
 import { eachBlock } from './block-walk.js';
 import { edges } from './commands/graph.js';
 import { outline } from './commands/outline.js';
+import { ranges } from './commands/preview.js';
 import { HEALTH_BATCH, HEALTH_LIMIT, healthOf, healthOptions } from './preview-health.js';
 import { lintBox } from './preview-lint.js';
 import { SEARCH_SCRIPT, searchResults } from './preview-search.js';
 import { createIndex } from './search-index.js';
-import { readWords, stylesheet } from './shared.js';
+import { numberFlag, readWords, stylesheet } from './shared.js';
 import { explainError, shown } from './words.js';
 
 const HOST = '127.0.0.1';
@@ -557,11 +558,7 @@ function openBrowser(url, io) {
 /** The `preview` command. Runs until SIGINT or SIGTERM, then resolves to its exit code. */
 export async function preview(files, opts, io, { load, renderHtml, UsageError, start = startPreview }) {
   if (files.length !== 1 || files[0] === '-') throw new UsageError('give one doc file; preview watches it, so stdin will not do');
-  let port;
-  if (opts.port !== undefined) {
-    port = Number(opts.port);
-    if (!/^\d+$/.test(opts.port) || port > 65535) throw new UsageError(`--port must be 0 to 65535, not "${shown(opts.port)}"`);
-  }
+  const port = numberFlag(ranges, '--port', opts.port);
   const [file] = files;
   let graceMs;
   try {
