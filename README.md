@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 222 changes · The playground renders [@key] citations: a Citations setting (off, numeric, author–year) shows them as references with a References section, from a references doc in the folder or pasted ([#1906](https://github.com/FRIKKern/portable-doc/pull/1906))
+- **Today** · 223 changes · graph --clusters lists a folder's islands: groups of docs that link only among themselves, largest first, the root doc's marked main, with a bridge for each other one; --check exits 1 on more than one ([#1915](https://github.com/FRIKKern/portable-doc/pull/1915))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
