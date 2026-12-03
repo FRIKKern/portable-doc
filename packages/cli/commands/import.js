@@ -111,6 +111,12 @@ A Ghost export (its .json, db[0].data.posts) imports too, -o a folder: one doc p
 slug>.json (drafts/ when not published), its title, published_at, updated_at, status, tags, authors and custom_excerpt as
 title and meta; its html read as an HTML page is, __GHOST_URL__ as --base-url (else as /, one ghost_url_relative notice).
 Images keep their addresses; nothing is fetched; at most 10000.
+A reading list imports too: a browser's bookmarks file (.html, <!DOCTYPE NETSCAPE-Bookmark-file-1>), Pocket's
+ril_export.html or CSV, or Instapaper's HTML or CSV export. One doc titled from the export: a heading per folder
+(nested folders one level deeper; Unread and Read Archive as sections), under each a list of its links with their
+saved titles, dates (ISO 8601) and tags as #tag nodes; --split -o a folder writes one doc per folder. Links that are
+not http, https, ftp or mailto (javascript:, data:) are left out, counted (reading_list_unsafe_dropped).
+Nothing is fetched.
 A BookStack book export (its .zip, holding a data.json) imports too, -o a folder: one doc per page, <slug of its
 name>.json, under a folder per chapter, in the book's order (meta.order, and index.json listing them); Markdown pages as
 Markdown, others as HTML, tags and dates as meta.tags, meta.date and meta.updated; links between pages become the target
@@ -225,6 +231,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --hidden              with a PowerPoint .pptx deck: import its hidden slides too
   --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
                         names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
+                        With a reading list: -o names a folder, given one doc per folder
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
 ![][image1] with [image1]: <data:…> at the end) is written with -o to <doc>-images/<hash>.<ext> beside
 the doc, once, and its block points there with its width and height; without -o it stays, with one
@@ -445,6 +452,13 @@ async function runParsed(files, opts, io) {
     if (tiddlywiki.isTiddlyWiki(files[0])) {
       picked('tiddlywiki');
       return tiddlywiki.importTiddlyWikiFile(files[0], output, opts, io);
+    }
+  }
+  if (/\.(?:html?|csv)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+    const reading = await import('../reading-list-import.js');
+    if (reading.isReadingList(files[0])) {
+      picked('reading-list');
+      return reading.importReadingListExport(files[0], output, opts, io);
     }
   }
   if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
