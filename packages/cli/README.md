@@ -556,6 +556,15 @@ $ cat notes.json | npx portable-doc render --format text
   the TeX in quotes), `#figure(image(…))` for an image file beside the doc,
   `#footnote` at each marker and callouts as a stroked `#block`. Text Typst
   would read as markup gets a backslash. `-o` and `--section` work as for html.
+- `--format textile` prints the doc as Textile for Redmine's issues and wikis
+  and other Textile wikis: the title in bold, `h1.` to `h6.` headings with
+  `(#id)`, `*bold*`, `_italic_`, `-struck-`, `@code@` and `"words":url` links
+  (`"words":#id` for a section of the doc), `*` and `#` lists nested by
+  repeating the marker with `☐` and `☒` checklist items, `|_. head|` tables,
+  `bc.` or `<pre><code class="lang">` code, `bq.` quotes, a callout as its
+  label in bold over its body, `!src(alt)!` images, `---` and the footnotes as
+  `fn1.` paragraphs at the end. Text Textile would read as markup is a
+  character reference. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

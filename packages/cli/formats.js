@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toChunks, toDocBook, toJira, toOpml, toSlackBlocks, toTypst } from '@portable-doc/text';
+import { toChatMessages, toChunks, toDocBook, toJira, toOpml, toSlackBlocks, toTypst, toTextile } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { TEXT_FORMATS } from './text-formats.js';
@@ -48,6 +48,11 @@ export const FORMATS = [
     // Not a playground tab yet. An image is a path Typst reads beside the .typ file; nothing is read here.
     name: 'typst', writer: '@portable-doc/text toTypst', about: 'Typst markup for papers and reports, to compile with typst compile', key: 'typst', ending: 'typ', mcp: true, options: [], flags: [],
     write: (doc) => toTypst(doc),
+  },
+  {
+    // Not a playground tab yet.
+    name: 'textile', writer: '@portable-doc/text toTextile', about: 'Textile for Redmine issues and wikis and other Textile wikis', key: 'textile', ending: 'textile', mcp: true, options: [], flags: [],
+    write: (doc) => toTextile(doc),
   },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.

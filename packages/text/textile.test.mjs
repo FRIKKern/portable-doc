@@ -1,0 +1,99 @@
+// toTextile writes a doc as Textile for Redmine and older wikis: h1. to h6. headings with (#id),
+// nested * and # lists, ☐ and ☒ checklists, |_. head| tables, bc. or <pre><code class="lang">, bq.
+// quotes, a callout as its bold label over its body, !src(alt)! images, --- and the notes as fnN.
+// paragraphs at the end. Every markup character of the doc's text is a character reference.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { toTextile } from './index.js';
+
+const t = (value, marks) => (marks ? { type: 'text', value, marks } : { type: 'text', value });
+const h = (level, value, id) => ({ type: 'heading', level, ...(id ? { id } : {}), content: [t(value)] });
+const p = (...content) => ({ type: 'paragraph', content });
+const link = (href) => [{ type: 'link', attrs: { href } }];
+
+test('a runbook with headings and an id, a nested list, a checklist, a table, code, a quote, a warning, an image and a footnote writes the expected Textile', () => {
+  const doc = {
+    title: 'Release runbook',
+    blocks: [
+      h(1, 'Deploy', 'deploy'),
+      p(t('Run '), t('make ship', ['code']), t(' with '), t('care', ['bold']), t(', see '), t('the docs', link('https://example.com/docs')), t(' and '), t('setup', link('#setup')), t('.')),
+      h(2, 'Steps'),
+      { type: 'list', ordered: true, items: [{ content: [t('Build')], children: [{ type: 'list', items: [[t('lint')], [t('test')]] }] }, [t('Ship')]] },
+      { type: 'list', task: true, items: [{ content: [t('Back up')], checked: true }, { content: [t('Tell the team')] }] },
+      { type: 'table', head: [[t('Env')], [t('Host')]], rows: [[[t('prod')], [t('')]]] },
+      { type: 'code', lang: 'py', value: 'print("shipped")\n' },
+      { type: 'code', value: 'make ship\nmake check' },
+      { type: 'blockquote', content: [t('Ship small.')], cite: 'The team' },
+      { type: 'callout', tone: 'warning', title: 'Back up first', content: [t('Copy the folder')], slots: { body: [{ type: 'list', items: [[t('the photos')]] }] } },
+      { type: 'image', src: 'https://example.com/a b.png', alt: 'A chart (by week)' },
+      { type: 'divider' },
+      p(t('Tested on Friday[1].')),
+      { type: 'footnote', notes: [{ text: 'By the release crew.' }] },
+    ],
+  };
+  assert.equal(
+    toTextile(doc),
+    [
+      '*Release runbook*',
+      'h1(#deploy). Deploy',
+      'Run @make ship@ with *care*, see "the docs":https://example.com/docs and "setup":#setup.',
+      'h2. Steps',
+      '# Build\n#* lint\n#* test\n# Ship',
+      '* ☒ Back up\n* ☐ Tell the team',
+      '|_. Env|_. Host|\n|prod| |',
+      '<pre><code class="py">print("shipped")</code></pre>',
+      'bc. make ship\nmake check',
+      'bq. Ship small.\n— The team',
+      '*Warning — Back up first*\n\nCopy the folder\n\n* the photos',
+      '!https://example.com/a%20b.png(A chart &#40;by week&#41;)!',
+      '---',
+      'Tested on Friday[1].',
+      'fn1. By the release crew.',
+    ].join('\n\n') + '\n',
+  );
+});
+
+test('a callout with no title is its label, code with blank lines a <pre>, code holding </pre> a bc., and an equation its TeX as code', () => {
+  assert.equal(toTextile([{ type: 'callout', tone: 'danger', content: [t('Mind the gap')] }]), '*Danger*\n\nMind the gap\n');
+  assert.equal(toTextile([{ type: 'code', value: 'a\n\nb' }]), '<pre>a\n\nb</pre>\n');
+  assert.equal(toTextile([{ type: 'code', lang: 'html', value: '<pre>x</pre>' }]), 'bc. <pre>x</pre>\n');
+  assert.equal(toTextile([{ type: 'equation', tex: 'x^2', display: true }]), 'bc. x^2\n');
+  assert.equal(toTextile([{ type: 'equation', tex: 'x^2' }]), '@x^2@\n');
+});
+
+test('text holding *stars*, "quotes":x, a line opening with h1. and the other markup is escaped, in text, cells, titles, alts and link words', () => {
+  const out = toTextile([
+    p(t('*stars*, "quotes":x and @at@ 50% |a| !b! [c] {d} ^e^ ~f~ +g+ -h- _i_ <b> & ==j== ABC(def) (c)')),
+    p(t('h1. not a heading\n# not a list\nbq. not a quote')),
+    { type: 'table', head: [[t('|a|')]], rows: [[[t('*b*')]]] },
+    { type: 'callout', tone: 'info', title: 'a*b*', content: [t('x')] },
+    { type: 'image', src: 'https://example.com/i.png', alt: 'a!b(c)' },
+    p(t('say "hi"', link('https://example.com/?q="x"'))),
+  ]);
+  const [text, lines, table, label, body, image, linked] = out.trimEnd().split('\n\n');
+  assert.equal(text, '&#42;stars&#42;, &#34;quotes&#34;:x and &#64;at&#64; 50&#37; &#124;a&#124; &#33;b&#33; &#91;c&#93; &#123;d&#125; &#94;e&#94; &#126;f&#126; &#43;g&#43; &#45;h&#45; &#95;i&#95; &lt;b&gt; &amp; &#61;=j&#61;= ABC&#40;def) &#40;c)');
+  assert.equal(lines, 'p. h1. not a heading\n&#35; not a list\nbq. not a quote');
+  assert.equal(table, '|_. &#124;a&#124;|\n|&#42;b&#42;|');
+  assert.deepEqual([label, body], ['*Info — a&#42;b&#42;*', 'x']);
+  assert.equal(image, '!https://example.com/i.png(a&#33;b&#40;c&#41;)!');
+  assert.equal(linked, '"say &#34;hi&#34;":https://example.com/?q=%22x%22');
+  // A web address in text stays as written, so Redmine links it; a [n] naming no note is text.
+  assert.equal(toTextile([p(t('see https://example.com/a_b-c now'))]), 'see https://example.com/a_b-c now\n');
+  assert.equal(toTextile([p(t('x[2] y'))]), 'x&#91;2&#93; y\n');
+  // An effect touching a word goes in [ ], as Textile asks.
+  assert.equal(toTextile([p(t('un'), t('done', ['bold']), t('!'))]), 'un[*done*]&#33;\n');
+});
+
+test('a 2 MB doc of markup, headings, lists and footnote markers is written in under 1 s of CPU', () => {
+  const evil = '*a* {b} |c| [d] _e_ -f- "g":h @i@ h1. # ';
+  const blocks = [];
+  for (let i = 0, size = 0; size < 2e6; i++, size += 200) {
+    blocks.push(h((i % 6) + 1, `${evil}${i}`), p(t(`${evil.repeat(3)} w${i}[1]`)), { type: 'list', items: [[t(`${evil}${i}`)]] });
+  }
+  blocks.push({ type: 'footnote', notes: [{ text: evil }] });
+  const out = underBudget(1000, () => toTextile(blocks));
+  assert.equal(out.match(/^h[1-6]\. /gm).length, (blocks.length - 1) / 3);
+  assert.equal(out.match(/w\d+\[1\]/g).length, (blocks.length - 1) / 3, 'each marker naming the note is kept, so Redmine links it');
+  assert.ok(!/[*{}|[\]_"!@%^~+-]/.test(out.replace(/^(?:h[1-6]\. |\* |fn1\. )/gm, '').replace(/\[1\]/g, '')), 'every markup character of the text is escaped');
+});
