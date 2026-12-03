@@ -12,7 +12,8 @@
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
 // the doc's words, reading time, problems and budget use on its first line (lsp-doc-lens.js),
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
-// Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js)
+// Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js),
+// a stale toc block's diagnostic and its refresh lens (lsp-toc.js)
 // and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
 // the server only routes to them.
 
@@ -60,6 +61,7 @@ import { msToMidnight, overdueFixes, overdueProblems } from './lsp-overdue.js';
 import { utcToday } from './commands/tasks.js';
 import { SHOW_REPORT, folderHealth, reportLenses } from './lsp-report.js';
 import { documentSymbols } from './lsp-symbols.js';
+import { REFRESH_CONTENTS, refreshEdit, tocLenses, tocProblems } from './lsp-toc.js';
 
 const ERROR = 1;
 const WARNING = 2;
@@ -118,7 +120,7 @@ const fileOf = (uri) => {
 /**
  * The diagnostics of a doc's text: bad JSON, validate errors, lint warnings and, with portable-doc.json's budget, budget warnings;
  * with `held` (lsp-baseline.js), each one check's baseline records is a Hint; then its overdue checklist items on `today`
- * (lsp-overdue.js). A portable-doc.json gets the config reader's
+ * (lsp-overdue.js) and a stale toc block (lsp-toc.js). A portable-doc.json gets the config reader's
  * error instead (none at 1 MiB or more); another file that is not a doc, or the baseline file, gets none.
  * `problems(check, run)`, when given, gives each of validate's, lint's and budget's problems, check's own
  * { rule, path, message }, in place of run() (lsp-cache.js: those check --cache kept).
@@ -156,7 +158,7 @@ export function diagnostics(text, file, held = null, today = utcToday(), problem
     ...as('lint', WARNING, () => RUN.lint(file, doc, o)),
     ...as('budget', WARNING, () => budgetProblems(doc, text, file)),
   ];
-  return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));
+  return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today), ...tocProblems(text)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));
 }
 
 /** Every check a doc gets, open or on disk: diagnostics, then its dead links, each linked to its docs page. */
@@ -229,6 +231,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
   };
   let lensRefresh = false;
   let lensAsks = 0;
+  let tocAsks = 0;
   const headings = workspaceSymbols((uri) => docs.get(uri));
   // A reworded heading's old anchor, kept from open or save, and the links still pointing to it.
   const renamed = headingRenames(() => roots, (uri) => docs.get(uri));
@@ -264,7 +267,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT] }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS] }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -341,7 +344,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
         return later(m.id, headings.query(p));
       case 'textDocument/codeLens': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : [...reportLenses(p.textDocument.uri, roots), ...docLens(text, p.textDocument.uri, fileOf(p.textDocument.uri), shown.get(p.textDocument.uri), roots), ...codeLenses(text), ...checklistLenses(text)]);
+        return reply(m.id, text === undefined ? [] : [...reportLenses(p.textDocument.uri, roots), ...docLens(text, p.textDocument.uri, fileOf(p.textDocument.uri), shown.get(p.textDocument.uri), roots), ...codeLenses(text), ...checklistLenses(text), ...tocLenses(text, p.textDocument.uri)]);
       }
       case 'textDocument/definition': {
         const text = docs.get(p.textDocument?.uri);
@@ -395,6 +398,15 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
       }
       case 'workspace/executeCommand': {
         if (p.command === SHOW_REPORT) return health.run(p.arguments, roots).then((r) => m.id !== undefined && answer(m.id, r), (error) => m.id !== undefined && send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(error?.message ?? error) } })));
+        if (p.command === REFRESH_CONTENTS) {
+          // The edit goes to the editor as workspace/applyEdit; the reply only says it was sent.
+          const [uri] = Array.isArray(p.arguments) ? p.arguments : [];
+          const text = docs.get(uri);
+          const edit = text === undefined ? null : refreshEdit(text, uri);
+          if (!edit) return m.id === undefined ? undefined : refuse(m.id, 'the contents are up to date, or refreshed they would not validate');
+          send(frame({ jsonrpc: '2.0', id: `portable-doc-toc-${++tocAsks}`, method: 'workspace/applyEdit', params: { label: 'Refresh contents', edit } }));
+          return m.id === undefined ? undefined : reply(m.id, null);
+        }
         if (p.command !== COPY_LINK) return m.id === undefined ? undefined : send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `${p.command} is not a command portable-doc has` } }));
         const [uri, position] = Array.isArray(p.arguments) ? p.arguments : [];
         const text = docs.get(uri);
