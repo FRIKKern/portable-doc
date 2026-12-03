@@ -874,6 +874,15 @@ takes any date `git log --since` takes, `--json` prints the rows and
 `--markdown` a table for a pull request. git runs without a shell. Exit 2
 outside a git repository or when no commit holds the file.
 
+`--section '#install'` tells one section's story instead: the top-level
+heading and the blocks under it, cut as `section` cuts them, in each
+version, listing only the commits where that section changed, with the words
+added and removed in it and the commit's author. The heading is followed back
+through renames, by its id, else as `diff` matches blocks, else by the
+closest heading text in the version before, down to the commit where it first
+appears; a row where it had another name says so. At most the 500 newest
+commits are read.
+
 ## Blame
 
 ```console
