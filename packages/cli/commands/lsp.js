@@ -213,7 +213,10 @@ never fetched. Inlay hints, for the range the editor asks, follow each \`#anchor
 link with the text of the heading or block it names (\`→ Set up the database\`),
 or \`→ nothing\`, and each block \`"id"\` with how many links in the doc point at
 that block (\`2 links\`; none when no link does), resolved as the dead-link
-check reads anchors. Semantic tokens colour the doc by meaning: each \`"type"\` value is a
+check reads anchors. In a doc with a footnote block, each \`[n]\` marker in a
+text value is followed by the first 60 characters of note n, or \`no note\`; go
+to definition on a marker opens its note, and references on a note lists its
+markers. Semantic tokens colour the doc by meaning: each \`"type"\` value is a
 \`type\` (with \`deprecated\` when its block holds a field under an old name \`upgrade\`
 moves), each block \`"id"\` a \`variable\`, each \`href\`, \`src\` and wikilink
 target a \`string\` with \`link\` (and \`resolved\` for a \`#anchor\` found in the

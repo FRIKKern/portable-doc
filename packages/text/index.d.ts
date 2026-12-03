@@ -764,6 +764,11 @@ export interface WorkMeter {
 /** The meter for one import from `limits` merged over IMPORT_WORK (`limits` itself when it is a meter); never throws. */
 export function meterFor(limits?: Partial<ImportLimits> | WorkMeter): WorkMeter;
 
+/** Each numbered footnote marker [n] in `text`, as import writes it: n, and its start and end in the string. */
+export function numberedMarkers(text: string): { n: number; start: number; end: number }[];
+/** A doc's first top-level footnote block, the one its [n] markers number: its index in `blocks` and its notes; null when it has none. */
+export function footnoteNotes(blocks: readonly unknown[]): { at: number; notes: unknown[] } | null;
+
 /**
  * The most 'line' run notices a text gets (import-work.js gives the value and its reason). Past
  * them, one LineNoticesCappedNotice stands for every later run.
