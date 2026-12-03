@@ -2,7 +2,7 @@
 // lint's rules, with no file or process access, so the docs-site playground bundles them for its
 // Lint tab as `portable-doc lint` and the MCP lint tool use them.
 
-import { toPlainText } from '@portable-doc/text';
+import { footnoteBlock, footnoteMarkers, toPlainText } from '@portable-doc/text';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { wordCount } from './doc-stats.js';
@@ -14,7 +14,7 @@ import { spellingProblems } from './lint-spelling.js';
 import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'footnote-unused', 'footnote-missing', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -76,6 +76,41 @@ export function headings(blocks) {
   eachBlock(blocks, (b, path) => {
     if (isHeading(b)) out.push({ level: levelOf(b), text: toPlainText([b]).trim(), path, id: typeof b.id === 'string' && b.id !== '' ? b.id : null });
   });
+  return out;
+}
+
+// The block path `at` (a text node's pointer) sits in: the longest of `paths` it starts with.
+function blockOf(at, paths) {
+  let p = at;
+  while (p.includes('/') && !paths.has(p)) p = p.slice(0, p.lastIndexOf('/'));
+  return p;
+}
+
+/**
+ * The doc's footnote problems, read as the footnote import numbers markers: footnote-unused, a note
+ * of the footnote block no [n] marker uses; footnote-missing, a marker [n] with no note n. A doc
+ * with no footnote block has no notes, and its [n] may be anything, so it gives none.
+ */
+export function footnoteProblems(blocks, paths, show = String) {
+  const found = footnoteBlock(blocks);
+  if (!found) return [];
+  const { notes } = found.block;
+  const markers = footnoteMarkers(blocks);
+  const used = new Set(markers.map((m) => m.n));
+  const out = [];
+  notes.forEach((note, i) => {
+    if (used.has(i + 1)) return;
+    const all = typeof note?.text === 'string' ? note.text.trim().split(/\s+/).filter(Boolean) : [];
+    const words = all.slice(0, 6).join(' ') + (all.length > 6 ? '…' : '');
+    out.push({ rule: 'footnote-unused', path: `/blocks/${found.index}`, message: `note ${i + 1}${words ? ` ("${show(words)}")` : ''} has no [${i + 1}] marker in the doc; refer to it or remove it` });
+  });
+  const told = new Set();
+  for (const m of markers) {
+    const path = blockOf(m.at, paths);
+    if (m.n <= notes.length || told.has(`${path} ${m.n}`)) continue;
+    told.add(`${path} ${m.n}`);
+    out.push({ rule: 'footnote-missing', path, message: `the marker [${m.n}] has no note ${m.n}: the footnote block holds ${notes.length} note${notes.length === 1 ? '' : 's'}; write the note or remove the marker` });
+  }
   return out;
 }
 
@@ -187,6 +222,9 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   mark('insecure-link');
   for (const p of spellingProblems(blocks, dictionary, show)) out.push(p);
   mark('spelling');
+  for (const p of footnoteProblems(blocks, new Set(byPath.keys()), show)) out.push(p);
+  // One pass gives both footnote rules; its time goes to footnote-unused.
+  mark('footnote-unused');
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
