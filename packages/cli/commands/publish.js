@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component or a GitHub wiki, pages, images and the nav file.
+// `portable-doc publish`: a folder of docs as a MkDocs or Docusaurus site source, an Antora component, a GitHub wiki or a Docsify site, pages, images and the nav file.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -17,26 +17,34 @@ import { titleOf } from '../outline-folder.js';
 import { shown } from '../words.js';
 import { images } from './images.js';
 import { homeOf, pageNames, sidebar, wikiLinks } from '../publish-wiki.js';
+import { docsifySidebar, fromPage, indexHtml, pagePaths } from '../publish-docsify.js';
 import { wikiMatches, wikiPages } from '../wikilinks.js';
 import { isRelative, target } from './links.js';
 
 export const order = 3.25;
-export const synopsis = '<folder> --to <mkdocs, docusaurus, antora or github-wiki> -o <folder>';
-export const summary = "write a folder of docs as a MkDocs, Docusaurus or Antora site source or a GitHub wiki: pages, images and the nav from the folder's outline";
+export const synopsis = '<folder> --to <mkdocs, docusaurus, antora, github-wiki or docsify> -o <folder>';
+export const summary = "write a folder of docs as a MkDocs, Docusaurus, Antora or Docsify site source or a GitHub wiki: pages, images and the nav from the folder's outline";
 export const usage = `Usage: portable-doc publish <folder> --to mkdocs -o <folder> [--force] [--dry-run]
        portable-doc publish <folder> --to docusaurus -o <folder> [--force] [--dry-run]
        portable-doc publish <folder> --to antora -o <folder> [--name <name>] [--version <version>] [--force] [--dry-run]
        portable-doc publish <folder> --to github-wiki -o <folder> [--force] [--dry-run]
+       portable-doc publish <folder> --to docsify -o <folder> [--name <name>] [--docsify-ids] [--force] [--dry-run]
 
 Each .json doc under the folder, in file-name order, becomes docs/<name>.md at the same path in the site folder
-(antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below).
-  --to <mkdocs|docusaurus|antora|github-wiki>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
+(antora: modules/ROOT/pages/<name>.adoc, written by render's AsciiDoc writer; github-wiki: <Page-Name>.md, see below;
+docsify: <name>.md at the same path with no docs/ above it).
+  --to <mkdocs|docusaurus|antora|github-wiki|docsify>  mkdocs: MkDocs Material admonitions, and nav: in mkdocs.yml (its other keys kept);
                             docusaurus: :::note admonitions, and sidebars.js with one category per folder;
                             antora: modules/ROOT/nav.adoc of nested * xref: lines, and antora.yml (its other keys kept);
                             github-wiki: one page per doc at the folder's top, named as the wiki names pages (its title,
                             spaces as hyphens, -2 on a clash), the folder's index (else first) doc as Home.md, with
                             GitHub alerts, and _Sidebar.md of nested [[links]] in outline order. Nothing is pushed.
-  --name <name>             antora: the component name (default: the folder's name, lowercased)
+                            docsify: the folder's index (else first) doc as README.md, GitHub alerts, _sidebar.md of
+                            nested links in outline order, and index.html loading a pinned Docsify (and .nojekyll),
+                            those two written only when absent (--force: always).
+  --name <name>             antora: the component name (default: the folder's name, lowercased);
+                            docsify: the site's name (default: the folder's name)
+  --docsify-ids             docsify: a link to a heading as page.md?id=anchor, Docsify's own form, not page.md#anchor
   --version <version>       antora: the component version (default ~, a versionless component)
   -o, --output <folder>     the site folder to write
   --force                   overwrite a file publish did not write, or one changed since it wrote it
@@ -44,13 +52,14 @@ Each .json doc under the folder, in file-name order, becomes docs/<name>.md at t
 A link to a doc of the folder points at its page (mkdocs: ./page.md#anchor; docusaurus: the doc id;
 antora: xref:page.adoc#anchor[words]), and each local image a doc shows is copied beside its page
 (antora: to modules/ROOT/images/, its image:: target set to match; github-wiki: to images/, its src set to match;
+docsify: at its path in the folder, its src set to match from the page;
 a link or [[wikilink]] to a doc of the folder is [[Page Name]], [[words|Page Name]] or [[Page Name#anchor]]). At most 10,000 docs; nothing outside the folder is read.
 Exit: 0 written (or listed), 1 a doc is invalid or a file publish did not write is in the way,
 2 usage error, unreadable folder or doc, or an output that cannot be written.`;
 
-export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--force': 'force', '--dry-run': 'dryRun' };
+export const flags = { '--to': 'to=', '--output': 'output=', '-o': 'output=', '--name': 'name=', '--version': 'version=', '--docsify-ids': 'docsifyIds', '--force': 'force', '--dry-run': 'dryRun' };
 export const MAX_DOCS = 10000;
-const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki'];
+const SITES = ['mkdocs', 'docusaurus', 'antora', 'github-wiki', 'docsify'];
 // What publish wrote last time, each file's sha-256, so a hand edit is never overwritten.
 const RECORD = '.portable-doc-publish';
 
@@ -161,16 +170,20 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length !== 1) throw new UsageError('publish takes one folder');
   if (files[0] === '-' || !isFolder(files[0])) throw new UsageError(`publish reads a folder of docs; ${shown(files[0])} is not one`);
-  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora or github-wiki${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
+  if (!SITES.includes(opts.to)) throw new UsageError(`--to must be mkdocs, docusaurus, antora, github-wiki or docsify${opts.to === undefined ? '' : `, not ${shown(opts.to)}`}`);
   if (opts.output === undefined || opts.output === '-') throw new UsageError('give the site folder to write with -o <folder>');
   const folder = path.resolve(files[0]);
   const out = path.resolve(opts.output);
   if (out === folder) throw new UsageError('-o must not be the folder of docs itself');
   const antora = opts.to === 'antora';
   const wiki = opts.to === 'github-wiki';
-  if (!antora && (opts.name !== undefined || opts.version !== undefined)) throw new UsageError('--name and --version are for --to antora');
+  const docsify = opts.to === 'docsify';
+  if (!antora && (opts.version !== undefined || (!docsify && opts.name !== undefined))) throw new UsageError('--name and --version are for --to antora (and --name for --to docsify)');
+  if (!docsify && opts.docsifyIds) throw new UsageError('--docsify-ids is for --to docsify');
   const name = opts.name ?? (path.basename(folder).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '') || 'docs');
-  if (!/^\w[\w.-]*$/.test(name)) throw new UsageError(`--name takes letters, digits, ., _ and -, not ${shown(name)}`);
+  if (antora && !/^\w[\w.-]*$/.test(name)) throw new UsageError(`--name takes letters, digits, ., _ and -, not ${shown(name)}`);
+  const siteName = opts.name ?? path.basename(folder);
+  if (docsify && (siteName.trim() === '' || /[\n\r]/.test(siteName))) throw new UsageError('--name is one line of words');
   const version = opts.version ?? '~';
   if (version.trim() === '' || /[\n\r]/.test(version)) throw new UsageError('--version is one line of words');
   const list = jsonFiles(files[0]).filter((f) => !inside(path.relative(out, path.resolve(f))));
@@ -200,6 +213,8 @@ export async function run(args, io) {
   const targets = [];
   const toPage = (to, anchor) => `${sentinel}${targets.push({ name: names.get(to.id), anchor }) - 1}`;
   const pages = wiki ? wikiPages(docs) : [];
+  // Docsify: each doc's page path less .md, the home as README.
+  const paths = docsify ? pagePaths(docs, homeOf(docs)) : null;
   for (const d of docs) {
     const copy = structuredClone(d.doc);
     for (const a of addresses(blocksOf(copy))) {
@@ -215,8 +230,9 @@ export async function run(args, io) {
         for (const set of a.sets) set(href);
         continue;
       }
-      const href = antora ? `${via}${to.id}.adoc` : pageHref(opts.to, d.id, to.id);
-      for (const set of a.sets) set(href + (hash === -1 ? '' : a.href.slice(hash)));
+      const href = antora ? `${via}${to.id}.adoc` : docsify ? fromPage(paths.get(d.id), `${paths.get(to.id)}.md`) : pageHref(opts.to, d.id, to.id);
+      const tail = hash === -1 ? '' : a.href.slice(hash);
+      for (const set of a.sets) set(href + (docsify && opts.docsifyIds && tail.length > 1 ? `?id=${tail.slice(1)}` : tail));
     }
     for (const img of images(blocksOf(copy))) {
       if (img.type === 'field-image' || !isRelative(img.src)) continue;
@@ -226,6 +242,9 @@ export async function run(args, io) {
       else if (wiki) {
         planned.set(`images/${posix(rel)}`, { from: real });
         img.block.src = `./images/${posix(rel)}`;
+      } else if (docsify) {
+        planned.set(posix(rel), { from: real });
+        img.block.src = fromPage(paths.get(d.id), posix(rel));
       } else if (!antora) planned.set(`docs/${posix(rel)}`, { from: real });
       else {
         planned.set(`modules/ROOT/images/${posix(rel)}`, { from: real });
@@ -241,7 +260,8 @@ export async function run(args, io) {
         return to ? toPage(to, cut < 0 ? '' : t.slice(cut + 1).trim()) : null;
       };
       planned.set(`${names.get(d.id)}.md`, { data: wikiLinks(toMarkdown(copy, { callouts: 'github', resolveWikilink }), sentinel, targets) });
-    } else if (!antora) planned.set(`docs/${d.id}.md`, { data: toMarkdown(copy, { callouts: opts.to, frontMatter: true }) });
+    } else if (docsify) planned.set(`${paths.get(d.id)}.md`, { data: toMarkdown(copy, { callouts: 'github', frontMatter: true }) });
+    else if (!antora) planned.set(`docs/${d.id}.md`, { data: toMarkdown(copy, { callouts: opts.to, frontMatter: true }) });
     else {
       anchorHeadings(blocksOf(copy));
       planned.set(`modules/ROOT/pages/${d.id}.adoc`, { data: toAsciiDoc(copy).split(`xref:${via}`).join('xref:') });
@@ -263,7 +283,11 @@ export async function run(args, io) {
       yml = antoraYml(old, name, version);
     } else yml = mkdocsYml(old, `nav:\n${yamlNav(nav, '  ')}`, path.basename(folder));
   } else if (wiki) planned.set('_Sidebar.md', { data: sidebar(nav, names) });
-  else planned.set('sidebars.js', { data: `// Written by portable-doc publish from the folder's outline.\nmodule.exports = ${JSON.stringify({ docs: sidebarItems(nav) }, null, 2)};\n` });
+  else if (docsify) {
+    planned.set('_sidebar.md', { data: docsifySidebar(nav, paths) });
+    // The page that loads Docsify, and .nojekyll so GitHub Pages serves _sidebar.md: theirs to edit once there.
+    for (const [rel, data] of [['index.html', indexHtml(siteName)], ['.nojekyll', '']]) if (opts.force || !fs.existsSync(path.join(out, rel))) planned.set(rel, { data });
+  } else planned.set('sidebars.js', { data: `// Written by portable-doc publish from the folder's outline.\nmodule.exports = ${JSON.stringify({ docs: sidebarItems(nav) }, null, 2)};\n` });
   // Each file's bytes; one already there that publish did not write, or that changed since, is in the way.
   const record = readRecord(out);
   const blocked = [];
@@ -307,7 +331,7 @@ export async function run(args, io) {
     return io.stderr(`${shown(path.join(opts.output, RECORD))}: cannot write: ${writeWords(error)}\n`), 2;
   }
   const pics = [...planned.values()].filter((e) => e.from !== undefined).length;
-  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}, ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''} and ${ymlName ?? (wiki ? '_Sidebar.md' : 'sidebars.js')} written for ${opts.to}\n`);
+  io.stderr(`${shown(opts.output)}: ${docs.length} page${docs.length === 1 ? '' : 's'}, ${pics} image${pics === 1 ? '' : 's'}${antora ? ', nav.adoc' : ''}${planned.has('index.html') ? ', index.html' : ''} and ${ymlName ?? (wiki ? '_Sidebar.md' : docsify ? '_sidebar.md' : 'sidebars.js')} written for ${opts.to}\n`);
   return 0;
 }
 
@@ -318,6 +342,7 @@ $ npx portable-doc publish content --to mkdocs -o site
 $ npx portable-doc publish content --to docusaurus -o website --dry-run
 $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
+$ npx portable-doc publish content --to docsify -o site --name "Harbour guide"
 \`\`\`
 
 - Writes a folder of docs as a site source: each \`.json\` doc becomes
@@ -350,6 +375,17 @@ $ npx portable-doc publish content --to github-wiki -o wiki
   \`[[Page Name#anchor]]\`; each local image copied under \`images/\` with its
   \`src\` set to match; and \`_Sidebar.md\` of nested \`[[links]]\` by title in
   the outline's order.
+- \`--to docsify\` writes a folder Docsify serves with no build step: each
+  doc as \`<name>.md\` at the same path, the folder's \`index\` (else first)
+  doc as \`README.md\`, written by \`render --format markdown --callouts github
+  --front-matter\`; a link to a doc of the folder as \`./page.md#anchor\`
+  (\`--docsify-ids\`: \`./page.md?id=anchor\`, Docsify's own form); each
+  local image copied to its path with its \`src\` set to match;
+  \`_sidebar.md\` of nested links by title in the outline's order; and, when
+  absent (\`--force\`: always), an \`index.html\` loading a pinned Docsify
+  with the alerts and front-matter plugins, the site named \`--name\` (or the
+  folder's name), and an empty \`.nojekyll\`. The Docsify import reads it
+  back.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; \`--force\` overwrites them. It keeps what it
   wrote in \`.portable-doc-publish\` in the site folder. \`--dry-run\` lists the

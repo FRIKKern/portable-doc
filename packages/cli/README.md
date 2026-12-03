@@ -45,7 +45,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora or github-wiki> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source or a GitHub wiki: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki or docsify> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus, Antora or Docsify site source or a GitHub wiki: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -776,6 +776,7 @@ $ npx portable-doc publish content --to mkdocs -o site
 $ npx portable-doc publish content --to docusaurus -o website --dry-run
 $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
+$ npx portable-doc publish content --to docsify -o site --name "Harbour guide"
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -808,6 +809,17 @@ $ npx portable-doc publish content --to github-wiki -o wiki
   `[[Page Name#anchor]]`; each local image copied under `images/` with its
   `src` set to match; and `_Sidebar.md` of nested `[[links]]` by title in
   the outline's order.
+- `--to docsify` writes a folder Docsify serves with no build step: each
+  doc as `<name>.md` at the same path, the folder's `index` (else first)
+  doc as `README.md`, written by `render --format markdown --callouts github
+  --front-matter`; a link to a doc of the folder as `./page.md#anchor`
+  (`--docsify-ids`: `./page.md?id=anchor`, Docsify's own form); each
+  local image copied to its path with its `src` set to match;
+  `_sidebar.md` of nested links by title in the outline's order; and, when
+  absent (`--force`: always), an `index.html` loading a pinned Docsify
+  with the alerts and front-matter plugins, the site named `--name` (or the
+  folder's name), and an empty `.nojekyll`. The Docsify import reads it
+  back.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder. `--dry-run` lists the
