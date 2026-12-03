@@ -77,7 +77,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`graph <folder or file...>`](#graph) | map which docs link to which, with backlinks and orphans |
 | [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
-| [`rename <old.json> <new.json> [--root <folder>] [--dry-run]`](#rename) | move a doc to a new path and rewrite every link to it across the folder |
+| [`rename <old.json> [<new.json>] [--title <title>] [--root <folder>] [--dry-run]`](#rename) | move a doc to a new path or give it a new title, and rewrite every link to it across the folder |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
@@ -2379,6 +2379,17 @@ that links it, and each `[[wikilink]]` that names it by file name. A
 wikilink by title is left, as the title did not change. The moved doc's own
 relative addresses are rewritten too, so they name the same files from its
 new folder. It prints the move, then one line per address it rewrote.
+
+Notes that link by title, `[[Release checklist]]`, break when the title
+changes. `rename notes/release.json --title "Launch checklist"`, with or
+without a new path, sets the title, and the first h1 when it reads the old
+title, and rewrites each `[[Release checklist]]`,
+`[[release checklist#Steps]]` or `[[Release checklist|words]]` that names
+the doc (case and outer spaces ignored, as `links --check` resolves them) to
+`[[Launch checklist]]`, its `#heading` and words kept. An old title
+another doc shares, or a new title another doc already has, is refused,
+naming the other doc. `--json` then adds `retitled: { from, to }`, and
+leaves out `moved` when the path stays.
 
 The root is the git top (the current folder outside git), or `--root
 <folder>`, less the folders `portable-doc.json` excludes. `--dry-run`
