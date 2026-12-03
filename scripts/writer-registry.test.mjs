@@ -114,6 +114,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/text fromWikitext', "reads a MediaWiki page's wikitext into blocks and notices"],
   ['@portable-doc/text htmlMeta', "reads an HTML page's head into meta fields for an importer"],
   ['@portable-doc/text importMeta', "puts an imported doc's title and meta in one shape; it writes no format"],
+  ['@portable-doc/text meterFor', "makes one import's work meter; writes no text"],
   ['@portable-doc/text isOutliner', 'says whether Markdown reads as a Logseq or Roam page; writes no text'],
   ['@portable-doc/text readHtml', 'reads an HTML page into blocks and notices'],
   ['@portable-doc/text readMarkdown', 'reads Markdown into blocks and notices'],
