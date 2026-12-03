@@ -2,14 +2,15 @@ import fs from 'node:fs';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 
 // The safe path the README describes, as one prompt: draft in Markdown, import, check, fix, render.
-// Tool names are in backticks; prompts.test.mjs checks each one against TOOLS.
+// Tool names are in backticks and a tool's arguments are written name: value after it; prompts.test.mjs
+// checks each tool against TOOLS and prompts-tools.test.mjs each argument against the tool's inputSchema.
 const STEPS = [
   'Write the draft as GFM Markdown first, not as PortableDoc JSON.',
   'Call `import_markdown` with that Markdown. It gives { doc, notices }; read each notice, it says what the import kept or changed.',
   'Call `validate` on the doc. If it gives errors, call `explain` with those errors and the doc, and fix what the explanations name.',
   'To change a block, call `apply_ops`. Ops find blocks by their id, so give each block you will edit an id in the doc you hold, then send ops that name it. A refused op changes nothing; read its error and try again.',
   'Call `validate` again until it gives { ok: true }.',
-  'Call `render` with the doc (format markdown or html) to show the result, and show it to the user.',
+  'Call `render` with the doc and format: "markdown" or "html" to show the result, and show it to the user.',
 ];
 
 // The repair path for a doc that fails validate: upgrade, check, read the errors, edit by id, check again.
@@ -17,54 +18,54 @@ const FIX_STEPS = [
   'Call `upgrade` with the doc. It moves fields stored under old names to their current names; keep the doc it gives.',
   'Call `validate` on that doc. If it gives { ok: true }, skip to the last step.',
   'Call `explain` with the errors and the doc. It says where each error is and why, in plain words.',
-  'To find the block an error is about, call `find` with the doc and words from that block; it gives the block\'s id.',
+  'To find the block an error is about, call `find` with the doc and text: words from that block; it gives the block\'s id.',
   'Call `apply_ops` with ops that name blocks by id and diff: true; show the user the changes it gives. A refused op changes nothing; read its error and try again.',
   'Call `validate` again until it gives { ok: true }.',
-  'Call `render` with the fixed doc (format markdown) and show it to the user.',
+  'Call `render` with the fixed doc and format: "markdown" and show it to the user.',
 ];
 
 // The review path for a doc someone asks about: check, lint, links, stats, then edits shown before they land.
 const REVIEW_STEPS = [
   'Call `validate` on the doc. If it gives errors, say so first; the review is of a doc that passes.',
-  'Call `lint` with the doc and list each problem it gives: its rule, where it is and the fix it names.',
+  'Call `lint` with the doc and list each problem it gives, with its rule, where it is and the fix it names.',
   'Call `links` with the doc and name each address that looks dead or unsafe (a javascript: or data: address, a blank or local host, a typo).',
-  'Call `stats` with the doc and readability: true and say its size (blocks and words), its reading time in minutes, and how hard it is to read: its score and its longest sentence, with that sentence\'s path.',
+  'Call `stats` with the doc and readability: true and say its size (blocks and words), its reading time in minutes, and how hard it is to read, by its score and its longest sentence, with that sentence\'s path.',
   'Propose edits with `apply_ops`: ops that name blocks by id, with diff: true. Show the person the changes it gives and apply them only once they agree.',
 ];
 
 // The translate path: set-text rewords a block by id, so ids, levels and every other field are kept.
 const TRANSLATE_STEPS = [
   'Call `ids` with the doc so every block has an id; keep the doc it gives.',
-  'For a long doc, call `strings` with action export, translate the units of the text it gives, and call `strings` with action import and that file; else call `section` with the id of its first heading and go on with next until it is null, so you translate one section at a time.',
+  'For a long doc, call `strings` with action: "export" and to: a language tag such as nb, translate the units of the text it gives, and call `strings` with action: "import" and file: that translated text; else call `section` with id: the id of its first heading and go on with id: the next it gives until that is null, so you translate one section at a time.',
   'Translate each heading, paragraph and quote: call `apply_ops` with one op "set-text" per block, { op: "set-text", id, text }, the text being its translated words. Leave code, addresses and ids as they are.',
   'Call `validate` on the doc until it gives { ok: true }.',
-  'Call `render` with the doc (format markdown) and show it to the user.',
+  'Call `render` with the doc and format: "markdown" and show it to the user.',
 ];
 
 // The summary path: read a long doc a section at a time, so it never has to fit in one reply.
 const SUMMARY_STEPS = (words) => [
   'Call `stats` with the doc and readability: true to learn its size (blocks, words and reading time) and how hard it is to read.',
   'Call `outline` with the doc to list its headings, each with its level, path and id.',
-  'For each top-level heading, call `section` with the doc and its id (or its path when the id is null), and note that section\'s point in a sentence.',
+  'For each top-level heading, call `section` with the doc and id: its id (or its path when the id is null), and note that section\'s point in a sentence.',
   `From those notes, write a summary of about ${words} words.`,
   'Give a one-line excerpt of the doc for a preview.',
 ];
 
 // The edit path for one part of a long doc: read that section only, edit it by id with a diff, check, show it.
 const EDIT_STEPS = (section) => [
-  `Call \`section\` with the doc and id ${JSON.stringify(section)} (a heading id or an anchor such as #install) to read only that part; it gives the section's blocks with their ids.`,
+  `Call \`section\` with the doc and id: ${JSON.stringify(section)} (a heading id or an anchor such as #install) to read only that part; it gives the section's blocks with their ids.`,
   'Plan the edits the request asks for, block by block, within that section.',
   'Call `apply_ops` with ops that name blocks by id and diff: true: { op: "set-text", id, text } to reword a heading, paragraph or quote, { op: "add-item", id, text } to add a list item. Show the person the changes it gives. A refused op changes nothing; read its error and try again.',
   'Call `validate` on the doc until it gives { ok: true }.',
-  'Call `render` with the doc (format markdown) and show the person that section of it.',
+  'Call `render` with the doc and format: "markdown" and show the person that section of it.',
 ];
 
 // The accessibility path: the fixes that need no words first, then images, link words, table heads and long sentences.
 // set-text would drop a link, so link words change by a patch-block that keeps the link node.
 const ACCESS_STEPS = (lang) => [
-  'Call `lint` with the doc and fix: true, and keep the doc it gives: heading jumps and empty paragraphs are fixed.',
+  'Call `lint` with the doc and fix: true, and keep the doc it gives; heading jumps and empty paragraphs are fixed.',
   'Call `ids` with that doc so every block has an id, and keep the doc it gives.',
-  'Call `images` and `lint` again with that doc. For each problem, call `get` with the doc and its path to read the block and its id.',
+  'Call `images` and `lint` again with that doc. For each problem, call `get` with the doc and key: its path to read the block and its id.',
   `Make each edit below with \`apply_ops\` and diff: true, ops naming blocks by id, and keep the doc it gives; write every new word in ${lang}. A refused op changes nothing; read its error and try again.`,
   'For each image with no-alt, alt-filename or alt-long, write alt text from the words around it: what the image shows, in at most 150 characters; anything longer belongs in the text around it. Send { op: "patch-block", id, patch: { alt } }. An image that only decorates gets alt "" and you say so; lint still flags it, so a person confirms it.',
   'For each link-vague problem, give the link words that say where it goes. set-text would turn the block into plain text and drop the link, so send { op: "patch-block", id, patch: { content } }: the block\'s inline nodes as they are, with only that link\'s children changed.',
@@ -79,13 +80,13 @@ const ACCESS_STEPS = (lang) => [
 export const hasTool = (name) => fs.existsSync(new URL(`./tools/${name}.js`, import.meta.url));
 export const REORGANISE_STEPS = (has = hasTool) => {
   const apply = [
-    has('move_section') && 'To move a section to another doc, call `move_section` with every doc, from, section (its heading id or anchor) and to; it rewrites each #link to what moved. Keep the docs it gives and send those to the next call.',
-    has('rename_doc') && 'To rename a doc, call `rename_doc` with every doc, from and to; it rewrites each link and file-name wikilink to it. Keep the docs it gives.',
-    has('split') && 'To cut a whole doc into one doc per heading, call `split` with that doc and the level; put its parts in the set in its place, under their new names.',
+    has('move_section') && 'To move a section to another doc, call `move_section` with docs: every doc, from, section: its heading id or anchor, and to; it rewrites each #link to what moved. Keep the docs it gives and send those to the next call.',
+    has('rename_doc') && 'To rename a doc, call `rename_doc` with docs: every doc, from and to; it rewrites each link and file-name wikilink to it. Keep the docs it gives.',
+    has('split') && 'To cut a whole doc into one doc per heading, call `split` with that doc and level: the heading level to cut at; put its parts in the set in its place, under their new names.',
   ].filter(Boolean);
   return [
     'Send the docs as { name, doc } entries, each name a relative .json path such as guide/setup.json.',
-    'Call `graph` with the docs to map them: which doc links to which, the backlinks of each, the orphans and the links that name no doc.',
+    'Call `graph` with docs: the docs, to map which doc links to which, the backlinks of each, the orphans and the links that name no doc.',
     'Call `stats` with each doc and sections: true to see how big each doc and each of its sections is.',
     'Propose the new layout before you change anything: each doc\'s new name, each section that moves and where to, each doc that is cut into parts. Show it to the person and go on only once they agree.',
     ...(apply.length ? apply : ['No tool here moves, renames or splits docs; give the person the layout to apply by hand, and stop.']),
