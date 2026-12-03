@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { asList, isMap, str } from './util.js';
 
@@ -110,6 +110,8 @@ const nthItem = (s, cls, n) => {
 const FORMATS = {
   markdown: { typed: true, plain: unBackslash, markers: (o) => typed(unBackslash(o)), note: (o, n) => first(new RegExp(`^(?:\\[\\^${n}\\]:|${n}\\.)[ \\t]+(.*)$`, 'm'), o) },
   text: { typed: true, plain: (s) => s, markers: typed, note: (o, n) => first(new RegExp(`^${n}\\. (.*)$`, 'm'), o) },
+  // Search chunks: plain text, section by section, read once their lines are parsed (losses, above).
+  jsonl: { typed: true, plain: (s) => s, markers: typed, note: (o, n) => first(new RegExp(`^${n}\\. (.*)$`, 'm'), o) },
   latex: {
     plain: unLatex,
     markers: (o) => own(o, /\\footnote(?:mark)?\[(\d+)\]|(?<!\\footnotetext)\[(\d+)\]/g),
@@ -146,8 +148,9 @@ const times = (all, part) => ` ${all} `.split(` ${part} `).length - 1;
 /** What `writer` loses of the doc's footnotes, one line each; none when its output, or the blocks it reads back as, keeps them all. */
 function losses(writer, blocks) {
   const want = expected(blocks);
-  const { output, readBack } = writer.write(blocks);
+  const { output: written, readBack } = writer.write(blocks);
   if (readBack && JSON.stringify(expected(readBack)) === JSON.stringify(want)) return [];
+  const output = writer.writes === 'jsonl' ? chunkText(written) : written;
   const f = FORMATS[writer.writes];
   const lost = [];
   const markers = want.markers.map((m) => (f.typed || !m.note ? `[${m.n}]` : String(m.n))).join(' ');
