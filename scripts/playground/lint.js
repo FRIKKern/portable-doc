@@ -13,7 +13,7 @@ export const MAX_PROBLEMS = 1000;
 /**
  * The problems in `doc` (a blocks array or { blocks }): { list: [{ rule, path, message }], more },
  * list capped at `cap`, more the count past it. Paths point into the doc as written: /blocks/0,
- * or /0 for a bare array; a meta.tags one stays /meta/tags/n. `options` are lint's: { maxWords, maxSentenceWords, terms, headingCase, tags } as
+ * or /0 for a bare array; a meta.tags one stays /meta/tags/n. `options` are lint's: { maxWords, maxSentenceWords, terms, headingCase, tags, domains } as
  * portable-doc.json sets them, `skip`, the rules its ignore or only leaves out, and with an Open folder
  * `linkedAnchors`, the links of its docs that reach each #name (folder-links.js linkedHere).
  */

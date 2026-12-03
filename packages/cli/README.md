@@ -2454,6 +2454,21 @@ retiring an image you see what points at it. Addresses that differ only in
 their `#fragment` stay separate. `--json` prints a list of `{ href, count,
 places: [{ file, path }] }`; `--by-address` with `--check` is a usage error.
 
+```console
+$ npx portable-doc links --by-domain --fold-www docs
+docs.example.com  5 links, 3 addresses, 2 docs
+example.org  2 links, 1 address, 2 docs
+```
+
+`--by-domain` groups every `http` and `https` link by its host, lower-cased,
+most links first, with how many distinct addresses (the `#fragment` dropped) and
+docs use it, so before a vendor changes domain or a site shuts down you see how
+much depends on it. `--fold-www` counts `www.example.org` as `example.org`,
+`--top N` keeps the N biggest, and `--json` prints a list of `{ domain, links,
+addresses, docs }`. It asks no site; with `--check --external` the check runs as
+below and each domain line then ends in how many of its addresses were dead
+(`--json` adds `domains`, each with `dead`).
+
 `--csv` prints a header row and one RFC 4180 row per link (`file,href,text,path`),
 or per address with `--by-address` (`href,count,files`), for a link audit in a
 sheet; a cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a
@@ -2882,6 +2897,14 @@ by case, a hyphen or a plural s, as `tags --similar` groups them, else the neare
 by edits. A nested tag counts when its parent is listed (`ops/oncall` under
 `ops`). `--fix` renames a tag when exactly one allowed tag is that near (within
 two edits), everywhere in the doc, as `tags --rename` does.
+
+`link-domain` is off until `lint.domains` in `portable-doc.json` lists the sites
+docs may link to, such as `{ "domains": ["example.com", "*.example.org"] }`: each
+matches its own host, and one with a leading `*.` its subdomains too. Every
+`http` and `https` address on another host, in a link, an image, an embed, a
+card or an action, is named with its host and the closest allowed one.
+Relative links, `#anchors` and `mailto:` are never flagged, nothing is
+fetched, and `--fix` leaves it to you.
 
 `linked-heading-id` names a heading with no `id` whose anchor links reach, with
 how many: its anchor comes from its words, so those links break the day someone

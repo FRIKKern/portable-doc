@@ -32,6 +32,7 @@ const ROWS = [
   ['graph', '--max-depth', [dir, '--from', 'boats.json'], {}],
   ['history', '--limit', [file], {}],
   ['links', '--timeout', [file, '--check', '--external'], { min: 0.1, max: 600, integer: false }],
+  ['links', '--top', [file, '--by-domain'], {}],
   ['lint', '--max-words', [file, '--no-config'], { min: 20 }],
   ['lint', '--max-sentence-words', [file, '--no-config'], { min: 10 }],
   ['merge', '--level', [file, file, '--headings'], { max: 6 }],
