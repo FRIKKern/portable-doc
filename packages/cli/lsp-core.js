@@ -14,6 +14,7 @@
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js),
 // a stale toc block's diagnostic and its refresh lens (lsp-toc.js), a typed doc's diagnostics debounced and capped per doc (lsp-limits.js)
+// [@key] citations completed, hovered and warned on against portable-doc.json's references doc (lsp-citations.js)
 // and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
 // the server only routes to them.
 
@@ -28,6 +29,7 @@ import { RUN } from './commands/check.js';
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
+import { citationCompletion, citationDiagnostics, citationFixes, citationHover, referencesChanged } from './lsp-citations.js';
 import { baselines } from './lsp-baseline.js';
 import { budgetProblems, configChanged } from './lsp-budget.js';
 import { CONFIG_MAX, configDiagnostics, isConfig } from './lsp-config.js';
@@ -172,8 +174,8 @@ export function diagnostics(text, file, held = null, today = utcToday(), problem
   return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today), ...tocProblems(text)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));
 }
 
-/** Every check a doc gets, open or on disk: diagnostics, then its dead links, each linked to its docs page. */
-export const docDiagnostics = (text, file, held = null, today = utcToday(), problems = undefined) => described([...diagnostics(text, file, held, today, problems), ...linkDiagnostics(text, file)]);
+/** Every check a doc gets, open or on disk: diagnostics, then its dead links and citations of no reference, each linked to its docs page. */
+export const docDiagnostics = (text, file, held = null, today = utcToday(), problems = undefined) => described([...diagnostics(text, file, held, today, problems), ...linkDiagnostics(text, file), ...citationDiagnostics(text, file)]);
 
 /** The hover for `position` in `text`: a type's fields when it is on the value of a "type" key, else null. */
 export function hover(text, position) {
@@ -308,7 +310,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER, FIX_ALL_FOLDER, SHOW_BACKLINKS] }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/', '@'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_LINKS_FOLDER, FIX_ALL_FOLDER, SHOW_BACKLINKS] }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -322,7 +324,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       case 'workspace/didChangeWatchedFiles': {
         // A changed portable-doc.json may move a budget or lint choice, and a changed baseline what it hides: open docs are checked again.
         const moved = held.changed(p);
-        if (moved || configChanged(p)) {
+        if (moved || configChanged(p) || referencesChanged(p)) {
           for (const uri of docs.keys()) check(uri);
           followSaving();
         }
@@ -370,17 +372,17 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
-        const here = text === undefined ? null : (hover(text, p.position) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)));
+        const here = text === undefined ? null : (hover(text, p.position) ?? citationHover(text, p.position, fileOf(p.textDocument.uri)) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)));
         return reply(m.id, text === undefined ? null : withDiagnostics(here, shown.get(p.textDocument.uri), p.position));
       }
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...folderLinkActions(p, roots), ...folderFixActions(p, roots), ...contentsActions(text, p), ...convertActions(text, p), ...splitParagraphActions(text, p, lintOptions(file)), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...footnoteActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...folderLinkActions(p, roots), ...folderFixActions(p, roots), ...contentsActions(text, p), ...convertActions(text, p), ...splitParagraphActions(text, p, lintOptions(file)), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...footnoteActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file), ...citationFixes(text, p)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : (completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri))));
+        return reply(m.id, text === undefined ? null : (citationCompletion(text, p.position, fileOf(p.textDocument.uri)) ?? completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri))));
       }
       case 'textDocument/documentSymbol': {
         const text = docs.get(p.textDocument?.uri);

@@ -13,6 +13,14 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArra
 // One JSON Pointer step: ~ and / escaped, as eachBlock writes block paths.
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 
+/** Each key a citation's text (`[@key, p. 4; @other]`) cites: { key, index }, index where the key starts in it; none when it is not one. */
+export function citedKeys(value) {
+  const cite = CITE.exec(value.trim());
+  if (!cite) return [];
+  const from = value.indexOf('[') + 1;
+  return [...cite[1].matchAll(KEY)].map((m) => ({ key: m[1], index: from + m.index + m[0].length - m[1].length }));
+}
+
 /** The ids of a doc's blocks, nested ones too: what a [@key] may name in the references doc. */
 export function blockIds(doc) {
   const ids = new Set();
@@ -22,7 +30,7 @@ export function blockIds(doc) {
   return ids;
 }
 
-/** Each [@key] in `doc`: { key, path }, path its block's, in document order. */
+/** Each [@key] in `doc`: { key, path, at }, path its block's and at its code node's, in document order. */
 export function citations(doc) {
   const blocks = blocksOf(doc);
   const paths = new Set();
@@ -33,8 +41,7 @@ export function citations(doc) {
     const walk = (v, at, depth) => {
       if (depth >= MAX_VALUE_DEPTH || (depth > 0 && paths.has(at))) return;
       if (depth > 0 && isMap(v) && v.type === 'code' && typeof v.value === 'string') {
-        const cite = CITE.exec(v.value.trim());
-        for (const [, key] of cite ? cite[1].matchAll(KEY) : []) out.push({ key, path });
+        for (const { key } of citedKeys(v.value)) out.push({ key, path, at });
         return;
       }
       if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${at}/${i}`, depth + 1));
@@ -45,7 +52,7 @@ export function citations(doc) {
   return out;
 }
 
-/** Each [@key] in `doc` whose key is not in `ids`: { key, path }, path its block's, in document order. */
+/** Each [@key] in `doc` whose key is not in `ids`: { key, path, at }, as citations gives them. */
 export function missingCitations(doc, ids) {
   return citations(doc).filter((c) => !ids.has(c.key));
 }

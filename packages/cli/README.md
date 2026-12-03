@@ -3418,7 +3418,14 @@ match the headings. A doc over 32 MiB gets neither. A typed doc is checked
 once from its text and its last diagnostics; a doc gets at most 500
 diagnostics, the most severe, after one Information at its top giving the
 total. `"lsp": { "debounceMs": 300, "maxProblems": 500 }` in
-`portable-doc.json` sets both; a `debounceMs` of 0 checks at each change. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+`portable-doc.json` sets both; a `debounceMs` of 0 checks at each change.
+With `"references": "refs.json"` in `portable-doc.json`, typing `[@` in a
+citation offers each key of that doc with its entry's first words (`Lamport, L.
+(1994). LaTeX…`), filtered as typed; hover on a cited key shows its entry's full
+line; and a key with no entry gets a Warning, code `citation-missing`, with a
+quick fix to the closest key (`lamprt1994` to `lamport1994`). Keys are read as
+`check`'s links check reads them; the doc is read only under 32 MiB, and again
+only when it changes on disk. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
