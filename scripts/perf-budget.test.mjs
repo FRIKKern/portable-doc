@@ -28,8 +28,9 @@ const BUDGET_MS = {
   'mcp lint': 3000,
   // validate, lint and the links check in one call.
   'mcp check': 4000,
-  // validate, then two writers: the HTML part and the plain-text part wrapped at 72.
-  'mcp render email': 3000,
+  // validate, then two writers: the HTML part and the plain-text part wrapped at 72. About three
+  // times render markdown, which swings from 460 to 1,000 ms between CI runners: 3,108 ms once.
+  'mcp render email': 4000,
 };
 const budget = (name) => BUDGET_MS[name] ?? DEFAULT_MS;
 const WORD = 'harbour';
