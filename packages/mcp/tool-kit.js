@@ -6,6 +6,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_ARGS_DEPTH, MAX_NODES, measure } from './limits.js';
 import { clip } from './section.js';
+import { MAX_MESSAGE_BYTES } from './stdio.js';
 import { VIEWS } from './diff-ids.js';
 
 export const DOC = { description: 'A PortableDoc: an object with a blocks array, or a blocks array', type: ['object', 'array'] };
@@ -22,10 +23,31 @@ export const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArra
 const show = (v) => (isMap(v) ? 'an object' : typeof v === 'string' ? JSON.stringify(clip(v)) : JSON.stringify(v));
 const held = (doc) => (!isMap(doc) ? show(doc) : Object.hasOwn(doc, 'blocks') ? `blocks ${show(doc.blocks)}` : 'no blocks');
 
-/** Throws InvalidParams unless `doc` is a doc and the arguments (`size`, from measure) are not too deep. */
+// At least how many bytes `value` takes as JSON, counted until it passes `limit`: its strings and
+// keys with their quotes, one byte for each other value. Never a JSON.stringify, which a doc
+// that shares one long string many times would make huge.
+function overBytes(value, limit) {
+  let bytes = 0;
+  const stack = [value];
+  while (stack.length) {
+    const v = stack.pop();
+    if (typeof v === 'string') bytes += Buffer.byteLength(v) + 2;
+    else if (v !== null && typeof v === 'object') {
+      for (const [key, child] of Object.entries(v)) {
+        bytes += Array.isArray(v) ? 1 : Buffer.byteLength(key) + 4;
+        stack.push(child);
+      }
+    } else bytes += 1;
+    if (bytes > limit) return true;
+  }
+  return false;
+}
+
+/** Throws InvalidParams unless `doc` is a doc, the arguments (`size`, from measure) are not too deep and the doc is not over MAX_MESSAGE_BYTES. */
 export function checkDoc(doc, size, name = 'doc') {
   if (!Array.isArray(doc) && !(isMap(doc) && Array.isArray(doc.blocks))) throw bad(`${name} must be an object with a blocks array, or a blocks array, got ${held(doc)}`);
   if (size.over === 'depth') throw bad(`the doc or ops nest deeper than MAX_VALUE_DEPTH (${MAX_VALUE_DEPTH}) JSON levels; the arguments object around them adds one level, ${MAX_ARGS_DEPTH} in all; validate answers too_deep with the path`);
+  if (overBytes(doc, MAX_MESSAGE_BYTES)) throw bad(`${name} is over ${MAX_MESSAGE_BYTES} bytes as JSON, more than one MCP message carries; send a smaller doc`);
 }
 
 // The diff and apply_ops view: rows unless set; anything else is InvalidParams naming the four.
