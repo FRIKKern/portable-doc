@@ -38,6 +38,8 @@ import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { budgetOf, lintOptionsOf, readSettings, settingsFromLink, splitSettings, storedSettings, storeSettings, withSettings } from './settings.js';
 import { SettingsPane } from './settings-pane.jsx';
+import { citedOf, readReferences, referencesSource, splitCite, storedCite, storeCite, withCite } from './cite.js';
+import { CitePane } from './cite-pane.jsx';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { droppedImage, imageFileIn, imageRefusal } from './image-drop.js';
@@ -64,8 +66,9 @@ const checkOf = (doc) => {
 // Engine messages for a blown stack differ by browser and mean nothing to a reader.
 const plainWords = (error) => (error instanceof RangeError && /call stack|recursion/i.test(error.message) ? 'the doc nests too deep to draw' : error.message);
 
-// Everything the page shows for one text. `previous` supplies the last good render.
-function viewOf(text, previous) {
+// Everything the page shows for one text. `previous` supplies the last good render. With Citations on
+// (`citing`, cite.js) the preview and output tabs show `out`, the doc with its citations as references.
+function viewOf(text, previous, citing = { style: '', references: null }) {
   const parsed = parseJson(text);
   if (!parsed.ok) return { ...previous, parseError: parsed.error, stale: true };
   const blocks = blocksOf(parsed.value);
@@ -77,7 +80,11 @@ function viewOf(text, previous) {
   const links = linksOf(parsed.value);
   const size = sizeOf(parsed.value);
   try {
-    return { html: renderPortableDocument(blocks, renderOptions), ...outputsOf(parsed.value), doc: parsed.value, blocks: blocks.length, checks, more, outline, links, size, parseError: null, renderError: null, stale: false };
+    const cited = citedOf(parsed.value, citing.style, citing.references);
+    const outputs = outputsOf(cited.doc);
+    // Round-trip Markdown reads back as the doc as written: render --cite is not for --round-trip either.
+    if (cited.doc !== parsed.value) outputs.roundTrip = outputsOf(parsed.value).roundTrip;
+    return { html: renderPortableDocument(blocksOf(cited.doc), renderOptions), ...outputs, doc: parsed.value, out: cited.doc, citeRows: cited.rows, blocks: blocks.length, checks, more, outline, links, size, parseError: null, renderError: null, stale: false };
   } catch (error) {
     return { ...previous, checks, more, outline, links, size, parseError: null, renderError: plainWords(error), stale: true };
   }
@@ -337,7 +344,7 @@ function Links({ links, onJump, folderDead = null, open = null, onFollow }) {
   );
 }
 
-function App({ examples, initial, startSettings, startFlavor }) {
+function App({ examples, initial, startSettings, startFlavor, startCite }) {
   const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial);
   // The Settings' portable-doc.json: from the link, else from the last visit; kept as it is typed.
   const [settingsText, setSettingsText] = useState(startSettings.text);
@@ -347,6 +354,10 @@ function App({ examples, initial, startSettings, startFlavor }) {
   // The Markdown tab's flavour: from the link, else from the last visit; kept per browser and put in share links.
   const [flavor, setFlavor] = useState(startFlavor);
   useEffect(() => storeFlavor(pageStorage(), flavor), [flavor]);
+  // Citations: the style from the link, else the last visit; the references doc pasted in the Settings, if any.
+  const [cite, setCite] = useState(startCite);
+  useEffect(() => storeCite(pageStorage(), cite), [cite]);
+  const [pastedReferences, setPastedReferences] = useState('');
   useEffect(() => {
     if (startSettings.error) setStatus(`The link's settings are not used: ${startSettings.error}.`);
   }, []);
@@ -391,8 +402,13 @@ function App({ examples, initial, startSettings, startFlavor }) {
   // lint's options with an Open folder: linked-heading-id counts the links of every doc in it, as lint <folder> does.
   const lintHere = useMemo(() => (folderLinkView ? { ...lintOptions, linkedAnchors: linkedHere(folder, folderLinkView.read) } : lintOptions), [lintOptions, folder, folderLinkView]);
   const selectTo = useRef(null);
+  // The references doc, from the open folder or pasted, read again only when its text changes.
+  const referencesAt = referencesSource({ folder, name: settings.config?.references ?? null, pasted: pastedReferences });
+  const references = useMemo(() => readReferences(referencesAt), [referencesAt?.text, referencesAt?.from]);
+  const citing = useMemo(() => ({ style: cite, references: references?.doc ?? null }), [cite, references]);
+  const citeRowsOf = useMemo(() => (doc) => citedOf(doc, citing.style, citing.references).rows, [citing]);
 
-  useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+  useEffect(() => setView((previous) => viewOf(settled, previous, citing)), [settled, citing]);
   useEffect(() => setFolder((f) => f && edit(f, settled)), [settled]);
   // A link followed to another doc scrolls the preview to its heading once that doc renders.
   useEffect(() => {
@@ -493,12 +509,14 @@ function App({ examples, initial, startSettings, startFlavor }) {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
     const onHash = () => {
       const { hash: rest, flavor: linkedFlavor } = splitFlavor(location.hash);
-      const { hash, field } = splitSettings(rest);
+      const { hash: inner, cite: linkedCite } = splitCite(rest);
+      const { hash, field } = splitSettings(inner);
       const linked = field === null ? {} : settingsFromLink(field);
       return take('link', hash).then((entered) => {
         if (!entered) return;
         if (linked.text) setSettingsText(linked.text);
         if (linkedFlavor !== null) setFlavor(linkedFlavor);
+        if (linkedCite !== null) setCite(linkedCite);
         setExampleId('');
         setLink((shown) => (shown === location.href ? shown : ''));
       });
@@ -681,7 +699,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
     const parsed = parseJson(text);
     let hash;
     try {
-      hash = withFlavor(withSettings(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), settingsText), flavor);
+      hash = withFlavor(withCite(withSettings(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), settingsText), cite), flavor);
     } catch (error) {
       return setStatus(`${error.message}.`);
     }
@@ -698,7 +716,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
     const where = parsed.ok ? '' : parsed.error.line ? `line ${parsed.error.line}, column ${parsed.error.column}: ` : '';
     const broken = parsed.ok ? '' : ` The JSON does not parse (${where}${parsed.error.message}); the link opens it as typed.`;
     const kind = isExampleHash(hash) ? ' It is an example link: it opens the example as it ships.' : '';
-    const carried = splitSettings(splitFlavor(hash).hash).field === null ? '' : ' It carries the settings.';
+    const carried = splitSettings(splitCite(splitFlavor(hash).hash).hash).field === null ? '' : ' It carries the settings.';
     setStatus(`${copied ? 'Link copied' : 'Link ready below (copy it by hand)'}: ${url.length} characters.${kind}${carried}${long}${broken}`);
   };
   const onKeyDown = (event) => {
@@ -1107,6 +1125,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
           <section className="pg-pane pg-settings-pane" aria-labelledby="pg-settings">
             <h2 id="pg-settings">Settings</h2>
             <SettingsPane text={settingsText} settings={settings} onText={setSettingsText} say={setStatus} />
+            <CitePane style={cite} onStyle={setCite} pasted={pastedReferences} onPasted={setPastedReferences} references={references} />
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
@@ -1133,7 +1152,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} />
+        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} citeRowsOf={citeRowsOf} />
       </div>
     </>
   );
@@ -1152,12 +1171,13 @@ async function start() {
   followTheme();
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
   const { hash: rest, flavor } = splitFlavor(location.hash);
-  const { hash, field } = splitSettings(rest);
+  const { hash: inner, cite } = splitCite(rest);
+  const { hash, field } = splitSettings(inner);
   const initial = await opening(examples, hash);
   if (initial.broken) dropHash(); // a reload then opens the page, not the same broken link
   const linked = field === null ? {} : settingsFromLink(field);
   const startSettings = linked.text ? { text: linked.text } : { text: storedSettings(pageStorage()), error: linked.error };
-  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} />);
+  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor ?? storedFlavor(pageStorage())} startCite={cite ?? storedCite(pageStorage())} />);
 }
 
 start();
