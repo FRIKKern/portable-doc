@@ -244,8 +244,9 @@ export const standalonePolicy = `default-src 'none'; script-src 'sha256-${crypto
 /**
  * One whole HTML page around `body`, the stylesheet inline, that opens offline in any browser:
  * light or dark as the reader's system asks; `lang` (en when not given) and `dir` go on <html>.
+ * `print` ({ css, cover }, print-page.js) adds a print stylesheet and a cover; without it the page is as before.
  */
-export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '' }) => `<!doctype html>
+export const standalonePage = ({ title, css, body, lang = 'en', dir, head = '', print = null }) => `<!doctype html>
 <html lang="${escHtml(lang)}"${dir ? ` dir="${escHtml(dir)}"` : ''}>
 <head>
 <meta charset="utf-8">
@@ -260,10 +261,10 @@ ${String(css).replace(/<\/(style)/gi, '<\\/$1')}
 body { margin: 0; padding: 2rem 1rem; background: Canvas; color: CanvasText; }
 main { max-width: 48rem; margin: 0 auto; }
 </style>
-<script>${themeScript}</script>
+${print ? `<style>\n${print.css}</style>\n` : ''}<script>${themeScript}</script>
 </head>
 <body>
-<main>
+${print ? print.cover : ''}<main>
 ${body}</main>
 </body>
 </html>

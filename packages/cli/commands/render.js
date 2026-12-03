@@ -12,6 +12,7 @@ import { isHeading, levelOf, outline } from './outline.js';
 import { anchors } from '../anchors.js';
 import { textOptions } from '../render-options.js';
 import { pageLang } from '../page-lang.js';
+import { printParts } from '../print-page.js';
 import { fillTemplate, hasSocialSlot, intoHead, templateNames, unknownNames } from '../render-template.js';
 import { baseUrl, socialTags } from '../social-meta.js';
 import { FORMATS, formatNames, formatRow, orList } from '../formats.js';
@@ -41,11 +42,15 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
                         offline in any browser, light or dark
+  --print               with --standalone: print-ready too, a cover from the title, meta.author and
+                        meta.date, a page break per section, page numbers and link addresses on paper
+  --break-level <n>     with --print: break the page before each heading of level n, 1 to 6; else the
+                        doc's top heading level
   --template <file>     with --format html: fill your own page's {{title}}, {{body}}, {{contents}},
                         {{lang}}, {{dir}}, {{description}}, {{date}}, {{social}} and {{meta.key}}
   --social              with --template: write the og: and twitter: tags into <head> when the
@@ -87,7 +92,7 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -97,6 +102,9 @@ export async function run(args, io) {
   if (row === undefined) throw new UsageError(`--format must be ${orList(formatNames())}, not "${shown(format)}"`);
   if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
   if (opts.template !== undefined && format !== 'html') throw new UsageError('--template is for --format html');
+  if (opts.print && !opts.standalone) throw new UsageError('--print is for --standalone');
+  if (opts.breakLevel !== undefined && !opts.print) throw new UsageError('--break-level is for --print');
+  const breakLevel = number('--break-level', opts.breakLevel, { max: 6 });
   if (opts.template !== undefined && opts.standalone) throw new UsageError('--template and --standalone each make the whole page; give one');
   if (opts.social && opts.template === undefined) throw new UsageError('--social is for --template');
   if (opts.baseUrl !== undefined && !opts.standalone && opts.template === undefined) throw new UsageError('--base-url is for --standalone or --template');
@@ -182,7 +190,8 @@ export async function run(args, io) {
       const css = stylesheet();
       if (css === null) return io.stderr('portable-doc render: html needs @portable-doc/react built; run "npm run react:build" in the repo\n'), 2;
       const title = titleOf(doc, files[0]);
-      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: socialTags(doc, { title, base: opts.baseUrl, output }) });
+      const print = opts.print ? printParts(doc, title, breakLevel) : null;
+      out = standalonePage({ title, css, body: out, ...pageLang(doc), head: socialTags(doc, { title, base: opts.baseUrl, output }), print });
     } else if (template !== undefined) out = fillTemplate(template, { doc, title: titleOf(doc, files[0]), body: out, base: opts.baseUrl, output });
   } else if (format === 'slides') {
     const missing = htmlMissing();
@@ -482,6 +491,14 @@ $ cat notes.json | npx portable-doc render --format text
   https://example.org/docs/\` adds \`og:url\` (the base and the \`-o\` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+- \`--standalone --print\` makes the page print-ready, or ready to save as PDF
+  from the browser: a cover page with the title, \`meta.author\` and
+  \`meta.date\`, a page break before each top-level heading
+  (\`--break-level 3\` breaks before each level 3 heading instead), no break
+  inside a table, code block or figure, page numbers at the foot of each page
+  but the cover, and each \`http\` or \`https\` link's address printed after
+  its words. It is all print CSS inline, so on screen the page looks as
+  without \`--print\`, and the Content-Security-Policy is the same.
 - \`--format html --template page.html\` fills your own page instead of ours:
   \`{{title}}\`, \`{{body}}\` (the rendered doc, heading ids on),
   \`{{contents}}\` (a nested list linking each heading), \`{{lang}}\` and
