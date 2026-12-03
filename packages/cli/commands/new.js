@@ -3,17 +3,21 @@
 // or with --template a starter shaped for one job (a team's own from portable-doc.json's templates folder,
 // team-templates.js, then the built-ins, templates.js), or with --from an existing doc's
 // headings with empty sections (skeleton.js), or with --like its outline, toc, callouts and checklists (like.js).
-// --set name=value fills a template's {{name}}s (templates.js fillTemplate).
+// --set name=value fills a template's {{name}}s (templates.js fillTemplate). --daily writes the day's note
+// into a journal folder, linking the latest earlier note and carrying its open checklist items (daily.js).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
-import { UsageError, closest, errorLine, jsonText, load, parseArgs, writeWords } from '../shared.js';
+import { UsageError, closest, errorLine, jsonText, load, parseArgs, parseDoc, readUtf8, readWords, writeWords } from '../shared.js';
+import { readConfig } from '../config.js';
+import { NOTE, dailyStarter, dailyTitle, openItems, previousDay, withPrevious } from '../daily.js';
+import { isDay } from './tasks.js';
 import { like } from '../like.js';
 import { skeleton } from '../skeleton.js';
 import { PLACEHOLDER_NAME, TEMPLATES, fillTemplate } from '../templates.js';
-import { fromTemplateFile } from '../template-file.js';
-import { allTemplatesList, teamTemplates, tooBig } from '../team-templates.js';
+import { fromTemplateFile, today } from '../template-file.js';
+import { allTemplatesList, relative, teamTemplates, tooBig } from '../team-templates.js';
 import { shown } from '../words.js';
 
 export const order = 1.2;
@@ -22,10 +26,13 @@ export const summary = 'write a starter doc that validates, to try the other com
 export const usage = `Usage: portable-doc new [file] [--title T] [--template ${[...Object.keys(TEMPLATES), 'list'].join('|')} | --from DOC | --like DOC [--keep-text]]
                           [--set NAME=VALUE]... [--keep-placeholders] [--force]
        portable-doc new --list
+       portable-doc new --daily [--date <day>] [--dir <folder>] [--title T] [--no-carry]
 
 Writes a small doc, { "title", "blocks" } with a heading, a paragraph, a list and a
 callout, to the file, or to stdout for no file or "-". The doc passes validate.
-  --title <T>          the doc's title and its heading (default "Untitled")
+  --title <T>          the doc's title and its heading (default "Untitled"); with
+                       --daily, its {{date}} and {{weekday}} are filled (default
+                       "{{date}}")
   --template <NAME>    a starter shaped for the job: NAME.json in the folder
                        portable-doc.json's "templates" names, else a built-in:
                        guide, changelog or meeting; "list" is --list; a value
@@ -49,16 +56,26 @@ callout, to the file, or to stdout for no file or "-". The doc passes validate.
                        heading reading DOC's title
   --keep-text          with --like: keep paragraphs, and callout and checklist words
   --force              overwrite the file when it exists
-Exit: 0 written, 2 usage error, unknown template (with the closest name), a template
-{{NAME}} no --set fills, a doc --set leaves failing validate, a template
+  --daily              write the day's note, YYYY-MM-DD.json, into the journal folder
+                       (portable-doc.json's "journal", else journal) from daily.json
+                       in the templates folder, else a built-in with Notes and Tasks
+                       headings; it links the latest earlier note there and copies
+                       that note's open checklist items under Tasks, after a
+                       "Carried from" line; prints the note's path; a note that
+                       exists is never overwritten, only its path printed
+  --date <day>         with --daily: the day, YYYY-MM-DD (default today, local time)
+  --dir <folder>       with --daily: the journal folder, winning over portable-doc.json's
+  --no-carry           with --daily: copy no open items
+Exit: 0 written (or the day's note exists), 2 usage error, unknown template (with the
+closest name), a template {{NAME}} no --set fills, a doc --set leaves failing validate, a template
 file that cannot be read, is over 32 MiB or does not validate once filled, a templates
 folder that cannot be read or holds over 200 templates, a --from or
 --like doc that cannot be read or has no headings, the file exists (without --force) or
-cannot be written.`;
+cannot be written, a previous note that cannot be read (give --no-carry).`;
 
 export const flags = {
   '--title': 'title=', '--template': 'template=', '--from': 'from=', '--like': 'like=', '--keep-text': 'keepText', '--list': 'list', '--force': 'force',
-  '--set': 'set=', '--keep-placeholders': 'keepPlaceholders',
+  '--set': 'set=', '--keep-placeholders': 'keepPlaceholders', '--daily': 'daily', '--date': 'date=', '--dir': 'dir=', '--no-carry': 'noCarry',
 };
 
 const text = (value) => [{ type: 'text', value }];
@@ -119,10 +136,66 @@ function filledDoc({ doc, missing }, { keep, label }) {
   return result.ok ? { doc } : { error: `${errorLine(label, result.errors[0])}\n${label}: the filled doc does not pass validate; nothing written` };
 }
 
+/** The journal note's daily template, titled `title` for `day`: the templates folder's daily.json, else the built-in one; { doc } or { error }. */
+function dailyTemplate(title, day) {
+  const team = teamTemplates();
+  if (team.error) return team;
+  const file = team.templates.get('daily');
+  if (file === undefined) return { doc: dailyStarter(title) };
+  if (tooBig(file)) return { error: tooBig(file) };
+  const shape = fromTemplateFile(path.relative(process.cwd(), file), { title, date: day });
+  return shape.error ? shape : filledDoc(shape, { keep: false, label: 'template "daily"' });
+}
+
+/** new --daily: the day's note into the journal folder, its path printed; one that exists is left as it is. */
+function daily(opts, io) {
+  const day = opts.date ?? today();
+  if (!isDay(day)) throw new UsageError(`--date takes a day as YYYY-MM-DD, not ${shown(day)}`);
+  const folder = opts.dir ?? readConfig()?.journal ?? 'journal';
+  const file = path.join(folder, `${day}.json`);
+  if (fs.existsSync(file)) return io.stdout(`${relative(file)}\n`), 0;
+  const shape = dailyTemplate(dailyTitle(opts.title ?? '{{date}}', day), day);
+  if (shape.error) return io.stderr(`${shape.error}\n`), 2;
+  let names = [];
+  try {
+    names = fs.readdirSync(folder).filter((name) => NOTE.test(name));
+  } catch (error) {
+    if (error?.code !== 'ENOENT') return io.stderr(`${relative(folder)}: cannot read the journal folder: ${readWords(error)}\n`), 2;
+  }
+  const previous = previousDay(names, day);
+  let carried = [];
+  if (previous !== undefined && !opts.noCarry) {
+    const from = path.join(folder, `${previous}.json`);
+    let parsed;
+    try {
+      parsed = parseDoc(relative(from), readUtf8(from).replace(/^\uFEFF/, ''));
+    } catch (error) {
+      parsed = { failure: { message: `cannot read: ${readWords(error)}` } };
+    }
+    if (parsed.failure) return io.stderr(`${relative(from)}: ${parsed.failure.message}\n${relative(from)}: the open items cannot be carried; give --no-carry to write the note without them\n`), 2;
+    carried = openItems(parsed.doc);
+  }
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(file, jsonText(withPrevious(shape.doc, previous, carried)), { flag: 'wx' });
+  } catch (error) {
+    if (error?.code !== 'EEXIST') return io.stderr(`${relative(file)}: cannot write: ${writeWords(error)}\n`), 2;
+  }
+  return io.stdout(`${relative(file)}\n`), 0;
+}
+
 export async function run(args, io) {
   const taken = takeSets(args);
   const set = Object.fromEntries(taken.sets);
   const { files, opts } = parseArgs(flags, taken.rest);
+  const dailyOnly = ['date', 'dir', 'noCarry'].find((name) => opts[name] !== undefined);
+  if (dailyOnly !== undefined && !opts.daily) throw new UsageError(`--${dailyOnly === 'noCarry' ? 'no-carry' : dailyOnly} is for --daily`);
+  if (opts.daily) {
+    if (files.length || taken.sets.size || opts.keepPlaceholders || opts.template !== undefined || opts.from !== undefined || opts.like !== undefined || opts.keepText || opts.list || opts.force) {
+      throw new UsageError('--daily takes only --date, --dir, --title and --no-carry; it never overwrites a note');
+    }
+    return daily(opts, io);
+  }
   if (files.length > 1) throw new UsageError('new takes one file');
   if (opts.from !== undefined && opts.template !== undefined) throw new UsageError('give --from or --template, not both');
   if (opts.like !== undefined && (opts.from !== undefined || opts.template !== undefined)) throw new UsageError('give --like, --from or --template, one of them');
@@ -251,4 +324,23 @@ unless \`--title\` is given, which also replaces a heading reading the
 source's title. \`--keep-text\` keeps paragraphs, and callout and checklist
 words, as a starting point. The result passes \`validate\`, and its
 placeholders are words, so \`lint\` finds no empty paragraph. A source with no
-headings exits 2; \`--like\` with \`--from\` or \`--template\` is a usage error.`;
+headings exits 2; \`--like\` with \`--from\` or \`--template\` is a usage error.
+
+\`\`\`console
+$ npx portable-doc new --daily --date 2026-12-03
+journal/2026-12-03.json
+\`\`\`
+
+\`--daily\` writes the day's note for a stand-up or a work log:
+\`YYYY-MM-DD.json\` in the journal folder, the one \`portable-doc.json\`'s
+\`"journal"\` names from its folder, or \`--dir\`, else \`journal\`, made when
+missing. The day is \`--date\`, else today in local time. The note comes from
+\`daily.json\` in the templates folder, filled as a team template is, else a
+built-in one with Notes and Tasks headings; its title is \`--title\` with
+\`{{date}}\` and \`{{weekday}}\` filled (\`--title "{{weekday}} {{date}}"\`), else
+the date. It links the latest earlier note in the folder under its first
+heading, and copies that note's open checklist items (as \`tasks\` reads them)
+under its Tasks heading after a \`Carried from\` line; \`--no-carry\` copies none,
+and a previous note that cannot be read exits 2. It prints the note's path. A
+note for that day that exists is never overwritten: its path is printed and
+it exits 0.`;

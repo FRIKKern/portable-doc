@@ -328,6 +328,25 @@ words, as a starting point. The result passes `validate`, and its
 placeholders are words, so `lint` finds no empty paragraph. A source with no
 headings exits 2; `--like` with `--from` or `--template` is a usage error.
 
+```console
+$ npx portable-doc new --daily --date 2026-12-03
+journal/2026-12-03.json
+```
+
+`--daily` writes the day's note for a stand-up or a work log:
+`YYYY-MM-DD.json` in the journal folder, the one `portable-doc.json`'s
+`"journal"` names from its folder, or `--dir`, else `journal`, made when
+missing. The day is `--date`, else today in local time. The note comes from
+`daily.json` in the templates folder, filled as a team template is, else a
+built-in one with Notes and Tasks headings; its title is `--title` with
+`{{date}}` and `{{weekday}}` filled (`--title "{{weekday}} {{date}}"`), else
+the date. It links the latest earlier note in the folder under its first
+heading, and copies that note's open checklist items (as `tasks` reads them)
+under its Tasks heading after a `Carried from` line; `--no-carry` copies none,
+and a previous note that cannot be read exits 2. It prints the note's path. A
+note for that day that exists is never overwritten: its path is printed and
+it exits 0.
+
 ## Format
 
 ```console
@@ -3706,7 +3725,8 @@ folder's own; see Check above. `"references": "references.json"`, a doc from
 the file's folder such as `import refs.bib` writes, makes `check`'s links check
 resolve each `[@key]` citation (as the Markdown import keeps Pandoc's) against
 its block ids and report a key it lacks as `missing`; a references doc it cannot
-read exits 2. The file is checked strictly: bad JSON, an
+read exits 2. `"journal": "journal"` is the folder, from the file's folder,
+`new --daily` writes the day's note into; see New above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
 ## In a pre-commit hook or CI

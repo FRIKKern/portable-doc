@@ -231,6 +231,11 @@
       "type": "string",
       "minLength": 1,
       "description": "The path, from this file's folder, of the doc check resolves [@key] citations against: a block with that id, as import refs.bib writes them."
+    },
+    "journal": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A folder, from this file's folder, new --daily writes the day's note into, as YYYY-MM-DD.json."
     }
   },
   "additionalProperties": false,
