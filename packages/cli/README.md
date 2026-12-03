@@ -2516,7 +2516,14 @@ never fetched. Inlay hints, for the range the editor asks, follow each `#anchor`
 link with the text of the heading or block it names (`→ Set up the database`),
 or `→ nothing`, and each block `"id"` with how many links in the doc point at
 that block (`2 links`; none when no link does), resolved as the dead-link
-check reads anchors. A doc over 32 MiB gets no link work and no hints, and at most 5,000 links are
+check reads anchors. Semantic tokens colour the doc by meaning, not by JSON kind:
+each block's or inline node's `"type"` value is a `type` (`deprecated` when the
+node holds a field under an old name `upgrade` moves), each block `"id"` a
+`variable`, each `href`, `src` or wikilink `target` a `string` with the
+`link` modifier (and `resolved` when its `#anchor` names a block in the doc), and
+each `value`, `text`, `title` or `alt` a `string` with the `text` modifier,
+so a theme's `string.link` and `string.text` rules pick them out.
+A doc over 32 MiB gets no link work, no hints and no tokens, and at most 5,000 links are
 checked per change. Renaming or moving a doc, or a folder of them, in the editor's
 explorer rewrites the links to it first, as `portable-doc rename` does: in every doc
 under the workspace folder, each relative link to it (its `#anchor` kept, the path

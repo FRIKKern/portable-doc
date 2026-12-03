@@ -27,7 +27,7 @@ const decode = (s) => {
 };
 
 /** The value at a JSON Pointer in `doc`, else undefined. */
-function valueAt(doc, pointer) {
+export function valueAt(doc, pointer) {
   let v = doc;
   for (const s of pointer.split('/').slice(1)) {
     const k = Array.isArray(v) ? Number(s) : unescape(s);
@@ -53,7 +53,7 @@ function wikiAnchor(target) {
   return { file: page === '' ? null : /\.json$/i.test(page) ? page : `${page}.json`, anchor };
 }
 
-/** A doc's text read for anchors: its block ids and links, each with the offsets of its JSON string; null for bad JSON or a file that is not a doc. */
+/** A doc's text read for anchors: its block ids and links, each with the offsets of its JSON string, and its pointer offsets (at, in body, shift before it); null for bad JSON or a file that is not a doc. */
 export function model(text) {
   const parsed = parseText(text);
   if (!parsed || !isRenderable(parsed.doc)) return null;
@@ -102,11 +102,11 @@ export function model(text) {
     }
     return byId.get(anchor) ?? byHead.get(anchor.replace(/^#/, ''));
   };
-  return { doc, blocks, starts, ids, links, range, blockRange, named };
+  return { doc, blocks, starts, ids, links, range, blockRange, named, at, body, shift };
 }
 
 /** The path of the block `anchor` names in `m`: the first with that id, else the heading with that anchor (a wikilink's heading text slugged too). */
-function resolve(m, anchor, wiki) {
+export function resolve(m, anchor, wiki) {
   if (anchor === '') return undefined;
   const hit = m.named(anchor);
   return hit ?? (wiki && slug(anchor) !== anchor ? resolve(m, slug(anchor), false) : undefined);
