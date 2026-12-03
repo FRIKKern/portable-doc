@@ -3,6 +3,7 @@
 // `portable-doc outline` does (that command reads files, so it cannot go in the browser bundle).
 import { toPlainText } from '@portable-doc/text';
 import { MAX_DEPTH as DEEPEST, blockSchema } from '@portable-doc/validate';
+import { regradeSection } from '../../packages/cli/regrade-section.js';
 import { blocksOf, parseJson, rangeOfPointer } from './parse.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -171,4 +172,52 @@ export function moveSection(text, path, where) {
   const start = ranges[0].start;
   const end = ranges[ranges.length - 1].end;
   return { start, end, replacement, text: text.slice(0, start) + replacement + text.slice(end), path: `${move.list}/${move.to}`, count: move.count };
+}
+
+// Promote and Demote: a top-level heading and every heading in its section one level up (-1) or down (1),
+// through regradeSection (packages/cli/regrade-section.js), which the language server's Promote section shares.
+const topIndex = (doc, path) => {
+  const cut = /^(.*)\/(0|[1-9][0-9]*)$/.exec(typeof path === 'string' ? path : '');
+  const root = Array.isArray(doc) ? '' : isMap(doc) && Array.isArray(doc.blocks) ? '/blocks' : null;
+  return cut && root !== null && cut[1] === root ? Number(cut[2]) : null;
+};
+
+/** Whether the heading at `path` in `doc` can move `step` levels with its section: every level stays 1 to 6, no new heading jump. */
+export function canRegrade(doc, path, step) {
+  const at = topIndex(doc, path);
+  return at !== null && regradeSection(doc, at, step) !== null;
+}
+
+/**
+ * The editor's text with the heading at `path` and every heading in its section moved `step` levels:
+ * { start, end, replacement, text, count } to put in place of start..end, only each heading's level (or
+ * its h1–h6 type) rewritten, ids and the rest of the text kept; { error } when it is not offered.
+ */
+export function regradeHeading(text, path, step) {
+  const parsed = parseJson(text);
+  if (!parsed.ok) return { error: 'the JSON does not parse; fix it first' };
+  const doc = parsed.value;
+  const at = topIndex(doc, path);
+  if (at === null) return { error: 'only a top-level heading changes level with its section' };
+  const done = regradeSection(doc, at, step);
+  if (!done) return { error: 'a level would leave 1 to 6 or open a heading jump' };
+  const root = Array.isArray(doc) ? '' : '/blocks';
+  const was = blocksOf(doc);
+  const now = blocksOf(done.doc);
+  const edits = [];
+  for (const i of done.indexes) {
+    const key = /^h[1-6]$/.test(now[i].type) ? 'type' : 'level';
+    // A heading with no level of its own (read as 2) gets the whole block written out.
+    const own = Object.hasOwn(was[i], key) ? rangeOfPointer(text, `${root}/${i}/${key}`) : null;
+    const whole = own ? null : rangeOfPointer(text, `${root}/${i}`);
+    const range = own ?? whole;
+    const last = edits.at(-1);
+    if (!range || (last && range.start < last.end)) return { error: 'the headings could not be found in the text' };
+    edits.push({ ...range, with: JSON.stringify(own ? now[i][key] : now[i]) });
+  }
+  let replacement = '';
+  edits.forEach((e, k) => (replacement += (k > 0 ? text.slice(edits[k - 1].end, e.start) : '') + e.with));
+  const start = edits[0].start;
+  const end = edits[edits.length - 1].end;
+  return { start, end, replacement, text: text.slice(0, start) + replacement + text.slice(end), count: edits.length };
 }
