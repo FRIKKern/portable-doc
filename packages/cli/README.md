@@ -1278,6 +1278,19 @@ and its description as alt. Other content keeps its words; what is left out (a
 link within the document, a footnote, a linked image) is one `docx_left_out`
 notice per kind with its count. The zip is read with the same limits as an EPUB's.
 
+An Excel workbook imports as one table, `import book.xlsx -o book.json`: its
+first sheet, or the one `--sheet <name>` names (an unknown name is a usage
+error listing the sheets), titled `book: <sheet>`, in the shape a CSV import
+writes, the first row the head unless `--no-head`, a column of plain numbers
+typed `num`. Each cell is its cached value: shared and inline strings as text,
+a number as its format writes it when that is a plain number (`0.00`), a
+percent or a date (ISO), else as stored, booleans as `TRUE` and `FALSE`, and
+a formula as its cached value only, never evaluated. A merged range's value fills
+each of its cells, with one `xlsx_merged_spread` notice. `--all-sheets` writes
+one table per sheet under an h2 of its name. The zip is read with the same limits
+as an EPUB's, and its reading draws from the import's work budget
+(`import_work_spent` where a sheet passes it, the rest left out).
+
 ## Convert
 
 ```console
@@ -1394,6 +1407,17 @@ that lost any (`deleted: true` for a deleted one), or without `--since`
 `{ file, anchors: [{ anchor, heading }] }`. git runs without a shell. At most
 10,000 docs at once. Exit 2 outside a git repository or for a ref that is not a
 commit.
+
+`--redirects <file>` keeps those outside links working: it also writes a map of
+`{ doc, from, to }`, one for each removed anchor with one clear new anchor (none
+tied, the rule `links --check --fix` uses), `doc` the doc's path from the top
+of the repository. A tied one is named on stderr and left out. With
+`--redirects-format js` the file is a small script instead, no network and no
+eval: loaded on a page whose path ends with the doc's (`/docs/guide`,
+`/docs/guide.html` or `/guide/` for `docs/guide.json`), it swaps an old
+`#install` in the address for `#installation` with `history.replaceState`.
+`--merge` adds to the map already in the file, so redirects pile up across
+releases: an older entry that led to an anchor removed now leads on to its new one.
 
 `--unused` names the sections a reader can reach only by scrolling: each
 heading anchor and block id that no doc given links to, grouped by doc, top-level
@@ -1660,6 +1684,27 @@ file and heading. `--count` prints each file's open and done count, as JSON
 with `--json`. Exit 0; with `--check` exit 1 while any item is open, for a
 release checklist in CI. Exit 2 for an unreadable file, bad JSON or a file that
 is not a doc.
+
+```console
+$ npx portable-doc tasks docs --by owner --today 2026-12-03
+@ada
+  [ ] @ada send the draft due:2026-12-01  (under Actions)  (overdue)  docs/monday.json  /blocks/2/items/0
+@bo
+  [ ] @bo review  (under Actions)  docs/monday.json  /blocks/2/items/1
+(no owner)
+  [ ] Book the room  (under Actions)  docs/monday.json  /blocks/2/items/2
+```
+
+Meeting notes become an action list: an item that starts or ends with
+`@name` (letters, digits, `-` and `_`) has that owner, and one with
+`due:YYYY-MM-DD`, `due:today` or `due:tomorrow` has that due date; the
+item's words stay as written. `--owner ada` lists one owner's items,
+`--overdue` only the open items due before today, marked `(overdue)`, and
+`--by owner` groups by owner instead of file, the unowned last. `--today`
+sets the day those count from, the current date in UTC by default. `--json`
+rows carry `owner` and `due` when the item names them, and `--markdown`
+names them after the file. `--check --overdue` exits 1 only while an item is
+overdue.
 
 ## Words
 

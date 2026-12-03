@@ -20,6 +20,7 @@ import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
 import { isTextBundle, runTextBundle } from '../textbundle-import.js';
+import { isXlsx, runXlsx } from '../xlsx-import.js';
 import { relinkDoc } from '../import-links.js';
 import { isNotion, notionDoc, notionLinks, notionTargets } from '../import-notion.js';
 import { watchNotes } from '../import-watch.js';
@@ -35,6 +36,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
+       portable-doc import <book.xlsx> [-o <file>] [--sheet <name> | --all-sheets] [--no-head] [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
        portable-doc import <note.textbundle> -o <file> [--json] [--ids]
        portable-doc import <folder> -o <folder> [--json] [--ids] [--check] [--keep-links] [--notion | --no-notion] [--drafts] [--report [--strict] [--verbose]]
@@ -113,6 +115,9 @@ block's id and ((uuid)) as a #link to it, [[Page]] and #[[Page]] as wikilinks; c
 A CSV or TSV file (.csv, .tsv; RFC 4180 quotes) imports as one table titled with the file's name, its first row the head;
 a column of plain numbers is typed num; short rows are padded (one csv_rows_padded notice) and rows past
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
+An Excel workbook (.xlsx) imports its first sheet (--sheet, --all-sheets) as such a table of its cached values:
+numbers as their format writes them, booleans TRUE or FALSE, a formula never evaluated; merged cells are spread
+(one xlsx_merged_spread notice).
 An MDX file (.mdx) imports as Markdown: import and export lines left out, <Tabs> as tabs, <Admonition> as callouts,
 other components as their words and {expressions} as inline code, each noticed; a code fence stays as written.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
@@ -145,6 +150,9 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --whole-page          with an HTML page: read all of it, its navigation, header, footer and sidebars too
   --all-cells           with a notebook: read every cell as written, its remove-* and hide-* tags ignored
   --outliner            read Markdown as a Logseq or Roam page's outline, though it does not look like one
+  --sheet <name>        with an Excel .xlsx workbook: import the sheet of that name, not the first
+  --all-sheets          with an Excel .xlsx workbook: one table per sheet, each under an h2 of its name
+  --no-head             with an Excel .xlsx workbook: no head row, the first row a row like the rest
   --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
                         names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
@@ -168,7 +176,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -397,6 +405,8 @@ export async function run(args, io) {
   if (isEpub(files[0])) return runEpub(files[0], output, opts, io);
   if (opts.split) throw new UsageError('--split goes with an EPUB book');
   if (isDocx(files[0])) return runDocx(files[0], output, opts, io);
+  if (isXlsx(files[0])) return runXlsx(files[0], output, opts, io);
+  if (opts.sheet !== undefined || opts.allSheets || opts.noHead) throw new UsageError('--sheet, --all-sheets and --no-head go with an Excel .xlsx workbook');
   if (isMhtml(files[0])) return runMhtml(files[0], output, opts, io);
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
   if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
@@ -613,4 +623,17 @@ monospace-font runs marks. Embedded png, jpeg, gif and webp images are written
 beside the doc as \`report-images/<file>\`, each an image block with its size
 and its description as alt. Other content keeps its words; what is left out (a
 link within the document, a footnote, a linked image) is one \`docx_left_out\`
-notice per kind with its count. The zip is read with the same limits as an EPUB's.`;
+notice per kind with its count. The zip is read with the same limits as an EPUB's.
+
+An Excel workbook imports as one table, \`import book.xlsx -o book.json\`: its
+first sheet, or the one \`--sheet <name>\` names (an unknown name is a usage
+error listing the sheets), titled \`book: <sheet>\`, in the shape a CSV import
+writes, the first row the head unless \`--no-head\`, a column of plain numbers
+typed \`num\`. Each cell is its cached value: shared and inline strings as text,
+a number as its format writes it when that is a plain number (\`0.00\`), a
+percent or a date (ISO), else as stored, booleans as \`TRUE\` and \`FALSE\`, and
+a formula as its cached value only, never evaluated. A merged range's value fills
+each of its cells, with one \`xlsx_merged_spread\` notice. \`--all-sheets\` writes
+one table per sheet under an h2 of its name. The zip is read with the same limits
+as an EPUB's, and its reading draws from the import's work budget
+(\`import_work_spent\` where a sheet passes it, the rest left out).`;
