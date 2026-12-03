@@ -70,6 +70,7 @@ export function configSchema() {
       baseline: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the baseline check reads as --baseline: the problems it accepts.' },
       templates: { type: 'string', minLength: 1, description: 'A folder, from this file\'s folder, of the team\'s own templates: new --template runbook uses runbook.json there.' },
       index: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the index file search reads as --index: one portable-doc index wrote.' },
+      references: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the doc check resolves [@key] citations against: a block with that id, as import refs.bib writes them.' },
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },

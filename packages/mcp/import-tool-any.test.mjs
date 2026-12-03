@@ -44,6 +44,7 @@ const SAMPLES = {
   docbook: '<article xmlns="http://docbook.org/ns/docbook" version="5.0"><title>Guide</title><section><title>Install</title><para>Run it.</para></section></article>\n',
   text: 'Notes\n\nPack water before noon.\n',
   rtf: '{\\rtf1\\ansi {\\info{\\title Notes}}Pack {\\b water} before noon.\\par}',
+  bibtex: '@book{knuth1984, author = {Donald E. Knuth}, title = {The {\\TeX}book}, publisher = {Addison-Wesley}, year = 1984}\n',
 };
 
 const call = (args) => callTool({}, 'import', args);

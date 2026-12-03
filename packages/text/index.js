@@ -332,6 +332,7 @@ export { OPML_NESTING_FLATTENED, fromOpml } from './opml-import.js';
 export { fromDocBook } from './docbook-import.js';
 export { fromPlainText } from './text-import.js';
 export { fromRtf } from './rtf-import.js';
+export { fromBibtex } from './bibtex-import.js';
 export { QUARTO_ECHO_FALSE, QUARTO_OPTIONS_DROPPED, fromQuarto } from './quarto-import.js';
 export { htmlMeta, importMeta } from './import-meta.js';
 export { meterFor } from './import-work.js';

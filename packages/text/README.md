@@ -1445,6 +1445,18 @@ other group keeps its text. Every token is charged its length times its group de
 where it runs out the rest keeps its words as one paragraph, with the `budget` notice. `import note.rtf`
 reads it.
 
+## From BibTeX
+
+`fromBibtex(text)` reads a BibTeX or BibLaTeX `.bib` file into `{ doc, notices }`: a doc titled
+References with one paragraph per entry, its `id` the citation key, so a `[@key]` citation (as the
+Markdown import keeps Pandoc's) names it. Its words are "Authors (year). Title. Venue.", past three
+authors the first and "et al."; its `doi` and `url` follow as links, never fetched. `@string` macros
+and `#` joins are expanded, LaTeX accents (`\"{o}` to ö), `\ss` and its kin, escapes, dashes and braces
+decoded; `@comment` and `@preamble` are skipped. The paragraphs go by first author's last name, then
+year and title; a key met again keeps its line but not the id. Every character, macro expansion and
+entry is charged on the import's meter; where it runs out the rest of the text is one paragraph, with
+the `budget` notice. `import refs.bib` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
