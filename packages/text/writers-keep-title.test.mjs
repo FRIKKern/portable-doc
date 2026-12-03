@@ -77,6 +77,7 @@ const LANG = {
   Org: 'nb',
   AsciiDoc: 'nb',
   DocBook: 'nb',
+  OPML: null,
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -146,7 +147,13 @@ function epub(parts) {
   return { place: count(/<dc:title>([^<]*)</.exec(opf)?.[1] ?? ''), body: count(textOf(page.slice(page.indexOf('<body>')))), lang: langs[0] === langs[1] ? (langs[0] ?? null) : langs.join(' or ') };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, html, docx, epub };
+// An OPML outline's <head> holds the title; its outlines are the body. OPML has no place for a language.
+function opml(out) {
+  const head = /<head>([\s\S]*?)<\/head>/.exec(out);
+  return { place: head ? count(head[1]) : 0, body: count(head ? out.replace(head[0], '') : out), lang: null };
+}
+
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, opml, html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {
