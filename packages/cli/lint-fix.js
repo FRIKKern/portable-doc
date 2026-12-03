@@ -3,9 +3,12 @@
 // lint-fix-core.js, which the playground bundles too.
 
 import fs from 'node:fs';
+import path from 'node:path';
+import { resolved } from './commands/links.js';
 import { lossyAt } from './json.js';
 import { fixDoc } from './lint-fix-core.js';
-import { UsageError, isRenderable, jsonText, parseDoc, read, sameFile, writeWords } from './shared.js';
+import { anchorLinks } from './lint-linked.js';
+import { UsageError, isRenderable, jsonText, load, parseDoc, read, sameFile, writeWords } from './shared.js';
 import { shown } from './words.js';
 
 export { fixDoc };
@@ -38,10 +41,25 @@ export function fixTarget(opts, files, one) {
 }
 
 /**
+ * linked-heading-id over a run of more than one doc: each of `files`' resolved path to the Map of #name to how
+ * many links of all of them reach it, relative links resolved as links --check resolves them. Notes are read as
+ * import reads them; stdin and a file that does not read as a doc add no links.
+ */
+export async function linkedByFile(files, io) {
+  const docs = [];
+  for (const file of new Set(files)) {
+    const loaded = file === '-' ? null : await load(file, io, { markdown: true });
+    if (loaded && !loaded.failure && isRenderable(loaded.doc)) docs.push({ name: path.resolve(file), blocks: Array.isArray(loaded.doc) ? loaded.doc : loaded.doc.blocks });
+  }
+  return anchorLinks(docs, resolved);
+}
+
+/**
  * Read, fix and write one input, naming each fix on stderr: { name, doc, before } or { name, failure }.
  * `before` is the doc as read when target.diff; under target.dryRun nothing is written or named.
+ * `linkedAnchors` as fixDoc takes it.
  */
-export async function loadFixed(file, io, target, skip, terms, headingCase) {
+export async function loadFixed(file, io, target, skip, terms, headingCase, linkedAnchors) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -50,7 +68,7 @@ export async function loadFixed(file, io, target, skip, terms, headingCase) {
   const lossy = lossyAt(raw.text);
   if (lossy) return { name: input.name, failure: { kind: 'lossy', message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
   const before = target.diff ? structuredClone(input.doc) : undefined;
-  const { fixes } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase);
+  const { fixes } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, linkedAnchors);
   if (target.dryRun) return { ...input, before };
   io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
   const output = target.write ? (fixes.length ? file : null) : target.output;

@@ -62,9 +62,12 @@ export const lintOptions = options;
 // The rows come from check-core.js, so the lint and check tools and the playground's Check tab list the same problems.
 const problems = lintRows;
 
-/** The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at `max_sentence_words`. */
-export function lintProblems(args) {
-  return problems(args.doc, options(args));
+/**
+ * The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at
+ * `max_sentence_words`; `linkedAnchors` the links of the docs sent with it that reach each #name (its own when unset).
+ */
+export function lintProblems(args, linkedAnchors) {
+  return problems(args.doc, { ...options(args), linkedAnchors });
 }
 
 /** Whether `args` asks for fix; anything but true or false is InvalidParams. */
@@ -84,11 +87,12 @@ function row({ rule, path, message }) {
  * lint with fix: true. A copy of the doc gets lint --fix's fixes (the rules left out unfixed):
  * { doc, fixed: [{ rule, path, before, after }], problems, valid }, problems being what is left.
  * A fixed doc the validator refuses is not given: the doc comes back as sent, with the reason.
+ * `linkedAnchors` as lintProblems takes it.
  */
-export function lintFix(args) {
-  const opts = options(args);
+export function lintFix(args, linkedAnchors) {
+  const opts = { ...options(args), linkedAnchors };
   const copy = structuredClone(args.doc);
-  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase);
+  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, linkedAnchors);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok

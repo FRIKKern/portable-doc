@@ -8,13 +8,14 @@ import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { wordCount } from './doc-stats.js';
 import { caseProblems, insecureProblems } from './lint-case.js';
 import { links } from './link-list.js';
+import { linkedHeadings, ownAnchorLinks } from './lint-linked.js';
 import { proseSentences } from './readability.js';
 import { repeatProblems } from './lint-repeat.js';
 import { spellingProblems } from './lint-spelling.js';
 import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'linked-heading-id', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -86,10 +87,12 @@ export function headings(blocks) {
  * `maxSentenceWords` the most a sentence of prose may (long-sentence); `terms` the team's words,
  * { "e-mail": "email" }, each key flagged where the doc uses it (terms); `headingCase` 'sentence' or
  * 'title', each heading in another case flagged (heading-case, off when unset); `dictionary` a Set of
- * folded words, each other word named with suggestions (spelling, off when unset). `mark(rule)`, when
+ * folded words, each other word named with suggestions (spelling, off when unset); `linkedAnchors` a Map of
+ * #name to how many links reach it from the docs linted with this one (lint-linked.js anchorLinks), the doc's
+ * own #name links when unset (linked-heading-id). `mark(rule)`, when
  * given, is called after each rule's pass with its name (null after shared walks), for check --profile.
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, mark = () => {} } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary, linkedAnchors, mark = () => {} } = {}) {
   const out = [];
   mark(null);
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
@@ -128,6 +131,11 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
     else out.push({ rule: 'duplicate-anchor', path: h.path, message: `the anchor #${show(id)} is also the heading's at ${show(first.get(id))}, so links reach that one only; give one other words or its own id` });
   }
   mark('duplicate-anchor');
+  for (const h of linkedHeadings(blocks, heads, linkedAnchors ?? ownAnchorLinks(linked))) {
+    const reach = h.count === 1 ? '1 link reaches' : `${h.count} links reach`;
+    out.push({ rule: 'linked-heading-id', path: h.path, message: `the heading has no id and ${reach} its anchor #${show(h.anchor)}, so editing its words breaks them; give it the id ${show(h.anchor)}` });
+  }
+  mark('linked-heading-id');
   for (const l of linked) {
     if (l.href !== '' && l.text === l.href) out.push({ rule: 'bare-url', path: l.path, message: `the link to ${show(l.href)} shows the address as its words; give it words that say where it goes` });
   }
