@@ -1,22 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
-// The width and height of a PNG, JPEG, GIF or WebP image, read from its header bytes alone.
-
-import fs from 'node:fs';
+// The width and height of a PNG, JPEG, GIF or WebP image, read from its header bytes alone. Plain
+// byte reads on a Uint8Array (a Buffer is one), so the playground bundles it for the browser too;
+// image-file.js reads a file's header for it on the command line.
 
 // Enough for a JPEG whose size marker sits after a large EXIF or colour profile block.
-const HEAD = 1 << 20;
+export const HEAD = 1 << 20;
 
-const ascii = (b, at, text) => b.length >= at + text.length && b.toString('latin1', at, at + text.length) === text;
+const ascii = (b, at, text) => b.length >= at + text.length && [...text].every((c, i) => b[at + i] === c.charCodeAt(0));
+const u16be = (b, at) => (b[at] << 8) | b[at + 1];
+const u16le = (b, at) => b[at] | (b[at + 1] << 8);
+const u24le = (b, at) => b[at] | (b[at + 1] << 8) | (b[at + 2] << 16);
+const u32be = (b, at) => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
+const u32le = (b, at) => (b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)) >>> 0;
 const size = (type, width, height) => (width > 0 && height > 0 ? { type, width, height } : null);
 
 function png(b) {
   if (b.length < 24 || !ascii(b, 1, 'PNG\r\n\x1a\n') || b[0] !== 0x89 || !ascii(b, 12, 'IHDR')) return null;
-  return size('png', b.readUInt32BE(16), b.readUInt32BE(20));
+  return size('png', u32be(b, 16), u32be(b, 20));
 }
 
 function gif(b) {
   if (b.length < 10 || !(ascii(b, 0, 'GIF87a') || ascii(b, 0, 'GIF89a'))) return null;
-  return size('gif', b.readUInt16LE(6), b.readUInt16LE(8));
+  return size('gif', u16le(b, 6), u16le(b, 8));
 }
 
 // A start-of-frame marker holds the size: C0 to CF, except DHT (C4), JPG (C8) and DAC (CC).
@@ -37,8 +42,8 @@ function jpeg(b) {
       continue;
     }
     if (m === 0xd9 || m === 0xda) return null; // end of image, or the scan starts with no frame seen
-    if (SOF(m)) return i + 8 < b.length ? size('jpeg', b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)) : null;
-    const length = b.readUInt16BE(i + 2);
+    if (SOF(m)) return i + 8 < b.length ? size('jpeg', u16be(b, i + 7), u16be(b, i + 5)) : null;
+    const length = u16be(b, i + 2);
     if (length < 2) return null;
     i += 2 + length;
   }
@@ -47,26 +52,14 @@ function jpeg(b) {
 
 function webp(b) {
   if (b.length < 30 || !ascii(b, 0, 'RIFF') || !ascii(b, 8, 'WEBP')) return null;
-  if (ascii(b, 12, 'VP8X')) return size('webp', 1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3));
+  if (ascii(b, 12, 'VP8X')) return size('webp', 1 + u24le(b, 24), 1 + u24le(b, 27));
   if (ascii(b, 12, 'VP8L') && b[20] === 0x2f) {
-    const bits = b.readUInt32LE(21);
+    const bits = u32le(b, 21);
     return size('webp', (bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1);
   }
-  if (ascii(b, 12, 'VP8 ') && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return size('webp', b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff);
+  if (ascii(b, 12, 'VP8 ') && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return size('webp', u16le(b, 26) & 0x3fff, u16le(b, 28) & 0x3fff);
   return null;
 }
 
-/** The size the header bytes `b` (a Buffer) give: { type, width, height }, type png, jpeg, gif or webp; null for any other or a broken header. */
+/** The size the header bytes `b` (a Uint8Array or Buffer) give: { type, width, height }, type png, jpeg, gif or webp; null for any other or a broken header. */
 export const imageSize = (b) => png(b) ?? gif(b) ?? jpeg(b) ?? webp(b);
-
-/** The size of the image file at `file`, from its first megabyte; null when the header is not one imageSize reads. Throws when the file cannot be read. */
-export function fileImageSize(file) {
-  const fd = fs.openSync(file, 'r');
-  try {
-    const b = Buffer.alloc(Math.min(HEAD, fs.fstatSync(fd).size));
-    const n = fs.readSync(fd, b, 0, b.length, 0);
-    return imageSize(b.subarray(0, n));
-  } finally {
-    fs.closeSync(fd);
-  }
-}
