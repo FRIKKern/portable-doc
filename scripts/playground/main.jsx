@@ -29,6 +29,7 @@ import { ACCEPT, OPEN_LABEL } from './file-types.js';
 import { edit, folderZip, linkIn, readFolder, switchTo, undoIn } from './folder.js';
 import { folderIndex, searchFolder } from './folder-search.js';
 import { folderLinks } from './folder-links.js';
+import { moveAcross, undoMove } from './folder-move.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
 import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
@@ -184,9 +185,10 @@ function SectionSize({ size }) {
 // heading's Export section menu saves that heading and its blocks as a doc of their own (section-export.js).
 // The selected heading's Move up and Move down (or Alt+Up, Alt+Down, or a drag onto another heading)
 // move it with its section among same-level headings under the same parent (moveSection in outline.js).
+// With a folder open, its Move to… (or a drag onto a doc in the file list) moves the section to that doc.
 // Each top-level heading shows its section's words and minutes, coloured near or over the Settings'
 // budget, under a line with the doc's (outline-sizes.js); `sizes` is null or { tooBig } when not counted.
-function Outline({ headings, sizes, onJump, onExport, onMove, onCopySection }) {
+function Outline({ headings, sizes, onJump, onExport, onMove, onCopySection, moveTargets = null, onMoveTo }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -270,6 +272,15 @@ function Outline({ headings, sizes, onJump, onExport, onMove, onCopySection }) {
                   <>
                     {' '}
                     <button type="button" data-state="copy-section" aria-label={`Copy section ${heading.text} as rich text`} title="Copy this heading and its blocks as rich text, to paste formatted into a doc or an email" onClick={() => onCopySection(heading.path)}>Copy section</button>
+                  </>
+                ) : null}
+                {onMoveTo && moveTargets?.[0] && isExportable(heading.path) ? (
+                  <>
+                    {' '}
+                    <select data-state="move-to-doc" aria-label={`Move section ${heading.text} to another doc`} title="Move this heading and its blocks to the end of another doc of the folder; links to them follow" value="" onChange={(e) => e.target.value !== '' && onMoveTo(heading.path, Number(e.target.value))}>
+                      <option value="">Move to…</option>
+                      {moveTargets.map((t) => <option key={t.index} value={t.index}>{t.path}</option>)}
+                    </select>
                   </>
                 ) : null}
               </span>
@@ -562,6 +573,22 @@ function App({ examples, initial, startSettings, startFlavor }) {
     setFolder(back.folder);
     take('typed', back.text);
   };
+  // Move to…: the open doc's section at `path` into doc `index`, as move-section moves it (folder-move.js); Undo move takes it back in every doc.
+  const moveToDoc = (path, index) => {
+    const moved = moveAcross(folder, path, index, text);
+    if (moved.error) return setStatus(`Cannot move that section: ${moved.error}.`);
+    setFolder(moved.folder);
+    take('typed', moved.text);
+    setStatus(moved.message);
+  };
+  const undoLastMove = () => {
+    const back = undoMove(folder);
+    if (!back) return setStatus('No move to undo: a doc it changed was edited since.');
+    setFolder(back.folder);
+    take('typed', back.text);
+    setStatus('Took the move back in every doc it changed.');
+  };
+  const isHeadingDrag = (event) => [...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE);
   const downloadAll = async () => {
     const next = switchTo(folder, folder.open, text);
     setFolder(next);
@@ -920,6 +947,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
                 <span id="pg-folder">Folder</span>
                 <button type="button" title="Every doc as JSON in one zip" onClick={downloadAll}>Download all</button>
                 <button type="button" title="Step back one edit in this doc" onClick={undoInDoc}>Undo in this doc</button>
+                {folder.lastMove ? <button type="button" data-state="undo-move" title="Take the last section move back in every doc it changed" onClick={undoLastMove}>Undo move</button> : null}
                 <button type="button" onClick={() => setFolder(null)}>Close folder</button>
               </h2>
               {folder.message ? <p className="pg-hint" data-state="folder-left-out">{folder.message}</p> : null}
@@ -936,7 +964,16 @@ function App({ examples, initial, startSettings, startFlavor }) {
               ) : null}
               <ul className="pg-errors" aria-label="Docs in the folder">
                 {folder.docs.map((doc, index) => (
-                  <li key={doc.path}>
+                  <li
+                    key={doc.path}
+                    onDragOver={(e) => index !== folder.open && !editingMarkdown && isHeadingDrag(e) && e.preventDefault()}
+                    onDrop={(e) => {
+                      if (index === folder.open || editingMarkdown || !isHeadingDrag(e)) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      moveToDoc(e.dataTransfer.getData(DRAG_TYPE), index);
+                    }}
+                  >
                     <button type="button" className="pg-show" aria-current={index === folder.open ? 'true' : undefined} disabled={editingMarkdown} onClick={() => openDoc(index)}>{index === folder.open ? <strong>{doc.path}</strong> : doc.path}</button>{' '}
                     <span className="pg-hint">{doc.problems === 0 ? 'no problems' : `${doc.problems} ${doc.problems === 1 ? 'problem' : 'problems'}`}</span>
                   </li>
@@ -1021,7 +1058,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
-            <Outline headings={view.outline ?? []} sizes={sizes} onJump={jump} onExport={exportSection} onMove={moveHeading} onCopySection={copyAsRich} />
+            <Outline headings={view.outline ?? []} sizes={sizes} onJump={jump} onExport={exportSection} onMove={moveHeading} onCopySection={copyAsRich} moveTargets={folder && !editingMarkdown ? folder.docs.flatMap((d, index) => (index === folder.open ? [] : [{ index, path: d.path }])) : null} onMoveTo={moveToDoc} />
           </section>
           <section className="pg-pane pg-read-pane" aria-labelledby="pg-read">
             <h2 id="pg-read">Read aloud</h2>

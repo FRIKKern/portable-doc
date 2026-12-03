@@ -4,23 +4,15 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { isFolder, jsonFiles } from '../check.js';
 import { readConfig } from '../config.js';
 import { lossyAt } from '../json.js';
-import { addresses } from '../link-list.js';
 import { loadDoc } from '../load-doc.js';
-import { hash, headingAnchors } from '../merge-links.js';
+import { locate, moveBlocks as moveDocs } from '../move-section-core.js';
 import { UsageError, errorLine, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
-import { places } from '../split-links.js';
 import { shown } from '../words.js';
-import { fragment, isRelative, target } from './links.js';
-import { renameClashes } from './merge.js';
-import { eachBlock } from './outline.js';
-import { moved } from './relink.js';
-import { MAX_DOCS, MAX_DOC_BYTES, gitTop, hrefTo } from './rename.js';
-import { locate } from './section.js';
+import { MAX_DOCS, MAX_DOC_BYTES, gitTop } from './rename.js';
 
 export const order = 9.75;
 export const synopsis = '<from.json> <section> <to.json>';
@@ -48,72 +40,10 @@ the closest), a doc whose rewrite would change a value, or a file that cannot be
 export const flags = { '--after': 'after=', '--at': 'at=', '--root': 'root=', '--dry-run': 'dryRun', '--json': 'json' };
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
-const hasId = (b) => typeof b.id === 'string' && b.id.trim() !== '';
-const topOf = (p) => Number(/^\/blocks\/(\d+)/.exec(p)[1]);
 const missing = (file, key, near) => `${shown(file)}: no section ${shown(key)}${near === undefined ? '' : `\nDid you mean ${shown(near)}?`}`;
 
-/** Each block's #name after the move: its heading anchor, else its id. */
-function namesOf(blocks) {
-  const heads = new Map(headingAnchors(blocks).map(([name, b]) => [b, name]));
-  return (b) => heads.get(b) ?? (hasId(b) ? b.id : null);
-}
-
-/**
- * The move in memory, shared with the editor's Move section action (lsp-move-section.js). `docs` are
- * [{ file, doc }], files absolute: docs[0] the doc the section `found` ({ from, to }) leaves, docs[1] the doc
- * it goes to, at block `at` (default its end); a docs[1] with no doc is made, titled with the heading's text.
- * Ids the target has are renamed and every #link in `docs` follows the blocks that moved, in place; each doc
- * that changed gets `changed: true`. `label` names the target in renames. Returns { cut, renamed, changed }.
- */
-export function moveBlocks(docs, found, at, label) {
-  const [src, tgt] = docs;
-  const [fromAbs, toAbs] = [src.file, tgt.file];
-  const cut = blocksOf(src.doc).slice(found.from, found.to);
-  const title = toPlainText([cut[0]]).trim();
-  if (tgt.doc === undefined) tgt.doc = { ...(title ? { title } : {}), blocks: [] };
-  at ??= blocksOf(tgt.doc).length;
-
-  // Every #name each of the two docs answers now, to the block it names; blocks keep who they are through the move.
-  const before = new Map([[fromAbs, places(blocksOf(src.doc))], [toAbs, places(blocksOf(tgt.doc))]]);
-  const goes = new Set();
-  eachBlock(cut, (b) => void goes.add(b));
-  const used = new Set();
-  eachBlock(blocksOf(tgt.doc), (b) => void (hasId(b) && used.add(b.id)));
-  const renamed = renameClashes(cut, used, label).map((r) => ({ path: r.path.replace(/^\/blocks\/(\d+)/, (_, k) => `/blocks/${at + Number(k)}`), from: r.from, to: r.to }));
-  blocksOf(src.doc).splice(found.from, cut.length);
-  const joined = [...blocksOf(tgt.doc).slice(0, at), ...cut, ...blocksOf(tgt.doc).slice(at)];
-  tgt.doc = Array.isArray(tgt.doc) ? joined : { ...tgt.doc, blocks: joined };
-  const after = new Map([[fromAbs, namesOf(blocksOf(src.doc))], [toAbs, namesOf(joined)]]);
-
-  const changed = [];
-  for (const d of docs) {
-    const blocks = blocksOf(d.doc);
-    d.changed = d === src || d === tgt;
-    for (const a of addresses(blocks)) {
-      // A moved block's links were written in the doc it left: read them from there, write them for here.
-      const origin = d === tgt && goes.has(blocks[topOf(a.path)]) ? fromAbs : d.file;
-      if (!a.href.startsWith('#') && !isRelative(a.href)) continue;
-      const file = a.href.startsWith('#') ? origin : path.resolve(path.dirname(origin), target(a.href));
-      const name = fragment(a.href);
-      const block = name === '' ? undefined : before.get(file)?.get(name);
-      let href = null;
-      if (block !== undefined) {
-        const home = goes.has(block) ? toAbs : file;
-        const now = after.get(home)(block);
-        if (now === null || (home === file && now === name && origin === d.file)) continue;
-        href = home === d.file ? hash(now) : `${hrefTo(path.dirname(d.file), home, a.href.startsWith('#') ? './' : a.href)}${hash(now)}`;
-      } else if (origin !== d.file && isRelative(a.href)) {
-        const part = a.href.replace(/[?#][\s\S]*$/, '');
-        href = moved(a.href, part, hrefTo(path.dirname(d.file), file, part));
-      }
-      if (href === null || href === a.href) continue;
-      for (const set of a.sets) set(href);
-      changed.push({ file: path.relative('.', d.file), path: a.path, from: a.href, to: href });
-      d.changed = true;
-    }
-  }
-  return { cut, renamed, changed };
-}
+/** The move in memory (move-section-core.js, which the playground bundles too), on this machine's paths; the editor's Move section shares it. */
+export const moveBlocks = (docs, found, at, label) => moveDocs(docs, found, at, label, path);
 
 export async function run(args, io) {
   const { files: words, opts } = parseArgs(flags, args);
