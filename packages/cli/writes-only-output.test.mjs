@@ -27,6 +27,7 @@ const ROWS = [
   ['check', ['check', 'messy.json', '--cache', '--cache-file', 'out/cache.json'], ['out/']],
   ['convert', ['convert', 'page.md', 'out/page.md'], ['out/']],
   ['diff', ['diff', 'guide.json', 'notes.json', '--html', '-o', 'out/diff.html'], ['out/']],
+  ['digest', ['digest', '.', '--since', '2026-01-01', '--base-url', 'https://example.org/', '-o', 'out/digest.eml'], ['out/']],
   ['excerpt', ['excerpt', 'guide.json', 'notes.json', '--index', 'out/index.json'], ['out/']],
   ['feed', ['feed', '.', '--base-url', 'https://example.org/', '-o', 'out/feed.xml'], ['out/']],
   ['format', ['format', 'guide.json', '--write'], ['guide.json']],

@@ -69,6 +69,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
+| [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
 | [`section <file> <section>`](#section) | print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
@@ -2142,6 +2143,28 @@ and `--tags a,b` writes only those tags' feeds. `--base-url` is required
 and must be http or https; without it, or with an unreadable doc or bad JSON,
 feed exits 2 and writes nothing.
 
+## Digest
+
+```console
+$ npx portable-doc digest posts --since 2026-11-01 --base-url https://example.org/docs -o digest.eml
+digest.eml: 2 docs
+```
+
+The weekly "what changed in the docs" email, drafted for you. `--since` takes a
+day (`2026-11-01`: the docs whose `meta.date`, `meta.published` or
+`meta.updated` is on or after it) or a git commit (`main`, `v1.2`: the
+docs added or changed since it, as `stats --since` reads them). Drafts
+(`meta.draft` true) are left out. Each doc, newest first, is its title as a
+link under `--base-url` (`.json` replaced by `--ext`, `.html` by
+default), its 160-character `toExcerpt` and its date; `--by tag` groups
+them under each tag in `meta.tags`. The HTML body comes from the email
+writer (`toEmailHtml`), the text body from `toPlainText`, wrapped at 72
+with numbered link notes. `-o` writes one `.eml` with both parts that a
+mail app opens as a draft; `--html` and `--text` write them as files
+instead; with neither, the `.eml` goes to stdout. `--title` sets the
+subject ("Docs since <since>" by default). Nothing is sent and nothing is
+fetched: `--base-url` is only written into links.
+
 ## Get
 
 ```console
@@ -2759,6 +2782,7 @@ notes.json: image-alt at /blocks/5: the image has no alt text; say what it shows
 notes.json: link-words at /blocks/6: the link to https://example.com/fuel has no words; give it text that says where it goes
 notes.json: empty-paragraph at /blocks/7: the paragraph has no words; write some or remove it
 notes.json: duplicate-anchor at /blocks/9: the anchor #install is also the heading's at /blocks/2, so links reach that one only; give one other words or its own id
+notes.json: linked-heading-id at /blocks/4: the heading has no id and 2 links reach its anchor #setup, so editing its words breaks them; give it the id setup
 notes.json: bare-url at /blocks/10: the link to https://example.com shows the address as its words; give it words that say where it goes
 notes.json: long-paragraph at /blocks/11: the paragraph has 212 words, more than 150; split it
 notes.json: alt-filename at /blocks/12: the alt text IMG_1234.jpg is a file name; say what the image shows
@@ -2782,7 +2806,8 @@ blocks too (in a section, a callout's body, a tab): a heading level that skips
 one (h2, then h4), an image with no `alt`, a link with no words, a
 paragraph with no words, two headings with the same anchor (so `#install`
 reaches the first only, in the HTML render with `--heading-ids` and in
-`outline --markdown`), a link whose words are its own address, a paragraph
+`outline --markdown`), a heading with no id that links reach by its anchor
+(`linked-heading-id`, below), a link whose words are its own address, a paragraph
 of more than 150 words (`--max-words 250` sets the most, a whole number
 from 20), alt text that is a file name or path, such as `IMG_1234.jpg`
 or `./img/hero.png` (it ends in an image extension, or has no space and a
@@ -2832,7 +2857,16 @@ a doc at its first place, with how often it is used and up to three words
 within two edits: `"recieve" is in no dictionary, used 2 times; did you mean
 "receive"?` (for the first 200 such words a doc). Words with a digit, of one
 letter or all in capitals (`API`) are left alone, and so is a hyphenated
-word whose parts are known. One line
+word whose parts are known.
+
+`linked-heading-id` names a heading with no `id` whose anchor links reach, with
+how many: its anchor comes from its words, so those links break the day someone
+edits them. Links are found and resolved as `links --check` does: a `#install`
+link in the same doc, and over a folder or more than one file a
+`./setup.json#install` link in any of them too; one doc counts its own links
+only, as `check` and `lsp` count each doc's. A heading whose anchor is already a block's id is left alone. `--fix` gives
+the heading the anchor the links use as its id, so nothing changes for readers and
+the words can change. One line
 each: `file: rule at /path: fix`. A doc's first heading may be any level.
 `--ignore bare-url,duplicate-anchor` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. `--only image-alt,alt-filename`
@@ -2865,7 +2899,8 @@ an empty paragraph is removed, nested ones too; a word the terms list
 replaces gets the team's word, and the marks on it (bold, a link) stay; of a
 word twice in a row one is taken out, and the one with more marks (a bold
 `the`) stays; a heading not in `lint.headingCase`'s case is recased, word
-by word, and its marks stay. With `--fix-footnotes` too, each note no
+by word, and its marks stay; a heading links reach by its anchor gets that anchor
+as its `id`. With `--fix-footnotes` too, each note no
 marker uses is removed and the notes after it move up, their markers
 renumbered with them (`[3] -> [2]`); a note may be wanted, so plain
 `--fix` leaves notes alone. Each fix is named on stderr,

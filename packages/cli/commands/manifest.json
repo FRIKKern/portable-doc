@@ -32,6 +32,7 @@
   {"name":"strings","order":7.655,"synopsis":"<export or import> <doc> [file]","summary":"export a doc's words as XLIFF, PO or CSV for translators, and import the translation back"},
   {"name":"excerpt","order":7.66,"synopsis":"[file...]","summary":"print a doc's first words on one line, for meta descriptions, feeds and search snippets"},
   {"name":"feed","order":7.67,"synopsis":"<folder> --base-url <url>","summary":"write an Atom feed or a JSON Feed of the dated docs in a folder, newest first"},
+  {"name":"digest","order":7.68,"synopsis":"<folder> --since <date> --base-url <url>","summary":"write one HTML and plain-text email of the docs published or changed since a date or a git commit"},
   {"name":"get","order":7.7,"synopsis":"<file> <path-or-id>","summary":"print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes"},
   {"name":"section","order":7.75,"synopsis":"<file> <section>","summary":"print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file"},
   {"name":"set","order":7.8,"synopsis":"<file> <path-or-id> <key=value>...","summary":"change fields of one block, by its block path or id, if the doc still validates"},

@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 212 changes · MCP tags lists the tags across the docs sent, groups near-duplicates, and renames or removes one in meta.tags and #tag nodes, as portable-doc tags does ([#1888](https://github.com/FRIKKern/portable-doc/pull/1888))
+- **Today** · 214 changes · lint gains linked-heading-id: a heading with no id that #anchor links reach is named with how many, and lint --fix gives it that anchor as its id ([#1900](https://github.com/FRIKKern/portable-doc/pull/1900))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
