@@ -26,6 +26,10 @@ prints for it, and each diagnostic links to its section on the docs site.
 Hover on a link value (#anchor, ./other.json#anchor, [[page#heading]]) shows the heading it
 names, its level and the first 30 words of its section, or "no such heading" and the closest
 anchor; another doc is read only when it is open or on disk and at most 32 MiB.
+Hover on an image, figure or field-image src shows the file's width and height, its alt text and
+the problems images lists for it; Fill width and height sets both on an image from its file.
+Only a relative file under the doc's folder and under 50 MB is read, its header alone; a web
+address is never fetched.
 Insert contents (a doc with headings and no toc block) and Refresh contents (a toc block
 toc --check calls out of date) rewrite the doc as toc --write does.
 Refactors on the block under the cursor turn a paragraph into an info callout or, cut at its
