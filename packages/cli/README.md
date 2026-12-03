@@ -2448,6 +2448,7 @@ notes.json: link-ambiguous at /blocks/20: the link to tides.json reads "the guid
 notes.json: heading-empty at /blocks/21: the h2 heading has no words; write some or remove it
 notes.json: heading-case at /blocks/22: the heading "Install The Tool" is not in sentence case; write "Install the tool"
 notes.json: insecure-link at /blocks/23: the address http://example.com/fuel is not encrypted; use https://example.com/fuel if the site serves it
+notes.json: spelling at /blocks/24: "recieve" is in no dictionary, used 2 times; did you mean "receive"?
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 ```
@@ -2483,13 +2484,27 @@ caps such as `API`, with a capital past its first letter such as `GitHub`,
 or one the terms list puts in is left as it is; code is left out), an
 `http://` address in a link, an image's `src` or a card's action, with the
 `https://` form named (`localhost` and `127.0.0.1` left alone; nothing is
-fetched), and alt text of more than 150 characters
+fetched), a word in none of the team's dictionaries (spelling, below), and
+alt text of more than 150 characters
 (read in one breath; put the rest in a caption), and a word the team's
 terms list replaces. The list is `lint.terms` in `portable-doc.json`, such as
 `{ "e-mail": "email", "Github": "GitHub" }`, or the path of a JSON file
 holding it; each key is matched as a whole word, case and all, in a block's
 words and alt text, never in code, terminal, diff and equation blocks, inline
-code or maths, or a link's address. One line
+code or maths, or a link's address.
+
+`spelling` is off until `lint.dictionaries` in `portable-doc.json` names one or
+more files under the repo, from its folder, such as
+`{ "dictionaries": ["words/en.txt"], "words": ["portable-doc"] }`: a plain list, one
+word per line (`#` lines skipped), or a Hunspell `.dic` read as its stems, with
+no affix expansion, so give every form; up to 50 MB in all, read once a run.
+`lint.words` are the team's own. A word outside code, maths and addresses
+(`https://…` typed as words too) in none of them, any case, is named once
+a doc at its first place, with how often it is used and up to three words
+within two edits: `"recieve" is in no dictionary, used 2 times; did you mean
+"receive"?` (for the first 200 such words a doc). Words with a digit, of one
+letter or all in capitals (`API`) are left alone, and so is a hyphenated
+word whose parts are known. One line
 each: `file: rule at /path: fix`. A doc's first heading may be any level.
 `--ignore bare-url,duplicate-anchor` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. `--only image-alt,alt-filename`

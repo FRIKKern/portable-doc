@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseConfig as parseWith } from './config-parse.js';
+import { dictionaryWords, spellingSet } from './lint-spelling.js';
 import { UsageError } from './shared.js';
 import { shown } from './words.js';
 
@@ -85,7 +86,45 @@ export function withLint(opts, config) {
   if (opts.maxSentenceWords === undefined && config.lint.maxSentenceWords !== undefined) out.maxSentenceWords = String(config.lint.maxSentenceWords);
   if (config.lint.terms) out.terms = config.lint.terms;
   if (config.lint.headingCase) out.headingCase = config.lint.headingCase;
+  if (config.lint.dictionaries) Object.assign(out, dictionaryOf(config));
   return out;
+}
+
+/** The most bytes lint.dictionaries' files may hold in all. */
+export const MAX_DICTIONARY_BYTES = 50 * 1024 * 1024;
+let loaded = { key: null, dictionary: null };
+
+/**
+ * The config's lint.dictionaries (files from its folder, under the git root, or lists of words) and
+ * lint.words as { dictionary: one Set of folded words, dictionaryKey: what it was read from }. A run
+ * reads the files once: the last Set is kept while the files, their sizes and times are the same.
+ */
+export function dictionaryOf(config) {
+  const name = shown(path.relative(process.cwd(), config.file) || config.file);
+  let root = config.dir;
+  while (!fs.existsSync(path.join(root, '.git')) && path.dirname(root) !== root) root = path.dirname(root);
+  if (!fs.existsSync(path.join(root, '.git'))) root = config.dir;
+  const files = config.lint.dictionaries.map((d) => {
+    if (typeof d !== 'string') return null;
+    let real;
+    try {
+      real = fs.realpathSync(path.resolve(config.dir, d));
+    } catch (error) {
+      throw new UsageError(`${name}: lint.dictionaries file ${shown(d)} cannot be read (${error.code ?? error.message})`);
+    }
+    const rel = path.relative(root, real);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) throw new UsageError(`${name}: lint.dictionaries file ${shown(d)} is not under the repo`);
+    const stat = fs.statSync(real);
+    if (!stat.isFile()) throw new UsageError(`${name}: lint.dictionaries file ${shown(d)} is not a file`);
+    return { d, real, size: stat.size, time: stat.mtimeMs };
+  });
+  const key = JSON.stringify([files.map((f) => f && [f.real, f.size, f.time]), config.lint.dictionaries.filter((d) => typeof d !== 'string'), config.lint.words ?? []]);
+  if (loaded.key === key) return { dictionary: loaded.dictionary, dictionaryKey: key };
+  const bytes = files.reduce((sum, f) => sum + (f?.size ?? 0), 0);
+  if (bytes > MAX_DICTIONARY_BYTES) throw new UsageError(`${name}: lint.dictionaries hold ${bytes} bytes, more than the ${MAX_DICTIONARY_BYTES} (50 MB) lint reads`);
+  const lists = config.lint.dictionaries.map((d, i) => (typeof d === 'string' ? dictionaryWords(fs.readFileSync(files[i].real, 'utf8')) : d));
+  loaded = { key, dictionary: spellingSet(lists, config.lint.words) };
+  return { dictionary: loaded.dictionary, dictionaryKey: key };
 }
 
 /**
