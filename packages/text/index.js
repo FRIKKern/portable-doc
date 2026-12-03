@@ -14,6 +14,7 @@ import { TABS_IMPORT } from './callout-flavors.js';
 import { HUGO_NOTICES, hugoRef, hugoText } from './hugo-flavor.js';
 import { linkedIdsOf, notesOf } from './obsidian-flavor.js';
 import { targetIdsOf, mystLineStart, mystLink } from './myst-flavor.js';
+import { isLayout, jekyllFront, jekyllLineStart, jekyllText } from './jekyll-flavor.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -43,6 +44,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const page = md && isMap(options) && options.flavor === 'hugo' ? hugoRef : null;
   // flavor: 'myst': links as {ref} and {doc} roles, the words escaped for MyST (myst-flavor.js).
   const myst = md && isMap(options) && options.flavor === 'myst' ? state.myst ?? { ids: new Set() } : null;
+  // flavor: 'jekyll': the words escaped for kramdown (jekyll-flavor.js).
+  const jekyll = md && isMap(options) && options.flavor === 'jekyll';
   const ctx = {
     md,
     options,
@@ -51,12 +54,12 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll }),
     // An already-rendered string placed at a line start.
-    start: (s) => (md ? s.replace(/^[^\n]*/, myst ? mystLineStart : escLineStart) : s),
+    start: (s) => (md ? s.replace(/^[^\n]*/, myst ? mystLineStart : jekyll ? jekyllLineStart : escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
     list: (items, o) =>
       bare
@@ -194,17 +197,22 @@ function headingIdsOf(options) {
   return v === true;
 }
 
-/** Markdown's `frontMatter` option: absent, a boolean, 'toml' or 'yaml', else a TypeError; flavor 'hugo' makes absent 'toml'. */
-function frontMatterFlagOf(options, hugo) {
+/** Markdown's `frontMatter` option: absent, a boolean, 'toml' or 'yaml', else a TypeError; flavor 'hugo' makes absent 'toml', 'jekyll' any but false 'yaml'. */
+function frontMatterFlagOf(options, flavor) {
   const v = isMap(options) ? options.frontMatter : undefined;
   if (v !== undefined && typeof v !== 'boolean' && v !== 'toml' && v !== 'yaml') throw new TypeError("toMarkdown: frontMatter must be true, false, 'toml' or 'yaml'");
-  return v === undefined ? (hugo ? 'toml' : false) : v;
+  if (flavor === 'jekyll') {
+    if (v === 'toml') throw new TypeError("toMarkdown: flavor 'jekyll' writes YAML front matter; give frontMatter 'yaml', true or false");
+    return v === false ? false : 'yaml';
+  }
+  return v === undefined ? (flavor === 'hugo' ? 'toml' : false) : v;
 }
 
-/** Markdown's `flavor` option and the options only it takes: absent, 'hugo', 'myst' or 'obsidian', else a TypeError. */
+/** Markdown's `flavor` option and the options only it takes: absent, 'jekyll', 'hugo', 'myst' or 'obsidian', else a TypeError. */
 function flavorOf(options) {
-  const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds } = isMap(options) ? options : {};
-  if (flavor !== undefined && !['hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'hugo', 'myst' or 'obsidian'");
+  const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds, jekyllLayout } = isMap(options) ? options : {};
+  if (flavor !== undefined && !['jekyll', 'hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'jekyll', 'hugo', 'myst' or 'obsidian'");
+  if (jekyllLayout !== undefined && (flavor !== 'jekyll' || !isLayout(jekyllLayout))) throw new TypeError("toMarkdown: jekyllLayout is for flavor 'jekyll', a layout name such as 'post'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
   const obsidian = flavor === 'obsidian';
@@ -370,6 +378,13 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * #link to it {ref}`words <id>`, and a link to a relative .json doc {doc}`words <path>`. A fence is
  * longer than any inside it, and $, {{ and line-start %, +++, ::: and (x)= in the words are escaped.
  * fromMarkdown reads each back. It takes no `callouts`; round-trip mode refuses it.
+ * With `{ flavor: 'jekyll' }` the Markdown is a Jekyll page, kramdown and Liquid (jekyll-flavor.js):
+ * a callout a quote (its title a bold first line) then {: .note }, .warning, .important or
+ * .highlight by tone, code with a filename its bold name then {% highlight lang %}, a heading with
+ * an id {: #id } under it, and --- YAML front matter with the title, a layout (`jekyllLayout`, else
+ * the meta's, else page) and the meta (`frontMatter: false` for none). Each {{ and {% of the doc's
+ * text is in {% raw %}, so Liquid runs none. fromMarkdown reads each back. It takes no `callouts`;
+ * round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
@@ -379,16 +394,19 @@ export const toMarkdown = (doc, options) => {
   const images = imagesOf(options, 'toMarkdown');
   const flavor = flavorOf(options);
   const hugo = flavor === 'hugo';
-  const withFront = frontMatterFlagOf(options, hugo);
+  const withFront = frontMatterFlagOf(options, flavor);
   const callouts = calloutsOf(options);
   omitTypesOf(options, 'toMarkdown');
   const base = baseUrlOf(options, 'toMarkdown');
   const wiki = isMap(options) ? options.resolveWikilink : undefined;
   if (wiki !== undefined && typeof wiki !== 'function') throw new TypeError('toMarkdown: resolveWikilink must be a function');
   if (!isMap(options) || options.mode !== 'round-trip') {
-    // flavor: 'hugo': a {{< or {{% from the doc's text is written as words Hugo shows (hugo-flavor.js).
-    const out = hugo ? hugoText(render(doc, true, options, width, references)) : render(doc, true, options, width, references);
-    return withFront ? frontMatterOf(doc, withFront === true ? undefined : withFront).text + out : out;
+    // flavor: 'hugo': a {{< or {{% from the doc's text is written as words Hugo shows (hugo-flavor.js);
+    // 'jekyll': each {{ and {% in {% raw %}, and the front matter names a layout (jekyll-flavor.js).
+    const text = render(doc, true, options, width, references);
+    const out = hugo ? hugoText(text) : flavor === 'jekyll' ? jekyllText(text) : text;
+    const front = flavor === 'jekyll' ? jekyllFront(doc, options.jekyllLayout) : doc;
+    return withFront ? frontMatterOf(front, withFront === true ? undefined : withFront).text + out : out;
   }
   // Import reads the shortcodes back, but not as every block (a video comes back an embed).
   if (flavor) throw new TypeError(`toMarkdown: round-trip mode cannot take flavor: '${flavor}'`);
