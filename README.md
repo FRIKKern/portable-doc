@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 167 changes · main is green again: the MCP render email CPU budget is 4,000 ms, and the github-wiki round trip expects the wiki import's links to docs ([#1806](https://github.com/FRIKKern/portable-doc/pull/1806))
+- **Today** · 168 changes · import reads a BookStack book export: chapters and pages become folders and docs in order, with page links and images kept ([#1798](https://github.com/FRIKKern/portable-doc/pull/1798))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
