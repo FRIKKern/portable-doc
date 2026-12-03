@@ -18,7 +18,10 @@ import { asList, isMap } from './util.js';
 const HTML = ['HTML', 'HTML page', 'HTML with field and embed blocks'];
 // What a writer may lose of a list's shape, each with why: [writer, 'start' | 'nesting' |
 // 'checked', why]. This list only shrinks: each row must excuse a list in this run.
-const EXCUSED = HTML.map((w) => [w, 'checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"]);
+const EXCUSED = [
+  ...HTML.map((w) => [w, 'checked', "the React list writes a task list's items as bare <li>, with no box; Barkpark's walk.ex is its source (Z9), so the box comes there first"]),
+  ['DITA', 'start', "DITA's <ol> has no start attribute: a list numbered from 4 is numbered from 1"],
+];
 // Writers this test does not read yet, each with why.
 const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012): Barkpark writes it, so its list shape is pinned there first",
@@ -247,7 +250,10 @@ const readDocBook = (output) =>
       .replace(/<(\/?)listitem>/g, '<$1li>'),
   );
 
-const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, docbook: readDocBook, latex: readLatex, roff: readMan };
+/** DITA: <ul> and <ol> as they are, a checklist item's outputclass "checked" or "unchecked" as its box. */
+const readDita = (output) => readTags(output.replace(/<li outputclass="(un)?checked">/g, (_, un) => `<li><input type="checkbox"${un ? '' : ' checked'}>`));
+
+const READERS = { markdown: (o) => readLines(o, { blankParts: false }), text: (o) => readLines(o, { blankParts: true }), html: readTags, xml: readTags, docbook: readDocBook, dita: readDita, latex: readLatex, roff: readMan };
 
 /** The shapes of the top-level lists a writer's output reads back as: from its read-back blocks, where it has them. */
 function writtenShapes(writer, blocks) {

@@ -3,7 +3,7 @@
 // title, collapsible, in a list item, in a tab, in another callout) is written alone by every
 // writer in the registry (scripts/lib/writers.mjs), Slack's and Discord's chat messages too, and the email writer.
 // Each output shows the tone in its format's way (the label from callout-tone.js where the format
-// writes words, Confluence's macro, rst's directive, Org's, AsciiDoc's and DocBook's admonition, Jira's panel, HTML's tone
+// writes words, Confluence's macro, rst's directive, Org's, AsciiDoc's and DocBook's admonition, DITA's note type, Jira's panel, HTML's tone
 // class and role), then the title's words, then the content, then the body, in that order. The
 // word test (writers-keep-words.test.mjs) excuses a tone as a setting; this one checks it is shown.
 import assert from 'node:assert/strict';
@@ -86,6 +86,11 @@ const SHOWS = {
   Jira: {
     read: (jira) => /^\{(info|tip|note|warning)[:}]/m.exec(jira)?.[1],
     kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },
+  },
+  // DITA's <note type>: caution, an alias of danger, keeps its own type.
+  DITA: {
+    read: (xml) => /<note type="(\w+)"/.exec(xml)?.[1],
+    kinds: { info: ['note', 'important'], neutral: ['note'], peace: ['note'], success: ['tip'], warning: ['warning'], danger: ['danger', 'caution'], loss: ['danger'] },
   },
   'round-trip Markdown': READ_BACK,
   HTML: HTML_CLASS,

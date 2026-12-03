@@ -129,6 +129,9 @@ const XML_TEXT = { amp: '&', lt: '<', gt: '>', quot: '"' };
 /** DocBook: an <equation> of a TeX <mathphrase>, displayed; an <inlineequation> of one inline. */
 const docbookHolds = (output, { tex, display }) =>
   [...output.matchAll(/<(equation|inlineequation)><mathphrase role="tex">([\s\S]*?)<\/mathphrase>/g)].some(([, tag, inner]) => (tag === 'equation') === display && inner.replace(/&(amp|lt|gt|quot);/g, (_, e) => XML_TEXT[e]) === tex);
+/** DITA: an <equation-block> of the TeX, displayed; an <equation-inline> of it inline. */
+const ditaHolds = (output, { tex, display }) =>
+  [...output.matchAll(/<(equation-block|equation-inline)>([\s\S]*?)<\/\1>/g)].some(([, tag, inner]) => (tag === 'equation-block') === display && inner.replace(/&(amp|lt|gt|quot);/g, (_, e) => XML_TEXT[e]) === tex);
 const JIRA_REF = { amp: '&' };
 /** Jira: a displayed equation's TeX as written in {noformat}, an inline one's in {{ }}, its escapes and references read. */
 const jiraHolds = (output, { tex, display }) =>
@@ -176,6 +179,7 @@ const HOLDS = {
   org: orgHolds,
   asciidoc: asciidocHolds,
   docbook: docbookHolds,
+  dita: ditaHolds,
   jira: jiraHolds,
   typst: typstHolds,
   html: htmlHolds,
@@ -192,7 +196,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, dita: /<equation-/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();

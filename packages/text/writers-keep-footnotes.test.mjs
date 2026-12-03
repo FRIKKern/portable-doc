@@ -5,7 +5,7 @@
 // \footnotemark[n] and \footnotetext[n]; wikitext a <ref>; reStructuredText [#note-n]_; Org
 // [fn:n]; AsciiDoc footnote:fn-n[text], then footnote:fn-n[] where it comes again; DocBook a
 // <footnote xml:id="fn-n">, then a <footnoteref linkend="fn-n"/>; Typst #footnote[…]<fn-n>, then
-// #footnote(<fn-n>); Jira keeps the marker as
+// #footnote(<fn-n>); DITA an <fn id="fn-n">, then an <xref type="fn"> to it; Jira keeps the marker as
 // typed and writes the notes as a # list at the doc's end. A marker
 // that names no note stays as typed. The docs: each golden and shared case (fixtures/) with a
 // footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs),
@@ -143,6 +143,12 @@ const FORMATS = {
     plain: unHtml,
     markers: (o) => own(o.replace(/<para>\[\d+\] /g, ''), /<footnote(?:ref)? (?:xml:id|linkend)="fn-(\d+)"|\[(\d+)\]/g),
     note: (o, n) => first(new RegExp(`<footnote xml:id="fn-${n}"><para>([\\s\\S]*?)</para></footnote>`), o) ?? first(new RegExp(`<para>\\[${n}\\] ([\\s\\S]*?)</para>`), o),
+  },
+  // DITA: as DocBook, an <fn> where a note first comes and an <xref type="fn"> where it comes again.
+  dita: {
+    plain: unHtml,
+    markers: (o) => [...o.replace(/<p>\[\d+\] /g, '').matchAll(/<fn id="fn-(\d+)"|<xref href="#[^"/]*\/fn-(\d+)" type="fn"\/>|\[(\d+)\]/g)].map((m) => m[1] ?? m[2] ?? `[${m[3]}]`),
+    note: (o, n) => first(new RegExp(`<fn id="fn-${n}">([\\s\\S]*?)</fn>`), o) ?? first(new RegExp(`<p>\\[${n}\\] ([\\s\\S]*?)</p>`), o),
   },
   // OPML: plain text's markers and notes, each note its own outline "n. words", read from the attributes.
   opml: {
