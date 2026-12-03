@@ -24,7 +24,7 @@
       "--skip": "skip", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix",
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--sarif": { "none": "format" }, "--junit": { "none": "format" }, "--gitlab": { "none": "format" }, "--format": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" },
-      "--baseline": "baseline", "--write-baseline": { "none": "file" }, "--prune-baseline": { "none": "file" } } },
+      "--baseline": "baseline", "--write-baseline": { "none": "file" }, "--prune-baseline": { "none": "file" }, "--dry-run": { "none": "gap" }, "--diff": { "none": "gap" } } },
     "convert": { "tool": "convert", "flags": { "--from": "from", "--to": "to", "--report": { "none": "format" }, "--json": { "none": "format" }, "--strict": { "none": "gap" } } },
     "diff": { "tool": "diff", "flags": {
       "--ignore-ids": "ignore_ids", "--markdown": "view", "--text": "view", "--html": "view",
@@ -66,7 +66,7 @@
     "lint": { "tool": "lint", "flags": {
       "--ignore": "ignore", "--only": "only", "--max-words": "max_words", "--max-sentence-words": "max_sentence_words", "--fix": "fix",
       "--json": { "none": "format" }, "--format": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" }, "--no-config": { "none": "file" },
-      "--rules": { "none": "gap" }, "--explain": { "none": "gap" } } },
+      "--rules": { "none": "gap" }, "--explain": { "none": "gap" }, "--dry-run": { "none": "gap" }, "--diff": { "none": "gap" } } },
     "new": { "tool": "new", "flags": { "--title": "title", "--template": "template", "--force": { "none": "file" }, "--from": { "none": "gap" }, "--like": "like", "--keep-text": "keep_text", "--list": { "none": "gap" } } },
     "outline": { "tool": "outline", "flags": {
       "--anchors": "anchors", "--json": { "none": "format" }, "--markdown": "markdown", "--numbered": { "none": "gap" }, "--depth": { "none": "gap" } } },
