@@ -10,7 +10,7 @@ import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { offRules } from '../config-parse.js';
 import { lossyAt } from '../json.js';
 import { fixDoc } from '../lint-fix.js';
-import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, readWords, sameFile, writeWords } from '../shared.js';
+import { UsageError, isRenderable, jsonSafe, jsonText, load, parseArgs, parseDoc, read, readWords, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
 import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
@@ -21,7 +21,7 @@ import { upgraded } from './upgrade.js';
 export const order = 8.85;
 export const synopsis = '[folder]';
 export const summary = 'run check over a folder, then recheck each doc as it is saved';
-export const usage = `Usage: portable-doc watch [folder] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config] [--fix]
+export const usage = `Usage: portable-doc watch [folder] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config] [--fix] [--json]
                           [--report <file> [--report-refresh] [--baseline <file> [--show-baselined]]]
 
 Runs check over every .json doc under the folder (default: the working folder), printing each
@@ -40,10 +40,14 @@ changes nothing prints nothing. Dot folders, node_modules and editor temp files 
   --report-refresh  give that page a meta refresh of 5 seconds, so an open browser tab reloads it.
   --baseline <file>, --show-baselined  as for report: the page leaves the baseline's problems out
          and counts them apart (default: portable-doc.json's baseline); the lines watch prints do not.
+  --json  print one JSON object per line instead: an initial line per doc after the first check,
+         then a changed line for each save that changes its problems, fixes it or rewrites the
+         report, and a removed line for each doc that goes away: { event, file, problems, fixed
+         (with --fix), report (when written), time }, its problems the rows check --json prints.
 Runs until Ctrl-C. Not for stdin.
 Exit: 0 stopped, 2 usage error or a folder that cannot be watched.`;
 
-export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--fix': 'fix', '--report': 'report=', '--report-refresh': 'reportRefresh', '--baseline': 'baseline=', '--show-baselined': 'showBaselined' };
+export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--fix': 'fix', '--report': 'report=', '--report-refresh': 'reportRefresh', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--json': 'json' };
 export const DEBOUNCE_MS = 150;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -85,58 +89,67 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
 
   const loaded = new Map(); // file -> its last load, for --report
 
-  /** One doc's problems, as the lines check prints; a file it cannot read or parse is one line. */
-  async function linesOf(file) {
+  const names = new Map(); // file -> the name its rows give it
+  /** One doc's problems, as the rows check --json prints; a file it cannot read or parse is one read row. */
+  async function rowsOf(file) {
     const input = await load(file, io);
     if (report) loaded.set(file, input);
-    if (input.failure) return [`${input.name}: ${input.failure.message}\n`];
-    return checks.flatMap((check) => RUN[check](file, input.doc, lintOptions).map((p) => line({ file: input.name, check, ...p })));
+    names.set(file, input.name);
+    const f = input.failure;
+    if (f) return [{ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) }];
+    return checks.flatMap((check) => RUN[check](file, input.doc, lintOptions).map((p) => ({ file: input.name, check, rule: p.rule, path: p.path, message: p.message, ...(check === 'lint' && o.severity?.[p.rule] ? { severity: o.severity[p.rule] } : {}) })));
   }
+  /** A row as the line check prints for it; an unreadable file as its name and why. */
+  const textOf = (row) => (row.check === 'read' ? `${row.file}: ${row.message}\n` : line(row));
+  /** --json: one line, written alone, for a doc's state; `wrote` is writeReport's answer ('written' adds report). */
+  const emit = (event, file, problems, fixed, wrote) =>
+    io.stdout(`${jsonSafe(JSON.stringify({ event, file, problems, ...(opts.fix && event === 'changed' ? { fixed } : {}), ...(wrote === 'written' ? { report: opts.report } : {}), time: new Date().toISOString() }))}\n`);
 
   const written = new Map(); // file -> the hash of the bytes --fix last wrote to it
 
   /**
    * --fix: rewrite one saved doc tidied, only when its bytes change, and name what changed.
-   * Returns false when the save is the one --fix itself wrote, so it needs no check again.
+   * Returns what it fixed (upgrade 1, lint 2, toc, layout; none: []), or false when the save is
+   * the one --fix itself wrote, so it needs no check again.
    */
   async function tidy(file) {
     let bytes;
     try {
       bytes = fs.readFileSync(file);
     } catch {
-      return true; // the check names why it cannot be read
+      return []; // the check names why it cannot be read
     }
     const own = written.get(file);
     written.delete(file);
     if (own === hash(bytes)) return false;
     const input = await read(file, io);
     const parsed = input.failure ? input : parseDoc(input.name, input.text);
-    if (parsed.failure || !isRenderable(parsed.doc)) return true; // left for the check to report
+    if (parsed.failure || !isRenderable(parsed.doc)) return []; // left for the check to report
     const laid = jsonText(parsed.doc) !== input.text;
     const { doc, changed } = upgraded(parsed.doc);
     const blocks = Array.isArray(doc) ? doc : doc.blocks;
     const lint = skip.has('lint') ? 0 : fixDoc(blocks, lintOptions.ignore, lintOptions.terms, lintOptions.headingCase).fixes.length;
     const toc = findToc(blocks) ? writeToc(blocks).changed : false;
     const text = jsonText(doc);
-    if (text === bytes.toString('utf8')) return true;
+    if (text === bytes.toString('utf8')) return [];
     const lossy = lossyAt(input.text);
     if (lossy) {
       io.stderr(`${input.name}: ${shown(`not fixed, left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`)}\n`);
-      return true;
+      return [];
     }
     try {
       fs.writeFileSync(file, text);
     } catch (error) {
       io.stderr(`${input.name}: cannot write: ${writeWords(error)}\n`);
-      return true;
+      return [];
     }
     written.set(file, hash(Buffer.from(text)));
     const parts = [changed.length && `upgrade ${changed.length}`, lint && `lint ${lint}`, toc && 'toc', (laid || !(changed.length || lint || toc)) && 'layout'].filter(Boolean);
-    io.stdout(`${input.name}: fixed ${parts.join(', ')}\n`);
-    return true;
+    if (!opts.json) io.stdout(`${input.name}: fixed ${parts.join(', ')}\n`);
+    return parts;
   }
 
-  const seen = new Map(); // file -> its problem lines
+  const seen = new Map(); // file -> its problem rows
   const total = () => {
     const lists = [...seen.values()];
     const problems = lists.reduce((n, l) => n + l.length, 0);
@@ -153,8 +166,8 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     if (files.some((f) => sameFile(f, report))) throw new UsageError('--report would overwrite a doc');
     if (files.length > MAX_DOCS) throw new UsageError(`${files.length} docs is more than one report reads (${MAX_DOCS}); give a smaller folder`);
   }
-  for (const file of files) seen.set(file, await linesOf(file));
-  io.stdout([...seen.values()].flat().join('') + total());
+  for (const file of files) seen.set(file, await rowsOf(file));
+  if (!opts.json) io.stdout([...seen.values()].flat().map(textOf).join('') + total());
 
   let reported = null; // the JSON of the data last written to the report
   let tooMany = false;
@@ -184,10 +197,13 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
       return false;
     }
     reported = json;
-    return true;
+    return 'written';
   }
-  if (!writeReport()) return 2;
+  const first = writeReport();
+  if (opts.json) for (const [file, rows] of seen) emit('initial', names.get(file), rows, [], first);
+  if (!first) return 2;
 
+  /** Check a saved doc again and print what changed; under --json, resolves to its line's parts for after the report. */
   async function recheck(file) {
     const before = seen.get(file);
     let gone = !fs.existsSync(file) || isFolder(file);
@@ -199,14 +215,27 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     if (gone) {
       seen.delete(file);
       loaded.delete(file);
+      const name = names.get(file) ?? shown(file);
+      names.delete(file);
+      if (opts.json) return before === undefined ? null : { event: 'removed', name, rows: [], fixed: [], news: true };
       if (before?.length) io.stdout(`${shown(file)}: gone\n${total()}`);
-      return;
+      return null;
     }
-    if (opts.fix && !(await tidy(file))) return;
-    const now = await linesOf(file);
+    const fixed = opts.fix ? await tidy(file) : [];
+    if (!fixed) return null;
+    const now = await rowsOf(file);
     seen.set(file, now);
-    if (before === undefined ? !now.length : now.join('') === before.join('')) return;
-    io.stdout((now.length ? now.join('') : `${shown(file)}: clean now\n`) + total());
+    const same = before !== undefined && JSON.stringify(now) === JSON.stringify(before);
+    if (opts.json) return { event: 'changed', name: names.get(file), rows: now, fixed, news: !same || fixed.length > 0 };
+    if (before === undefined ? !now.length : same) return null;
+    io.stdout((now.length ? now.map(textOf).join('') : `${shown(file)}: clean now\n`) + total());
+    return null;
+  }
+  /** Recheck a saved doc, rewrite the report, and under --json print its line when anything changed. */
+  async function afterSave(file) {
+    const change = await recheck(file);
+    const wrote = writeReport();
+    if (change && (change.news || wrote === 'written')) emit(change.event, change.name, change.rows, change.fixed, wrote);
   }
 
   let queue = Promise.resolve(); // one recheck at a time, in save order
@@ -221,7 +250,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
       file,
       clock.setTimeout(() => {
         pending.delete(file);
-        return (queue = queue.then(() => recheck(file)).then(writeReport).catch((error) => io.stderr(`${shown(file)}: ${shown(error?.message ?? error)}\n`)));
+        return (queue = queue.then(() => afterSave(file)).catch((error) => io.stderr(`${shown(file)}: ${shown(error?.message ?? error)}\n`)));
       }, DEBOUNCE_MS),
     );
   };
@@ -305,4 +334,17 @@ docs, as \`report\`. With \`--baseline <file>\` (or \`portable-doc.json\`'s
 \`baseline\`) the page leaves the baseline's problems out and counts them
 apart, and \`--show-baselined\` lists them in their own section, as
 \`report\` does; the lines \`watch\` prints still name every problem. The
-baseline is read once, at the start, and never checked as a doc.`;
+baseline is read once, at the start, and never checked as a doc.
+
+\`--json\` prints one JSON object per line instead, for an editor task, a
+status bar or a script to follow: after the first check an \`initial\` line
+per doc, then a \`changed\` line for each save that changes the doc's
+problems, fixes it or rewrites the report, and a \`removed\` line for each
+doc that goes away. Each line is \`{ event, file, problems, fixed, report,
+time }\`: \`problems\` holds the rows \`check --json\` prints, so one reader
+serves both; \`fixed\` (with \`--fix\`) names what was tidied; \`report\`
+is the page's file when it was written; \`time\` is when, in ISO form.
+
+\`\`\`json
+{"event":"changed","file":"docs/notes.json","problems":[{"file":"docs/notes.json","check":"lint","rule":"image-alt","path":"/blocks/5","message":"the image has no alt text; say what it shows in alt"}],"time":"2026-12-03T10:00:00.000Z"}
+\`\`\``;

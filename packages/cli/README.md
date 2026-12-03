@@ -3154,6 +3154,19 @@ apart, and `--show-baselined` lists them in their own section, as
 `report` does; the lines `watch` prints still name every problem. The
 baseline is read once, at the start, and never checked as a doc.
 
+`--json` prints one JSON object per line instead, for an editor task, a
+status bar or a script to follow: after the first check an `initial` line
+per doc, then a `changed` line for each save that changes the doc's
+problems, fixes it or rewrites the report, and a `removed` line for each
+doc that goes away. Each line is `{ event, file, problems, fixed, report,
+time }`: `problems` holds the rows `check --json` prints, so one reader
+serves both; `fixed` (with `--fix`) names what was tidied; `report`
+is the page's file when it was written; `time` is when, in ISO form.
+
+```json
+{"event":"changed","file":"docs/notes.json","problems":[{"file":"docs/notes.json","check":"lint","rule":"image-alt","path":"/blocks/5","message":"the image has no alt text; say what it shows in alt"}],"time":"2026-12-03T10:00:00.000Z"}
+```
+
 ## Lsp
 
 ```lua
