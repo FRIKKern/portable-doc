@@ -49,7 +49,8 @@
     "graph": { "tool": "graph", "flags": {
       "--to": "to", "--orphans": "orphans", "--root-doc": "root",
       "--json": { "none": "format" }, "--dot": { "none": "format" }, "--mermaid": { "none": "format" },
-      "--doc": { "none": "gap" }, "--html": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" } } },
+      "--doc": { "none": "gap" }, "--html": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
+      "--from": { "none": "gap" }, "--max-depth": { "none": "gap" }, "--check": { "none": "gap" } } },
     "ids": { "tool": "ids", "flags": {
       "--check": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--dedupe": { "none": "gap" }, "--rename": { "none": "gap" } } },
@@ -97,7 +98,7 @@
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--force": { "none": "file" }, "--dry-run": { "none": "file" } } },
     "stats": { "tool": "stats", "flags": {
       "--sections": "sections", "--readability": "readability",
-      "--json": { "none": "format" }, "--csv": { "none": "format" }, "--markdown": { "none": "format" }, "--top": { "none": "file" },
+      "--json": { "none": "format" }, "--csv": { "none": "format" }, "--markdown": { "none": "format" }, "--top": "top",
       "--near": { "none": "file" }, "--no-config": { "none": "file" }, "--since": { "none": "git" }, "--all": { "none": "git" },
       "--authors": { "none": "git" }, "--by-doc": { "none": "git" }, "--emails": { "none": "git" },
       "--by": { "none": "format" }, "--depth": { "none": "format" } } },

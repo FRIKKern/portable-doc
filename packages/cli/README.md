@@ -2259,6 +2259,12 @@ edge. It lists each doc with its outgoing and incoming counts. `--to tides.json`
 lists that doc's backlinks: the linking doc, the block path and the link's words.
 `--orphans` lists the docs no other doc links to and exits 1 when there are any;
 `--root-doc index.json` exempts the index or README every reader starts from.
+`--from index.json --max-depth 3` walks the links breadth-first from that start
+page and lists each doc it reaches with its click depth and shortest path as a
+chain of titles (`Home → Guide → Tides`), marks the docs more than three clicks
+deep as beyond, and lists the docs no path reaches at all; `--check` exits 1
+when there is one of either, so CI can hold a folder to "everything within three
+clicks of the index".
 `--dot` writes Graphviz (`graph docs/ --dot | dot -Tsvg > docs.svg`) and
 `--json` prints `{ nodes, edges }`. `--mermaid` writes a Mermaid flowchart that
 GitHub and every PortableDoc renderer draw: a node per doc named by its title,
