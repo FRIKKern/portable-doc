@@ -450,6 +450,19 @@ section; footnotes as a context block at the end. Each message holds at most
 split between lines and never inside a fence. Any other block is its plain
 text. Nothing is sent: `portable-doc render --format slack-blocks` prints it.
 
+## Search chunks
+
+`toChunks(doc, { maxWords })` writes the doc as JSON lines for a search or
+embedding index, one line per section: a heading and the blocks after it up to
+the next heading of the same or a higher level, as the `section` option cuts
+it, and the text before the first heading with an empty path. Each line holds
+`path` (the heading texts from the top), `anchor` (as render `--heading-ids`
+writes it), `level`, `text` (the section's plain text, code kept), `words` and
+`links` (its addresses). A section over `maxWords` (400 unless given) is split
+between blocks into parts with `part` and `of`. Every string is JSON-escaped,
+so a word cannot end a line. Nothing is fetched: `portable-doc render --format
+chunks` prints it.
+
 ## From Markdown
 
 ```js

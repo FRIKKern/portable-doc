@@ -21,6 +21,7 @@ import { codeSpan, isMap, str } from './util.js';
 const UNREAD = {
   'editor export': "the synced editor's Markdown (packages/editor, decision 0012) has no equation form: Barkpark writes it, so its equations are pinned there first",
   'editor source': "the synced editor's Markdown (packages/editor, decision 0012) has no equation form: Barkpark writes it, so its equations are pinned there first",
+  'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its equations are read where plain text's are",
 };
 // The email writer is no registry writer (NOT_A_WRITER), but it writes a doc's equations.
 const EXTRA = [{ name: 'email HTML', writes: 'email', write: (blocks) => ({ output: toEmailHtml(blocks) }) }];
