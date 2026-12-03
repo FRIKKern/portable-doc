@@ -83,3 +83,21 @@ test('a note with a 1 MB metadata trailer is cut by the meter under 1 s', () => 
   // Under the default budget the same trailer is read whole, still under 1 s.
   assert.equal(underBudget(1000, () => readJoplinItem(text)).body, 'Body');
 });
+
+test('a resources/ folder that links outside the export copies no outside file and tells joplin_resource_missing', () => {
+  const linked = path.join(tmp, 'linked');
+  const outside = path.join(tmp, 'outside');
+  fs.mkdirSync(linked);
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, `${PIC}.png`), png);
+  fs.symlinkSync(outside, path.join(linked, 'resources'), 'dir');
+  fs.writeFileSync(path.join(linked, `${TRIP}.md`), `Trip ideas\n\n![Beach](:/${PIC})\n\nid: ${TRIP}\nparent_id: \ntype_: 1`);
+  fs.writeFileSync(path.join(linked, `${PIC}.md`), `beach.png\n\nid: ${PIC}\nmime: image/png\nfile_extension: png\ntype_: 4`);
+  const out = path.join(tmp, 'linked-out');
+  const got = run(['import', linked, '-o', out, '--json']);
+  assert.equal(got.status, 0, got.stderr);
+  const report = JSON.parse(got.stdout);
+  const codes = [...report.notices, ...report.files.flatMap((f) => f.notices)].map((n) => n.code);
+  assert.ok(codes.includes('joplin_resource_missing'), codes.join());
+  assert.equal(fs.existsSync(path.join(out, 'trip-ideas-files')), false);
+});

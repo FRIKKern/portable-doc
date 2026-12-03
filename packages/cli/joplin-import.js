@@ -43,10 +43,17 @@ function source(folder, entries) {
       names: (meter) => itemFiles(folder, meter),
       size: (name) => fs.statSync(path.join(folder, name)).size,
       text: (name) => fs.readFileSync(path.join(folder, name), 'utf8'),
+      // Every part of `rel` is lstat'd, not only the last: a link anywhere on the way (resources/ too) reads outside.
       file: (rel) => {
-        const from = path.join(folder, rel);
-        const stat = fs.lstatSync(from, { throwIfNoEntry: false });
-        return stat?.isFile() ? { size: stat.size, copy: (to) => fs.copyFileSync(from, to) } : undefined;
+        const parts = rel.split('/');
+        let from = folder;
+        let stat;
+        for (const [i, part] of parts.entries()) {
+          from = path.join(from, part);
+          stat = fs.lstatSync(from, { throwIfNoEntry: false });
+          if (!(i < parts.length - 1 ? stat?.isDirectory() : stat?.isFile())) return undefined;
+        }
+        return { size: stat.size, copy: (to) => fs.copyFileSync(from, to) };
       },
     };
   }
