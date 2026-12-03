@@ -101,3 +101,59 @@ test('a resources/ folder that links outside the export copies no outside file a
   assert.ok(codes.includes('joplin_resource_missing'), codes.join());
   assert.equal(fs.existsSync(path.join(out, 'trip-ideas-files')), false);
 });
+
+// A Joplin export at `name` with the TRIP note linking PIC, and `place(folder, outside)` setting up resources/; the
+// import's notices as { code, fix } and the files it wrote under the output folder.
+const exported = (name, place) => {
+  const folder = path.join(tmp, name);
+  const outside = path.join(tmp, `${name}-outside`);
+  fs.mkdirSync(folder);
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, `${PIC}.png`), png);
+  place(folder, outside);
+  fs.writeFileSync(path.join(folder, `${TRIP}.md`), `Trip ideas\n\n![Beach](:/${PIC})\n\nid: ${TRIP}\nparent_id: \ntype_: 1`);
+  fs.writeFileSync(path.join(folder, `${PIC}.md`), `beach.png\n\nid: ${PIC}\nmime: image/png\nfile_extension: png\ntype_: 4`);
+  const out = path.join(tmp, `${name}-out`);
+  const got = run(['import', folder, '-o', out, '--json']);
+  assert.equal(got.status, 0, got.stderr);
+  const report = JSON.parse(got.stdout);
+  const notices = [...report.notices, ...report.files.flatMap((f) => f.notices)];
+  return { notices, wrote: fs.readdirSync(out, { recursive: true }).sort() };
+};
+
+test('a resources/ file that links to a file outside the export is not copied', () => {
+  const { notices, wrote } = exported('file-link', (folder, outside) => {
+    fs.mkdirSync(path.join(folder, 'resources'));
+    fs.symlinkSync(path.join(outside, `${PIC}.png`), path.join(folder, 'resources', `${PIC}.png`));
+  });
+  const missing = notices.find((n) => n.code === 'joplin_resource_missing');
+  assert.ok(missing, notices.map((n) => n.code).join());
+  assert.match(missing.fix, /outside the export/);
+  assert.deepEqual(wrote, ['trip-ideas.json']);
+});
+
+test('a resources/ folder linked through .. to a folder outside the export copies nothing', () => {
+  const { notices, wrote } = exported('dotdot-link', (folder) => fs.symlinkSync('../dotdot-link-outside', path.join(folder, 'resources'), 'dir'));
+  assert.ok(notices.some((n) => n.code === 'joplin_resource_missing' && /outside the export/.test(n.fix)), notices.map((n) => n.code).join());
+  assert.deepEqual(wrote, ['trip-ideas.json']);
+});
+
+test('a resources/ file hard-linked to a file outside the export is not copied', () => {
+  const { notices, wrote } = exported('hard-link', (folder, outside) => {
+    fs.mkdirSync(path.join(folder, 'resources'));
+    fs.linkSync(path.join(outside, `${PIC}.png`), path.join(folder, 'resources', `${PIC}.png`));
+  });
+  assert.ok(notices.some((n) => n.code === 'joplin_resource_missing' && /hard link/.test(n.fix)), notices.map((n) => n.code).join());
+  assert.deepEqual(wrote, ['trip-ideas.json']);
+});
+
+test('a resources/ folder that links to a folder inside the export is still copied', () => {
+  const { notices, wrote } = exported('inner-link', (folder) => {
+    fs.mkdirSync(path.join(folder, 'kept'));
+    fs.writeFileSync(path.join(folder, 'kept', `${PIC}.png`), png);
+    fs.symlinkSync('kept', path.join(folder, 'resources'), 'dir');
+  });
+  assert.deepEqual(notices, []);
+  assert.deepEqual(wrote, ['trip-ideas-files', path.join('trip-ideas-files', 'beach.png'), 'trip-ideas.json']);
+  assert.deepEqual(fs.readFileSync(path.join(tmp, 'inner-link-out', 'trip-ideas-files', 'beach.png')), png);
+});
