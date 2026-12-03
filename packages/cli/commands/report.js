@@ -15,16 +15,16 @@ import { changedFiles } from '../changed-docs.js';
 import { stats } from '../doc-stats.js';
 import { orphansOf } from '../graph-map.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, standalonePage, writeWords } from '../shared.js';
-import { reportMarkdown } from '../report-markdown.js';
+import { newLine, reportMarkdown } from '../report-markdown.js';
 import { shown } from '../words.js';
-import { CHECKS, RUN, lintOptionsOf } from './check.js';
+import { CHECKS, RUN, lintOptionsOf, problemsAt } from './check.js';
 import { edges } from './graph.js';
 
 export const order = 8.82;
 export const synopsis = '<folder or file...>';
 export const summary = "write one HTML page of a docs folder's problems, sizes, links and orphans";
 export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json | --markdown [--since <ref>]] [--fail-on problems]
-                       [--no-config] [--baseline <file> [--show-baselined]]
+                       [--new-since <ref>] [--no-config] [--baseline <file> [--show-baselined]]
 
 Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
 portable-doc.json's lint choices and exclude globs included), counts each doc as stats does and links
@@ -41,15 +41,19 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
                          problems), and the dead links and orphans, 50 of each at most; all text escaped
   --since <ref>          with --markdown, list only the docs added or changed since the merge base of <ref>
                          and HEAD, as check --since picks them; the totals still count every doc
+  --new-since <ref>      list only the docs changed since the merge base of <ref> and HEAD, each with only the
+                         problems check --new-since calls new (its fingerprints, against the doc at the ref),
+                         and the folder's problem totals at the ref and now; --markdown leads with
+                         "N new problems in M docs" (JSON: summary since, new { problems, docs }, totals { then, now })
   --fail-on problems     exit 1 when any check lists a problem or a doc cannot be read
   --baseline <file>      check --baseline's file (default: portable-doc.json's baseline): its problems are left
                          out of the lists and counted apart, per doc and in the summary (JSON: baselined)
   --show-baselined       with a baseline, also list them in their own collapsed section (JSON: a baselined list)
   --no-config            leave portable-doc.json out, its baseline too
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and a new one was found, 2 usage error,
-an -o file it cannot write, a baseline it cannot read, or --since outside a git checkout or with an unknown ref.`;
+an -o file it cannot write, a baseline it cannot read, or --since or --new-since outside a git checkout or with an unknown ref.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=', '--new-since': 'newSince=' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
@@ -117,6 +121,32 @@ export function reportData(docs, unread, lintOptions, config = null, baseline = 
   return { summary, docs: rows, deadLinks, orphans, ...(old && baseline.show ? { baselined: old } : {}) };
 }
 
+/**
+ * --new-since: `data` (reportData's for `docs`) narrowed to the docs named in `changed`, each keeping only the problems
+ * check --new-since calls new: their fingerprints not among the doc's at commit `base`; a doc unread now keeps its read problem.
+ * The summary counts those and gains since (`ref`), new { problems, docs } and totals { then, now }, the folder's problems.
+ */
+export function newSinceData(data, docs, changed, base, ref, lintOptions) {
+  const count = (rows) => rows.reduce((n, r) => n + r.problems.length, 0);
+  const now = count(data.docs);
+  const sources = new Map(docs.map((d) => [d.name, d.file]));
+  const then = problemsAt(base, docs.filter((d) => changed.has(d.name)), REPORTED, lintOptions);
+  const before = new Set(fingerprints(then, sources));
+  const rows = data.docs.filter((r) => changed.has(r.file));
+  // At the ref, the docs unchanged since had the problems they have now.
+  const atRef = now - count(rows) + then.length;
+  for (const r of rows) {
+    const prints = fingerprints(r.problems.map((p) => ({ file: r.file, ...p })), sources);
+    r.problems = r.problems.filter((p, i) => p.check === 'read' || !before.has(prints[i]));
+  }
+  const all = rows.flatMap((r) => r.problems);
+  const problems = Object.fromEntries(Object.keys(data.summary.problems).map((c) => [c, all.filter((p) => p.check === c).length]));
+  const deadLinks = rows.flatMap((r) => r.problems.filter((p) => p.check === 'links').map((p) => ({ file: r.file, path: p.path, message: p.message })));
+  const orphans = data.orphans.filter((name) => changed.has(name));
+  const fresh = { problems: all.length, docs: rows.filter((r) => r.problems.length).length };
+  return { summary: { docs: rows.length, problems, since: ref, new: fresh, totals: { then: atRef, now }, orphans: orphans.length, deadLinks: deadLinks.length }, docs: rows, deadLinks, orphans };
+}
+
 // The table's columns: [key, head, numeric]. Text sorts A to Z, numbers largest first.
 const COLUMNS = [['file', 'File'], ['title', 'Title'], ['words', 'Words', true], ['minutes', 'Minutes', true], ['problems', 'Problems', true], ['in', 'In', true], ['out', 'Out', true]];
 const cell = (row, key) => (key === 'problems' ? row.problems.length : row[key]);
@@ -171,12 +201,13 @@ ${list.length ? `<ul>\n${list.map((p) => `<li><code>${esc(p.file)}</code>: ${whe
 export function reportPage(data, { refresh = 0 } = {}) {
   const { summary: s, docs, deadLinks, orphans } = data;
   const counts = Object.entries(s.problems).map(([check, n]) => `${esc(check)} ${n}`).join(', ');
-  const problems = s.baselined === undefined ? `problems: ${counts}` : `new problems: ${counts}; ${plural(s.baselined, 'baselined problem')}`;
+  const problems = s.baselined === undefined && !s.new ? `problems: ${counts}` : `new problems: ${counts}${s.baselined === undefined ? '' : `; ${plural(s.baselined, 'baselined problem')}`}`;
+  const lead = s.new ? `<p class="new">${esc(newLine(s))}</p>\n` : '';
   const place = ranks(docs);
   const rows = docs.map((r, i) => {
     const style = COLUMNS.map(([key], c) => `--by-${key}: ${place[c][i]}`).join('; ');
     const cells = COLUMNS.map(([key]) => `<span>${esc(cell(r, key))}</span>`).join('');
-    const none = r.baselined === undefined ? 'No problems.' : 'No new problems.';
+    const none = r.baselined === undefined && !s.new ? 'No problems.' : 'No new problems.';
     const body = budgetLine(r.budget) + (r.problems.length ? `<ul>${r.problems.map(problemItem).join('')}</ul>` : `<p>${none}</p>`) + heldLine(r.baselined);
     return `<details class="row${r.problems.length ? ' bad' : ''}" style="${style}"><summary>${cells}</summary>${body}</details>`;
   });
@@ -184,7 +215,7 @@ export function reportPage(data, { refresh = 0 } = {}) {
   const heads = COLUMNS.map(([key, head]) => `<label for="by-${key}">${head}</label>`).join('');
   const listOf = (items, none) => (items.length ? `<ul>\n${items.join('\n')}\n</ul>` : `<p>${none}</p>`);
   const body = `<h1>Docs report</h1>
-<p class="summary">${plural(s.docs, 'doc')}; ${problems}; ${plural(s.orphans, 'orphan')}; ${plural(s.deadLinks, 'dead link')}</p>
+${lead}<p class="summary">${plural(s.docs, 'doc')}; ${problems}; ${plural(s.orphans, 'orphan')}; ${plural(s.deadLinks, 'dead link')}</p>
 <div class="table">${radios}
 <div class="rows"><div class="head">${heads}</div>
 ${rows.join('\n')}
@@ -203,10 +234,13 @@ export async function run(args, io) {
   if (opts.failOn !== undefined && opts.failOn !== 'problems') throw new UsageError(`--fail-on takes problems, not ${shown(opts.failOn)}`);
   if (opts.json && opts.markdown) throw new UsageError('--json and --markdown cannot be used together');
   if (opts.since !== undefined && !opts.markdown) throw new UsageError('--since goes with --markdown');
+  const newSince = opts.newSince !== undefined;
+  if (newSince && opts.since !== undefined) throw new UsageError('--since and --new-since cannot be used together');
+  if (newSince && (opts.baseline !== undefined || opts.showBaselined)) throw new UsageError('--new-since holds the docs against the ref instead of a baseline: leave out --baseline');
   if (opts.baseline === '' || opts.baseline === '-') throw new UsageError('--baseline takes the baseline file check --write-baseline wrote');
   const config = opts.noConfig ? null : readConfig();
   const lintOptions = lintOptionsOf({}, config);
-  const baseline = baselineFor(opts.baseline, config);
+  const baseline = newSince ? null : baselineFor(opts.baseline, config);
   if (opts.showBaselined && !baseline) throw new UsageError('--show-baselined needs --baseline <file> or a baseline in portable-doc.json');
   if (baseline?.error) return io.stderr(`${baseline.error}\n`), 2;
   // A baseline kept in a reported folder is not a doc, as for check.
@@ -215,10 +249,13 @@ export async function run(args, io) {
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input');
   let only = null;
-  if (opts.since !== undefined) {
-    const got = changedFiles(opts.since, given);
-    if (got.error) return io.stderr(`${got.error}\n`), 2;
+  let at = null; // under --new-since, the merge base's commit
+  const ref = opts.since ?? opts.newSince;
+  if (ref !== undefined) {
+    const got = changedFiles(ref, given);
+    if (got.error) return io.stderr(`${newSince ? got.error.replace('--since', '--new-since') : got.error}\n`), 2;
     only = new Set(got.files.map((f) => path.resolve(f.file)));
+    at = got.base;
   }
   const docs = [];
   const unread = [];
@@ -229,10 +266,11 @@ export async function run(args, io) {
     if (input.failure) unread.push(input);
     else docs.push({ file, name: input.name, doc: input.doc });
   }
-  const data = reportData(docs, unread, lintOptions, config, baseline && { entries: baseline.entries, show: Boolean(opts.showBaselined) });
+  const all = reportData(docs, unread, lintOptions, config, baseline && { entries: baseline.entries, show: Boolean(opts.showBaselined) });
   const listed = only && new Set([...files].filter(([, f]) => only.has(path.resolve(f))).map(([name]) => name));
+  const data = newSince ? newSinceData(all, docs, listed, at, opts.newSince, lintOptions) : all;
   const base = output === null ? process.cwd() : path.dirname(path.resolve(output));
-  const out = opts.json ? jsonText(data) : opts.markdown ? reportMarkdown(data, { files, base, only: listed }) : reportPage(data);
+  const out = opts.json ? jsonText(data) : opts.markdown ? reportMarkdown(data, { files, base, only: newSince ? null : listed }) : reportPage(data);
   if (output === null) io.stdout(out);
   else {
     try {
@@ -283,4 +321,14 @@ the summary line counts new problems and baselined ones apart, and
 them too, in their own section, closed until clicked. In JSON the summary
 and each doc gain \`baselined\`, a count, and \`--show-baselined\` adds a
 top-level \`baselined\` list. The baseline file is never reported as a doc,
-and one it cannot read is exit 2.`;
+and one it cannot read is exit 2.
+
+A pull request's report can be about the change alone: \`--new-since <ref>\`
+lists only the docs added or changed since the merge base of the ref and
+\`HEAD\`, each with only the problems \`check --new-since\` calls new, by the
+same fingerprints against the doc at the ref, and gives the folder's problem
+totals at the ref and now beside them. With \`--markdown\` the summary leads
+with "N new problems in M docs" and the tables list only the new ones; in
+JSON the summary gains \`since\`, \`new: { problems, docs }\` and
+\`totals: { then, now }\`. \`--fail-on problems\` then fails only on a new
+problem. It cannot go with \`--since\` or a baseline.`;

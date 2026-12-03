@@ -2969,6 +2969,16 @@ and each doc gain `baselined`, a count, and `--show-baselined` adds a
 top-level `baselined` list. The baseline file is never reported as a doc,
 and one it cannot read is exit 2.
 
+A pull request's report can be about the change alone: `--new-since <ref>`
+lists only the docs added or changed since the merge base of the ref and
+`HEAD`, each with only the problems `check --new-since` calls new, by the
+same fingerprints against the doc at the ref, and gives the folder's problem
+totals at the ref and now beside them. With `--markdown` the summary leads
+with "N new problems in M docs" and the tables list only the new ones; in
+JSON the summary gains `since`, `new: { problems, docs }` and
+`totals: { then, now }`. `--fail-on problems` then fails only on a new
+problem. It cannot go with `--since` or a baseline.
+
 ## Watch
 
 ```console
