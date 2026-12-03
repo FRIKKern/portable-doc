@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 81 changes · lsp shows problems recorded in check's baseline as hints marked (baseline), new ones at their normal severity ([#1562](https://github.com/FRIKKern/portable-doc/pull/1562))
+- **Today** · 86 changes · portable-doc index writes a folder's search index as one JSON file, and a browser-safe reader ranks it as portable-doc search does ([#1564](https://github.com/FRIKKern/portable-doc/pull/1564))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
