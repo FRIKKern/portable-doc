@@ -42,7 +42,7 @@ const BASE = {
   table: { doc: DOC, table: 'start', op: 'transpose' },
 };
 // What an argument needs beside it, and which keys of the base it drops.
-const WITH = { 'links.docs': { check: true, doc: undefined }, 'lint.docs': { doc: undefined } };
+const WITH = { 'links.docs': { check: true, doc: undefined }, 'lint.docs': { doc: undefined }, 'relink.docs': { doc: undefined } };
 
 const isDoc = (prop) => Array.isArray(prop?.type) && prop.type.includes('object') && prop.type.includes('array');
 
