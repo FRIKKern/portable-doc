@@ -541,6 +541,20 @@ export function fromOutliner(text: string, limits?: Partial<ImportLimits>): {
   notices: (OutlinerNotice | ImportNotice)[];
 };
 
+/**
+ * An OPML outline (Workflowy, Dynalist, OmniOutliner) as a doc: <head><title> its title, <dateCreated>
+ * meta.date; outlines at the first two levels h2 and h3 when they have children, else list items;
+ * deeper ones nested list items; _note a paragraph; type="link" a link; _status="checked" or a
+ * complete attribute a checklist item; inline HTML in text as marks. Its parse and read draw on the
+ * import's one meter. A root other than <opml> gives { doc: null, failure }. Never throws.
+ */
+export function fromOpml(text: string, limits?: Partial<ImportLimits>): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] } | null;
+  notices: ({ code: 'opml_nesting_flattened'; path: string; line: number; fix: string } | ImportNotice)[];
+  failure?: { kind: 'opml'; message: string };
+};
+export const OPML_NESTING_FLATTENED: 'opml_nesting_flattened';
+
 /** True when Markdown reads as an outliner page: a key:: value line leads it, or it opens with a bullet, more than half its lines are bullets and it has a key:: line, a ((ref)), a # heading bullet or a TODO/DONE. */
 export function isOutliner(text: string): boolean;
 

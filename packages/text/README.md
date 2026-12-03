@@ -1130,6 +1130,19 @@ notices at the page's own lines. `isOutliner(markdown)` says whether a note read
 has a `key::` line, a `((ref))`, a `#` heading bullet or a `TODO`/`DONE`; `import` reads such a note
 with `fromOutliner`, and any with `--outliner`.
 
+## From OPML
+
+`fromOpml(opml)` reads an outline exported as OPML (Workflowy, Dynalist, OmniOutliner) into
+`{ doc, notices }`. `<head>`'s `<title>` is the doc's `title` and `<dateCreated>` its `meta.date`. An
+outline at the first two levels with children is an h2 or h3, its children its section; one without
+is a list item; deeper outlines are nested list items. `_note` is a paragraph under its outline,
+`type="link"` with `url` a link (the address kept, never fetched), and `_status="checked"` or a
+`complete`/`_complete` attribute a checklist item. Entities are decoded and inline HTML in `text`
+(`<b>`, `<i>`, `<a href>`, ...) read as marks. The parse charges each tag its bytes times its depth on
+the import's meter; where it runs out the rest of the outline's words are one paragraph, with the
+`budget` notice. Outlines past 16 levels are read as siblings, one `opml_nesting_flattened` notice.
+A file whose root is not `<opml>` gives `{ doc: null, failure }`. `import outline.opml` reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
