@@ -19,7 +19,7 @@ import { writeLintRules } from './lib/docs-lint-rules.mjs';
 import { writeFormats } from './lib/docs-formats.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
 import { insertRuns } from './lib/docs-cli-examples.mjs';
-import { searchBox, searchCss, writeSearchIndex } from './docs-search.mjs';
+import { searchBox, searchCss, sitePages, writeSearchIndex } from './docs-search.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const defaultOutput = path.join(root, 'dist', 'docs-site');
@@ -512,8 +512,10 @@ export function generateDocsSite(output = defaultOutput) {
       formats: writeFormats(staging, page, stamp),
     };
     fs.writeFileSync(path.join(staging, 'build-manifest.json'), `${JSON.stringify(buildManifest, null, 2)}\n`);
-    // Last, so the index holds every page above.
-    writeSearchIndex(staging);
+    // Last, from one list: every page written above (sitePages), so a new page is searchable with no edit
+    // here. Each page's title, headings and all its prose are indexed in full; its code listings at low weight,
+    // as their distinct words only (docs-search.mjs CODE_CHARS), which keeps search.json under its budget.
+    writeSearchIndex(staging, sitePages(staging));
     blockCount = blockPages.pages.length;
     writeMarker(staging);
     installGeneratedOutput(staging, out);
