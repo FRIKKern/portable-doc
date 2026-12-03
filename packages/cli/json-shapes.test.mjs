@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { watchFolder } from './commands/watch.js';
 import { main } from './index.js';
 import { loadCommands } from './registry.js';
 
@@ -41,7 +42,8 @@ function samples({ git = false } = {}) {
   return dir;
 }
 
-// How each command runs for the check; a function gets the samples folder.
+// How each command runs for the check; a function gets the samples folder. `call` runs it in place of
+// main (watch never returns there), and `lines` reads stdout as one JSON object per line, checked as their list.
 const RUNS = {
   anchors: { args: (d) => ['anchors', d, '--json'] },
   apply: { args: (d) => ['apply', `${d}/a.json`, '--json'], stdin: '[{"op":"remove-block","id":"intro"}]' },
@@ -77,15 +79,17 @@ const RUNS = {
   types: { args: () => ['types', '--json'] },
   upgrade: { args: (d) => ['upgrade', '--check', d, '--json'] },
   validate: { args: (d) => ['validate', d, '--json', '--no-config'] },
+  watch: { call: (d, io) => watchFolder(d, { json: true, noConfig: true }, io, { watch: () => ({ close() {}, on() {} }), stopped: Promise.resolve() }), lines: true },
   words: { args: (d) => ['words', d, '--json'] },
 };
 
 async function run(name) {
-  const { args, git, stdin = '' } = RUNS[name];
+  const { args, call, lines, git, stdin = '' } = RUNS[name];
   const dir = samples({ git });
   const r = { stdout: '', stderr: '' };
   const io = { stdout: (t) => void (r.stdout += t), stderr: (t) => void (r.stderr += t), readStdin: async () => stdin, stdinIsTTY: false, stdoutIsTTY: false };
-  r.status = await main(args(dir), io);
+  r.status = await (call ? call(dir, io) : main(args(dir), io));
+  if (lines) r.stdout = `[${r.stdout.trimEnd().split('\n').join(',')}]`;
   return r;
 }
 

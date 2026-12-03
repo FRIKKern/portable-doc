@@ -9,6 +9,7 @@ import { validate } from '@portable-doc/validate';
 import { overBudget } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
+import { blockIds, missingCitations } from '../citations.js';
 import { annotationLimit, annotationLines } from '../check-annotations.js';
 import { applyBaseline, entriesOf, fixedLine, readBaseline } from '../check-baseline.js';
 import { cachePath, openCache, settingsOf } from '../check-cache.js';
@@ -124,7 +125,8 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) ? doc.blocks : 
 
 /**
  * Each check's problems in one doc, as { rule, path, message }; `o` holds lint's { ignore, maxWords, maxSentenceWords, terms, headingCase }
- * (and --profile's `mark`) and budget's `budget`, the config's { budget, dir } (none: budget finds nothing).
+ * (and --profile's `mark`) and budget's `budget`, the config's { budget, dir } (none: budget finds nothing); links' `citeKeys`,
+ * the block ids of portable-doc.json's references doc, each [@key] citation checked against (none: not checked).
  */
 export const RUN = {
   validate: (file, doc) => {
@@ -132,9 +134,26 @@ export const RUN = {
     return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
   },
   lint: (file, doc, o) => lint(blocksOf(doc), { maxWords: o.maxWords, maxSentenceWords: o.maxSentenceWords, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, mark: o.mark }).filter((p) => !o.ignore.has(p.rule)),
-  links: (file, doc) => missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
+  links: (file, doc, o) => [
+    ...missingLinks(file, doc).missing.map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` })),
+    ...(o?.citeKeys ? missingCitations(doc, o.citeKeys).map((c) => ({ rule: 'missing', path: c.path, message: `[@${shown(c.key)}] is not in the references` })) : []),
+  ],
   budget: (file, doc, o) => (o.budget ? overBudget(doc, limitsFor(o.budget.budget, o.budget.dir, file)) : []),
 };
+
+/** The block ids of portable-doc.json's references doc, null when it names none; a doc it cannot read is a usage error. */
+function citeKeysOf(config) {
+  if (!config?.references) return null;
+  let text;
+  try {
+    text = fs.readFileSync(config.references, 'utf8');
+  } catch (error) {
+    throw new UsageError(`portable-doc.json: references ${shown(config.references)}: ${writeWords(error)}`);
+  }
+  const parsed = parseDoc(config.references, text);
+  if (parsed.failure) throw new UsageError(`portable-doc.json: references ${shown(config.references)}: ${parsed.failure.message}`);
+  return blockIds(parsed.doc);
+}
 
 /** lint's options for RUN, from the flags in `opts` and portable-doc.json's lint choices (`config`, null for none). */
 export function lintOptionsOf(opts, config) {
@@ -241,7 +260,7 @@ export async function run(args, given) {
   // With --rule, lint leaves out each rule it does not name (--fix still fixes as before). Not with --cache: the
   // cache keeps every rule's problems for the next run, and the rows are narrowed below anyway.
   const lintIgnore = wanted && !opts.cache ? new Set([...lintOptions.ignore, ...RULES.filter((r) => !wanted.has(r))]) : lintOptions.ignore;
-  const options = { ...lintOptions, ignore: lintIgnore, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null };
+  const options = { ...lintOptions, ignore: lintIgnore, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null, citeKeys: skip.has('links') ? null : citeKeysOf(config) };
   if (opts.baseline !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--baseline and --write-baseline cannot be used together');
   if (opts.pruneBaseline && opts.writeBaseline !== undefined) throw new UsageError('--prune-baseline and --write-baseline cannot be used together');
   // --new-since holds the problems against the docs at a ref instead of a baseline.
@@ -325,7 +344,7 @@ export async function run(args, given) {
   }
   let problems = unread;
   // --cache: a doc's problems are reused while its bytes, the settings and (for links) every doc's anchors stay the same.
-  const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsOf(config, lintOptions), docs, checks.includes('links'), io);
+  const cache = cacheFile === undefined ? null : openCache(cacheFile, settingsOf(config, { ...lintOptions, citeKeys: options.citeKeys }), docs, checks.includes('links'), io);
   for (const check of checks) {
     for (const d of docs) {
       const fresh = () => RUN[check](d.file, d.doc, options);
