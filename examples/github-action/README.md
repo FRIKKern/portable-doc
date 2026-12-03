@@ -14,8 +14,10 @@ $ npx --no portable-doc format --check docs/
 named `portable-doc` from the registry.
 
 `check` runs validate, lint and links `--check` with one exit code, and `--github` shows each
-problem on its file in the pull request. `format --check` names each file that is not laid
-out. Either step failing fails the pull request; `npx --no portable-doc format --write docs/`
+problem on its file in the pull request. On GitHub, `--github` also appends a job summary to
+the file `GITHUB_STEP_SUMMARY` names: passed or failed, a count per check and the first 50
+problems with their file and line, so a failed run's page says why. `format --check` names each
+file that is not laid out. Either step failing fails the pull request; `npx --no portable-doc format --write docs/`
 fixes the layout.
 
 Docs in another folder: change `docs/` in both steps and in the `paths` filter.

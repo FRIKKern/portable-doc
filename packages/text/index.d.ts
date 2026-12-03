@@ -262,6 +262,17 @@ export function toDocBook(doc: Doc | unknown): string;
  */
 export function toOpml(doc: Doc | unknown): string;
 
+/**
+ * The document as Jira wiki markup for an issue or a comment: the title as a bold lead line;
+ * h1. to h6. headings; *bold*, _italic_, -strike-, +underline+, {{monospace}} and [words|url]
+ * links (a #anchor link is its words); * and # lists nested by repeating the marker, checklist
+ * items as (/) and (x); ||head|| and |cell| rows; {code:lang}, or {noformat} for another
+ * language; callouts as {info}, {tip}, {note} or {warning} with title=; !url|alt=…! images;
+ * ---- dividers; the doc's footnotes as a numbered list at the end. Every piece of text is
+ * escaped: a backslash before { } [ ] | * _ - + ^ ~ ! and a line-start #.
+ */
+export function toJira(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

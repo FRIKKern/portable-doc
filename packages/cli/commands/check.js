@@ -13,6 +13,7 @@ import { fixFiles } from '../check-fix.js';
 import { gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
+import { appendStepSummary } from '../check-step-summary.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
@@ -36,7 +37,9 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --json   print the problems as a JSON list of { file, check, rule, path, message }; a file
            it cannot read or parse is a row with check read, rule read or json (and line, column)
   --github print each problem as a GitHub Actions annotation on its file (validate as
-           ::error, lint and links as ::warning), then a ::notice with the counts
+           ::error, lint and links as ::warning), then a ::notice with the counts; when
+           GITHUB_STEP_SUMMARY is set, also append to that file a Markdown job summary:
+           pass or fail, a count per check and the first 50 problems
   --sarif  print the problems as one SARIF 2.1.0 log for GitHub code scanning and other review
            tools: a rule per validate code, lint rule and links check, and a result per problem
            (validate and links as error, lint as warning) on its file, block pointer and line
@@ -59,7 +62,7 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            and HEAD, as validate --since; deleted ones are skipped. Cannot go with --staged
            Links are still looked up in the working tree.
   --no-config  leave portable-doc.json out: its lint choices, budget and exclude globs (a flag given wins over it anyway)
-Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o file it cannot write,
+Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o or job summary file it cannot write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
 export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
@@ -152,6 +155,7 @@ export async function run(args, io) {
   const docs = [];
   const sources = new Map(); // under --sarif, --junit or --gitlab, each shown name's file
   const unread = []; // under --json, --sarif, --junit or --gitlab, a file it cannot read or parse, as a row
+  const summaryRead = []; // under --github, those rows for the job summary only
   // --fix names each fixed file on stdout, or on stderr when stdout is the JSON list or a report.
   let failed = opts.fix ? await fixFiles(inputs, io, opts.json || report ? io.stderr : io.stdout, lintOptions.ignore, lintOptions.terms, !skip.has('links'), lintOptions.headingCase) : false;
   for (const [i, file] of inputs.entries()) {
@@ -160,8 +164,11 @@ export async function run(args, io) {
     if (input.failure) {
       failed = true;
       const f = input.failure;
-      if (opts.github) io.stdout(`${githubError({ file: input.name, title: f.kind, line: f.line, col: f.column }, f.message)}\n`);
-      else if (opts.json || report) unread.push({ file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) });
+      const row = { file: input.name, check: 'read', rule: f.kind, path: '', message: f.message, ...(f.line ? { line: f.line, column: f.column } : {}) };
+      if (opts.github) {
+        io.stdout(`${githubError({ file: input.name, title: f.kind, line: f.line, col: f.column }, f.message)}\n`);
+        summaryRead.push(row);
+      } else if (opts.json || report) unread.push(row);
       else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file, name: input.name, doc: input.doc });
   }
@@ -184,8 +191,14 @@ export async function run(args, io) {
       }
     }
   } else if (opts.json) io.stdout(jsonText(problems));
-  else if (opts.github) io.stdout(problems.map(annotation).join('') + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
-  else io.stdout(problems.map(line).join('') + counts.map((c) => `${c}\n`).join(''));
+  else if (opts.github) {
+    io.stdout(problems.map(annotation).join('') + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
+    const error = appendStepSummary(io.env ?? process.env, [...summaryRead, ...problems], checks, sources, failed);
+    if (error) {
+      io.stderr(`GITHUB_STEP_SUMMARY ${shown((io.env ?? process.env).GITHUB_STEP_SUMMARY)}: ${writeWords(error)}\n`);
+      return 2;
+    }
+  } else io.stdout(problems.map(line).join('') + counts.map((c) => `${c}\n`).join(''));
   return failed ? 2 : problems.length ? 1 : 0;
 }
 
@@ -217,7 +230,13 @@ a file it cannot read or parse is a row in it too, with check \`read\`, rule
 \`--github\` prints each problem as a GitHub Actions annotation on
 its file, titled \`check rule\` (validate as \`::error\`, lint and links as
 \`::warning\`), then a \`::notice\` with the counts, so a pull request shows each
-problem where it is; it cannot go with \`--json\`. Exit 0 when every check
+problem where it is; it cannot go with \`--json\`. When GitHub sets
+\`GITHUB_STEP_SUMMARY\`, \`--github\` also appends a job summary to that file, so a
+failed run's page says why: a heading with passed or failed, a table of problems
+per check, and a table of the first 50 problems with their file, line, check,
+rule and message, escaped as \`explain --markdown\` escapes them, then how many
+more there are. It only appends, and writes nothing when the variable is unset.
+Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
 bad JSON. It does not read stdin.
 
