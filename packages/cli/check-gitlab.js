@@ -4,6 +4,7 @@
 // starts on (as --sarif places it), with a fingerprint that stays the same while the problem does.
 
 import { createHash } from 'node:crypto';
+import { fingerprintKeys } from './check-fingerprint.js';
 import { placer, relativePath, spotOf } from './check-sarif.js';
 
 /** How much each check's problems weigh in GitLab: a doc that does not validate, or a dead link, is major; lint is minor. */
@@ -12,16 +13,11 @@ export const SEVERITY = { validate: 'major', lint: 'minor', links: 'major', read
 /**
  * Each problem's fingerprint, in order: a hash of its file (from the working folder), check/rule and block path, so
  * the same problem keeps it across runs and line moves; a second problem at the same spot adds its count so none is
- * merged away. `sources` maps each shown name to its file. --gitlab and check --baseline both use it.
+ * merged away (check-fingerprint.js, which the playground bundles). `sources` maps each shown name to its file.
+ * --gitlab and check --baseline both use it.
  */
 export function fingerprints(problems, sources) {
-  const seen = new Map();
-  return problems.map((p) => {
-    const key = [relativePath(sources.get(p.file) ?? p.file), `${p.check}/${p.rule}`, p.path].join('\u0000');
-    const n = seen.get(key) ?? 0;
-    seen.set(key, n + 1);
-    return createHash('sha256').update(n ? `${key}\u0000${n}` : key).digest('hex');
-  });
+  return fingerprintKeys(problems, (p) => relativePath(sources.get(p.file) ?? p.file)).map((key) => createHash('sha256').update(key).digest('hex'));
 }
 
 /**

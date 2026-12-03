@@ -10,7 +10,7 @@ import { MAX_REPLACEMENTS, findIn } from './find.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
 import { Lint } from './lint-pane.jsx';
 import { Check } from './check-pane.jsx';
-import { checkTabOf } from './check.js';
+import { checkTabOf, checkTitleOf, newRowsOf, openedOf } from './check.js';
 import { Readability } from './readability-pane.jsx';
 import { copyText } from './editing.js';
 import { epubOf } from './epub.js';
@@ -166,7 +166,7 @@ function Blocks({ view, onJump }) {
  * `json` on Render, else the tab's output (with its row's extension: .tex for LaTeX, .adoc for AsciiDoc), named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
  * Blocks lists every block, Lint each problem lint finds, Check validate's, lint's and the doc's own links' problems (counted in its
- * title) and Readability each section's score; a click hands its path to `onJump`;
+ * title, with how many are new since `base`) and Readability each section's score; a click hands its path to `onJump`;
  * Lint's and Check's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }; `lintOptions` are lint's, from the Settings.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
@@ -178,6 +178,9 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   const [tab, setTab] = useState('render');
   // Check's rows, worked out once per pause (view.doc changes only then), so its title can count them.
   const checked = useMemo(() => checkTabOf(view.doc, undefined, lintOptions), [view.doc, lintOptions]);
+  // The problems of the doc as it was opened, kept until another doc is opened, and which of Check's rows are new since.
+  const opened = useMemo(() => openedOf(base, lintOptions), [base, lintOptions]);
+  const fresh = useMemo(() => (checked.tooBig ? new Set() : newRowsOf(opened, view.doc, checked.rows)), [opened, view.doc, checked]);
   const [other, setOther] = useState(null);
   const [swapped, setSwapped] = useState(false);
   const buttons = useRef({});
@@ -270,7 +273,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
               tabIndex={tab === id ? 0 : -1}
               onClick={() => setTab(id)}
             >
-              {id === 'check' && !checked.tooBig ? `${label} (${checked.rows.length})` : label}
+              {id === 'check' ? checkTitleOf(label, checked, fresh) : label}
             </button>
           ))}
         </div>
@@ -336,7 +339,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
         {tab === 'lint' ? <Lint view={view} json={json} onJump={onJump} onFix={onFix} options={lintOptions} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-check" aria-labelledby="pg-tab-check" hidden={tab !== 'check'} tabIndex={0}>
-        {tab === 'check' ? <Check view={view} found={checked} onJump={onJump} onFix={onFix} options={lintOptions} /> : null}
+        {tab === 'check' ? <Check view={view} found={checked} fresh={fresh} onJump={onJump} onFix={onFix} options={lintOptions} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-readability" aria-labelledby="pg-tab-readability" hidden={tab !== 'readability'} tabIndex={0}>
         {tab === 'readability' ? <Readability view={view} onJump={onJump} /> : null}
