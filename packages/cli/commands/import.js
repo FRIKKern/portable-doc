@@ -374,6 +374,8 @@ export async function run(args, io) {
     const error = write(output, doc, false) ?? writeImages(imported.images, path.dirname(output)) ?? writeDataImages(pictures, path.dirname(output));
     if (error) return fail(shown(output), error, { output: shown(output) });
   }
+  // convert --report hears each written doc's notices here, whatever import prints.
+  io.onNotices?.(notices);
   if (opts.report) return printReport([{ file: input.name, ...noteReport(input.text, doc, notices) }], { ...opts, verbose: true }, io, true);
   if (opts.json) io.stdout(jsonText({ ok: true, file: input.name, ...(output === undefined ? { doc } : { output: shown(output) }), notices }));
   else {
