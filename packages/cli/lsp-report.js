@@ -37,7 +37,8 @@ const fileOf = (uri) => {
     return null;
   }
 };
-const rootOf = (roots, uri) => {
+/** The workspace folder in `roots` holding the doc `uri`, or null. */
+export const rootOf = (roots, uri) => {
   const file = fileOf(uri);
   return file === null ? null : (roots.find((r) => under(r, file)) ?? null);
 };

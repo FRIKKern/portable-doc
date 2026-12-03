@@ -113,6 +113,11 @@ report's page for that folder (portable-doc.json's lint choices, exclude globs, 
 or --baseline, as report applies them) is written to a file in a folder of its own under the OS
 temp folder, never into the workspace, and its file: address is returned for the editor to open; a
 second run rewrites that file. At most 10,000 docs; a doc over 32 MiB is a row that could not be read.
+Fix all in folder, a source action on a doc under a workspace folder, runs portable-doc.fixAllInFolder:
+for every doc lint --fix picks under that folder, with its portable-doc.json's lint choices, it sends one
+workspace edit putting in the doc lint --fix would write, laid out as format writes it, and a message
+counting the fixes by rule; a doc that would not validate fixed is left out and named. At most 2,000
+docs, each at most 32 MiB.
 A problem recorded in check's baseline (portable-doc.json's "baseline", or --baseline) is a Hint
 ending "(baseline)", matched by check's fingerprint with the doc's path from portable-doc.json's
 folder (from the folder the server starts in, with --baseline), so the editor warns only on what

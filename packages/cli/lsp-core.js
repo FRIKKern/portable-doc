@@ -14,7 +14,8 @@
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js),
 // a stale toc block's diagnostic and its refresh lens (lsp-toc.js), a typed doc's diagnostics debounced and capped per doc (lsp-limits.js)
-// and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
+// Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), and Fix all in folder,
+// one workspace edit with every lint --fix change across the folder's docs (lsp-fix-all-folder.js), each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -65,6 +66,7 @@ import { tableActions } from './lsp-table.js';
 import { msToMidnight, overdueFixes, overdueProblems } from './lsp-overdue.js';
 import { utcToday } from './commands/tasks.js';
 import { SHOW_REPORT, folderHealth, reportLenses } from './lsp-report.js';
+import { FIX_ALL_IN_FOLDER, FOLDER_FIX_KIND, fixAllInFolder, folderFixActions } from './lsp-fix-all-folder.js';
 import { documentSymbols } from './lsp-symbols.js';
 import { REFRESH_CONTENTS, refreshEdit, tocLenses, tocProblems } from './lsp-toc.js';
 
@@ -264,6 +266,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
   let lensRefresh = false;
   let lensAsks = 0;
   let tocAsks = 0;
+  let fixAsks = 0;
   const headings = workspaceSymbols((uri) => docs.get(uri));
   // A reworded heading's old anchor, kept from open or save, and the links still pointing to it.
   const renamed = headingRenames(() => roots, (uri) => docs.get(uri));
@@ -299,7 +302,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS] }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll', FOLDER_FIX_KIND] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK, SHOW_REPORT, REFRESH_CONTENTS, FIX_ALL_IN_FOLDER] }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -363,7 +366,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...tableActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...linkStyleActions(text, p, roots, (uri) => docs.get(uri)), ...checklistActions(text, p), ...overdueFixes(text, p), ...renamed.actions(p.textDocument.uri, text, p), ...imageSizeFixes(text, p, file), ...folderFixActions(p, roots)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
@@ -431,6 +434,15 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       }
       case 'workspace/executeCommand': {
         if (p.command === SHOW_REPORT) return health.run(p.arguments, roots).then((r) => m.id !== undefined && answer(m.id, r), (error) => m.id !== undefined && send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(error?.message ?? error) } })));
+        if (p.command === FIX_ALL_IN_FOLDER) {
+          // The edit goes to the editor as workspace/applyEdit and the summary as a message; the reply carries both.
+          const work = fixAllInFolder(p.arguments, roots, (uri) => docs.get(uri)).then((r) => {
+            if (r.edit) send(frame({ jsonrpc: '2.0', id: `portable-doc-fix-folder-${++fixAsks}`, method: 'workspace/applyEdit', params: { label: 'Fix all in folder', edit: r.edit } }));
+            if (r.message) send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: 3, message: `portable-doc: ${r.message}` } }));
+            return r;
+          });
+          return work.then((r) => m.id !== undefined && answer(m.id, r), (error) => m.id !== undefined && send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String(error?.message ?? error) } })));
+        }
         if (p.command === REFRESH_CONTENTS) {
           // The edit goes to the editor as workspace/applyEdit; the reply only says it was sent.
           const [uri] = Array.isArray(p.arguments) ? p.arguments : [];
