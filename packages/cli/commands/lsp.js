@@ -87,6 +87,11 @@ Check this item checks the item under the cursor. At most 500 checklists a doc, 
 An unchecked item whose due: date, read as tasks reads it, is before today (in UTC) gets an
 overdue Warning at its line, "Due 2026-12-01, 2 days ago", with the quick fix Check this item; one
 due today gets an Information. "lsp": { "overdue": "off" } in portable-doc.json turns it off.
+A lens "Folder health" at the top of each doc under a workspace folder runs portable-doc.showReport:
+report's page for that folder (portable-doc.json's lint choices, exclude globs, budget and baseline,
+or --baseline, as report applies them) is written to a file in a folder of its own under the OS
+temp folder, never into the workspace, and its file: address is returned for the editor to open; a
+second run rewrites that file. At most 10,000 docs; a doc over 32 MiB is a row that could not be read.
 A problem recorded in check's baseline (portable-doc.json's "baseline", or --baseline) is a Hint
 ending "(baseline)", matched by check's fingerprint with the doc's path from portable-doc.json's
 folder (from the folder the server starts in, with --baseline), so the editor warns only on what
