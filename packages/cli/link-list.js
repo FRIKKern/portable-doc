@@ -5,6 +5,18 @@
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { eachBlock, markHref } from './block-walk.js';
 
+/** `text` with its %-escapes decoded, as written when they do not decode. */
+export const decoded = (text) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+/** The #name an address ends in, %-escapes decoded; '' when it has none. */
+export const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');
+
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // The fields that hold an address, as @portable-doc/text names them (ADDRESS_KEYS).
 const ADDRESS = ['href', 'src', 'poster', 'url'];

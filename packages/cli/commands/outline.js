@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc outline`: a doc's headings as an indented tree, each with its block path.
 
-import { toPlainText } from '@portable-doc/text';
 import { eachBlock, isHeading, levelOf } from '../block-walk.js';
 import { anchors } from '../anchors.js';
+import { outline } from '../doc-anchors.js';
 import { isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs } from '../shared.js';
@@ -34,14 +34,8 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // live in block-walk.js so the playground can bundle them.
 export { eachBlock, isHeading, levelOf };
 
-/** Every heading under `blocks`, in document order, nested ones too: { level, text, path, id }. */
-export function outline(blocks) {
-  const out = [];
-  eachBlock(blocks, (b, path) => {
-    if (isHeading(b)) out.push({ level: levelOf(b), text: toPlainText([b]).trim(), path, id: typeof b.id === 'string' && b.id !== '' ? b.id : null });
-  });
-  return out;
-}
+// outline lives in doc-anchors.js, nothing Node-only, so the playground bundles it with check's rows.
+export { outline };
 
 /** Each heading's section number, counted from the top level present: 1, 1.1, 1.2, 1.2.1, 2; a skipped level counts 0. */
 export function numbers(headings) {
