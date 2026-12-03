@@ -73,6 +73,10 @@ EPUB's limits) imports too, -o required: its text.md as a Markdown note, info.js
 each assets/ file the note references copied to <doc>-assets/ beside the doc and its address pointed there; assets it
 does not reference are left out (textbundle_assets_left_out). Nothing outside the bundle is read: an address leaving
 assets/ stays as written, and a symlink in the bundle is not followed.
+A Bear backup (.bear2bk, a zip of TextBundles) imports too, -o a folder: each note read as a TextBundle is, one doc
+per note, <slug of its title>.json (-2, -3 for a clash), its #tags as meta.tags, Bear's dates as meta.date and
+meta.updated, meta.pinned and meta.archived set; trashed notes are left out (bear_trashed_left_out, counted). A [[link]]
+to another note of the backup becomes ./<its doc>.json. The zip is read with the EPUB's limits.
 A saved RSS or Atom feed (.rss, .atom, or .xml whose root is <rss> or <feed>; a blog's export) imports too, -o a
 folder: one doc per item or entry, <slug of its slug or title>.json (-2, -3 for a clash), its title, author, date
 (ISO 8601), categories and link as title, meta.author, meta.date, meta.tags and meta.source; its content:encoded,

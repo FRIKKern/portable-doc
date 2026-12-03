@@ -70,6 +70,7 @@ export const INPUT_FORMATS = Object.freeze([
   { id: 'pptx', name: 'PowerPoint deck', ends: ['pptx'], module: 'pptx-import.js', is: 'isPptx', run: 'runPptx', owns: { flags: ['hidden'], said: '--hidden goes with a PowerPoint .pptx deck' } },
   { id: 'mhtml', name: 'MHTML web archive', ends: ['mhtml', 'mht'], module: 'mhtml-import.js', is: 'isMhtml', run: 'runMhtml' },
   { id: 'enex', name: 'Evernote export', ends: ['enex'], module: 'enex-import.js', is: 'isEnex', run: 'runEnex' },
+  { id: 'bear', name: 'Bear backup', ends: ['bear2bk'], module: 'bear-import.js', is: 'isBear', run: 'runBear' },
   { id: 'textbundle', name: 'TextBundle or TextPack', ends: ['textbundle', 'textpack'], module: 'textbundle-import.js', is: 'isTextBundle', run: 'runTextBundle' },
   { id: 'joplin', name: 'Joplin export folder', ends: [], folder: true, module: 'joplin-import.js', is: 'isJoplin', run: 'runJoplin' },
   { id: 'keep', name: 'Google Keep export folder', ends: [], folder: true, module: 'keep-import.js', is: 'isKeep', run: 'runKeep' },

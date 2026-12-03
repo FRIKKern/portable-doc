@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 123 changes · MCP images takes a list of docs and lists every image across them with its doc and problems, and names each image several docs share with the alts they give it ([#1684](https://github.com/FRIKKern/portable-doc/pull/1684))
+- **Today** · 125 changes · portable-doc excerpt --index writes one JSON listing of a folder's docs (title, excerpt, date, updated, tags, words, minutes), newest first, drafts left out unless --drafts, --by-tag grouping paths by tag ([#1686](https://github.com/FRIKKern/portable-doc/pull/1686))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
