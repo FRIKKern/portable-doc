@@ -69,10 +69,10 @@ test('excerpt prints the first words without the code, cut by --words, --chars o
 test('excerpt exits 2 for a length out of range, naming the flag', async () => {
   const doc = JSON.stringify(guide);
   for (const [args, words] of [
-    [['--words', '0'], /--words must be a whole number from 1 to 500/],
-    [['--words', '501'], /--words must be a whole number from 1 to 500/],
-    [['--words', 'ten'], /--words must be a whole number from 1 to 500/],
-    [['--chars', '19'], /--chars must be a whole number from 20 to 1000/],
+    [['--words', '0'], /--words takes a whole number from 1 to 500/],
+    [['--words', '501'], /--words takes a whole number from 1 to 500/],
+    [['--words', 'ten'], /--words takes a whole number from 1 to 500/],
+    [['--chars', '19'], /--chars takes a whole number from 20 to 1000/],
   ]) {
     const r = await call(['excerpt', ...args], doc);
     assert.equal(r.status, 2, args.join(' '));
