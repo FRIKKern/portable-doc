@@ -1,0 +1,22 @@
+{
+  "description": "convert <input> <output> --report --json: what each file lost on the way, lossiest first", "type": "object",
+  "additionalProperties": false, "required": ["files"],
+  "properties": {
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["input", "output", "notices", "losses"],
+        "properties": {
+          "input": {"type": "string"}, "output": {"type": "string"}, "notices": {"type": "object"},
+          "losses": {
+            "type": "array",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["path", "reason"],
+              "properties": {"path": {"type": ["string", "null"]}, "reason": {"type": "string"}}
+            }
+          }
+        }
+      }
+    }
+  }
+}
