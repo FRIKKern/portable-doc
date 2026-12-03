@@ -207,6 +207,9 @@ function countsText(s) {
   return `${s.added} added, ${s.removed} removed, ${s.moved} moved, ${s.changed} changed${docKeys}`;
 }
 
+/** The listing diff prints for a diffDocs result: head and the counts, then one line per block that differs. apply --diff prints it too. */
+export const changeLines = (result, head, paint = (op, text) => text) => [`${head}: ${countsText(result.summary)}`, ...result.changes.map((c) => blockLine(c, textStyle(paint)))];
+
 /** --markdown: a diffDocs result as the lines of a Markdown list for a review comment, the first naming the two sides. */
 export const markdownLines = (result, names) => [`${mdEscape(names[0])} → ${mdEscape(names[1])}: ${countsText(result.summary)}`, '', ...result.changes.map((c) => blockLine(c, markdownStyle))];
 
@@ -266,9 +269,7 @@ export async function run(args, io) {
     return 0;
   }
   if (opts.markdown) return io.stdout(`${markdownLines(result, names).join('\n')}\n`), ok;
-  const counts = countsText(result.summary);
-  const lines = [`${head}: ${counts}`, ...result.changes.map((c) => blockLine(c, textStyle(paint)))];
-  io.stdout(`${lines.join('\n')}\n`);
+  io.stdout(`${changeLines(result, head, paint).join('\n')}\n`);
   return opts.git ? 0 : ok;
 }
 
