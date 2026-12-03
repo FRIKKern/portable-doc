@@ -215,6 +215,8 @@
           "heading-case",
           "insecure-link",
           "spelling",
+          "footnote-unused",
+          "footnote-missing",
           "alt-long",
           "terms"
         ]

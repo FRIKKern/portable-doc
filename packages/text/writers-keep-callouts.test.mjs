@@ -64,6 +64,8 @@ const SHOWS = {
   'Discord messages': LABEL,
   // Textile has no callout: its label in bold, as plain text's.
   Textile: LABEL,
+  // BBCode has no callout: a [quote] led by its label in [b].
+  BBCode: LABEL,
   Confluence: {
     read: (xml) => /<ac:structured-macro ac:name="([\w-]+)"/.exec(xml)?.[1],
     kinds: { info: ['info'], neutral: ['info'], peace: ['info'], success: ['tip'], warning: ['note'], danger: ['warning'], loss: ['warning'] },

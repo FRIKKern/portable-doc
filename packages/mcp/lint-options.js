@@ -73,7 +73,13 @@ export function fixing(args) {
   return args.fix === true;
 }
 
-// A fix row from lint --fix's message: h4 -> h3 for a heading, e-mail -> email for a term, Install The Tool -> Install the tool for a heading's case, the the -> the for a repeated word, removed for an empty paragraph.
+/** Whether the lint tool's `args` ask fix to take out unused footnotes; anything but true or false is InvalidParams. Only lint takes it, not check. */
+export function fixingFootnotes(args) {
+  if (Object.hasOwn(args, 'fix_footnotes') && typeof args.fix_footnotes !== 'boolean') throw bad('fix_footnotes must be true or false');
+  return args.fix_footnotes === true;
+}
+
+// A fix row from lint --fix's message: note 2 -> removed or [3] -> [2] for a footnote, h4 -> h3 for a heading, e-mail -> email for a term, Install The Tool -> Install the tool for a heading's case, the the -> the for a repeated word, removed for an empty paragraph.
 function row({ rule, path, message }) {
   if (rule === 'empty-paragraph') return { rule, path, before: 'empty paragraph', after: null };
   const cut = message.indexOf(' -> ');
@@ -88,7 +94,7 @@ function row({ rule, path, message }) {
 export function lintFix(args) {
   const opts = options(args);
   const copy = structuredClone(args.doc);
-  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase);
+  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok

@@ -579,6 +579,17 @@ $ cat notes.json | npx portable-doc render --format text
   label in bold over its body, `!src(alt)!` images, `---` and the footnotes as
   `fn1.` paragraphs at the end. Text Textile would read as markup is a
   character reference. `-o` and `--section` work as for html.
+- `--format bbcode` prints the doc as BBCode to paste into phpBB, vBulletin,
+  XenForo and game forums: the title and headings as `[size=]` and `[b]` by
+  level, `[b]`, `[i]`, `[u]`, `[s]` and `[code]`, `[url=address]words[/url]`
+  for http and https links only (any other link is its words and its address
+  as text), `[list]` and `[list=1]` with `[*]` items, nested, `[quote]` for
+  quotes and callouts (the label in `[b]`), `[code]` blocks, a table as aligned
+  text in `[code]`, `[img]` for http and https images only, and the footnotes
+  as a numbered list at the end. `--bbcode-flavor steam` writes Steam's
+  `[h1]` to `[h3]`, `[strike]`, `[olist]`, `[table]` and `[hr]`. A `[` of the
+  text that could open a tag has a zero-width space after it, so no forum reads
+  it as a tag. `-o` and `--section` work as for html.
 - `--format docx -o notes.docx` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);
@@ -2506,6 +2517,8 @@ notes.json: heading-empty at /blocks/21: the h2 heading has no words; write some
 notes.json: heading-case at /blocks/22: the heading "Install The Tool" is not in sentence case; write "Install the tool"
 notes.json: insecure-link at /blocks/23: the address http://example.com/fuel is not encrypted; use https://example.com/fuel if the site serves it
 notes.json: spelling at /blocks/24: "recieve" is in no dictionary, used 2 times; did you mean "receive"?
+notes.json: footnote-unused at /blocks/26: note 2 ("Tide tables are printed yearly.") has no [2] marker in the doc; refer to it or remove it
+notes.json: footnote-missing at /blocks/25: the marker [4] has no note 4: the footnote block holds 3 notes; write the note or remove the marker
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 ```
@@ -2543,7 +2556,11 @@ or one the terms list puts in is left as it is; code is left out), an
 `https://` form named (`localhost` and `127.0.0.1` left alone; nothing is
 fetched), a word in none of the team's dictionaries (spelling, below), and
 alt text of more than 150 characters
-(read in one breath; put the rest in a caption), and a word the team's
+(read in one breath; put the rest in a caption), a note of the doc's
+footnote block that no `[n]` marker refers to (footnote-unused) and a
+marker `[n]` with no note n (footnote-missing), markers read as import
+numbers them from `[^name]`, outside code and the notes themselves (a doc
+with no footnote block has none), and a word the team's
 terms list replaces. The list is `lint.terms` in `portable-doc.json`, such as
 `{ "e-mail": "email", "Github": "GitHub" }`, or the path of a JSON file
 holding it; each key is matched as a whole word, case and all, in a block's
@@ -2581,7 +2598,10 @@ an empty paragraph is removed, nested ones too; a word the terms list
 replaces gets the team's word, and the marks on it (bold, a link) stay; of a
 word twice in a row one is taken out, and the one with more marks (a bold
 `the`) stays; a heading not in `lint.headingCase`'s case is recased, word
-by word, and its marks stay. Each fix is named on stderr,
+by word, and its marks stay. With `--fix-footnotes` too, each note no
+marker uses is removed and the notes after it move up, their markers
+renumbered with them (`[3] -> [2]`); a note may be wanted, so plain
+`--fix` leaves notes alone. Each fix is named on stderr,
 `notes.json: fixed heading-jump at /blocks/3: h4 -> h3`. The fixed doc is
 printed (the problems left then go to stderr), written with `-o file`, or
 with `--write` each file that had a fix is rewritten. Then the fixed doc is
@@ -2982,7 +3002,11 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as `format` writes it and is offered only when the
-doc it gives validates. Completion offers
+doc it gives validates. On a link to a relative `.json` doc in its
+folder, Convert to wikilink puts `[[Title#Heading]]` in its place (the file
+name when titles clash), the link's words as its alias; on a wikilink that
+resolves, Convert to relative link puts `./page.json#anchor` there with the
+same words. Completion offers
 every block type and alias with its tier inside a `"type"` value, and at a
 block's key the fields its type has and the block lacks, required ones first,
 as `portable-doc types <type>` lists them. In an `href` value it offers,
