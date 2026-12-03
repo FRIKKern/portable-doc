@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 18 changes · import reads an OPML outline: top outlines as headings, deeper ones as nested lists, notes as paragraphs ([#1336](https://github.com/FRIKKern/portable-doc/pull/1336))
+- **Today** · 20 changes · Each CLI command and its MCP tool in parity.json give the same answer for the same docs, and apply --json gains the summary apply_ops gives ([#1328](https://github.com/FRIKKern/portable-doc/pull/1328))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
