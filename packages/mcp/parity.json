@@ -41,7 +41,7 @@
     "format": { "tool": "format", "flags": {
       "--canonical": "canonical", "--indent": "indent", "--check": { "none": "format" }, "--write": { "none": "file" }, "--lines": { "none": "gap" },
       "--staged": { "none": "git" }, "--since": { "none": "git" } } },
-    "get": { "tool": "get", "flags": { "--path": { "none": "format" }, "--format": { "none": "gap" } } },
+    "get": { "tool": "get", "flags": { "--path": { "none": "format" }, "--format": "format" } },
     "graph": { "tool": "graph", "flags": {
       "--to": "to", "--orphans": "orphans", "--root-doc": "root",
       "--json": { "none": "format" }, "--dot": { "none": "format" }, "--mermaid": { "none": "format" },
@@ -82,7 +82,7 @@
     "search": { "tool": "search", "flags": { "--limit": "limit", "--json": { "none": "format" } } },
     "section": { "tool": "section", "flags": {
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
-      "--format": { "none": "gap" }, "--list": { "none": "tool" }, "--replace": { "none": "gap" } } },
+      "--format": "format", "--list": { "none": "tool" }, "--replace": { "none": "gap" } } },
     "set": { "tool": "set_doc", "flags": {
       "--doc": { "none": "tool" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--block": { "none": "gap" }, "--type": { "none": "gap" } } },
