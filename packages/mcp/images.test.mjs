@@ -21,11 +21,12 @@ const invalid = (pattern) => (e) => {
   return true;
 };
 
-test('images is listed after concat, local, read-only and idempotent, takes doc and says to fix with apply_ops', () => {
+test('images is listed after concat, local, read-only and idempotent, takes doc or docs and says to fix with apply_ops', () => {
   assert.equal(TOOLS[TOOLS.findIndex((t) => t.name === 'concat') + 1]?.name, 'images');
   const tool = TOOLS.find((t) => t.name === 'images');
   assert.deepEqual(tool.annotations, { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
-  assert.deepEqual(tool.inputSchema.required, ['doc']);
+  assert.deepEqual(tool.inputSchema.required, []);
+  assert.ok(Object.hasOwn(tool.inputSchema.properties, 'docs'));
   assert.match(tool.description, /one apply_ops edit to the block at its path/);
 });
 
