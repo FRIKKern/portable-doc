@@ -11,6 +11,7 @@ import { isDocx, runDocx } from '../docx-import.js';
 import { isEnex, runEnex } from '../enex-import.js';
 import { isEpub, runEpub } from '../epub-import.js';
 import { isFeed, runFeed } from '../feed-import.js';
+import { isJoplin, runJoplin } from '../joplin-import.js';
 import { isKeep, runKeep } from '../keep-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { idLine, withIds } from '../import-ids.js';
@@ -83,6 +84,9 @@ content or description read as an HTML page is, images keeping their addresses. 
 A Google Keep folder from Takeout (note .json files with Keep's keys) imports too, -o a folder: one doc per note,
 <slug of its title or first words>.json; text as paragraphs with bare addresses as links, lists as checklists, labels
 as meta.tags, stamps as meta.date and meta.updated, attachments copied to <doc>-files/. Trashed notes are skipped.
+A Joplin RAW export folder (item .md files ending in key: value lines) imports too, -o a folder: one doc per note under
+its notebooks' folders, title from its first line, tags and dates as meta, :/ links to resources copied to <doc>-files/
+and :/ links to other notes pointing at their docs; notebooks, tags and resources are not docs themselves.
 An Emacs Org file (.org) imports too: #+TITLE and keywords as title and meta, headings, lists with checkboxes,
 #+BEGIN_SRC blocks, tables, marks, links and footnotes; drawers and #+INCLUDE noticed. A folder imports .org too.
 A LaTeX article (.tex) imports too: \\title, \\author and \\date, sections, lists, equations, tabular, code, links,
@@ -385,6 +389,7 @@ export async function run(args, io) {
   if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
   if (isFeed(files[0])) return runFeed(files[0], output, opts, io);
   if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isKeep(files[0])) return runKeep(files[0], output, opts, io);
+  if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isJoplin(files[0])) return runJoplin(files[0], output, opts, io);
   if (files[0] !== undefined && files[0] !== '-' && isFolder(files[0])) return runFolder(files[0], output, opts, io);
   if (opts.check) throw new UsageError('--check compares a folder of notes with its -o folder');
   if (opts.report && !isMarkdown(files[0])) throw new UsageError('--report compares a Markdown note with the Markdown its doc writes back');
