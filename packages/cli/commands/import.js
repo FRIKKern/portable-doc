@@ -8,6 +8,7 @@ import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { checkFolder, reportCheck } from '../import-check.js';
+import { importGhostExport, isGhostExport } from '../ghost-import.js';
 import { INPUT_FORMATS, TEXT_READS, dokuPage, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
@@ -106,6 +107,10 @@ A plain text note (.txt) imports too: a line underlined with = or - as an h1 or 
 A .txt file under a data/pages/ folder imports as a DokuWiki page: ====== headings, marks, [[ns:page]] links to
 ./ns/page.json, {{images}} with their width (never read), <code> and <file>, nested lists, ^ and | tables; a folder
 import keeps the namespace folders, and ~~macros~~ are dropped with a notice.
+A Ghost blog export (.json with db[0].data.posts) imports too, -o a folder: one doc per post, <slug>.json, its title,
+published_at and updated_at as meta.date and meta.updated, tags and authors as meta.tags and meta.author, status and
+custom_excerpt as meta.status and meta.excerpt, html read as an HTML page is; drafts and scheduled posts under drafts/,
+pages under pages/. Images and __GHOST_URL__ addresses are only names, never fetched.
 An RTF file (.rtf, from WordPad, TextEdit or Word) imports too: paragraphs, bold, italic, strikethrough and underline,
 heading styles as headings, list paragraphs as lists, tables and HYPERLINK fields as links; pictures and objects noticed.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
@@ -132,6 +137,8 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --notion              with a folder: read it as a Notion export, though no name ends in a Notion id
   --no-notion           with a folder: never read it as a Notion export
   --drafts              with a Medium export folder: import its draft_ posts too
+  --base-url <address>  with a Ghost export: put this address for __GHOST_URL__ in each post (else /path, a site path)
+  --published-only      with a Ghost export: leave its draft and scheduled posts out
   --watch               with a folder: after importing, watch it and re-import each note as it is saved (a burst
                         within 150 ms once), one line each, file -> doc: n notices, written or unchanged; a doc
                         whose output is byte-identical is not written. A renamed note moves its doc and the links
@@ -176,7 +183,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--base-url': 'baseUrl=', '--published-only': 'publishedOnly', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -362,6 +369,8 @@ export async function run(args, io) {
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
+  if (isGhostExport(files[0])) return importGhostExport(files[0], output, opts, io);
+  if (opts.baseUrl !== undefined || opts.publishedOnly) throw new UsageError(`${opts.baseUrl !== undefined ? '--base-url' : '--published-only'} goes with a Ghost export`);
   // Each row Node reads (import-formats.js), its module loaded only now: the first whose `is` takes the file runs; a folder row only for a folder, not with --notion.
   const folderGiven = files[0] !== undefined && files[0] !== '-' && isFolder(files[0]);
   for (const row of INPUT_FORMATS) {
