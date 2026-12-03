@@ -291,7 +291,7 @@ function readBlocks(lines, first, at, ctx, notices) {
     if (kw) {
       if (kw[1].toLowerCase() === 'include') {
         blocks.push({ type: 'paragraph', content: [text(line.trim())] });
-        notice('org_include_kept', i, { fix: 'paste the included file in, or import it on its own' });
+        notice('include_not_followed', i, { importer: 'org', fix: 'paste the included file in, or import it on its own' });
       } else notice('org_keyword_dropped', i, { fix: `#+${kw[1]} has no place in a doc` });
       i++;
       continue;
