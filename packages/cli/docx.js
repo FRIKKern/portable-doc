@@ -22,9 +22,9 @@ const NS = {
 };
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
-const MEDIA = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif' };
+export const MEDIA = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif' };
 // A picture written into its address: a base64 png, jpeg or gif.
-const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif);base64,([A-Za-z0-9+/]*={0,2})$/i;
+export const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif);base64,([A-Za-z0-9+/]*={0,2})$/i;
 const LIST_TYPES = ['list', 'bulletList', 'bullet_list', 'bulleted-list', 'bulleted_list', 'ordered-list', 'numbered_list'];
 // A4 with 1-inch margins: the text is 9026 twips wide, 5731510 EMU; an image is scaled down to fit.
 const TEXT_EMU = 5731510;
@@ -34,7 +34,7 @@ const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const asList = (v) => (Array.isArray(v) ? v : []);
 const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
 // XML-escaped, with the characters XML 1.0 cannot hold (controls, lone surrogates) left out.
-const esc = (s) =>
+export const esc = (s) =>
   str(s)
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
     .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
