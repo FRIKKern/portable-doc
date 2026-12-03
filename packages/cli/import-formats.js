@@ -4,7 +4,7 @@
 // read from text, and the playground opens each browser-safe row. A row added here is in all four.
 // Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
 // names its module and functions instead, and import loads them only when a file needs them.
-import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { csvDoc } from './csv-read.js';
 import { readNotebook } from './notebook-read.js';
 
@@ -64,6 +64,7 @@ export const INPUT_FORMATS = Object.freeze([
   // A .xml file whose root is not DocBook's is another row's, or Markdown; a .dbk file that is not DocBook fails.
   { id: 'docbook', name: 'DocBook 5', ends: ['dbk', 'xml'], root: (text, end) => end === 'dbk' || !fromDocBook(text).failure, browser: true, read: (text) => fromDocBook(text) },
   { id: 'text', name: 'Plain text note', ends: ['txt'], browser: true, read: (text) => fromPlainText(text) },
+  { id: 'rtf', name: 'RTF document', ends: ['rtf'], text: true, browser: true, read: (text, { limits } = {}) => fromRtf(text, limits) },
   { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },
   { id: 'docx', name: 'Word file', ends: ['docx'], module: 'docx-import.js', is: 'isDocx', run: 'runDocx' },
   { id: 'xlsx', name: 'Excel workbook', ends: ['xlsx'], module: 'xlsx-import.js', is: 'isXlsx', run: 'runXlsx', owns: { flags: ['sheet', 'allSheets', 'noHead'], said: '--sheet, --all-sheets and --no-head go with an Excel .xlsx workbook' } },

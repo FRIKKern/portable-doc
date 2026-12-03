@@ -103,6 +103,8 @@ An OPML outline (.opml, from Workflowy, Dynalist or OmniOutliner) imports too: i
 with children at the first two levels as h2 and h3, the rest as nested lists, notes, links and checked items.
 A plain text note (.txt) imports too: a line underlined with = or - as an h1 or h2, - * 1. and 1) lines as lists
 (one level nested by indent), lines indented four spaces or a tab as code, the rest paragraphs; addresses stay text.
+An RTF file (.rtf, from WordPad, TextEdit or Word) imports too: paragraphs, bold, italic, strikethrough and underline,
+heading styles as headings, list paragraphs as lists, tables and HYPERLINK fields as links; pictures and objects noticed.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
