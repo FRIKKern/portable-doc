@@ -101,6 +101,10 @@ A toc block that toc --check calls out of date gets an Information, code stale-t
 above it "Contents out of date — refresh" that runs portable-doc.refreshContents, sending Refresh
 contents' edit as workspace/applyEdit; a toc that matches gets "Contents match the headings".
 A doc over 32 MiB gets neither.
+A typed doc is checked 300 ms after its last change, not at each one; requests meanwhile answer
+at once from its text and its last diagnostics. A doc gets at most 500 diagnostics, the most severe,
+after one Information at its top giving the total. "lsp": { "debounceMs": 300, "maxProblems": 500 }
+in portable-doc.json sets both; a debounceMs of 0 checks at each change.
 A lens "Folder health" at the top of each doc under a workspace folder runs portable-doc.showReport:
 report's page for that folder (portable-doc.json's lint choices, exclude globs, budget and baseline,
 or --baseline, as report applies them) is written to a file in a folder of its own under the OS
@@ -121,7 +125,7 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (files.length) throw new UsageError('lsp takes no file; the editor sends the docs');
   const input = io.stdinStream ?? process.stdin;
-  const lsp = server((text) => io.stdout(text), VERSION, { baseline: opts.baseline === undefined ? undefined : path.resolve(opts.baseline) });
+  const lsp = server((text) => io.stdout(text), VERSION, { baseline: opts.baseline === undefined ? undefined : path.resolve(opts.baseline), debounce: true });
   const onData = (chunk) => lsp.receive(chunk);
   input.on('data', onData);
   input.once('end', lsp.end);
@@ -249,5 +253,10 @@ today gets an Information, and open docs are checked again as the day turns.
 block that \`toc --check\` calls out of date gets an Information, code
 \`stale-toc\`, and a lens above it, Contents out of date — refresh, that sends
 Refresh contents' edit to the editor; a toc that matches gets the lens Contents
-match the headings. A doc over 32 MiB gets neither. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+match the headings. A doc over 32 MiB gets neither. A typed doc is checked
+300 ms after its last change, not at each one, and requests meanwhile answer at
+once from its text and its last diagnostics; a doc gets at most 500
+diagnostics, the most severe, after one Information at its top giving the
+total. \`"lsp": { "debounceMs": 300, "maxProblems": 500 }\` in
+\`portable-doc.json\` sets both; a \`debounceMs\` of 0 checks at each change. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;

@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS } from './config.js';
+import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS } from './config.js';
 import { HEADING_CASES } from './lint-case.js';
 import { RULES } from './lint-core.js';
 
@@ -58,6 +58,8 @@ export function configSchema() {
       lsp: object(LSP_KEYS, {
         onSave: { type: 'array', items: { enum: ON_SAVE }, uniqueItems: true, description: 'What portable-doc lsp does to a doc as it is saved.' },
         overdue: { enum: OVERDUE_SETTINGS, description: 'Whether portable-doc lsp warns on unchecked checklist items past their due: date; "off" turns it off.' },
+        debounceMs: { type: 'integer', minimum: 0, maximum: DEBOUNCE_MAX, description: 'How many milliseconds after the last change portable-doc lsp checks a typed doc; 0 checks at once. 300 by default.' },
+        maxProblems: whole(1, 'The most diagnostics portable-doc lsp publishes for one doc: past it, the most severe, after one giving the total. 500 by default.'),
       }, 'What portable-doc lsp does.'),
       baseline: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the baseline check reads as --baseline: the problems it accepts.' },
       templates: { type: 'string', minLength: 1, description: 'A folder, from this file\'s folder, of the team\'s own templates: new --template runbook uses runbook.json there.' },
