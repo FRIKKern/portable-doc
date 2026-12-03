@@ -38,6 +38,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
+| [`publish <folder> --to <mkdocs or docusaurus> -o <folder>`](#publish) | write a folder of docs as a MkDocs or Docusaurus site source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -705,6 +706,33 @@ $ npx portable-doc book docs/ -o handbook.epub --cover cover.png --author "Ada" 
   XML. Each problem is named with its file inside the book and the exit is 1.
   `--verify` runs the same check on the book just written. It is a structural
   check, not epubcheck.
+
+## Publish
+
+```console
+$ npx portable-doc publish content --to mkdocs -o site
+$ npx portable-doc publish content --to docusaurus -o website --dry-run
+```
+
+- Writes a folder of docs as a site source: each `.json` doc becomes
+  `docs/<name>.md` at the same path, written by `render --format markdown
+  --front-matter` with the site's callouts (`--callouts mkdocs` or
+  `--callouts docusaurus`).
+- A link to a doc of the folder points at its page: `./page.md#anchor` for
+  MkDocs, the doc id (`./page#anchor`) for Docusaurus. A link to a `.json`
+  file that is no doc of the folder stays as written and is named on stderr.
+- Each local image a doc shows is copied beside its page, so its `src` still
+  holds; one outside the folder is named on stderr and not copied.
+- The nav follows the folder's outline, file-name order, each page by its
+  title: MkDocs gets `nav:` in `mkdocs.yml`, its other keys (`theme`,
+  `plugins`) kept as written; Docusaurus gets `sidebars.js`, one category
+  per folder.
+- It never overwrites a file it did not write, or one edited since: it names
+  each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
+  wrote in `.portable-doc-publish` in the site folder. `--dry-run` lists the
+  files it would write.
+- An invalid doc writes nothing (exit 1). At most 10,000 docs; nothing outside
+  the folder is read, and docs under the site folder are not published.
 
 ## Post
 
