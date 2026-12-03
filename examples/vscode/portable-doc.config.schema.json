@@ -134,6 +134,11 @@
       "type": "string",
       "minLength": 1,
       "description": "The path, from this file's folder, of the baseline check reads as --baseline: the problems it accepts."
+    },
+    "templates": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A folder, from this file's folder, of the team's own templates: new --template runbook uses runbook.json there."
     }
   },
   "additionalProperties": false,
