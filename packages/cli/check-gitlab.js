@@ -10,27 +10,36 @@ import { placer, relativePath, spotOf } from './check-sarif.js';
 export const SEVERITY = { validate: 'major', lint: 'minor', links: 'major', read: 'major' };
 
 /**
+ * Each problem's fingerprint, in order: a hash of its file (from the working folder), check/rule and block path, so
+ * the same problem keeps it across runs and line moves; a second problem at the same spot adds its count so none is
+ * merged away. `sources` maps each shown name to its file. --gitlab and check --baseline both use it.
+ */
+export function fingerprints(problems, sources) {
+  const seen = new Map();
+  return problems.map((p) => {
+    const key = [relativePath(sources.get(p.file) ?? p.file), `${p.check}/${p.rule}`, p.path].join('\u0000');
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    return createHash('sha256').update(n ? `${key}\u0000${n}` : key).digest('hex');
+  });
+}
+
+/**
  * check's problems ({ file, check, rule, path, message, line?, column? }, `file` the name shown) as GitLab Code Quality
- * issues. `sources` maps each shown name to its file. The fingerprint hashes the file, check/rule and block path, so
- * the same problem keeps it across runs; a second problem at the same spot adds its count so none is merged away.
+ * issues, each with its fingerprint (above). `sources` maps each shown name to its file.
  */
 export function gitlabIssues(problems, sources) {
   const place = placer();
-  const seen = new Map();
-  return problems.map((p) => {
+  const prints = fingerprints(problems, sources);
+  return problems.map((p, i) => {
     const file = sources.get(p.file) ?? p.file;
-    const at = relativePath(file);
-    const rule = `${p.check}/${p.rule}`;
-    const key = [at, rule, p.path].join('\u0000');
-    const n = seen.get(key) ?? 0;
-    seen.set(key, n + 1);
     const spot = spotOf(p, file, place);
     return {
       description: `${p.message} (${p.check} ${p.rule} at ${p.path || '(root)'})`,
-      check_name: rule,
-      fingerprint: createHash('sha256').update(n ? `${key}\u0000${n}` : key).digest('hex'),
+      check_name: `${p.check}/${p.rule}`,
+      fingerprint: prints[i],
       severity: SEVERITY[p.check] ?? 'major',
-      location: { path: at, lines: { begin: spot ? spot.line : 1 } },
+      location: { path: relativePath(file), lines: { begin: spot ? spot.line : 1 } },
     };
   });
 }

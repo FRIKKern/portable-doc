@@ -51,6 +51,7 @@ export function configSchema() {
       lsp: object(LSP_KEYS, {
         onSave: { type: 'array', items: { enum: ON_SAVE }, uniqueItems: true, description: 'What portable-doc lsp does to a doc as it is saved.' },
       }, 'What portable-doc lsp does.'),
+      baseline: { type: 'string', minLength: 1, description: 'The path, from this file\'s folder, of the baseline check reads as --baseline: the problems it accepts.' },
     }, 'PortableDoc\'s settings for this folder and the folders under it, up to the git root.'),
     definitions: {
       rules: { type: 'array', items: { enum: RULES } },

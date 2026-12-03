@@ -2442,6 +2442,40 @@ the working tree, so a changed doc that links to an unchanged one is fine.
 Outside a git checkout, or with an unknown ref, it exits 2. `hook install
 --check` puts `check --staged` in a pre-commit hook.
 
+```console
+$ npx portable-doc check content/ --write-baseline check-baseline.json
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+baseline: 212 hidden, written to check-baseline.json
+$ npx portable-doc check content/ --baseline check-baseline.json
+content/new.json: lint image-alt at /blocks/2: the image has no alt text; say what it shows in alt
+content/notes.json: lint bare-url at /blocks/4: fixed; --prune-baseline drops it from the baseline
+validate: 0 problems
+lint: 1 problem
+links: 0 problems
+baseline: 211 hidden, 1 fixed
+```
+
+A baseline lets an old docs repo turn on a lint rule or a budget today and fix
+what is already there later. `--write-baseline <file>` records every problem
+of the run as a JSON list of `{ file, check, rule, path, fingerprint }`, the
+fingerprint the one `--gitlab` gives: a hash of the file, check, rule and
+block path, so a block moved down a few lines, or a doc reformatted, keeps it.
+`--baseline <file>` then hides each problem in it, ends with how many it hid,
+and fails only on the rest, so CI goes red on new problems alone. An entry no
+longer found among the docs and checks of the run is named as fixed, and
+`--prune-baseline` rewrites the file without it. `"baseline":
+"check-baseline.json"` in `portable-doc.json`, a path from its folder, does
+what `--baseline` does on every run, so CI need not pass the flag. Fingerprints
+hold each file's path from the folder check runs in, so run it from the same
+folder each time. The baseline file is never checked as a doc. Every output form
+takes a baseline: `--json` prints `{ problems, baselined, fixed }`,
+`--github` adds the baseline to its `::notice`, and `--format compact`,
+`--sarif`, `--junit` and `--gitlab` report the rest, with the baseline line on
+stderr.
+A baseline it cannot read is exit 2.
+
 ```yaml
 - run: npx portable-doc check content/ --sarif -o check.sarif
 - uses: github/codeql-action/upload-sarif@v3
@@ -2553,6 +2587,15 @@ doc that has a toc block as `toc --write` does, and lays it out as
 (`docs/notes.json: fixed lint 1, toc`), so the editor reloads it once; the
 save that write causes is not checked again. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and named.
+
+`--report <file>` keeps `report`'s HTML page of the folder up to date while
+you write: it writes the page after the first check, and after each save
+writes it again only when the report's data changed, so a save that fixes
+nothing leaves the file alone and a reload extension does not flicker. Its
+own write is never checked, even inside the watched folder, and it never
+overwrites a doc. `--report-refresh` gives the page a meta refresh of 5
+seconds, so a browser tab left open on it reloads by itself. At most 10,000
+docs, as `report`.
 
 ## Lsp
 
