@@ -62,7 +62,7 @@ function changedStrings(before, after, pointer = '', out = []) {
 }
 
 /** The text edits that turn `text` (parsed as `before`) into `after`: one per JSON string that changed. */
-function textEdits(text, after) {
+export function textEdits(text, after) {
   const parsed = parseText(text);
   const at = pointerOffsets(parsed.body);
   const starts = lineStarts(text);
