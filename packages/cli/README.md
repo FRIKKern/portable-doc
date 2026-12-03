@@ -1904,8 +1904,14 @@ named in one stderr line. `--format atom` (the default) writes Atom 1.0, every
 text XML-escaped; `--format json` writes JSON Feed 1.1. `--title` and
 `--author` name the feed (the folder's name by default), `--limit N` keeps
 the newest N and `--content` adds each doc's rendered HTML. `-o` writes a
-file instead of stdout. `--base-url` is required and must be http or https;
-without it, or with an unreadable doc or bad JSON, feed exits 2 and writes nothing.
+file instead of stdout. With `-o`, `--per-tag` also writes
+`feeds/<tag>.xml` (`.json` with `--format json`) beside it for each
+tag in the docs' `meta.tags`, titled `<title> — <tag>`, with the same
+entry rules and `--limit` per feed, each file named on stderr; a tag's
+file name is its slug, `-2` and `-3` added when two tags slug alike,
+and `--tags a,b` writes only those tags' feeds. `--base-url` is required
+and must be http or https; without it, or with an unreadable doc or bad JSON,
+feed exits 2 and writes nothing.
 
 ## Get
 
