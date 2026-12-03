@@ -80,7 +80,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
-| [`hook <action> [--append] [--check] [--format]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
+| [`hook <action> [--append] [--check] [--format] [--pre-push]`](#hook) | add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc |
 | [`completion <shell>`](#completion) | print a shell completion script for bash, zsh, fish or PowerShell |
 
 ## Validate
@@ -2482,6 +2482,26 @@ check-docs:
       codequality: gl-code-quality.json
 ```
 
+```console
+$ npx portable-doc check content/ --format compact
+content/broken.json:4:5: error validate/unknown_block_type: "nope" is not a PortableDoc block type
+content/notes.json:21:5: warning lint/image-alt: the image has no alt text; say what it shows in alt
+```
+
+`--format compact` prints one line per problem, `file:line:col: severity
+check/rule: message`, the form vim's quickfix list (`:cfile`, with vim's default
+`errorformat`), `grep` and editors' problem matchers read, so no script has
+to turn `--json` into it. The line and column are where the problem's block
+starts, as `--sarif` gives them, or 1:1 when not known (a file that does not
+parse at a known place); severity is `warning` for lint and `error` for the
+rest; lines are sorted by file, then line; a message stays on one line, its
+control characters escaped. No counts follow, and the exit code is the same.
+`lint --format compact` and `validate --format compact` print the same form.
+[examples/vscode/.vscode/tasks.json](../../examples/vscode/.vscode/tasks.json) is
+a VS Code task that runs it on the open file with a problem matcher, so each
+problem shows in the Problems panel at its line: copy it into your own
+`.vscode` folder.
+
 ## Report
 
 ```console
@@ -2891,6 +2911,18 @@ and `npx portable-doc toc --check --staged` in the hook, after validate (or
 check, with `--check`), so a commit is refused for a staged doc not laid out
 as `format` lays it out or with a stale `toc` block, naming each file to fix
 (see [Format](#format) and [Toc](#toc)).
+
+`hook install --pre-push` puts a git pre-push hook in the same folder instead,
+for teams that commit freely and check before sharing. For each branch a push
+carries it runs `npx portable-doc check --since` the commit the remote has
+(for a new branch, or one whose remote commit was not fetched, its merge base
+with the remote's default branch), so the docs changed since are checked and a
+push with a failing one is refused, with check's output. A deleted branch is not
+checked, and a branch with nothing on the remote to compare with is let through
+with a note. `--append` keeps a pre-push hook not ours, as for pre-commit;
+`hook uninstall --pre-push` and `hook status --pre-push` act on that hook
+only. A plain `hook status` reports the pre-push hook too when there is one,
+on a second line; its exit stays the pre-commit hook's.
 
 ```console
 $ npx portable-doc hook status

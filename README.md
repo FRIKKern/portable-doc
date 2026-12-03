@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 61 changes · portable-doc lsp finds headings across the folder with workspace symbols and shows each section's words and reading time above its heading ([#1493](https://github.com/FRIKKern/portable-doc/pull/1493))
+- **Today** · 62 changes · hook install --pre-push adds a pre-push hook that runs check on the docs a push carries and refuses the push when one fails ([#1498](https://github.com/FRIKKern/portable-doc/pull/1498))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
