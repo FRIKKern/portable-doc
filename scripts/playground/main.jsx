@@ -14,7 +14,8 @@ import { isExampleHash, shareHashOf } from './share.js';
 import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortcutOf } from './editing.js';
 import { blockPathOf, setBlock, setField } from './block-form.js';
-import { outputsOf } from './outputs.js';
+import { nameOf, outputsOf } from './outputs.js';
+import { EXPORT_FORMATS, exportFileOf, isExportable, sectionDoc } from './section-export.js';
 import { headingsOf } from './outline.js';
 import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
@@ -23,7 +24,7 @@ import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
-import { FindPane, MarkdownBox, Outputs } from './panes.jsx';
+import { FindPane, MarkdownBox, Outputs, save } from './panes.jsx';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { replaceIn } from './find.js';
@@ -130,8 +131,9 @@ function Size({ view }) {
 
 // The doc's headings, indented by level; one click selects a heading's block in the JSON.
 // Follows the last good parse, so it stays put while the JSON is broken. Copy contents copies
-// them as a linked Markdown list, as `portable-doc outline --markdown` prints it.
-function Outline({ headings, onJump }) {
+// them as a linked Markdown list, as `portable-doc outline --markdown` prints it. Each top-level
+// heading's Export section menu saves that heading and its blocks as a doc of their own (section-export.js).
+function Outline({ headings, onJump, onExport }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
   if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
@@ -153,6 +155,12 @@ function Outline({ headings, onJump }) {
               {numbered ? `${heading.number} ` : null}
               {heading.text === '' ? <em>(no text)</em> : heading.text}
             </button>
+            {onExport && isExportable(heading.path) ? (
+              <select className="pg-export" data-state="export-section" aria-label={`Export section ${heading.text}`} title="Save this heading and its blocks as a doc of their own" value="" onChange={(e) => onExport(heading.path, e.target.value)}>
+                <option value="">Export section…</option>
+                {EXPORT_FORMATS.map(([format, label]) => <option key={format} value={format}>{label}</option>)}
+              </select>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -370,6 +378,24 @@ function App({ examples, initial }) {
     const range = area ? rangeOfPointer(area.value, path) : null;
     if (range) selectIn(area, range.start, range.end);
   };
+  // Export section: the heading at `path` and its blocks saved as their own doc in `format`, links
+  // out of it pointing at the doc's own download name; the editor's doc stays as it is.
+  const exportSection = (path, format) => {
+    if (!format || view.doc === undefined) return;
+    const cut = sectionDoc(view.doc, path, `${nameOf(view.doc).slug}.json`);
+    if (!cut) return setStatus('Nothing to export: that heading starts no section.');
+    let html = '';
+    try {
+      if (format === 'html') html = renderPortableDocument(blocksOf(cut.doc), renderOptions);
+    } catch (error) {
+      return setStatus(`Could not export the section: ${plainWords(error)}.`);
+    }
+    const file = exportFileOf(format, cut.doc, html, new URL('playground/paper-surface.css', document.baseURI).href);
+    if (!file) return setStatus('Nothing to export: the section is empty in that format.');
+    save(file);
+    const moved = cut.links.length ? ` ${cut.links.length} ${cut.links.length === 1 ? 'link' : 'links'} now point back at the doc.` : '';
+    setStatus([`Saved ${file.name}${view.stale ? ' from the last good render' : ''}.${moved}`, ...cut.notes].join(' '));
+  };
   // The parse error's line and column, counted as parseJson does: after a leading byte order mark.
   const jumpTo = (line, column) => {
     const area = editor.current;
@@ -585,7 +611,7 @@ function App({ examples, initial }) {
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
-            <Outline headings={view.outline ?? []} onJump={jump} />
+            <Outline headings={view.outline ?? []} onJump={jump} onExport={exportSection} />
           </section>
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>

@@ -1747,8 +1747,8 @@ naming its index (from 0) and why, and a result that would not validate is
 refused with its errors; nothing is written then and it exits 1. Without `-o`
 or `--write` it prints the changed doc; `--write` rewrites the file, laid out
 as `format` lays it out. `--dry-run` prints one line per op with what it
-changed and writes nothing. `--json` prints `{ ok, doc, changes }`, the
-changes as `diff --json` lists them, after writing the doc with `-o` or
+changed and writes nothing. `--json` prints `{ ok, doc, changes, summary }`,
+the changes and summary as `diff --json` gives them, after writing the doc with `-o` or
 `--write`, or `{ ok: false, op, error }` for a
 refused op. Exit 2 for a usage error, an unreadable file, bad JSON, a file that
 is not a doc, ops that are not a list, or a file that cannot be written.
