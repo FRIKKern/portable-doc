@@ -27,6 +27,7 @@ export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
+       portable-doc import <deck.pptx> -o <file> [--hidden] [--json] [--ids]
        portable-doc import <book.xlsx> [-o <file>] [--sheet <name> | --all-sheets] [--no-head] [--json] [--ids]
        portable-doc import <notebook.enex> -o <folder> [--json] [--ids]
        portable-doc import <note.textbundle> -o <file> [--json] [--ids]
@@ -109,6 +110,9 @@ a column of plain numbers is typed num; short rows are padded (one csv_rows_padd
 An Excel workbook (.xlsx) imports its first sheet (--sheet, --all-sheets) as such a table of its cached values:
 numbers as their format writes them, booleans TRUE or FALSE, a formula never evaluated; merged cells are spread
 (one xlsx_merged_spread notice).
+A PowerPoint deck (.pptx) imports too, -o required: slides in order, each title an h2 (a first title slide's the doc's
+title), text as paragraphs and lists by level, tables, pictures beside the doc as <doc>-images/, notes as a Notes callout;
+hidden slides skipped with a notice unless --hidden, charts and shapes with no text one pptx_left_out notice naming them.
 An MDX file (.mdx) imports as Markdown: import and export lines left out, <Tabs> as tabs, <Admonition> as callouts,
 other components as their words and {expressions} as inline code, each noticed; a code fence stays as written.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
@@ -144,6 +148,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --sheet <name>        with an Excel .xlsx workbook: import the sheet of that name, not the first
   --all-sheets          with an Excel .xlsx workbook: one table per sheet, each under an h2 of its name
   --no-head             with an Excel .xlsx workbook: no head row, the first row a row like the rest
+  --hidden              with a PowerPoint .pptx deck: import its hidden slides too
   --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
                         names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
@@ -167,7 +172,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
