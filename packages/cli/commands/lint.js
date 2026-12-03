@@ -12,7 +12,7 @@ import { readConfig, withLint } from '../config.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
-import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, configFrom, isNote, isRenderable, jsonText, load, parseArgs, stdinNamed } from '../shared.js';
 import { shown } from '../words.js';
 
 export { RULES };
@@ -57,6 +57,9 @@ A note is read as import reads it, so block paths in the output are its imported
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
+  --stdin-filename <path>  lint the doc piped to stdin, as an editor or hook pipes it, with the
+             portable-doc.json nearest <path> and named <path> in the output (a .md path imports it
+             as a note); the file at <path> is never read nor written. No file or --write with it
   --rules    list every rule instead: its name, --fix when lint --fix repairs it, and what it flags
   --explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
 Then the fixed doc is linted, so the exit says what is left.
@@ -64,7 +67,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
+export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--stdin-filename': 'stdinFilename=', '--rules': 'rules', '--explain': 'explain=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -110,15 +113,16 @@ export async function run(args, io) {
     if (files.length || Object.keys(opts).some((k) => !['rules', 'explain', 'json'].includes(k))) throw new UsageError(`${asked} takes no file and no flag but --json`);
     return io.stdout(opts.rules ? rulesText(opts.json) : explainText(opts.explain, opts.json)), 0;
   }
+  io = stdinNamed(opts, files, io);
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
   const compact = formatOf(opts.format);
   if (compact && opts.json) throw new UsageError('--format cannot be used with --json');
-  const config = opts.noConfig ? null : readConfig();
+  const config = opts.noConfig ? null : readConfig(configFrom(io));
   const o = withLint(opts, config);
   const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
   const max = maxWords(o.maxWords);
   const sentence = maxSentenceWords(o.maxSentenceWords);
-  const note = opts.fix && files.find(isNote);
+  const note = opts.fix && [...files, io.stdinName ?? '-'].find(isNote);
   if (note) throw new UsageError(`lint --fix cannot rewrite the Markdown note ${shown(note)}; run portable-doc import on it first, then fix the doc`);
   // --fix rewrites docs, so its folder walk leaves the notes out.
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? (opts.fix ? jsonFiles : docsAndNotes)(f, config) : [f])) : ['-'];

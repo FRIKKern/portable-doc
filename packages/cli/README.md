@@ -19,7 +19,15 @@ stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `format`, `explain`, `render`, `import`, `outline`, `toc`, `tree`, `stats`,
 `find`, `words`, `excerpt`, `get`, `set`, `apply`, `links`, `images`, `relink`, `replace`,
 `lint`, `upgrade`, `ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
-real file.
+real file. Stdin is read up to 16 MiB, the most `validate` takes, and refused past it.
+
+Editors, formatters and pre-commit tools pipe unsaved text and pass its path
+apart: `check`, `lint`, `validate` and `format` take `--stdin-filename <path>`
+for that. The doc comes from stdin, but `portable-doc.json` is the one nearest
+`<path>`, relative links are looked up from its folder and every output names
+it; the file at `<path>` is never read nor written, so `--write` (and
+`check --fix`) cannot go with it. `check` reads stdin only this way:
+`portable-doc check --stdin-filename docs/a.json < buffer.json`.
 
 `portable-doc --help` (or `-h`) lists the commands and `--version` (or `-v`)
 prints the version. `portable-doc help <command>` is `<command> --help`.
@@ -2425,7 +2433,7 @@ rule and message, escaped as `explain --markdown` escapes them, then how many
 more there are. It only appends, and writes nothing when the variable is unset.
 Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
-bad JSON. It does not read stdin.
+bad JSON. It reads stdin only with `--stdin-filename <path>`.
 
 ```json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }

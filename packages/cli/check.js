@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { validate } from '@portable-doc/validate';
-import { UsageError, errorLine, jsonText, load, moreLine, readWords } from './shared.js';
+import { UsageError, configFrom, errorLine, jsonText, load, moreLine, readWords } from './shared.js';
 import { summary, summaryLines } from './check-summary.js';
 import { markdownReport } from './check-markdown.js';
 import { compactLines, failureRow, formatOf } from './compact.js';
@@ -98,7 +98,7 @@ export async function check(command, files, opts, io, loaded) {
   if (formatOf(opts.format) && (opts.json || opts.github)) throw new UsageError(`--format cannot be used with ${opts.json ? '--json' : '--github'}`);
   const max = opts.maxErrors === undefined ? Infinity : /^[0-9]+$/.test(opts.maxErrors) && Number(opts.maxErrors) >= 1 && Number(opts.maxErrors) <= 1000 ? Number(opts.maxErrors) : null;
   if (max === null) throw new UsageError(`--max-errors takes a whole number from 1 to 1000, not ${shown(opts.maxErrors)}`);
-  const config = loaded || opts.noConfig ? null : readConfig();
+  const config = loaded || opts.noConfig ? null : readConfig(configFrom(io));
   const inputs = loaded ?? (files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f, config) : [f])) : ['-']);
   if (!loaded && inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!loaded && !files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');

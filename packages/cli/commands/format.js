@@ -9,7 +9,7 @@ import { isFolder, jsonFiles } from '../check.js';
 import { firstDiff } from '../format-diff.js';
 import { indentUnit, laidWith } from '../format-indent.js';
 import { lossyAt } from '../json.js';
-import { UsageError, parseArgs, parseDoc, readUtf8, readWords, utf8Text, writeWords } from '../shared.js';
+import { UsageError, parseArgs, parseDoc, readUtf8, readWords, stdinLabel, stdinNamed, utf8Text, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 1.5;
@@ -35,18 +35,21 @@ as validate reads it.
                 the rest. Values never change, only key order.
   --lines       lay each top-level block out as one line of compact JSON, and each envelope key too
   --indent <n>  indent by 2 spaces (the default), 4 spaces, or tab; --lines indents only its wrapper
+  --stdin-filename <path>  lay out the doc piped to stdin, as an editor or hook pipes it, and print it,
+                with --check naming it <path>; the file at <path> is never read nor written,
+                so --write cannot go with it
 Exit: 0 done (with --check: every file is laid out), 1 with --check: some file is not, 2 usage error,
 --staged or --since outside a git checkout, an unknown --since ref, unreadable file, bad JSON
 (with its line and column), a file that cannot be written, or a file
 whose repeated key or inexact number a rewrite would change (it is left as it is).`;
 
-export const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=', '--staged': 'staged', '--since': 'since=' };
+export const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=', '--staged': 'staged', '--since': 'since=', '--stdin-filename': 'stdinFilename=' };
 
 export { canonical };
 
 /** One input's text and its laid-out form: { name, text, laid } or { name, failure }; `staged`, the file as git gave it. */
 async function lay(file, io, opts, staged) {
-  const name = staged ? staged.name : file === '-' ? '<stdin>' : shown(file);
+  const name = staged ? staged.name : file === '-' ? stdinLabel(io) : shown(file);
   if (staged?.failure) return { name, failure: staged.failure };
   let text;
   try {
@@ -65,6 +68,7 @@ async function lay(file, io, opts, staged) {
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  io = stdinNamed(opts, files, io);
   opts.unit = indentUnit(opts.indent);
   if (opts.write && opts.check) throw new UsageError('give --write or --check, not both');
   const picking = opts.staged || opts.since !== undefined;

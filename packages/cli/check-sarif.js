@@ -169,13 +169,16 @@ export function pointerOffsets(text) {
   return at;
 }
 
+/** Texts to place blocks in instead of reading the file, by resolved path: check --stdin-filename's doc as piped, for its run. */
+export const pipedTexts = new Map();
+
 /** The line and column `pointer` (or the nearest value above it) starts at in `file`; null when the file cannot be read again. */
 export function placer() {
   const files = new Map();
   return (file, pointer) => {
     if (!files.has(file)) {
       try {
-        const text = readUtf8(file).replace(/^\uFEFF/, '');
+        const text = (pipedTexts.get(path.resolve(file)) ?? readUtf8(file)).replace(/^\uFEFF/, '');
         files.set(file, { text, at: pointerOffsets(text) });
       } catch {
         files.set(file, null);

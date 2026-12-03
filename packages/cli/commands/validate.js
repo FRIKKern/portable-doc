@@ -3,7 +3,7 @@
 
 import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { check } from '../check.js';
-import { UsageError, parseArgs } from '../shared.js';
+import { UsageError, parseArgs, stdinNamed } from '../shared.js';
 
 export const order = 1;
 export const synopsis = '[file...] [--staged]';
@@ -29,12 +29,15 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
   --quiet    leave out valid docs: no "file: ok" lines, and none in --json's files
   --max-errors <n>  list at most n errors per doc (1 to 1000), the rest counted
   --no-config  walk a folder without portable-doc.json's exclude globs
+  --stdin-filename <path>  read the doc from stdin, as an editor or hook pipes it, but name it <path>
+             in the output; the file at <path> is never read. No file, --staged or --since with it
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--format': 'format=', '--staged': 'staged', '--summary': 'summary', '--since': 'since=', '--quiet': 'quiet', '--max-errors': 'maxErrors=', '--no-config': 'noConfig' };
+export const flags = { '--json': 'json', '--github': 'github', '--format': 'format=', '--staged': 'staged', '--summary': 'summary', '--since': 'since=', '--quiet': 'quiet', '--max-errors': 'maxErrors=', '--no-config': 'noConfig', '--stdin-filename': 'stdinFilename=' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  io = stdinNamed(opts, files, io);
   if (opts.since !== undefined) {
     if (opts.staged) throw new UsageError('--since and --staged cannot be used together');
     const changed = changedDocs(opts.since, files);

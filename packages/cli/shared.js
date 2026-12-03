@@ -60,7 +60,7 @@ export function parseArgs(flags, args) {
 }
 
 // The engine's text for a read that failed, in plain words where one is known.
-const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8` };
+const READ_WORDS = { TOO_BIG: 'is over 16 MiB, the most validate takes; not read', ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8` };
 const worded = (words, error) => (typeof words === 'function' ? words(error) : words);
 export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? worded(READ_WORDS[error.code], error) : shown(error?.message));
 // The same for a write: there ENOENT means the folder to write into is missing,
@@ -97,9 +97,34 @@ export function utf8Text(bytes) {
 /** A file's text as UTF-8; a UTF-16 file throws code UTF16, one not UTF-8 code NOT_UTF8. */
 export const readUtf8 = (file) => utf8Text(fs.readFileSync(file));
 
-/** Read one input: { name, text } or { name, failure: { kind: 'read', message } }. */
+/** The most stdin gives a command: validate's limit, the 16 MiB an MCP message carries. Past it the read stops with code TOO_BIG. */
+export const MAX_STDIN_BYTES = 16 * 1024 * 1024;
+
+/** How a doc read from stdin is named: the path --stdin-filename gave (io.stdinName), else <stdin>. */
+export const stdinLabel = (io) => (io.stdinName === undefined ? '<stdin>' : shown(io.stdinName));
+
+/** The folder portable-doc.json is looked up from: --stdin-filename's folder, else the working folder. */
+export const configFrom = (io) => (io.stdinName === undefined ? process.cwd() : path.dirname(path.resolve(io.stdinName)));
+
+/**
+ * With --stdin-filename <path> (opts.stdinFilename), `io` with stdinName set: the doc comes from stdin, and its
+ * name, portable-doc.json and relative links are the path's, which is never read nor written. Without it, `io` as it is.
+ * A file besides stdin, --write, --staged, --since, an -o that is the path, or stdin a terminal is a usage error.
+ */
+export function stdinNamed(opts, files, io) {
+  const as = opts.stdinFilename;
+  if (as === undefined) return io;
+  if (files.some((f) => f !== '-')) throw new UsageError('--stdin-filename names the doc piped to stdin, so give no file');
+  if (opts.write) throw new UsageError('--write rewrites files, so it cannot go with --stdin-filename; the doc comes from stdin');
+  if (opts.staged || opts.since !== undefined) throw new UsageError(`--stdin-filename reads stdin, so it cannot go with ${opts.staged ? '--staged' : '--since'}`);
+  if (opts.output !== undefined && opts.output !== '-' && sameFile(as, opts.output)) throw new UsageError('-o would overwrite the file --stdin-filename names');
+  if (io.stdinIsTTY) throw new UsageError('--stdin-filename reads the doc from stdin; pipe one in');
+  return { ...io, stdinName: as };
+}
+
+/** Read one input: { name, text } or { name, failure: { kind: 'read', message } }. A doc on stdin is named as stdinLabel names it. */
 export async function read(file, io) {
-  const name = file === '-' ? '<stdin>' : shown(file);
+  const name = file === '-' ? stdinLabel(io) : shown(file);
   try {
     const text = file === '-' ? await io.readStdin() : readUtf8(file);
     return { name, text: text.replace(/^﻿/, '') };
@@ -119,7 +144,7 @@ export const isNote = (file) => file !== '-' && /\.(?:md|markdown)$/i.test(file)
 export async function load(file, io, { markdown = false } = {}) {
   const input = await read(file, io);
   if (input.failure) return input;
-  if (!markdown || !isNote(file)) return parseDoc(input.name, input.text);
+  if (!markdown || !isNote(file === '-' ? (io.stdinName ?? file) : file)) return parseDoc(input.name, input.text);
   // Loaded here, as import.js reads this file.
   const { convert } = await import('./commands/import.js');
   const { doc, notices } = convert(input.text);

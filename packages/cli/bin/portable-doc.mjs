@@ -3,10 +3,17 @@ import { main } from '../index.js';
 
 // shared.js loads the doc tools; --version and --help never need it, so it loads on first use.
 const shared = () => import('../shared.js');
+// Stdin is read up to validate's limit and refused past it, not held whole.
 const readStdin = async () => {
+  const { MAX_STDIN_BYTES, utf8Text } = await shared();
   const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(chunk);
-  return (await shared()).utf8Text(Buffer.concat(chunks));
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > MAX_STDIN_BYTES) throw Object.assign(new Error('too big'), { code: 'TOO_BIG' });
+    chunks.push(chunk);
+  }
+  return utf8Text(Buffer.concat(chunks));
 };
 // A reader that stops early (`| head`, a pager quit) closes stdout. The rest of
 // the output is dropped, quietly, and the command still exits with its own code:
