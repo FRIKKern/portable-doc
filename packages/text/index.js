@@ -298,6 +298,7 @@ function render(doc, md, options, width = 0, references = false) {
 export { currentNames } from './current-names.js';
 export { toEmailHtml } from './email-html.js';
 export { toLatex } from './latex.js';
+export { citeDoc } from './citations.js';
 export { toConfluence } from './confluence.js';
 export { toMan } from './man.js';
 export { toWikitext } from './wikitext.js';

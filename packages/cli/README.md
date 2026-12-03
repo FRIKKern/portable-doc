@@ -776,6 +776,17 @@ $ cat notes.json | npx portable-doc render --format text
   `guide.md#install`, its words kept, so a folder rendered page by page reads
   as linked pages; `[[#heading]]` links in the page. One that names no doc
   stays as written and is listed on stderr with the nearest real one.
+- `--cite numeric` turns each `[@key]` citation (as import keeps Pandoc's)
+  into `[1]` by first use, `[@b; @a]` into `[2, 1]`; `--cite author-year`
+  into `(Knuth 1984; Lamport 1994)`; `[-@key]` is the year alone and a
+  locator such as `, p. 4` is kept. Each links to its entry under a References
+  heading added at the end (cited entries by number, or sorted), in every
+  format, each piece escaped as the format's own text. The entries come from
+  the references doc (`import refs.bib` writes one): `--references refs.json`,
+  a doc inside the doc's folder, else the one `portable-doc.json`'s
+  `references` names; nothing else is read and nothing is fetched. A key it
+  has not is kept as written and named on stderr. `--latex-bib` with
+  `--format latex` writes `\cite{key}` and a `\bibliography{refs}` line instead.
 - `-o -` writes to stdout. `-o` never replaces the input file, by any path,
   symlink or hard link to it.
 - An invalid doc is not rendered: its errors go to stderr and the exit is 1.
@@ -3420,7 +3431,10 @@ each at most 32 MiB, once, then follows edits and file changes per file. A lens 
 `tasks` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's `checked` field, and Check this item checks the item under
 the cursor, each laid out as `format` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. An unchecked item whose `due:` date, read
+are counted, and a doc over 32 MiB gets none. On a list of two or more items the actions
+Sort items A to Z and Sort items Z to A reorder its items by their plain text, folded as
+`find` folds it, numbers by value; each item moves with its nested lists, marks and
+`checked` state, and an ordered list keeps its `start`. An unchecked item whose `due:` date, read
 as `tasks` reads it, is before today (in UTC) gets an `overdue` Warning at its
 line, `Due 2026-12-01, 2 days ago`, with the quick fix Check this item; one due
 today gets an Information, and open docs are checked again as the day turns.
