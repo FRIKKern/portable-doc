@@ -613,6 +613,23 @@ export function fromOpml(text: string, limits?: Partial<ImportLimits>): {
 export const OPML_NESTING_FLATTENED: 'opml_nesting_flattened';
 
 /**
+ * A Quarto document (.qmd) as a doc: front matter title, author, date and lang its title and meta; each
+ * ```{lang} cell a code block of that lang, its #| lines off its source: label its id, fig-cap or tbl-cap
+ * its caption, echo: false a notice. A cell is never run. @sec-x and @fig-x references are #links to the
+ * block with that id. The rest is readMarkdown's, on the import's one meter. Never throws.
+ */
+export function fromQuarto(text: string, limits?: Partial<ImportLimits>): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] };
+  notices: (
+    | { code: 'quarto_options_dropped'; path: string; line: number; keys: string[]; fix: string }
+    | { code: 'quarto_echo_false'; path: string; line: number; fix: string }
+    | ImportNotice
+  )[];
+};
+export const QUARTO_OPTIONS_DROPPED: 'quarto_options_dropped';
+export const QUARTO_ECHO_FALSE: 'quarto_echo_false';
+
+/**
  * A DocBook 5 article, book, chapter or section as a doc: <info><title> its title, author and pubdate
  * meta.author and meta.date; sections and chapters headings by depth (h2 first), xml:id their id; para,
  * emphasis (role="strong" bold), literal and links (xlink:href, or linkend as a #link); lists, tables
