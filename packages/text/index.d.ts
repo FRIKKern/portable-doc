@@ -254,6 +254,17 @@ export function toAsciiDoc(doc: Doc | unknown): string;
  */
 export function toDocBook(doc: Doc | unknown): string;
 
+/**
+ * The document as an OPML 2.0 outline: <head> with the doc's <title> and meta.date as
+ * <dateCreated>; each heading an <outline text> holding the outlines of the blocks under it,
+ * sections nesting by level; each list item an outline, its nested lists inside it, a checklist
+ * item with _status="checked" or "unchecked"; a paragraph right under a heading that heading's
+ * _note, elsewhere its own outline; one link's words in text and its address in url with
+ * type="link"; code, tables and other blocks an outline of their plain words. Every attribute
+ * value is XML-escaped.
+ */
+export function toOpml(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

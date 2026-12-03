@@ -456,6 +456,20 @@ equations as `<equation>` or `<inlineequation>` of a TeX `<mathphrase>`. Every
 piece of the doc's text and every attribute is XML-escaped; nothing is fetched
 or read. `portable-doc render --format docbook` prints it.
 
+## OPML
+
+`toOpml(doc)` writes the doc as an OPML 2.0 outline for outliners (Workflowy,
+Dynalist, OmniOutliner): `<head>` with the doc's `<title>` and `meta.date` as
+`<dateCreated>`; each heading an `<outline text>` holding the outlines of the
+blocks under it, sections nesting by level; each list item an outline, its
+nested lists inside it, a checklist item with `_status="checked"` or
+`"unchecked"`; a paragraph right under a heading that heading's `_note`,
+elsewhere its own outline; an outline holding one link has its words in `text`
+and its address in `url` with `type="link"`; code, tables and other blocks are
+an outline of their plain words. Every attribute value is XML-escaped; nothing
+is fetched or read. `fromOpml` reads it back, and
+`portable-doc render --format opml` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
