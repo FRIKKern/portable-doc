@@ -15,7 +15,7 @@ const quoted = (s) => JSON.stringify(s.slice(0, 80));
 const isName = (name) => typeof name === 'string' && name !== '' && !name.includes('\\') && !path.posix.isAbsolute(name) && path.posix.normalize(name) === name && !name.split('/').includes('..');
 
 /** The list checked and sorted by name, as outline <folder> sorts its files; InvalidParams for a bad entry, a name given twice or too many docs. */
-function named(docs, size) {
+export function named(docs, size) {
   if (!Array.isArray(docs) || docs.length < 1 || docs.length > MAX_OUTLINE_DOCS) throw bad(`docs must be an array of 1 to ${MAX_OUTLINE_DOCS} { name, doc } entries`);
   const names = new Set();
   docs.forEach((entry, i) => {
