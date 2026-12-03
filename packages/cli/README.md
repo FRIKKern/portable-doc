@@ -69,6 +69,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
+| [`digest <folder> --since <date> --base-url <url>`](#digest) | write one HTML and plain-text email of the docs published or changed since a date or a git commit |
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
 | [`section <file> <section>`](#section) | print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
@@ -2130,6 +2131,28 @@ file name is its slug, `-2` and `-3` added when two tags slug alike,
 and `--tags a,b` writes only those tags' feeds. `--base-url` is required
 and must be http or https; without it, or with an unreadable doc or bad JSON,
 feed exits 2 and writes nothing.
+
+## Digest
+
+```console
+$ npx portable-doc digest posts --since 2026-11-01 --base-url https://example.org/docs -o digest.eml
+digest.eml: 2 docs
+```
+
+The weekly "what changed in the docs" email, drafted for you. `--since` takes a
+day (`2026-11-01`: the docs whose `meta.date`, `meta.published` or
+`meta.updated` is on or after it) or a git commit (`main`, `v1.2`: the
+docs added or changed since it, as `stats --since` reads them). Drafts
+(`meta.draft` true) are left out. Each doc, newest first, is its title as a
+link under `--base-url` (`.json` replaced by `--ext`, `.html` by
+default), its 160-character `toExcerpt` and its date; `--by tag` groups
+them under each tag in `meta.tags`. The HTML body comes from the email
+writer (`toEmailHtml`), the text body from `toPlainText`, wrapped at 72
+with numbered link notes. `-o` writes one `.eml` with both parts that a
+mail app opens as a draft; `--html` and `--text` write them as files
+instead; with neither, the `.eml` goes to stdout. `--title` sets the
+subject ("Docs since <since>" by default). Nothing is sent and nothing is
+fetched: `--base-url` is only written into links.
 
 ## Get
 
