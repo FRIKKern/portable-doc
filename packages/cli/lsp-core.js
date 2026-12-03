@@ -5,7 +5,7 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
 // Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
-// folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
+// folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), an open portable-doc.json's errors (lsp-config.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js) each live in their own module;
 // the server only routes to them.
@@ -23,6 +23,7 @@ import { codeActions } from './lsp-actions.js';
 import { budgetDiagnostics, configChanged } from './lsp-budget.js';
 import { completion } from './lsp-complete.js';
 import { linkCompleter } from './lsp-complete-links.js';
+import { configDiagnostics, isConfigUri } from './lsp-config.js';
 import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
@@ -161,6 +162,8 @@ export function server(send, version) {
   const answer = (id, result) => (result?.refused ? refuse(id, result.refused) : reply(id, result));
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
   const check = (uri) => {
+    // An open portable-doc.json is checked by the config reader, at the key its error names.
+    if (isConfigUri(uri)) return publish(uri, configDiagnostics(docs.get(uri), fileOf(uri)));
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
     publish(uri, docDiagnostics(docs.get(uri), fileOf(uri)));
   };
