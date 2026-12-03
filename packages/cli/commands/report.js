@@ -3,8 +3,11 @@
 // each doc's problems (check's validate, lint and links), its size (stats) and links (graph), the dead links and orphans.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { budgetUse } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
+import { applyBaseline, readBaseline } from '../check-baseline.js';
+import { fingerprints } from '../check-gitlab.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { readConfig } from '../config.js';
 import { esc } from '../diff-html.js';
@@ -19,6 +22,7 @@ export const order = 8.82;
 export const synopsis = '<folder or file...>';
 export const summary = "write one HTML page of a docs folder's problems, sizes, links and orphans";
 export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json] [--fail-on problems] [--no-config]
+                       [--baseline <file> [--show-baselined]]
 
 Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
 portable-doc.json's lint choices and exclude globs included), counts each doc as stats does and links
@@ -31,10 +35,14 @@ Content-Security-Policy, so it opens offline. At most 10,000 docs.
   -o, --output <file>    write the page (or the JSON) to this file, not stdout; never an input
   --json                 write the same data as JSON: { summary, docs, deadLinks, orphans }
   --fail-on problems     exit 1 when any check lists a problem or a doc cannot be read
-  --no-config            leave portable-doc.json out
-Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and one was found, 2 usage error or an -o file it cannot write.`;
+  --baseline <file>      check --baseline's file (default: portable-doc.json's baseline): its problems are left
+                         out of the lists and counted apart, per doc and in the summary (JSON: baselined)
+  --show-baselined       with a baseline, also list them in their own collapsed section (JSON: a baselined list)
+  --no-config            leave portable-doc.json out, its baseline too
+Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and a new one was found, 2 usage error,
+an -o file it cannot write or a baseline it cannot read.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
@@ -44,10 +52,42 @@ const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const REPORTED = CHECKS.filter((c) => c !== 'budget');
 
 /**
+ * The baseline report reads: { file, entries } from --baseline (`given`), else from portable-doc.json's baseline;
+ * null with none; { error } in plain words when it cannot be read.
+ */
+export function baselineFor(given, config) {
+  const file = given ?? (config?.baseline ? path.join(config.dir, config.baseline) : undefined);
+  if (file === undefined) return null;
+  const read = readBaseline(file);
+  return read.error ? read : { file, entries: read.entries };
+}
+
+/**
+ * `rows`' problems held against baseline `entries` as check --baseline holds them: each row keeps its new problems
+ * and gains baselined, how many it lost; returns those lost, each as { file, check, rule, path, message }.
+ */
+function holdBack(rows, docs, entries) {
+  const flat = rows.flatMap((r) => r.problems.map((p) => ({ file: r.file, ...p })));
+  const { kept } = applyBaseline(flat, fingerprints(flat, new Map(docs.map((d) => [d.name, d.file]))), entries, new Set(), REPORTED);
+  const fresh = new Set(kept);
+  const old = [];
+  let i = 0;
+  for (const r of rows) {
+    const mine = flat.slice(i, (i += r.problems.length));
+    r.problems = mine.filter((p) => fresh.has(p)).map(({ file, ...p }) => p);
+    r.baselined = mine.length - r.problems.length;
+    for (const p of mine) if (!fresh.has(p)) old.push(p);
+  }
+  return old;
+}
+
+/**
  * The report's data for `docs` ([{ file, name, doc }]) and `unread` ([{ name, failure }]): { summary, docs, deadLinks, orphans }.
  * With `config` holding a budget, each read doc's row gains budget, its percents as stats --sections gives them.
+ * With `baseline` ({ entries, show }), its problems leave the rows, counted as baselined in each row and the summary;
+ * with show, the data gains baselined, the list of them.
  */
-export function reportData(docs, unread, lintOptions, config = null) {
+export function reportData(docs, unread, lintOptions, config = null, baseline = null) {
   const list = edges(docs);
   const rows = docs.map((d) => {
     const problems = REPORTED.flatMap((check) => RUN[check](d.file, d.doc, lintOptions).map((p) => ({ check, rule: p.rule, path: p.path, message: p.message })));
@@ -57,14 +97,16 @@ export function reportData(docs, unread, lintOptions, config = null) {
     const use = config?.budget ? budgetUse(d.doc, limitsFor(config.budget, config.dir, d.file)) : null;
     return use ? { ...row, budget: use } : row;
   });
-  for (const u of unread) rows.push({ file: u.name, title: '', words: 0, minutes: 0, problems: [{ check: 'read', rule: u.failure.kind, path: '', message: u.failure.message }], in: 0, out: 0 });
+  const old = baseline ? holdBack(rows, docs, baseline.entries) : null;
+  for (const u of unread) rows.push({ file: u.name, title: '', words: 0, minutes: 0, problems: [{ check: 'read', rule: u.failure.kind, path: '', message: u.failure.message }], in: 0, out: 0, ...(old ? { baselined: 0 } : {}) });
   const all = rows.flatMap((r) => r.problems);
   const problems = Object.fromEntries(REPORTED.map((c) => [c, all.filter((p) => p.check === c).length]));
   if (unread.length) problems.read = unread.length;
   const nameOf = new Map(docs.map((d) => [d.file, d.name]));
   const orphans = orphansOf(docs.map((d) => d.file), list).map((f) => nameOf.get(f));
   const deadLinks = rows.flatMap((r) => r.problems.filter((p) => p.check === 'links').map((p) => ({ file: r.file, path: p.path, message: p.message })));
-  return { summary: { docs: rows.length, problems, orphans: orphans.length, deadLinks: deadLinks.length }, docs: rows, deadLinks, orphans };
+  const summary = { docs: rows.length, problems, ...(old ? { baselined: old.length } : {}), orphans: orphans.length, deadLinks: deadLinks.length };
+  return { summary, docs: rows, deadLinks, orphans, ...(old && baseline.show ? { baselined: old } : {}) };
 }
 
 // The table's columns: [key, head, numeric]. Text sorts A to Z, numbers largest first.
@@ -105,24 +147,36 @@ const budgetLine = (b) => {
   const parts = [percents(b), ...b.sections.filter((s) => percents(s)).map((s) => `<code>${esc(s.path)}</code> ${percents(s)}`)].filter(Boolean);
   return parts.length ? `<p>Budget: ${parts.join('; ')}</p>` : '';
 };
-const problemItem = (p) => `<li><code>${esc(p.check)} ${esc(p.rule)}</code> at <code>${esc(p.path || '(root)')}</code>: ${esc(p.message)}</li>`;
+const where = (p) => `<code>${esc(p.check)} ${esc(p.rule)}</code> at <code>${esc(p.path || '(root)')}</code>: ${esc(p.message)}`;
+const problemItem = (p) => `<li>${where(p)}</li>`;
+// With a baseline, the problems it holds back in a row, after its new ones.
+const heldLine = (n) => (n ? `<p>${plural(n, 'baselined problem')} not listed.</p>` : '');
+
+// --show-baselined: the baseline's problems, closed until clicked.
+const baselinedSection = (list) => `<h2>Baselined problems</h2>
+<details class="baselined"><summary>${plural(list.length, 'problem')} the baseline accepts</summary>
+${list.length ? `<ul>\n${list.map((p) => `<li><code>${esc(p.file)}</code>: ${where(p)}</li>`).join('\n')}\n</ul>` : '<p>None.</p>'}
+</details>
+`;
 
 /** The report as one standalone HTML page; `refresh` seconds, when given, add a meta refresh (watch --report-refresh). */
 export function reportPage(data, { refresh = 0 } = {}) {
   const { summary: s, docs, deadLinks, orphans } = data;
   const counts = Object.entries(s.problems).map(([check, n]) => `${esc(check)} ${n}`).join(', ');
+  const problems = s.baselined === undefined ? `problems: ${counts}` : `new problems: ${counts}; ${plural(s.baselined, 'baselined problem')}`;
   const place = ranks(docs);
   const rows = docs.map((r, i) => {
     const style = COLUMNS.map(([key], c) => `--by-${key}: ${place[c][i]}`).join('; ');
     const cells = COLUMNS.map(([key]) => `<span>${esc(cell(r, key))}</span>`).join('');
-    const body = budgetLine(r.budget) + (r.problems.length ? `<ul>${r.problems.map(problemItem).join('')}</ul>` : '<p>No problems.</p>');
+    const none = r.baselined === undefined ? 'No problems.' : 'No new problems.';
+    const body = budgetLine(r.budget) + (r.problems.length ? `<ul>${r.problems.map(problemItem).join('')}</ul>` : `<p>${none}</p>`) + heldLine(r.baselined);
     return `<details class="row${r.problems.length ? ' bad' : ''}" style="${style}"><summary>${cells}</summary>${body}</details>`;
   });
   const radios = COLUMNS.map(([key], c) => `<input class="sort" type="radio" name="sort" id="by-${key}"${c ? '' : ' checked'}>`).join('');
   const heads = COLUMNS.map(([key, head]) => `<label for="by-${key}">${head}</label>`).join('');
   const listOf = (items, none) => (items.length ? `<ul>\n${items.join('\n')}\n</ul>` : `<p>${none}</p>`);
   const body = `<h1>Docs report</h1>
-<p class="summary">${plural(s.docs, 'doc')}; problems: ${counts}; ${plural(s.orphans, 'orphan')}; ${plural(s.deadLinks, 'dead link')}</p>
+<p class="summary">${plural(s.docs, 'doc')}; ${problems}; ${plural(s.orphans, 'orphan')}; ${plural(s.deadLinks, 'dead link')}</p>
 <div class="table">${radios}
 <div class="rows"><div class="head">${heads}</div>
 ${rows.join('\n')}
@@ -131,7 +185,7 @@ ${rows.join('\n')}
 ${listOf(deadLinks.map((d) => `<li><code>${esc(d.file)}</code> at <code>${esc(d.path || '(root)')}</code>: ${esc(d.message)}</li>`), 'No dead links.')}
 <h2>Orphans</h2>
 ${listOf(orphans.map((f) => `<li><code>${esc(f)}</code></li>`), 'No orphans: every doc has a link to it.')}
-`;
+${data.baselined ? baselinedSection(data.baselined) : ''}`;
   return standalonePage({ title: 'Docs report', css: CSS, body, head: refresh ? `<meta http-equiv="refresh" content="${Number(refresh)}">` : '' });
 }
 
@@ -139,9 +193,14 @@ export async function run(args, io) {
   const { files: given, opts } = parseArgs(flags, args);
   if (!given.length || given.includes('-')) throw new UsageError('give a folder or files; report does not read stdin');
   if (opts.failOn !== undefined && opts.failOn !== 'problems') throw new UsageError(`--fail-on takes problems, not ${shown(opts.failOn)}`);
+  if (opts.baseline === '' || opts.baseline === '-') throw new UsageError('--baseline takes the baseline file check --write-baseline wrote');
   const config = opts.noConfig ? null : readConfig();
   const lintOptions = lintOptionsOf({}, config);
-  const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f])))];
+  const baseline = baselineFor(opts.baseline, config);
+  if (opts.showBaselined && !baseline) throw new UsageError('--show-baselined needs --baseline <file> or a baseline in portable-doc.json');
+  if (baseline?.error) return io.stderr(`${baseline.error}\n`), 2;
+  // A baseline kept in a reported folder is not a doc, as for check.
+  const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f])))].filter((f) => !baseline || !sameFile(f, baseline.file));
   if (inputs.length > MAX_DOCS) throw new UsageError(`${inputs.length} docs is more than one report reads (${MAX_DOCS}); give a smaller folder`);
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input');
@@ -152,7 +211,7 @@ export async function run(args, io) {
     if (input.failure) unread.push(input);
     else docs.push({ file, name: input.name, doc: input.doc });
   }
-  const data = reportData(docs, unread, lintOptions, config);
+  const data = reportData(docs, unread, lintOptions, config, baseline && { entries: baseline.entries, show: Boolean(opts.showBaselined) });
   const out = opts.json ? jsonText(data) : reportPage(data);
   if (output === null) io.stdout(out);
   else {
@@ -186,4 +245,15 @@ script and no outside file and carries the
 Content-Security-Policy \`render --standalone\` uses, so it opens offline.
 \`--json\` writes the same data as \`{ summary, docs, deadLinks, orphans }\`.
 It exits 0 whatever the docs hold, as a report; \`--fail-on problems\` exits
-1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.`;
+1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.
+
+A repo that took up lint with \`check --baseline\` gets the same view here:
+\`--baseline <file>\` (or the \`baseline\` key of \`portable-doc.json\`, as
+\`check\` reads it) leaves each problem the baseline holds out of the lists,
+matched by \`check\`'s own fingerprints. Each row says how many it left out,
+the summary line counts new problems and baselined ones apart, and
+\`--fail-on problems\` fails only on new ones. \`--show-baselined\` lists
+them too, in their own section, closed until clicked. In JSON the summary
+and each doc gain \`baselined\`, a count, and \`--show-baselined\` adds a
+top-level \`baselined\` list. The baseline file is never reported as a doc,
+and one it cannot read is exit 2.`;
