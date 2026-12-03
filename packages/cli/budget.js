@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Size budgets: the most words and reading minutes a doc, or one of its top-level sections, may
 // take, set in portable-doc.json's budget and given to MCP check. Counted as stats and stats
-// --sections count them, so the numbers check names are the numbers stats prints.
+// --sections count them, so the numbers check names are the numbers stats prints. Nothing Node-only, so
+// the playground bundles it; limitsFor, which reads the file system, is in budget-paths.js.
 
-import fs from 'node:fs';
-import path from 'node:path';
 import { stats } from './doc-stats.js';
 import { sectionStats } from './section-stats.js';
 
@@ -44,32 +43,10 @@ export function budgetWrong(budget, withPaths = false, where = []) {
 }
 
 // A paths key as a folder prefix: "./reference" and "reference/" are both "reference/".
-const folderOf = (key) => {
+export const folderOf = (key) => {
   const name = key.replace(/^(\.\/)+/, '').replace(/\/+$/, '');
   return name === '' || name === '.' ? '' : `${name}/`;
 };
-
-/**
- * The limits for `file` under a config's budget: the budget's own, then each paths folder the
- * file is under from `dir` (the config's folder), the deeper folder winning.
- */
-export function limitsFor(budget, dir, file) {
-  const out = {};
-  for (const key of BUDGET_KEYS) if (budget[key] !== undefined) out[key] = budget[key];
-  if (!budget.paths) return out;
-  let rel;
-  try {
-    rel = path.relative(dir, path.join(fs.realpathSync(path.dirname(path.resolve(file))), path.basename(file))).split(path.sep).join('/');
-  } catch {
-    rel = path.relative(dir, path.resolve(file)).split(path.sep).join('/');
-  }
-  const under = Object.entries(budget.paths)
-    .map(([key, limits]) => [folderOf(key), limits])
-    .filter(([folder]) => rel.startsWith(folder))
-    .sort(([a], [b]) => a.length - b.length);
-  for (const [, limits] of under) Object.assign(out, limits);
-  return out;
-}
 
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
 const UNIT = { docWords: 'words', docMinutes: 'minutes', sectionWords: 'words', sectionMinutes: 'minutes' };

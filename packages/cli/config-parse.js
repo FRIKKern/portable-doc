@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Apache-2.0
+// portable-doc.json's strict reader, alone: nothing Node-only, so the playground checks a pasted
+// config with the same rules and messages the CLI uses. config.js finds and reads the file.
+
+import { BUDGET_KEYS, budgetWrong } from './budget.js';
+import { closest } from './closest.js';
+import { HEADING_CASES } from './lint-case.js';
+import { RULES } from './lint-core.js';
+import { termsWrong } from './lint-terms.js';
+import { shown } from './shown.js';
+import { UsageError } from './usage-error.js';
+
+// The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
+export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp'];
+export const ON_SAVE = ['format', 'toc', 'fix'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase'];
+export const FORMAT_KEYS = ['canonical'];
+export const LSP_KEYS = ['onSave'];
+
+const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
+
+/**
+ * A portable-doc.json already parsed, `data`, checked as readConfig checks the file: { lint, exclude, format, budget, lsp },
+ * or a UsageError starting `name: `. A lint.terms path goes to `readTerms(path)`, which gives the words parsed;
+ * with no `readTerms` (the playground) lint.terms must be the words.
+ * The error's `at` is the path to the key or value at fault (["lint", "ignore", 0]); for an unknown name, `near` is the closest allowed one.
+ */
+export function parseConfig(data, name = 'config', readTerms = null) {
+  const bad = (what, at = [], near) => Object.assign(new UsageError(`${name}: ${what}`), { at, near });
+  if (!isMap(data)) throw bad('must be an object such as { "lint": { "ignore": [] }, "exclude": [] }');
+  for (const key of Object.keys(data)) if (!KEYS.includes(key)) throw bad(`unknown key "${shown(key)}"; the keys: ${KEYS.join(', ')}`, [key], closest(key, KEYS));
+  const lint = data.lint ?? {};
+  if (!isMap(lint)) throw bad('"lint" must be an object', ['lint']);
+  for (const key of Object.keys(lint)) if (!LINT_KEYS.includes(key)) throw bad(`unknown key "lint.${shown(key)}"; the lint keys: ${LINT_KEYS.join(', ')}`, ['lint', key], closest(key, LINT_KEYS));
+  for (const key of ['ignore', 'only']) {
+    if (lint[key] === undefined) continue;
+    if (!strings(lint[key])) throw bad(`"lint.${key}" must be a list of rule names`, ['lint', key]);
+    for (const [i, rule] of lint[key].entries()) if (!RULES.includes(rule)) throw bad(`unknown rule "${shown(rule)}" in lint.${key}; the rules: ${RULES.join(', ')}`, ['lint', key, i], closest(rule, RULES));
+  }
+  if (lint.ignore !== undefined && lint.only !== undefined) throw bad('give lint.ignore or lint.only, not both', ['lint', 'only']);
+  if (lint.maxWords !== undefined && !(Number.isInteger(lint.maxWords) && lint.maxWords >= 20)) throw bad('"lint.maxWords" must be a whole number from 20', ['lint', 'maxWords']);
+  if (lint.maxSentenceWords !== undefined && !(Number.isInteger(lint.maxSentenceWords) && lint.maxSentenceWords >= 10)) throw bad('"lint.maxSentenceWords" must be a whole number from 10', ['lint', 'maxSentenceWords']);
+  if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
+  if (lint.terms !== undefined) {
+    let terms = lint.terms;
+    if (typeof terms === 'string' && readTerms) {
+      try {
+        terms = readTerms(terms);
+      } catch (error) {
+        throw bad(`lint.terms file ${shown(lint.terms)} cannot be read as JSON (${error.message})`, ['lint', 'terms']);
+      }
+    }
+    const wrong = termsWrong(terms);
+    if (wrong) throw bad(shown(`"lint.terms" ${wrong}`), ['lint', 'terms']);
+    data = { ...data, lint: { ...lint, terms } };
+  }
+  const format = data.format ?? {};
+  if (!isMap(format)) throw bad('"format" must be an object such as { "canonical": true }', ['format']);
+  for (const key of Object.keys(format)) if (!FORMAT_KEYS.includes(key)) throw bad(`unknown key "format.${shown(key)}"; the format keys: ${FORMAT_KEYS.join(', ')}`, ['format', key], closest(key, FORMAT_KEYS));
+  if (format.canonical !== undefined && typeof format.canonical !== 'boolean') throw bad('"format.canonical" must be true or false', ['format', 'canonical']);
+  const budget = data.budget ?? null;
+  const budgetAt = [];
+  const budgetBad = budget === null ? null : budgetWrong(budget, true, budgetAt);
+  const budgetNear = budgetBad?.startsWith('unknown key') ? closest(budgetAt.at(-1), budgetAt.length === 1 ? [...BUDGET_KEYS, 'paths'] : BUDGET_KEYS) : undefined;
+  if (budgetBad) throw bad(shown(budgetBad), ['budget', ...budgetAt], budgetNear);
+  const lsp = data.lsp ?? {};
+  if (!isMap(lsp)) throw bad('"lsp" must be an object such as { "onSave": ["format"] }', ['lsp']);
+  for (const key of Object.keys(lsp)) if (!LSP_KEYS.includes(key)) throw bad(`unknown key "lsp.${shown(key)}"; the lsp keys: ${LSP_KEYS.join(', ')}`, ['lsp', key], closest(key, LSP_KEYS));
+  if (lsp.onSave !== undefined && !(Array.isArray(lsp.onSave) && lsp.onSave.every((s) => ON_SAVE.includes(s)) && new Set(lsp.onSave).size === lsp.onSave.length)) {
+    throw bad(`"lsp.onSave" must be a list of ${ON_SAVE.map((s) => `"${s}"`).join(', ')}, each at most once`, ['lsp', 'onSave']);
+  }
+  const exclude = data.exclude ?? [];
+  if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]', ['exclude']);
+  return { lint: data.lint ?? lint, exclude, format, budget, lsp };
+}
