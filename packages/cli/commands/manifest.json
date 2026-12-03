@@ -54,7 +54,7 @@
   {"name":"ids","order":9.5,"synopsis":"[file...] [-o out] [--check] [--write]","summary":"give every block without an id a stable one, or list those blocks"},
   {"name":"split","order":9.7,"synopsis":"[file] -o <folder> [--level n]","summary":"write one doc per top-level heading into a folder"},
   {"name":"move-section","order":9.75,"synopsis":"<from.json> <section> <to.json>","summary":"move one heading's section into another doc and rewrite every #link to it"},
-  {"name":"merge","order":9.8,"synopsis":"<file> <file>... [-o file]","summary":"join docs into one, renaming block ids that would clash"},
+  {"name":"merge","order":9.8,"synopsis":"<file> <file>... [-o file] [--by-tag tag] [--all-tags]","summary":"join docs into one, renaming block ids that would clash"},
   {"name":"hook","order":9.85,"synopsis":"<action> [--append] [--check] [--format] [--pre-push] [--new-only]","summary":"add, remove or report a git pre-commit or pre-push hook that refuses an invalid doc"},
   {"name":"completion","order":9.9,"synopsis":"<shell>","summary":"print a shell completion script for bash, zsh, fish or PowerShell"}
 ]
