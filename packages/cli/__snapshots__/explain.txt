@@ -1,0 +1,4 @@
+$ portable-doc explain docs
+docs/guide.json: ok, nothing to explain
+docs/tides.json: ok, nothing to explain
+[exit 0]
