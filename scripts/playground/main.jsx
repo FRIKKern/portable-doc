@@ -28,6 +28,7 @@ import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
 import { edit, folderZip, linkIn, readFolder, switchTo, undoIn } from './folder.js';
 import { folderIndex, searchFolder } from './folder-search.js';
+import { folderLinks } from './folder-links.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
 import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
@@ -288,22 +289,37 @@ function Outline({ headings, sizes, onJump, onExport, onMove, onCopySection }) {
 // The doc's links, as `portable-doc links` lists them: address, words, and one click selects the
 // block in the JSON. An empty address, one the renderers refuse to link, or a #name with no
 // heading or block id in the doc, is marked. Follows the last good parse, as the Outline does.
-function Links({ links, onJump }) {
-  if (links.list.length === 0) return <p className="pg-hint" data-state="no-links">No links in this doc.</p>;
+// With an Open folder (folder-links.js) its links to the folder's docs are checked as links --check checks
+// them, a dead one with its reason and closest match, a click on a live one opening that doc at its heading,
+// and `folderDead` counts the dead links of every doc in the folder.
+function Links({ links, onJump, folderDead = null, open = null, onFollow }) {
+  const count = folderDead === null ? null : (
+    <p className="pg-hint" data-state="folder-dead-links" title="The #name, relative .json and [[wikilink]] links of every doc in the folder, checked as links --check checks them">
+      Dead links in folder: {folderDead}
+    </p>
+  );
+  if (links.list.length === 0) return <>{count}<p className="pg-hint" data-state="no-links">No links in this doc.</p></>;
   return (
-    <ul className="pg-outline pg-links">
-      {links.list.map((link, index) => (
-        <li key={`${index}:${link.path}`}>
-          <button type="button" className="pg-jump" title="Select its block in the JSON" onClick={() => onJump(link.path)}>
-            {link.unsafe ? <strong className="pg-link-bad" title="The renderers draw no link for this address">{link.href === '' ? 'no address' : 'unsafe'}</strong> : null}
-            {link.dead ? <strong className="pg-link-bad" title="No heading or block id in this doc has this name">no target</strong> : null}
-            <code className="pg-error-path">{link.href === '' ? '(no address)' : link.href}</code>
-            <span className="pg-error-text">{link.text === '' ? <em>(no text)</em> : link.text}</span>
-          </button>
-        </li>
-      ))}
-      {links.more > 0 ? <li className="pg-errors-more">{links.more} more {links.more === 1 ? 'link' : 'links'}, not listed</li> : null}
-    </ul>
+    <>
+      {count}
+      <ul className="pg-outline pg-links">
+        {links.list.map((link, index) => {
+          const follow = onFollow && link.to && link.to.index !== open ? () => onFollow(link.to) : null;
+          return (
+            <li key={`${index}:${link.path}`}>
+              <button type="button" className="pg-jump" title={follow ? 'Open the doc it links to, at its heading' : 'Select its block in the JSON'} onClick={follow ?? (() => onJump(link.path))}>
+                {link.unsafe ? <strong className="pg-link-bad" title="The renderers draw no link for this address">{link.href === '' ? 'no address' : 'unsafe'}</strong> : null}
+                {link.dead ? <strong className="pg-link-bad" title={link.reason ? 'links --check reports it missing' : 'No heading or block id in this doc has this name'}>{link.reason ?? 'no target'}</strong> : null}
+                <code className="pg-error-path">{link.href === '' ? '(no address)' : link.href}</code>
+                <span className="pg-error-text">{link.text === '' ? <em>(no text)</em> : link.text}</span>
+                {link.near ? <span className="pg-hint" data-state="link-near"> did you mean <code>{link.near}</code>?</span> : null}
+              </button>
+            </li>
+          );
+        })}
+        {links.more > 0 ? <li className="pg-errors-more">{links.more} more {links.more === 1 ? 'link' : 'links'}, not listed</li> : null}
+      </ul>
+    </>
   );
 }
 
@@ -346,6 +362,9 @@ function App({ examples, initial, startSettings }) {
   const searchIndex = useMemo(() => (searchKept.current = folder ? folderIndex(folder, searchKept.current) : null), [folder]);
   const [folderQuery, setFolderQuery] = useState('');
   const folderHits = useMemo(() => searchFolder(searchIndex, folderQuery), [searchIndex, folderQuery]);
+  // Folder links: every doc's links checked against the folder, each edit reading again only the doc it changed.
+  const linksKept = useRef(null);
+  const folderLinkView = useMemo(() => (linksKept.current = folder ? folderLinks(folder, linksKept.current) : null), [folder]);
   const selectTo = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
@@ -529,6 +548,8 @@ function App({ examples, initial, startSettings }) {
     selectTo.current = hit.pointer;
     openDoc(hit.index, hit.anchor);
   };
+  // A live link in the Links pane to another doc of the folder: that doc opened at its heading, as a search hit opens.
+  const followLink = (to) => openHit({ index: to.index, anchor: to.heading?.id ?? null, pointer: to.heading?.path ?? null });
   const undoInDoc = () => {
     const back = undoIn(folder, text);
     if (!back) return setStatus('Nothing to undo in this doc.');
@@ -992,7 +1013,7 @@ function App({ examples, initial, startSettings }) {
           </section>
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
-            <Links links={view.links ?? { list: [], more: 0 }} onJump={jump} />
+            <Links links={(folderLinkView && folderLinkView.docs[folder.open]) ?? view.links ?? { list: [], more: 0 }} onJump={jump} folderDead={folderLinkView ? folderLinkView.dead : null} open={folder ? folder.open : null} onFollow={editingMarkdown ? undefined : followLink} />
           </section>
           <section className="pg-pane pg-find-pane" aria-labelledby="pg-find">
             <h2 id="pg-find">Find</h2>
