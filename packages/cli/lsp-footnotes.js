@@ -15,7 +15,7 @@ import { clip } from './words.js';
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Each decoded UTF-16 unit of the JSON string at `start` (its opening quote) as its offset in `body`, plus the closing quote's. */
-function unitOffsets(body, start) {
+export function unitOffsets(body, start) {
   const out = [];
   let i = start + 1;
   while (i < body.length && body[i] !== '"') {
