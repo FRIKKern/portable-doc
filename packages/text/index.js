@@ -244,6 +244,23 @@ function baseUrlOf(options, name) {
 }
 
 const CALLOUTS = ['label', 'github', 'mkdocs', 'docusaurus'];
+
+/**
+ * The Markdown flavours toMarkdown writes, each { name, label, options }: the options that give
+ * it (a site's callouts, or a whole flavor). One list, so a new flavour reaches every picker.
+ */
+export const MARKDOWN_FLAVORS = Object.freeze(
+  [
+    ['github', 'GitHub', { callouts: 'github' }],
+    ['gitlab', 'GitLab', { flavor: 'gitlab' }],
+    ['mkdocs', 'MkDocs', { callouts: 'mkdocs' }],
+    ['docusaurus', 'Docusaurus', { callouts: 'docusaurus' }],
+    ['obsidian', 'Obsidian', { flavor: 'obsidian' }],
+    ['hugo', 'Hugo', { flavor: 'hugo' }],
+    ['myst', 'MyST', { flavor: 'myst' }],
+    ['jekyll', 'Jekyll', { flavor: 'jekyll' }],
+  ].map(([name, label, options]) => Object.freeze({ name, label, options: Object.freeze(options) })),
+);
 /** Markdown's `callouts` option: absent or 'label' (the default), 'github', 'mkdocs' or 'docusaurus', else a TypeError. */
 function calloutsOf(options) {
   const v = isMap(options) ? options.callouts : undefined;
