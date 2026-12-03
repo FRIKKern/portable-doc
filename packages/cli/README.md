@@ -2353,6 +2353,26 @@ check-docs:
       codequality: gl-code-quality.json
 ```
 
+```console
+$ npx portable-doc check content/ --format compact
+content/broken.json:4:5: error validate/unknown_block_type: "nope" is not a PortableDoc block type
+content/notes.json:21:5: warning lint/image-alt: the image has no alt text; say what it shows in alt
+```
+
+`--format compact` prints one line per problem, `file:line:col: severity
+check/rule: message`, the form vim's quickfix list (`:cfile`, with vim's default
+`errorformat`), `grep` and editors' problem matchers read, so no script has
+to turn `--json` into it. The line and column are where the problem's block
+starts, as `--sarif` gives them, or 1:1 when not known (a file that does not
+parse at a known place); severity is `warning` for lint and `error` for the
+rest; lines are sorted by file, then line; a message stays on one line, its
+control characters escaped. No counts follow, and the exit code is the same.
+`lint --format compact` and `validate --format compact` print the same form.
+[examples/vscode/.vscode/tasks.json](../../examples/vscode/.vscode/tasks.json) is
+a VS Code task that runs it on the open file with a problem matcher, so each
+problem shows in the Problems panel at its line: copy it into your own
+`.vscode` folder.
+
 ## Report
 
 ```console
