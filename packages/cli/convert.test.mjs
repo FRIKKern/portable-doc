@@ -100,7 +100,7 @@ test('an unknown ending names the formats there are', async () => {
   assert.equal(r.status, 2);
   assert.match(r.stderr, /cannot tell the output format of ".*a\.pdf" from its ending/);
   for (const ending of ['.md (markdown)', '.tex (latex)', '.docx (docx)', '.1 (man)', '.xml (confluence)', '.json (json)']) assert.ok(r.stderr.includes(ending), ending);
-  const i = await call(['convert', put('six/a.rtf', 'x'), at('six/a.md')]);
+  const i = await call(['convert', put('six/a.pages', 'x'), at('six/a.md')]);
   assert.equal(i.status, 2);
   assert.match(i.stderr, /input format .* the endings are .*\.ipynb \(ipynb\)/);
 });
