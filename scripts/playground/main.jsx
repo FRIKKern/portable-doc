@@ -43,6 +43,7 @@ import { draftAge, pageStorage } from './draft.js';
 import { EDIT_SNAPSHOT_MS, keepVersion, readVersions, restoreEdit, versionDoc } from './versions.js';
 import { VersionsPane } from './versions-pane.jsx';
 import { GotoPalette } from './goto-pane.jsx';
+import { ReadAloud } from './read-aloud-pane.jsx';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
 const DRAG_TYPE = 'application/x-portable-doc-heading';
@@ -756,6 +757,12 @@ function App({ examples, initial, startSettings, startFlavor }) {
     else if (copied.result === 'plain') setStatus(copied.note.replace('the doc', what));
     else setStatus('The browser refused to copy.');
   };
+  // Read aloud's block, selected in the editor as it is spoken; the focus stays on the pane's buttons.
+  const markBlock = (path) => {
+    const area = editor.current;
+    const range = area ? rangeOfPointer(area.value, path) : null;
+    if (range) selectIn(area, range.start, range.end, false);
+  };
   // The parse error's line and column, counted as parseJson does: after a leading byte order mark.
   const jumpTo = (line, column) => {
     const area = editor.current;
@@ -1015,6 +1022,10 @@ function App({ examples, initial, startSettings, startFlavor }) {
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
             <Outline headings={view.outline ?? []} sizes={sizes} onJump={jump} onExport={exportSection} onMove={moveHeading} onCopySection={copyAsRich} />
+          </section>
+          <section className="pg-pane pg-read-pane" aria-labelledby="pg-read">
+            <h2 id="pg-read">Read aloud</h2>
+            <ReadAloud doc={view.doc} headings={view.outline ?? []} onBlock={markBlock} />
           </section>
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
