@@ -85,7 +85,7 @@ export function parseArgs(flags, args) {
 }
 
 // The engine's text for a read that failed, in plain words where one is known.
-const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8` };
+const READ_WORDS = { ENOENT: 'no such file', EISDIR: 'is a folder, not a file', EACCES: 'permission denied', ENOTDIR: 'a folder on its path is a file', ELOOP: 'too many symlinks', EPERM: 'not permitted', UTF16: 'is UTF-16; save it as UTF-8', NOT_UTF8: (e) => `is not UTF-8 (byte ${e.byte} at line ${e.line}, column ${e.column}); save it as UTF-8`, TOO_BIG: 'is over 32 MiB, the most a doc may be' };
 const worded = (words, error) => (typeof words === 'function' ? words(error) : words);
 export const readWords = (error) => (Object.hasOwn(READ_WORDS, error?.code ?? '') ? worded(READ_WORDS[error.code], error) : shown(error?.message));
 // The same for a write: there ENOENT means the folder to write into is missing,
@@ -122,11 +122,44 @@ export function utf8Text(bytes) {
 /** A file's text as UTF-8; a UTF-16 file throws code UTF16, one not UTF-8 code NOT_UTF8. */
 export const readUtf8 = (file) => utf8Text(fs.readFileSync(file));
 
+/** The most bytes a doc may have; a doc on stdin named by --stdin-filename past it is refused. */
+export const MAX_DOC_BYTES = 32 * 1024 * 1024;
+
+/**
+ * With --stdin-filename <path>: { files: [path], io } where `io.stdinAs` is path, so read() takes that
+ * path's text from stdin while config, relative links and printed names follow the path, which is never
+ * read or written. Without it, `files` and `io` as given. Files other than "-", --write, --staged, --since,
+ * a folder for path or a terminal for stdin are usage errors.
+ */
+export function stdinNamed(files, opts, io) {
+  const as = opts.stdinFilename;
+  if (as === undefined) return { files, io };
+  if (files.some((f) => f !== '-')) throw new UsageError('--stdin-filename names the doc on stdin, so give no file with it');
+  for (const flag of ['write', 'staged', 'since']) if (opts[flag] !== undefined) throw new UsageError(`--${flag} cannot go with --stdin-filename, which reads the doc from stdin`);
+  let folder = false;
+  try {
+    folder = fs.statSync(as).isDirectory();
+  } catch {
+    // Not there yet is fine: the doc is on stdin.
+  }
+  if (folder) throw new UsageError(`--stdin-filename names a file, and ${shown(as)} is a folder`);
+  if (io.stdinIsTTY) throw new UsageError('--stdin-filename needs a doc piped to stdin');
+  const readStdin = async () => {
+    const text = await io.readStdin();
+    if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) throw Object.assign(new Error('too big'), { code: 'TOO_BIG' });
+    return text;
+  };
+  return { files: [as], io: { ...io, readStdin, stdinAs: as } };
+}
+
+/** One input's text as written, byte order mark kept: from stdin for "-" or for io.stdinAs, else the file's. */
+export const readText = (file, io) => (file === '-' || (io?.stdinAs !== undefined && file === io.stdinAs) ? io.readStdin() : readUtf8(file));
+
 /** Read one input: { name, text } or { name, failure: { kind: 'read', message } }. */
 export async function read(file, io) {
   const name = file === '-' ? '<stdin>' : shown(file);
   try {
-    const text = file === '-' ? await io.readStdin() : readUtf8(file);
+    const text = await readText(file, io);
     return { name, text: text.replace(/^﻿/, '') };
   } catch (error) {
     return { name, failure: { kind: 'read', message: readWords(error) } };

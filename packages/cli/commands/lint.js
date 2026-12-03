@@ -7,11 +7,11 @@
 // runs long and words the team's terms list (portable-doc.json lint.terms) replaces.
 
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
-import { readConfig, withLint } from '../config.js';
+import { configFrom, readConfig, withLint } from '../config.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
-import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, isNote, isRenderable, jsonText, load, parseArgs, stdinNamed } from '../shared.js';
 import { shown } from '../words.js';
 
 export { RULES };
@@ -54,6 +54,8 @@ A note is read as import reads it, so block paths in the output are its imported
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
+  --stdin-filename <path>  read the doc from stdin (at most 32 MiB) but name it <path>, and take portable-doc.json
+             from <path>'s folder; <path> itself is never read or written. No file or --write with it
   --rules    list every rule instead: its name, --fix when lint --fix repairs it, and what it flags
   --explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
 Then the fixed doc is linted, so the exit says what is left.
@@ -61,7 +63,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
+export const flags = { '--json': 'json', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -99,16 +101,18 @@ export function only(value) {
 
 const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
 
-export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+export async function run(args, rawIo) {
+  const parsed = parseArgs(flags, args);
+  const opts = parsed.opts;
   if (opts.rules || opts.explain !== undefined) {
     const asked = opts.rules ? '--rules' : '--explain';
     if (opts.rules && opts.explain !== undefined) throw new UsageError('give --rules or --explain, not both');
-    if (files.length || Object.keys(opts).some((k) => !['rules', 'explain', 'json'].includes(k))) throw new UsageError(`${asked} takes no file and no flag but --json`);
-    return io.stdout(opts.rules ? rulesText(opts.json) : explainText(opts.explain, opts.json)), 0;
+    if (parsed.files.length || Object.keys(opts).some((k) => !['rules', 'explain', 'json'].includes(k))) throw new UsageError(`${asked} takes no file and no flag but --json`);
+    return rawIo.stdout(opts.rules ? rulesText(opts.json) : explainText(opts.explain, opts.json)), 0;
   }
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
-  const config = opts.noConfig ? null : readConfig();
+  const { files, io } = stdinNamed(parsed.files, opts, rawIo);
+  const config = opts.noConfig ? null : readConfig(configFrom(opts));
   const o = withLint(opts, config);
   const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
   const max = maxWords(o.maxWords);

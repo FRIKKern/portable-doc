@@ -21,6 +21,18 @@ stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `lint`, `upgrade`, `ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
 real file.
 
+An editor or a pre-commit tool that pipes an unsaved buffer can say which file
+it is with `--stdin-filename <path>` on `validate`, `lint`, `check` and
+`format`: the doc comes from stdin (at most 32 MiB), while `portable-doc.json`
+is looked up from that path's folder, relative links resolve from there, and
+every message names the path. The file at that path is never read or written,
+so `--write` with it is a usage error, as are files, `--staged` and `--since`:
+
+```console
+$ npx portable-doc lint --stdin-filename docs/a.json < buffer.json
+docs/a.json: image-alt at /blocks/2: the image has no alt text; say what it shows in alt
+```
+
 `portable-doc --help` (or `-h`) lists the commands and `--version` (or `-v`)
 prints the version. `portable-doc help <command>` is `<command> --help`.
 
@@ -2314,7 +2326,7 @@ its file, titled `check rule` (validate as `::error`, lint and links as
 `::warning`), then a `::notice` with the counts, so a pull request shows each
 problem where it is; it cannot go with `--json`. Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
-bad JSON. It does not read stdin.
+bad JSON. It reads stdin only with `--stdin-filename`.
 
 ```json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }

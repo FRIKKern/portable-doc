@@ -19,6 +19,9 @@ export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'ter
 export const FORMAT_KEYS = ['canonical'];
 export const LSP_KEYS = ['onSave'];
 
+/** Where a command looks for portable-doc.json: from the folder of --stdin-filename's path when one is given, else the working folder. */
+export const configFrom = (opts) => (opts.stdinFilename === undefined ? process.cwd() : path.dirname(path.resolve(opts.stdinFilename)));
+
 /** The nearest portable-doc.json from `from` up to the git root (the file system's root outside git), or null. */
 export function findConfig(from = process.cwd()) {
   for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {

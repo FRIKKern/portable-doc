@@ -8,7 +8,7 @@ import { isFolder, jsonFiles } from '../check.js';
 import { readConfig } from '../config.js';
 import { lossyAt } from '../json.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, errorLine, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
+import { MAX_DOC_BYTES, UsageError, errorLine, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
 import { pathHref, wikiTarget } from '../wikilink-links.js';
 import { wikiPages, wikilinks } from '../wikilinks.js';
 import { shown } from '../words.js';
@@ -19,7 +19,7 @@ export const order = 8.61;
 export const synopsis = '<old.json> <new.json> [--root <folder>] [--dry-run]';
 export const summary = 'move a doc to a new path and rewrite every link to it across the folder';
 export const MAX_DOCS = 10_000;
-export const MAX_DOC_BYTES = 32 * 1024 * 1024;
+export { MAX_DOC_BYTES };
 export const usage = `Usage: portable-doc rename <old.json> <new.json> [--root <folder>] [--dry-run] [--json]
 
 Moves the doc, refusing to overwrite a file, and rewrites, in every doc under the root, each

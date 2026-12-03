@@ -9,7 +9,7 @@ import { isFolder, jsonFiles } from '../check.js';
 import { firstDiff } from '../format-diff.js';
 import { indentUnit, laidWith } from '../format-indent.js';
 import { lossyAt } from '../json.js';
-import { UsageError, parseArgs, parseDoc, readUtf8, readWords, utf8Text, writeWords } from '../shared.js';
+import { UsageError, parseArgs, parseDoc, readText, readWords, stdinNamed, utf8Text, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 1.5;
@@ -35,12 +35,14 @@ as validate reads it.
                 the rest. Values never change, only key order.
   --lines       lay each top-level block out as one line of compact JSON, and each envelope key too
   --indent <n>  indent by 2 spaces (the default), 4 spaces, or tab; --lines indents only its wrapper
+  --stdin-filename <path>  lay out the doc on stdin (at most 32 MiB) and print it, naming it <path> in messages;
+                <path> itself is never read or written. No file, --write, --staged or --since with it
 Exit: 0 done (with --check: every file is laid out), 1 with --check: some file is not, 2 usage error,
 --staged or --since outside a git checkout, an unknown --since ref, unreadable file, bad JSON
 (with its line and column), a file that cannot be written, or a file
 whose repeated key or inexact number a rewrite would change (it is left as it is).`;
 
-export const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=', '--staged': 'staged', '--since': 'since=' };
+export const flags = { '--write': 'write', '--check': 'check', '--canonical': 'canonical', '--lines': 'lines', '--indent': 'indent=', '--staged': 'staged', '--since': 'since=', '--stdin-filename': 'stdinFilename=' };
 
 export { canonical };
 
@@ -50,7 +52,7 @@ async function lay(file, io, opts, staged) {
   if (staged?.failure) return { name, failure: staged.failure };
   let text;
   try {
-    text = staged ? utf8Text(staged.bytes) : file === '-' ? await io.readStdin() : readUtf8(file);
+    text = staged ? utf8Text(staged.bytes) : await readText(file, io);
   } catch (error) {
     return { name, failure: { message: readWords(error) } };
   }
@@ -63,8 +65,10 @@ async function lay(file, io, opts, staged) {
   return { name, file, text, laid: laidWith(opts.canonical ? canonical(parsed.doc) : parsed.doc, opts.unit, opts.lines) };
 }
 
-export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+export async function run(args, rawIo) {
+  const parsed = parseArgs(flags, args);
+  const opts = parsed.opts;
+  const { files, io } = stdinNamed(parsed.files, opts, rawIo);
   opts.unit = indentUnit(opts.indent);
   if (opts.write && opts.check) throw new UsageError('give --write or --check, not both');
   const picking = opts.staged || opts.since !== undefined;

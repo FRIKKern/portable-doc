@@ -13,8 +13,8 @@ import { gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
-import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
-import { UsageError, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
+import { CONFIG_FILE, configFrom, excluder, readConfig, withLint } from '../config.js';
+import { UsageError, jsonText, load, parseArgs, sameFile, stdinNamed, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { ignored, lint, maxSentenceWords, maxWords, only } from './lint.js';
 import { missingLinks } from './links.js';
@@ -30,7 +30,7 @@ Runs three checks over the same docs, in order: validate (schema errors), lint (
 problems) and links (relative links to missing files, as links --check), and a fourth, budget,
 when portable-doc.json sets one: each doc and top-level section over its word or reading-time
 limit, counted as stats and stats --sections count them.
-A folder stands for every .json file under it. Not for stdin.
+A folder stands for every .json file under it. Stdin only with --stdin-filename.
 One line per problem: file: check rule at /block/path: message; then one line per check with its count.
   --json   print the problems as a JSON list of { file, check, rule, path, message }; a file
            it cannot read or parse is a row with check read, rule read or json (and line, column)
@@ -58,10 +58,13 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            and HEAD, as validate --since; deleted ones are skipped. Cannot go with --staged
            Links are still looked up in the working tree.
   --no-config  leave portable-doc.json out: its lint choices, budget and exclude globs (a flag given wins over it anyway)
+  --stdin-filename <path>  check the doc on stdin (at most 32 MiB) as if it were <path>: portable-doc.json from its
+           folder, relative links looked up from there, problems named <path>; <path> itself is never read or
+           written. No file, --fix, --staged or --since with it
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o file it cannot write,
 --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--stdin-filename': 'stdinFilename=' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -114,8 +117,11 @@ const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
 /** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
 const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
 
-export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+export async function run(args, rawIo) {
+  const parsed = parseArgs(flags, args);
+  const opts = parsed.opts;
+  if (opts.stdinFilename !== undefined && opts.fix) throw new UsageError('--fix rewrites files, so it cannot go with --stdin-filename');
+  const { files, io } = stdinNamed(parsed.files, opts, rawIo);
   if (opts.github && opts.json) throw new UsageError('--github and --json cannot be used together');
   const report = ['sarif', 'junit', 'gitlab'].find((f) => opts[f]);
   const forms = ['json', 'github', 'sarif', 'junit', 'gitlab'].filter((f) => opts[f]);
@@ -123,7 +129,7 @@ export async function run(args, io) {
   if (opts.output !== undefined && !report) throw new UsageError('-o goes with --sarif, --junit or --gitlab');
   const skip = skipped(opts.skip);
   if (skip.has('lint') && (opts.ignore !== undefined || opts.maxWords !== undefined)) throw new UsageError('--ignore and --max-words set lint, so they cannot go with --skip lint');
-  const config = opts.noConfig ? null : readConfig();
+  const config = opts.noConfig ? null : readConfig(configFrom(opts));
   const lintOptions = lintOptionsOf(opts, config);
   const options = { ...lintOptions, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null };
   const changed = opts.staged || opts.since !== undefined;
@@ -217,7 +223,7 @@ its file, titled \`check rule\` (validate as \`::error\`, lint and links as
 \`::warning\`), then a \`::notice\` with the counts, so a pull request shows each
 problem where it is; it cannot go with \`--json\`. Exit 0 when every check
 is clean, 1 when any lists a problem, 2 for a usage error, an unreadable file or
-bad JSON. It does not read stdin.
+bad JSON. It reads stdin only with \`--stdin-filename\`.
 
 \`\`\`json
 { "budget": { "docWords": 3000, "sectionMinutes": 8, "paths": { "reference/": { "docWords": 10000 } } } }
