@@ -38,7 +38,7 @@ export function gitlabIssues(problems, sources) {
       description: `${p.message} (${p.check} ${p.rule} at ${p.path || '(root)'})`,
       check_name: `${p.check}/${p.rule}`,
       fingerprint: prints[i],
-      severity: SEVERITY[p.check] ?? 'major',
+      severity: p.severity ? (p.severity === 'error' ? 'major' : 'minor') : SEVERITY[p.check] ?? 'major',
       location: { path: relativePath(file), lines: { begin: spot ? spot.line : 1 } },
     };
   });

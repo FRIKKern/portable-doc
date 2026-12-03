@@ -3,7 +3,7 @@
 // the key tables config.js reads the file with, so every key the reader takes is in it and no other.
 
 import { BUDGET_KEYS } from './budget.js';
-import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS } from './config.js';
+import { DEBOUNCE_MAX, FORMAT_KEYS, KEYS, LINT_KEYS, LSP_KEYS, ON_SAVE, OVERDUE_SETTINGS, SEVERITIES } from './config.js';
 import { HEADING_CASES } from './lint-case.js';
 import { RULES } from './lint-core.js';
 
@@ -46,6 +46,12 @@ export function configSchema() {
             description: 'Word lists (one word per line) or Hunspell .dic files, from this file\'s folder and under the git root, or lists of words: spelling names each word in none of them; off without them.',
           },
           words: { type: 'array', items: { type: 'string', minLength: 1 }, description: 'The team\'s own words spelling takes as known, such as "portable-doc".' },
+          severity: {
+            type: 'object',
+            propertyNames: { enum: RULES },
+            additionalProperties: { enum: SEVERITIES },
+            description: 'A lint rule to "error", "warning" (the default) or "off"; check --fail-on error fails only on errors.',
+          },
         }, 'The lint choices lint, check and lsp use.'),
         not: { required: ['ignore', 'only'] },
       },

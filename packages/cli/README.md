@@ -2653,6 +2653,19 @@ doc (no blocks array, such as a `package.json` in the folder) exits 2, and
 with `--json` a file that failed is a row `{ file, error: { kind, message } }`,
 one file too.
 
+```json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning", "bare-url": "off" } } }
+```
+
+`lint.severity` in `portable-doc.json` gives a rule its severity: `error`,
+`warning` (every rule's default) or `off`, which leaves the rule out as
+`--ignore` does, unfixed by `--fix` too. Each problem of a rule it lists shows
+that severity first on its line (`notes.json: error heading-jump at
+/blocks/3: ...`), as `severity` in its `--json` row and in `--format compact`;
+a rule it does not list prints as before. An unknown rule, or a value other
+than those three, is a config error, exit 2. lint still exits 1 for any
+problem; `check --fail-on error` fails CI on errors alone.
+
 `--fix` first repairs what needs no words from a person: a heading that
 jumps becomes the level after the one before it (h2 then h4 gives h3), and
 the headings under it move up as much, until one at or above its old level;
@@ -2762,6 +2775,22 @@ every output form (`budget/doc-words` in `--sarif` and `--gitlab`).
 Without a budget the check does not run and prints no count; `--skip budget`
 or `--no-config` leaves it out. An unknown key or a wrong value is a config
 error, exit 2. MCP `check` takes the same limits as its `budget` argument.
+
+```json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }
+```
+
+Each lint problem of a rule `lint.severity` in `portable-doc.json` lists (see
+Lint) carries that severity in every output form: first on its line
+(`content/a.json: error lint heading-jump at /blocks/3: ...`), as `severity`
+in its `--json` row, as `::error` or `::warning` in `--github`, as its result's
+`level` in `--sarif`, in `--format compact`, and as `major` or `minor` in
+`--gitlab`. `--fail-on error` exits 1 only for errors: every validate, links,
+budget and read problem, and each lint problem of a rule set to `error`; the
+warnings are still listed, and exit 0 when they are all there is.
+`--fail-on warning`, the default, fails on any problem, as before. MCP `lint`
+and `check` give each row the `severity` their `config` argument's
+`lint.severity` sets.
 
 ```console
 $ npx portable-doc check content/ --fix

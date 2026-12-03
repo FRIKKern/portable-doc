@@ -10,6 +10,7 @@
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
 import { compactLines, failureRow, formatOf } from '../compact.js';
 import { readConfig, withLint } from '../config.js';
+import { offRules, withSeverity } from '../config-parse.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
@@ -40,11 +41,12 @@ portable-doc.json's lint.headingCase sets (sentence or title), an http:// addres
 a word in none of lint.dictionaries' files nor lint.words (spelling, with up to three
 words within two edits), outside code and maths, a note of the footnote block no [n] marker
 uses (footnote-unused) and a marker [n] with no note n (footnote-missing).
-One line each: file: rule at /block/path: fix.
+One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
+portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
 A note is read as import reads it, so block paths in the output are its imported doc's.
-  --json     print the problems as a JSON list of { rule, path, message }; more than one doc as a list of { file, problems }
-  --format compact   print one line per problem, file:line:col: warning lint/rule: message, at the
+  --json     print the problems as a JSON list of { rule, path, message, severity? }; more than one doc as a list of { file, problems }
+  --format compact   print one line per problem, file:line:col: severity lint/rule: message, at the
              block's line and column (1:1 for a note or stdin), sorted by file and line, as check --format compact
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
@@ -109,7 +111,7 @@ export function only(value) {
   return skip;
 }
 
-const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
+const line = (file) => (p) => `${file}: ${p.severity ? `${p.severity} ` : ''}${p.rule} at ${shown(p.path)}: ${p.message}\n`;
 
 export async function run(args, given) {
   const parsed = parseArgs(flags, bareDiff(args));
@@ -128,7 +130,7 @@ export async function run(args, given) {
   if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
   const config = opts.noConfig ? null : readConfig(configFrom(io));
   const o = withLint(opts, config);
-  const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
+  const ignore = offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity);
   const max = maxWords(o.maxWords);
   const sentence = maxSentenceWords(o.maxSentenceWords);
   const note = opts.fix && files.find(isNote);
@@ -157,7 +159,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary }).filter((p) => !ignore.has(p.rule)) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
@@ -269,6 +271,19 @@ problem, 0 when none; an unreadable file, bad JSON or a file that is not a
 doc (no blocks array, such as a \`package.json\` in the folder) exits 2, and
 with \`--json\` a file that failed is a row \`{ file, error: { kind, message } }\`,
 one file too.
+
+\`\`\`json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning", "bare-url": "off" } } }
+\`\`\`
+
+\`lint.severity\` in \`portable-doc.json\` gives a rule its severity: \`error\`,
+\`warning\` (every rule's default) or \`off\`, which leaves the rule out as
+\`--ignore\` does, unfixed by \`--fix\` too. Each problem of a rule it lists shows
+that severity first on its line (\`notes.json: error heading-jump at
+/blocks/3: ...\`), as \`severity\` in its \`--json\` row and in \`--format compact\`;
+a rule it does not list prints as before. An unknown rule, or a value other
+than those three, is a config error, exit 2. lint still exits 1 for any
+problem; \`check --fail-on error\` fails CI on errors alone.
 
 \`--fix\` first repairs what needs no words from a person: a heading that
 jumps becomes the level after the one before it (h2 then h4 gives h3), and
