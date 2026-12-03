@@ -42,6 +42,7 @@
   | the alias rule in `packages/text/README.md` and `fixtures/aliases/README.md` | `node scripts/write-readme.mjs` |
   | the round-trip types section of `packages/text/README.md` | `node packages/text/scripts/write-readme.mjs` |
   | the command sections of `packages/cli/README.md` | `node packages/cli/readme.mjs` |
+  | `packages/cli/commands/manifest.json` | `node packages/cli/manifest.mjs` |
   | `packages/mcp/TRANSCRIPT.md` | `node packages/mcp/transcript.mjs` |
   | `packages/mcp/LIVE.md` | `BARKPARK_URL=… BARKPARK_TOKEN=… node packages/mcp/transcript.mjs --live` |
   | `packages/mcp/test/patch-elixir.json` | `node packages/mcp/differential.mjs ../barkpark 5000 11 packages/mcp/test/patch-elixir.json` |
