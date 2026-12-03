@@ -2,7 +2,7 @@
 // `portable-doc preview`: serve a doc and reload it as the file changes. The
 // server is in ../preview.js, loaded only when this command runs.
 
-import { UsageError, load, parseArgs, read, renderHtml } from '../shared.js';
+import { UsageError, load, numberFlag, parseArgs, read, renderHtml } from '../shared.js';
 import { convert, noticeLine } from './import.js';
 
 export const order = 5;
@@ -34,6 +34,7 @@ export async function loadPreview(file, io) {
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  opts.port = numberFlag('--port', opts.port, { min: 0, max: 65535 });
   const { preview } = await import('../preview.js');
   return preview(files, opts, io, { load: loadPreview, renderHtml, UsageError });
 }

@@ -8,7 +8,7 @@ import { eachBlock } from '../block-walk.js';
 import { pickedFiles } from '../changed-docs.js';
 import { isFolder } from '../check.js';
 import { lossyAt } from '../json.js';
-import { UsageError, errorLine, isRenderable, jsonText, moreLine, parseArgs, parseDoc, read, readWords, sameFile, utf8Text, writeWords } from '../shared.js';
+import { UsageError, errorLine, isRenderable, jsonText, moreLine, numberFlag, parseArgs, parseDoc, read, readWords, sameFile, utf8Text, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { tocMany } from '../toc-many.js';
 import { outline } from './outline.js';
@@ -95,7 +95,7 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (opts.staged || opts.since !== undefined) return tocPicked(files, opts, io);
   if (!files.length) throw new UsageError('give one file ("-" for stdin)');
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
+  opts.depth = numberFlag('--depth', opts.depth, { min: 1, max: 6 });
   if ([opts.write, opts.output !== undefined, opts.check].filter(Boolean).length > 1) throw new UsageError('give one of -o, --write and --check');
   if (files.length === 1 && (files[0] === '-' || !isFolder(files[0]))) return tocOne(files[0], opts, io, false);
   return tocMany(files, opts, io, (file, inFolder, many) => tocOne(file, opts, io, inFolder, many));
@@ -107,7 +107,7 @@ export async function run(args, io) {
  * Nothing picked is exit 0, as validate --staged.
  */
 async function tocPicked(pathspecs, opts, io) {
-  if (opts.depth !== undefined && !/^[1-6]$/.test(opts.depth)) throw new UsageError(`--depth takes a whole number from 1 to 6, not ${shown(opts.depth)}`);
+  opts.depth = numberFlag('--depth', opts.depth, { min: 1, max: 6 });
   if (opts.output !== undefined || opts.check === opts.write) throw new UsageError('--staged and --since go with --check or --write, one of them');
   const picked = pickedFiles(opts, pathspecs);
   if (picked.error) return io.stderr(`portable-doc toc: ${picked.error}\n`), 2;

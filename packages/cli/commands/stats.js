@@ -10,7 +10,7 @@ import { byName, minutes, stats } from '../doc-stats.js';
 import { readability } from '../readability.js';
 import { sectionStats } from '../section-stats.js';
 import { statsTable } from '../stats-markdown.js';
-import { UsageError, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, jsonText, load, numberFlag, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 // The counting lives in doc-stats.js, with no file access, so the playground bundles the same code.
@@ -111,11 +111,10 @@ export async function run(args, io) {
   const { files, opts } = parseArgs(flags, given);
   if (opts.markdown && (opts.json || opts.csv)) throw new UsageError(`--markdown cannot be used with ${opts.json ? '--json' : '--csv'}`);
   if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
-  if (opts.top !== undefined && !/^[1-9][0-9]*$/.test(opts.top)) throw new UsageError(`--top takes a whole number from 1, not ${shown(opts.top)}`);
+  const topN = numberFlag('--top', opts.top, { min: 1 });
   const config = opts.noConfig ? null : readConfig();
-  const near = opts.near === undefined ? undefined : Number(opts.near);
+  const near = numberFlag('--near', opts.near, { min: 1 });
   if (near !== undefined) {
-    if (!/^[1-9][0-9]*$/.test(opts.near)) throw new UsageError(`--near takes a whole number from 1, not ${shown(opts.near)}`);
     const other = ['csv', 'markdown', 'top'].find((k) => opts[k] !== undefined);
     if (other) throw new UsageError(`--near cannot be used with --${other}`);
     if (!config?.budget) throw new UsageError(`--near needs a budget in portable-doc.json${opts.noConfig ? ', which --no-config leaves out' : ''}`);
@@ -150,11 +149,11 @@ export async function run(args, io) {
     return failed ? 2 : 0;
   }
   if (opts.markdown) {
-    io.stdout(statsTable(opts.top === undefined ? read : longest(read, Number(opts.top)), docs.length > 1 ? total(read) : null, opts.readability));
+    io.stdout(statsTable(opts.top === undefined ? read : longest(read, topN), docs.length > 1 ? total(read) : null, opts.readability));
     return failed ? 2 : 0;
   }
   if (opts.csv) {
-    const rows = opts.top === undefined ? read : longest(read, Number(opts.top));
+    const rows = opts.top === undefined ? read : longest(read, topN);
     const withBudget = Boolean(config?.budget);
     let out = csvRow(['file', ...COLUMNS, ...(opts.readability ? READABILITY : []), ...(withBudget ? ['budget_words', 'budget_minutes'] : [])]);
     for (const d of rows) out += csvLine(d.file, d, opts.readability, withBudget);
@@ -163,7 +162,7 @@ export async function run(args, io) {
     return failed ? 2 : 0;
   }
   if (opts.top !== undefined) {
-    const top = longest(read, Number(opts.top));
+    const top = longest(read, topN);
     io.stdout(opts.json ? jsonText({ top, total: total(read) }) : top.map(topLine).join('') + line('total', total(read)));
     return failed ? 2 : 0;
   }

@@ -10,7 +10,7 @@ import { checkJson, missingRows } from '../links-check-json.js';
 import { externalLinks, isWeb } from '../links-external.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
 import { fixRun } from '../links-fix.js';
-import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
+import { UsageError, closest, jsonText, load, numberFlag, parseArgs, parseDoc } from '../shared.js';
 import { shown } from '../words.js';
 import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
 
@@ -240,8 +240,7 @@ export async function run(args, io) {
   if (opts.dryRun && !opts.fix) throw new UsageError('--dry-run works only with --fix');
   if (opts.fix && opts.external) throw new UsageError('--fix and --external cannot be used together');
   if (opts.timeout !== undefined && !opts.external) throw new UsageError('--timeout works only with --external');
-  const timeout = opts.timeout === undefined ? 10 : Number(opts.timeout);
-  if (!(timeout > 0) || !Number.isFinite(timeout)) throw new UsageError(`--timeout ${shown(opts.timeout)} is not a number of seconds above 0`);
+  const timeout = numberFlag('--timeout', opts.timeout, { whole: false, min: 0.1, max: 600, fallback: 10 });
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');

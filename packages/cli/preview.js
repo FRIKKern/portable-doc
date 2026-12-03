@@ -557,11 +557,8 @@ function openBrowser(url, io) {
 /** The `preview` command. Runs until SIGINT or SIGTERM, then resolves to its exit code. */
 export async function preview(files, opts, io, { load, renderHtml, UsageError, start = startPreview }) {
   if (files.length !== 1 || files[0] === '-') throw new UsageError('give one doc file; preview watches it, so stdin will not do');
-  let port;
-  if (opts.port !== undefined) {
-    port = Number(opts.port);
-    if (!/^\d+$/.test(opts.port) || port > 65535) throw new UsageError(`--port must be 0 to 65535, not "${shown(opts.port)}"`);
-  }
+  // --port is read and range-checked (0 to 65535) by the command, as every number flag is.
+  const port = opts.port === undefined ? undefined : Number(opts.port);
   const [file] = files;
   let graceMs;
   try {

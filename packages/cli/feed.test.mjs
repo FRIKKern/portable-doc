@@ -90,7 +90,7 @@ test('feed refuses a missing or non-http --base-url, and a file or stdin for the
     [[path.join(blog, 'a.json'), '--base-url', 'https://example.org/'], /is not a folder/],
     [['-', '--base-url', 'https://example.org/'], /is not a folder/],
     [[blog, '--base-url', 'https://example.org/', '--format', 'rss'], /--format is atom or json/],
-    [[blog, '--base-url', 'https://example.org/', '--limit', '0'], /--limit must be a whole number/],
+    [[blog, '--base-url', 'https://example.org/', '--limit', '0'], /--limit takes a whole number from 1, not "0"/],
   ]) {
     const r = await call(['feed', ...args]);
     assert.equal(r.status, 2, args.join(' '));
