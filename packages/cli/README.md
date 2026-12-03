@@ -2104,6 +2104,15 @@ each image, figure and field-image at its file, with width and height when the
 block sets neither. One that does not decode or is over 20 MB is left with a
 message and the run exits 1; at most 1000 are moved a run.
 
+Screenshots and diagrams pile up once no doc shows them. `--unused docs/`
+walks the folder for image files (png, jpg, jpeg, gif, webp, svg and avif;
+portable-doc.json's `exclude` globs and dot folders left out) and lists each
+one that no doc under it references by an image, figure, card media,
+field-image or link, each address resolved from its doc's folder (`/` paths
+from `--root`): its size and path, largest first, then a total. Nothing is
+deleted; remove them with `git rm`. `--json` prints rows of
+`{ file, bytes }`. At most 10000 docs and 50000 files are walked.
+
 ## Relink
 
 ```console

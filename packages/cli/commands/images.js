@@ -7,15 +7,17 @@ import { eachBlock } from '../block-walk.js';
 import { isFolder, jsonFiles } from '../check.js';
 import { dataImageFile, writeDataImages } from '../data-images.js';
 import { fileImageSize } from '../image-file.js';
+import { unusedImages, unusedText, walkFolders } from '../images-unused.js';
 import { lossyAt } from '../json.js';
 import { UsageError, isRenderable, jsonText, parseArgs, parseDoc, read, writeWords } from '../shared.js';
 import { shown } from '../words.js';
-import { isRelative, target } from './links.js';
+import { addresses, isRelative, target } from './links.js';
+import { MAX_DOC_BYTES } from './rename.js';
 
 export const order = 8.55;
 export const synopsis = '[file...]';
 export const summary = 'list every image in docs; name missing files, read and fill in width and height';
-export const usage = `Usage: portable-doc images [file...] [--check | --sizes [--write] | --extract [--write] [--allow-svg]] [--root <folder>] [--json]
+export const usage = `Usage: portable-doc images [file...] [--check | --sizes [--write] | --extract [--write] [--allow-svg] | --unused] [--root <folder>] [--json]
 
 Each image, figure and field-image in a doc, nested blocks too: its src, alt (a field-image's
 label), the width and height the block sets, and the block path it sits in.
@@ -31,13 +33,19 @@ A folder stands for every .json file under it; each doc's images are listed unde
            point each image at its file, with width and height when the block sets neither.
            One that does not decode or is over 20 MB is left with a message; at most 1000 a run.
   --allow-svg  with --extract, write data: svg images out too (an svg can carry script)
-  --root <folder>  with --check or --sizes, look up each /path (/img/a.png) from that folder
+  --unused  given folders, list each image file under them (png, jpg, jpeg, gif, webp, svg, avif;
+           portable-doc.json's excludes and dot folders left out) that no doc under them references
+           by an image, figure, card media, field-image or link to the local file, each resolved
+           from its doc's folder: size and path, largest first, and a total. Nothing is deleted;
+           remove them with git rm. At most 10000 docs and 50000 files walked.
+  --root <folder>  with --check, --sizes or --unused, look up each /path (/img/a.png) from that folder
   --json   print rows of { file, path, type, src, alt, width, height }, with --sizes also
-           fileWidth and fileHeight (null when not read); --check prints { missing: [{ file, src, path }], checked, skipped }
-Exit: 0 listed or nothing missing, 1 a local image file is missing or --extract left one, 2 usage error, unreadable file,
+           fileWidth and fileHeight (null when not read); --check prints { missing: [{ file, src, path }], checked, skipped };
+           --unused prints rows of { file, bytes }
+Exit: 0 listed, nothing missing or --unused listed, 1 a local image file is missing or --extract left one, 2 usage error, unreadable file,
 bad JSON or not a doc.`;
 
-export const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--extract': 'extract', '--allow-svg': 'allowSvg', '--root': 'root=', '--json': 'json' };
+export const flags = { '--check': 'check', '--sizes': 'sizes', '--write': 'write', '--extract': 'extract', '--allow-svg': 'allowSvg', '--unused': 'unused', '--root': 'root=', '--json': 'json' };
 
 // --extract's work limit: data: images moved per doc in one run, and the largest one decoded.
 const MAX_EXTRACT = 1000;
@@ -245,8 +253,40 @@ function extract(loaded, io, { write: save, allowSvg }) {
   return code;
 }
 
+/** --unused: each image file under the folders given that no doc under them references; exit 2 when a doc could not be read. */
+async function unused(folders, io, { json, root }) {
+  const walked = walkFolders(folders);
+  const used = new Set();
+  let failed = false;
+  for (const file of walked.docs) {
+    let big = false;
+    try {
+      big = fs.statSync(file).size > MAX_DOC_BYTES;
+    } catch {
+      /* read below names why */
+    }
+    if (big) {
+      io.stderr(`${shown(file)}: over 32 MiB, not read\n`);
+      failed = true;
+      continue;
+    }
+    const [d] = await docs([file], io);
+    if (d.failure) {
+      failed = true;
+      continue;
+    }
+    const blocks = blocksOf(d.doc);
+    for (const src of [...addresses(blocks).map((a) => a.href), ...images(blocks).map((r) => r.src)]) if (isLocal(src, root)) used.add(path.resolve(onDisk(file, src, root)));
+  }
+  const rows = unusedImages(walked.images, used);
+  io.stdout(json ? jsonText(rows) : unusedText(rows, { docs: walked.docs.length, images: walked.images.length }));
+  return failed ? 2 : 0;
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.unused && (opts.check || opts.sizes || opts.extract)) throw new UsageError('--unused cannot be used with --check, --sizes or --extract');
+  if (opts.unused && (!files.length || files.some((f) => f === '-' || !isFolder(f)))) throw new UsageError('--unused lists the image files under a folder: give folders, not files or stdin');
   if (opts.check && opts.sizes) throw new UsageError('--check and --sizes cannot be used together');
   if (opts.extract && (opts.check || opts.sizes)) throw new UsageError('--extract cannot be used with --check or --sizes');
   if (opts.extract && opts.json) throw new UsageError('--extract and --json cannot be used together');
@@ -254,9 +294,10 @@ export async function run(args, io) {
   if (opts.write && !opts.sizes && !opts.extract) throw new UsageError('--write works only with --sizes or --extract');
   if (opts.extract && (!files.length || files.includes('-'))) throw new UsageError('--extract writes images beside the doc, so it needs files, not stdin');
   if (opts.write && opts.json) throw new UsageError('--write and --json cannot be used together');
-  if (opts.root !== undefined && !opts.check && !opts.sizes) throw new UsageError('--root works only with --check or --sizes');
+  if (opts.root !== undefined && !opts.check && !opts.sizes && !opts.unused) throw new UsageError('--root works only with --check, --sizes or --unused');
   if (opts.root !== undefined && !isFolder(opts.root)) throw new UsageError(`--root ${shown(opts.root)} is not a folder`);
   if (opts.write && (!files.length || files.includes('-'))) throw new UsageError('--write rewrites files, so it needs files, not stdin');
+  if (opts.unused) return unused(files, io, opts);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? jsonFiles(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -322,4 +363,13 @@ with \`--allow-svg\`) it would write to \`<doc>-images/<hash>.<ext>\` beside the
 doc; \`--extract --write\` writes each picture once, as import does, and points
 each image, figure and field-image at its file, with width and height when the
 block sets neither. One that does not decode or is over 20 MB is left with a
-message and the run exits 1; at most 1000 are moved a run.`;
+message and the run exits 1; at most 1000 are moved a run.
+
+Screenshots and diagrams pile up once no doc shows them. \`--unused docs/\`
+walks the folder for image files (png, jpg, jpeg, gif, webp, svg and avif;
+portable-doc.json's \`exclude\` globs and dot folders left out) and lists each
+one that no doc under it references by an image, figure, card media,
+field-image or link, each address resolved from its doc's folder (\`/\` paths
+from \`--root\`): its size and path, largest first, then a total. Nothing is
+deleted; remove them with \`git rm\`. \`--json\` prints rows of
+\`{ file, bytes }\`. At most 10000 docs and 50000 files are walked.`;
