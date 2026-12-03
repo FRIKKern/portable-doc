@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { budgetUse } from '../budget.js';
 import { limitsFor } from '../budget-paths.js';
+import { changedFiles } from '../changed-docs.js';
 import { applyBaseline, readBaseline } from '../check-baseline.js';
 import { fingerprints } from '../check-gitlab.js';
 import { isFolder, jsonFiles } from '../check.js';
@@ -13,6 +14,7 @@ import { readConfig } from '../config.js';
 import { esc } from '../diff-html.js';
 import { stats } from '../doc-stats.js';
 import { orphansOf } from '../graph-map.js';
+import { reportMarkdown } from '../report-markdown.js';
 import { UsageError, jsonText, load, parseArgs, sameFile, standalonePage, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 import { CHECKS, RUN, lintOptionsOf } from './check.js';
@@ -21,7 +23,7 @@ import { edges } from './graph.js';
 export const order = 8.82;
 export const synopsis = '<folder or file...>';
 export const summary = "write one HTML page of a docs folder's problems, sizes, links and orphans";
-export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json] [--fail-on problems] [--no-config]
+export const usage = `Usage: portable-doc report <folder|file...> [-o <file>] [--json | --markdown [--since <ref>]] [--fail-on problems] [--no-config]
                        [--baseline <file> [--show-baselined]]
 
 Runs check's validate, lint and links over every .json doc under the folder (as check picks them,
@@ -34,15 +36,20 @@ percent of its size budget it uses, as stats shows it (JSON: budget { words, min
 Content-Security-Policy, so it opens offline. At most 10,000 docs.
   -o, --output <file>    write the page (or the JSON) to this file, not stdout; never an input
   --json                 write the same data as JSON: { summary, docs, deadLinks, orphans }
+  --markdown             write it as Markdown to paste into a pull request or wiki: the totals, a table of
+                         problems by check, the 20 docs with the most problems, then the dead links and
+                         orphans (at most 50 each, then "and N more"); every text escaped
+  --since <ref>          with --markdown, count and list only the docs added or changed since the merge base
+                         of <ref> and HEAD (as check --since picks them); orphans are still found folder-wide
   --fail-on problems     exit 1 when any check lists a problem or a doc cannot be read
   --baseline <file>      check --baseline's file (default: portable-doc.json's baseline): its problems are left
                          out of the lists and counted apart, per doc and in the summary (JSON: baselined)
   --show-baselined       with a baseline, also list them in their own collapsed section (JSON: a baselined list)
   --no-config            leave portable-doc.json out, its baseline too
 Exit: 0 written (a report, whatever it holds), 1 --fail-on problems and a new one was found, 2 usage error,
-an -o file it cannot write or a baseline it cannot read.`;
+an -o file it cannot write, a baseline it cannot read, or --since outside a git checkout or with an unknown ref.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--fail-on': 'failOn=', '--no-config': 'noConfig', '--baseline': 'baseline=', '--show-baselined': 'showBaselined', '--markdown': 'markdown', '--since': 'since=' };
 
 /** The most docs one report reads. */
 export const MAX_DOCS = 10000;
@@ -193,6 +200,8 @@ export async function run(args, io) {
   const { files: given, opts } = parseArgs(flags, args);
   if (!given.length || given.includes('-')) throw new UsageError('give a folder or files; report does not read stdin');
   if (opts.failOn !== undefined && opts.failOn !== 'problems') throw new UsageError(`--fail-on takes problems, not ${shown(opts.failOn)}`);
+  if (opts.json && opts.markdown) throw new UsageError('--json and --markdown cannot be used together');
+  if (opts.since !== undefined && !opts.markdown) throw new UsageError('--since goes with --markdown');
   if (opts.baseline === '' || opts.baseline === '-') throw new UsageError('--baseline takes the baseline file check --write-baseline wrote');
   const config = opts.noConfig ? null : readConfig();
   const lintOptions = lintOptionsOf({}, config);
@@ -204,15 +213,27 @@ export async function run(args, io) {
   if (inputs.length > MAX_DOCS) throw new UsageError(`${inputs.length} docs is more than one report reads (${MAX_DOCS}); give a smaller folder`);
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input');
+  const changed = opts.since === undefined ? null : changedFiles(opts.since, []);
+  if (changed?.error) return io.stderr(`${changed.error}\n`), 2;
+  const real = (f) => {
+    try {
+      return fs.realpathSync(f);
+    } catch {
+      return path.resolve(f);
+    }
+  };
+  const changedPaths = changed && new Set(changed.files.map((f) => real(f.file)));
+  const changedNames = new Set();
   const docs = [];
   const unread = [];
   for (const file of inputs) {
     const input = await load(file, io);
+    if (changedPaths?.has(real(file))) changedNames.add(input.name);
     if (input.failure) unread.push(input);
     else docs.push({ file, name: input.name, doc: input.doc });
   }
   const data = reportData(docs, unread, lintOptions, config, baseline && { entries: baseline.entries, show: Boolean(opts.showBaselined) });
-  const out = opts.json ? jsonText(data) : reportPage(data);
+  const out = opts.json ? jsonText(data) : opts.markdown ? reportMarkdown(data, changed && { ref: opts.since, names: changedNames }) : reportPage(data);
   if (output === null) io.stdout(out);
   else {
     try {
@@ -244,6 +265,14 @@ JSON each doc gains \`budget: { words, minutes, sections }\`. It needs no
 script and no outside file and carries the
 Content-Security-Policy \`render --standalone\` uses, so it opens offline.
 \`--json\` writes the same data as \`{ summary, docs, deadLinks, orphans }\`.
+\`--markdown\` writes it as Markdown to paste into a pull request comment or
+a wiki page: a heading and the totals line, a table of problems by check, a
+table of the 20 docs with the most problems (file as a relative link, title,
+words, problems), then the dead links and the orphans, at most 50 of each
+and an "and N more" line; every text is escaped as \`explain --markdown\`
+escapes it. With \`--since <ref>\` it counts and lists only the docs added
+or changed since the merge base of the ref and \`HEAD\`, as \`check --since\`
+picks them; orphans are still found over the whole folder.
 It exits 0 whatever the docs hold, as a report; \`--fail-on problems\` exits
 1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.
 
