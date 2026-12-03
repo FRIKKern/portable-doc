@@ -3,6 +3,7 @@
   "config": {
     "about": "Each portable-doc.json key a paired command reads from the file, and the tool argument that takes it as a value instead.",
     "check": { "budget": "budget" },
+    "lint": { "lint.ignore": "ignore", "lint.only": "only", "lint.maxWords": "max_words", "lint.maxSentenceWords": "max_sentence_words", "lint.terms": "terms", "lint.headingCase": "heading_case" },
     "stats": { "budget": "budget" }
   },
   "reasons": {
