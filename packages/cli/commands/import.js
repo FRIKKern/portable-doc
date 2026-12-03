@@ -11,6 +11,7 @@ import { isDocx, runDocx } from '../docx-import.js';
 import { isEnex, runEnex } from '../enex-import.js';
 import { isEpub, runEpub } from '../epub-import.js';
 import { isFeed, runFeed } from '../feed-import.js';
+import { isJoplin, runJoplin } from '../joplin-import.js';
 import { isKeep, runKeep } from '../keep-import.js';
 import { isMedium, runMedium } from '../medium-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
@@ -84,6 +85,8 @@ content or description read as an HTML page is, images keeping their addresses. 
 A Google Keep folder from Takeout (note .json files with Keep's keys) imports too, -o a folder: one doc per note,
 <slug of its title or first words>.json; text as paragraphs with bare addresses as links, lists as checklists, labels
 as meta.tags, stamps as meta.date and meta.updated, attachments copied to <doc>-files/. Trashed notes are skipped.
+A Joplin RAW export folder (<id>.md items ending in id: and type_: lines) imports too, -o a folder: one doc per note
+under its notebook's folder, its first line the title, tags and dates as meta, :/<id> resources copied to <doc>-files/.
 A Medium export folder (posts/*.html with Medium's graf-- classes) imports too, -o a folder: one doc per post, <slug
 of its file name>.json; graf--title and graf--subtitle as title and meta.description, the published time as meta.date,
 the canonical link as meta.source (never fetched); h3 and h4 as h2 and h3, pullquotes as quotes, pre as code, figures
@@ -394,6 +397,7 @@ export async function run(args, io) {
   if (isEnex(files[0])) return runEnex(files[0], output, opts, io);
   if (isTextBundle(files[0])) return runTextBundle(files[0], output, opts, io);
   if (isFeed(files[0])) return runFeed(files[0], output, opts, io);
+  if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isJoplin(files[0])) return runJoplin(files[0], output, opts, io);
   if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isKeep(files[0])) return runKeep(files[0], output, opts, io);
   if (!opts.notion && files[0] !== undefined && files[0] !== '-' && isFolder(files[0]) && isMedium(files[0])) return runMedium(files[0], output, opts, io);
   if (opts.drafts) throw new UsageError('--drafts goes with a Medium export folder');
