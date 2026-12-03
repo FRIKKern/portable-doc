@@ -2626,6 +2626,28 @@ takes a baseline: `--json` prints `{ problems, baselined, fixed }`,
 stderr.
 A baseline it cannot read is exit 2.
 
+```console
+$ npx portable-doc check content/ --cache
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+```
+
+`--cache` keeps each doc's problems in `.portable-doc-cache.json`, beside
+`portable-doc.json` (or in the folder check runs in when there is none), so the
+next run checks again only the docs that changed and a large docs repo
+rechecks in about a second, with the same output as a full run. A doc's stored
+problems are used while a hash of its bytes and one of `portable-doc.json`,
+the lint flags and the portable-doc version both match; its links are checked
+again whenever any checked doc's path or anchors changed, or when it links to a
+file that is not one of the checked docs. With `--fix` each rewritten doc is
+stored as fixed. The cache is plain JSON and safe to delete; one that is
+corrupt or from another version is ignored with one line on stderr, and it is
+never checked as a doc. `--cache-file <file>` keeps it in another file, for a
+CI cache step. It cannot go with `--staged` or `--since`. Add
+`.portable-doc-cache.json` to `.gitignore`: it is a local file, not one to
+commit.
+
 ```yaml
 - run: npx portable-doc check content/ --sarif -o check.sarif
 - uses: github/codeql-action/upload-sarif@v3
@@ -2861,7 +2883,12 @@ read once, at most 5,000 docs each at most 32 MiB, and then kept per file from t
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
 (`120 words · 1 min`), counted as `stats --sections` counts them and
-refreshed with the diagnostics as the doc is typed. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+refreshed with the diagnostics as the doc is typed. A lens above each checklist
+(a list with `task: true`, at any depth) shows `3 of 5 done`, counted as
+`tasks` counts its items; on a checklist the actions Check all and Uncheck all
+set every item's `checked` field, and Check this item checks the item under
+the cursor, each laid out as `format` writes it. At most 500 checklists a doc
+are counted, and a doc over 32 MiB gets none. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
