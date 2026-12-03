@@ -33,6 +33,8 @@ import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } fr
 import { draftAge, pageStorage } from './draft.js';
 import { EDIT_SNAPSHOT_MS, keepVersion, readVersions, restoreEdit, versionDoc } from './versions.js';
 import { VersionsPane } from './versions-pane.jsx';
+import { GotoPalette } from './goto-pane.jsx';
+import { isGotoKey } from './goto.js';
 
 // The drag data a heading carries in the Outline: its JSON pointer.
 const DRAG_TYPE = 'application/x-portable-doc-heading';
@@ -269,6 +271,18 @@ function App({ examples, initial }) {
   const compare = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+
+  // Go to: Ctrl+P (Cmd+P on a Mac) anywhere on the page opens the palette in place of printing.
+  const [goingTo, setGoingTo] = useState(false);
+  useEffect(() => {
+    const open = (event) => {
+      if (!isGotoKey(event, MAC)) return;
+      event.preventDefault();
+      setGoingTo(true);
+    };
+    window.addEventListener('keydown', open);
+    return () => window.removeEventListener('keydown', open);
+  }, []);
 
   // Versions: a snapshot on each download and share link, and ten minutes after the first edit since the last one.
   const [versions, setVersions] = useState(() => readVersions(pageStorage()));
@@ -723,7 +737,8 @@ function App({ examples, initial }) {
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link, {MOD}+P goes to a heading, block id or problem.</p>
+            {goingTo ? <GotoPalette view={view} onJump={jump} onClose={() => setGoingTo(false)} /> : null}
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
