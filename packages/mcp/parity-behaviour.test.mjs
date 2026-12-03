@@ -50,6 +50,8 @@ const OPS = write(tmp, 'ops.json', ops);
 const csv = 'boat,berth\nHeron,4\nTern,7\n';
 const CSV = path.join(tmp, 'berths.csv');
 fs.writeFileSync(CSV, csv);
+const mail = { title: 'Mail', blocks: [{ type: 'paragraph', content: words('Send an email to the office; each e-mail is read by noon, and each email gets an answer.') }] };
+const MAIL = write(tmp, 'mail.json', mail);
 const docs = [{ name: 'guide.json', doc: guide }, { name: 'moorings.json', doc: moorings }, { name: 'notes.json', doc: notes }];
 
 /** The command's stdout and exit code, run in-process. */
@@ -123,6 +125,9 @@ const PAIRS = {
     cli_: (r) => r.map((p) => ({ name: base(p.file), blocks: p.blocks })), tool_: (r) => r.parts.map((p) => ({ name: p.name, blocks: deep(p.doc.blocks) })) },
   stats: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file'], cli_: ({ file, ...rest }) => rest },
   strings: { cli: ['export', GUIDE, '--to', 'nb'], text: true, tool: { action: 'export', doc: guide, to: 'nb', name: 'guide.json' }, shape: ['wrapped'], tool_: (r) => r.text },
+  terms: { cli: ['--suggest', MAIL, '--json'], tool: { docs: [{ name: 'mail.json', doc: mail }] }, shape: ['name', 'wrapped'],
+    cli_: (r) => r.map((g) => g.spellings.map((s) => ({ word: s.word, count: s.count, name: base(s.file), path: s.path }))),
+    tool_: (r) => r.groups.map((g) => g.spellings.map((s) => ({ word: s.spelling, count: s.count, ...s.first }))) },
   tasks: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.items },
   toc: { cli: [GUIDE], tool: { doc: guide, insert: true }, shape: ['wrapped'], tool_: (r) => r.doc },
   tree: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.blocks },
