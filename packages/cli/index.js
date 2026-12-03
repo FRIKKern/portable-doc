@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // The `portable-doc` command. Each subcommand is one file in commands/ (see registry.js).
+// The usage and the dispatch read commands/manifest.json; a command's file, and what it imports,
+// loads only when it runs or its --help is asked, so --version starts with none of them.
 
 import fs from 'node:fs';
-import { BUILT_IN, loadCommands } from './registry.js';
-import { UsageError, closest } from './shared.js';
-import { shown } from './words.js';
+import { BUILT_IN, listCommands, loadCommand } from './registry.js';
+import { shown } from './shown.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url), 'utf8')).version;
 
@@ -29,7 +30,8 @@ Options: --help (-h), --version (-v). Run "portable-doc help <command>" or "port
 }
 
 /** The command name (or, for a dashed word, built-in option) closest to `word`, within 2 edits, or undefined when none is that close. */
-export function closestCommand(word, commands) {
+export async function closestCommand(word, commands) {
+  const { closest } = await import('./shared.js');
   if (!word.startsWith('-')) return closest(word, commands.keys());
   // A dashed word is held against the built-in options, as parseArgs does a command's flags:
   // a long word gets the nearest long option, a short one none, except -version for --version.
@@ -42,7 +44,7 @@ export function closestCommand(word, commands) {
  * Resolves to the exit code.
  */
 export async function main(argv, io) {
-  const commands = await loadCommands();
+  const commands = await listCommands();
   // "help <command>" is "<command> --help"; so are "--help <command>" and "-h <command>" for a known command.
   const asHelp = argv.length > 1 && (argv[0] === 'help' || (BUILT_IN.usage.includes(argv[0]) && commands.has(argv[1])));
   const [name, ...args] = asHelp ? [argv[1], '--help'] : argv;
@@ -51,8 +53,8 @@ export async function main(argv, io) {
     return name === undefined ? 2 : 0;
   }
   if (BUILT_IN.version.includes(name)) return io.stdout(`${VERSION}\n`), 0;
-  const command = commands.get(name);
-  if (!command && name.startsWith('-')) {
+  const known = commands.has(name);
+  if (!known && name.startsWith('-')) {
     // "--json validate a.json": the options came first; say where they go, keeping the whole line, rather than call --json a command.
     const end = argv.indexOf('--');
     const at = (end === -1 ? argv : argv.slice(0, end)).findIndex((arg) => commands.has(arg));
@@ -62,8 +64,8 @@ export async function main(argv, io) {
       return 2;
     }
   }
-  if (!command) {
-    const near = closestCommand(name, commands);
+  if (!known) {
+    const near = await closestCommand(name, commands);
     const hint = near === undefined ? '' : `Did you mean ${near}?\n`;
     io.stderr(`portable-doc: unknown command "${shown(name)}"\n${hint}\n${mainUsage(commands)}\n`);
     return 2;
@@ -71,7 +73,9 @@ export async function main(argv, io) {
   // After "--" every argument is a file, so a file named --help is read, not taken as a help request.
   const end = args.indexOf('--');
   const options = end === -1 ? args : args.slice(0, end);
+  const command = await loadCommand(name);
   if (options.includes('--help') || options.includes('-h')) return io.stdout(`${command.usage}\n`), 0;
+  const { UsageError } = await import('./shared.js');
   try {
     // -h=1 and --help=1 are help given a value, not an unknown option.
     const help = options.find((arg) => /^(-h|--help)=/.test(arg));
