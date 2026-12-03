@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 205 changes · portable-doc lsp shows "N backlinks" on each doc's first line and "N links here" above each linked heading; a click lists the linking places ([#1883](https://github.com/FRIKKern/portable-doc/pull/1883))
+- **Today** · 206 changes · The BibTeX import's 100,000-entry test gets 2 s of CPU, so a slow CI runner no longer reds main ([#1875](https://github.com/FRIKKern/portable-doc/pull/1875))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
