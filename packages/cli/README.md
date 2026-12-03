@@ -2795,6 +2795,32 @@ CI cache step. It cannot go with `--staged` or `--since`. Add
 `.portable-doc-cache.json` to `.gitignore`: it is a local file, not one to
 commit.
 
+```console
+$ npx portable-doc check content/ --profile
+validate: 0 problems
+lint: 0 problems
+links: 0 problems
+profile: 41.2 ms over 20 docs
+  10.1 ms  validate
+  23.0 ms  lint
+   8.1 ms  links
+slowest docs:
+  6.3 ms  content/guide.json (validate 1.2, lint 4.0, links 1.1)
+slowest rules:
+  9.4 ms  spelling
+  3.1 ms  long-sentence
+```
+
+`--profile` says where a slow run's time went, so a docs CI that takes minutes
+can be fixed where it costs: after the usual output it prints each check's
+total, the 10 slowest docs with their time per check and the 10 slowest lint
+rules, timed on a monotonic clock in milliseconds. With `--json` the output is
+`{ problems, profile }` (beside `baselined` and `fixed` with a baseline), the
+profile `{ total, checked, checks, docs, rules }`; with `--github`,
+`--format compact` or a report the table goes to stderr. Timing changes no
+problem, count or exit code, and without the flag nothing is printed. With
+`--cache` a doc taken from the cache is timed as read from it.
+
 ```yaml
 - run: npx portable-doc check content/ --sarif -o check.sarif
 - uses: github/codeql-action/upload-sarif@v3
