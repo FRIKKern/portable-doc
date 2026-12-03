@@ -31,6 +31,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 |---|---|
 | [`validate [file...] [--staged]`](#validate) | check docs against the PortableDoc schema |
 | [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
+| [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
 | [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
@@ -209,6 +210,29 @@ its other keys; one that is not plain JSON (VS Code also reads comments) is
 refused, saying so on stderr, and `init` exits 1. Outside git the hook step
 skips. `--no-hook` and `--no-editor` leave those steps out; `--json`
 prints `{ steps: [{ step, file, done, why }] }`.
+
+## Doctor
+
+```console
+$ npx portable-doc doctor
+node: ok, v22.12.0, portable-doc needs >=22
+config: no portable-doc.json in the folder or above it; fix: npx portable-doc init
+hook: not installed: .git/hooks/pre-commit; fix: npx portable-doc hook install
+editor: ok, no .vscode folder, nothing to check
+react: ok, @portable-doc/react is built
+docs: ok, 12 docs in docs, none fails validate
+```
+
+Checks a repo's setup in one run, one line per check: `ok`, or the problem
+and the command that fixes it; it writes nothing. The checks are listed in
+`portable-doc doctor --help`. A bad `portable-doc.json` is shown with the
+config reader's own message (see [A config file](#a-config-file)); the hook is
+judged as `hook status` judges it (see [Hook](#hook)). Most fixes are
+`portable-doc init` (see [Init](#init)), which writes only what is missing.
+The docs count looks at no more than 10,000 files, so a huge repo stays fast.
+`--docs <folder>` names the docs folder (default `docs`); `--json` prints
+`{ checks: [{ name, ok, detail, fix }] }`. Exit 0 when every check passes, 1
+when any fails.
 
 ## New
 
