@@ -17,6 +17,12 @@ export const decoded = (text) => {
 /** The #name an address ends in, %-escapes decoded; '' when it has none. */
 export const fragment = (href) => (href.includes('#') ? decoded(href.slice(href.indexOf('#') + 1)) : '');
 
+/** A relative address: no scheme (https:, mailto:, data:), not from the root (/ or //), not only a #fragment. */
+export const isRelative = (href) => href !== '' && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('/') && !href.startsWith('#');
+
+/** The file a relative address names: its ?query and #fragment dropped, %-escapes decoded. */
+export const target = (href) => decoded(href.replace(/[?#][\s\S]*$/, ''));
+
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 // The fields that hold an address, as @portable-doc/text names them (ADDRESS_KEYS).
 const ADDRESS = ['href', 'src', 'poster', 'url'];
