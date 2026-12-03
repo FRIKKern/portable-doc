@@ -9,6 +9,7 @@ import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, is
 import { itemOf, readItem } from './read-aliases.js';
 import { wikiOfLink } from './obsidian-flavor.js';
 import { escMystText, mystLineStart, mystLink } from './myst-flavor.js';
+import { escGitlabText, gitlabLineStart } from './gitlab-flavor.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
@@ -195,7 +196,7 @@ const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, gitlab) {
   let out = '';
   let pending = '';
   const stack = [];
@@ -245,7 +246,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? escMystText(escText(core)) : escText(core);
+    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? escMystText(escText(core)) : gitlab ? escGitlabText(escText(core)) : escText(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());
@@ -267,12 +268,13 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, mys
  * wikilink to its note, and a marker [n] of one of its `notes` footnotes as [^n].
  * With `myst` ({ ids }, flavor 'myst'), Markdown writes a #link to one of the heading `ids` as {ref}, a link to a
  * relative .json doc as {doc}, and escapes what MyST would read as maths, a substitution or a line-start block.
+ * With `gitlab` (flavor 'gitlab'), Markdown escapes what GitLab would read as maths, an include or front matter.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null, gitlab = false } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const esc = myst ? mystLineStart : escLineStart;
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst).replace(/\r\n?/g, '\n');
+  const esc = myst ? mystLineStart : gitlab ? gitlabLineStart : escLineStart;
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst, gitlab).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? esc(flat) : flat;

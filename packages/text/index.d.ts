@@ -57,9 +57,11 @@ export interface TextOptions {
    * 'myst' writes MyST for Jupyter Book and Sphinx: callouts, code with a filename, figures and
    * equations as directives, a heading's id as an (id)= target, #links to it as {ref} and relative
    * .json links as {doc} roles.
+   * 'gitlab' writes GitLab Flavored Markdown: a toc as [[_TOC_]], callouts as `> [!note] Title`,
+   * equations as $`tex`$ or a math fence, and expandables as <details><summary>.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo' | 'obsidian' | 'myst';
+  flavor?: 'hugo' | 'obsidian' | 'myst' | 'gitlab';
   /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
   blockIds?: 'linked' | 'all';
   /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */
