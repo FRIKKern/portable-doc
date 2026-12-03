@@ -21,7 +21,7 @@ test('the file way imports a .md text as pasted Markdown, with its notice count'
   const taken = await WAYS_IN.file(new File([MARKDOWN], 'Notes.MD'));
   assert.equal(taken.text, docFromMarkdown(MARKDOWN).text);
   assert.equal(taken.status, `Opened Notes.MD. ${NOTICE}`);
-  assert.equal((await WAYS_IN.file(new File(['# Hi'], 'notes.txt'))).status, 'Opened notes.txt. Made a doc of 1 block from the Markdown.');
+  assert.equal((await WAYS_IN.file(new File(['# Hi'], 'notes.txt'))).status, 'Opened notes.txt. Made a doc of 1 block from the Plain text note.');
 });
 
 test('the file way refuses a file one byte over MAX_DOC_BYTES and the doc stays; one at the cap goes in', async () => {

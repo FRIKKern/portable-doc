@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+// Every format portable-doc import reads, one row each, and the one place that lists them: import tells
+// a file by this table, convert's --from names come from it, the MCP import tool offers each row it can
+// read from text, and the playground opens each browser-safe row. A row added here is in all four.
+// Nothing here imports a node: module, so the playground bundles it; a row whose importer needs Node
+// names its module and functions instead, and import loads them only when a file needs them.
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { csvDoc } from './csv-read.js';
+import { readNotebook } from './notebook-read.js';
+
+/** A .xml file whose root element, past any prolog, is <rss> or <feed>: a feed. */
+export const FEED_ROOT = /^﻿?\s*(?:(?:<\?[^<>]*\?>|<!--(?:(?!-->)[^])*-->|<!DOCTYPE[^<>[]*(?:\[[^\]]*\])?\s*>)\s*)*<(rss|feed)[\s/>]/i;
+// Confluence storage format holds ac: or ri: elements.
+const CONFLUENCE = /<(?:ac|ri):[a-z]/i;
+// A file name without its folder and last ending, as a CSV doc's title.
+const stem = (name) => String(name ?? '').replace(/^.*[/\\]/, '').replace(/(.)\.[^.]*$/, '$1');
+
+/**
+ * A Markdown (with `mdx`, MDX) note as { doc, notices }: its front matter's title and meta on the doc.
+ * A Logseq or Roam page (isOutliner, or any with `outliner`) reads as fromOutliner reads it.
+ */
+export function markdownDoc(text, { mdx = false, outliner = false, limits } = {}) {
+  if (!mdx && (outliner || isOutliner(text))) return fromOutliner(text, limits);
+  const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text, limits);
+  if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
+  const { title, ...meta } = front?.keys ?? {};
+  return { doc: importMeta({ ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks }), notices };
+}
+
+/** An HTML page as { doc, notices }: readHtml (all of the page with `wholePage`), its <title> the title, its head's lang, author, date and keywords the meta. */
+export function htmlDoc(text, { wholePage = false } = {}) {
+  const { blocks, notices, title } = readHtml(text, { wholePage });
+  const meta = htmlMeta(text);
+  return { doc: importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks }), notices };
+}
+
+/**
+ * The table. Each row: `id` (the MCP import tool's format name, and convert's --from name unless `from`
+ * says another), `name`, `ends` (lowercase, no dot; the first is the row's own, shared with no other row),
+ * `text` when import tells it by the name alone (TEXT_ENDINGS), and one of:
+ * - `read(text, { name, wholePage, allCells, outliner, images, limits })`, giving { doc, notices } (a
+ *   notebook's with `images`) or { failure }; `browser` says it needs no Node, so the playground opens it;
+ * - `module`, `is` and `run`: the file in packages/cli and its two functions, for a file Node must read
+ *   (a zip, a feed it streams) or, with `folder`, a folder of notes; `owns`, the flags only it takes.
+ * `root(text, end)`, when there, must hold for a file to be this row: how a shared ending (.xml for a
+ * feed, Confluence or DocBook) is told apart. A file no row takes imports as Markdown.
+ */
+export const INPUT_FORMATS = Object.freeze([
+  { id: 'markdown', name: 'Markdown (GFM)', ends: ['md', 'markdown'], text: true, browser: true, read: (text, { outliner, limits } = {}) => markdownDoc(text, { outliner, limits }) },
+  { id: 'html', name: 'HTML page', ends: ['html', 'htm'], text: true, browser: true, read: (text, { wholePage } = {}) => htmlDoc(text, { wholePage }) },
+  { id: 'notebook', from: 'ipynb', name: 'Jupyter notebook', ends: ['ipynb'], text: true, browser: true, read: (text, { images, allCells } = {}) => readNotebook(text, { images, allCells }) },
+  { id: 'asciidoc', name: 'AsciiDoc', ends: ['adoc', 'asciidoc'], text: true, browser: true, read: (text) => fromAsciiDoc(text) },
+  { id: 'rst', name: 'reStructuredText', ends: ['rst'], text: true, browser: true, read: (text) => fromRst(text) },
+  { id: 'mdx', name: 'MDX', ends: ['mdx'], text: true, browser: true, read: (text, { limits } = {}) => markdownDoc(text, { mdx: true, limits }) },
+  { id: 'csv', name: 'CSV table', ends: ['csv'], text: true, browser: true, read: (text, { name } = {}) => csvDoc(text, stem(name)) },
+  { id: 'tsv', name: 'TSV table', ends: ['tsv'], text: true, browser: true, read: (text, { name } = {}) => csvDoc(text, stem(name), true) },
+  { id: 'org', name: 'Emacs Org', ends: ['org'], text: true, browser: true, read: (text) => fromOrg(text) },
+  { id: 'latex', name: 'LaTeX article', ends: ['tex'], text: true, browser: true, read: (text) => fromLatex(text) },
+  { id: 'feed', name: 'RSS or Atom feed', ends: ['rss', 'atom', 'xml'], root: (text, end) => end !== 'xml' || FEED_ROOT.test(text), module: 'feed-import.js', is: 'isFeed', run: 'runFeed' },
+  { id: 'confluence', name: 'Confluence storage format', ends: ['confluence', 'xml'], root: (text) => CONFLUENCE.test(text), browser: true, read: (text) => fromConfluence(text) },
+  { id: 'wikitext', name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true, browser: true, read: (text) => fromWikitext(text) },
+  { id: 'opml', name: 'OPML outline', ends: ['opml'], text: true, browser: true, read: (text) => fromOpml(text) },
+  { id: 'quarto', name: 'Quarto document', ends: ['qmd'], text: true, browser: true, read: (text) => fromQuarto(text) },
+  // A .xml file whose root is not DocBook's is another row's, or Markdown; a .dbk file that is not DocBook fails.
+  { id: 'docbook', name: 'DocBook 5', ends: ['dbk', 'xml'], root: (text, end) => end === 'dbk' || !fromDocBook(text).failure, browser: true, read: (text) => fromDocBook(text) },
+  { id: 'text', name: 'Plain text note', ends: ['txt'], browser: true, read: (text) => fromPlainText(text) },
+  { id: 'epub', name: 'EPUB book', ends: ['epub'], module: 'epub-import.js', is: 'isEpub', run: 'runEpub', owns: { flags: ['split'], said: '--split goes with an EPUB book' } },
+  { id: 'docx', name: 'Word file', ends: ['docx'], module: 'docx-import.js', is: 'isDocx', run: 'runDocx' },
+  { id: 'xlsx', name: 'Excel workbook', ends: ['xlsx'], module: 'xlsx-import.js', is: 'isXlsx', run: 'runXlsx', owns: { flags: ['sheet', 'allSheets', 'noHead'], said: '--sheet, --all-sheets and --no-head go with an Excel .xlsx workbook' } },
+  { id: 'mhtml', name: 'MHTML web archive', ends: ['mhtml', 'mht'], module: 'mhtml-import.js', is: 'isMhtml', run: 'runMhtml' },
+  { id: 'enex', name: 'Evernote export', ends: ['enex'], module: 'enex-import.js', is: 'isEnex', run: 'runEnex' },
+  { id: 'textbundle', name: 'TextBundle or TextPack', ends: ['textbundle', 'textpack'], module: 'textbundle-import.js', is: 'isTextBundle', run: 'runTextBundle' },
+  { id: 'joplin', name: 'Joplin export folder', ends: [], folder: true, module: 'joplin-import.js', is: 'isJoplin', run: 'runJoplin' },
+  { id: 'keep', name: 'Google Keep export folder', ends: [], folder: true, module: 'keep-import.js', is: 'isKeep', run: 'runKeep' },
+  { id: 'medium', name: 'Medium export folder', ends: [], folder: true, module: 'medium-import.js', is: 'isMedium', run: 'runMedium', owns: { flags: ['drafts'], said: '--drafts goes with a Medium export folder' } },
+  // A Notion export is a folder of notes; import's folder walk reads it (import-notion.js).
+  { id: 'notion', name: 'Notion export folder', ends: [], folder: true },
+]);
+
+/** The rows read from text alone: what MCP import offers and import's importText reads. */
+export const TEXT_READS = INPUT_FORMATS.filter((row) => row.read);
+
+/** A file name's last ending, lowercase with no dot ('' for none); a folder's trailing slash is passed over. */
+export const endingOf = (name) => /\.([^./\\]+)[/\\]?$/.exec(String(name ?? ''))?.[1].toLowerCase() ?? '';
+
+/** The first row of `rows` (no folder row) that has `name`'s ending and whose root rule takes `text`; undefined when none. */
+export function formatOf(name, text = '', rows = INPUT_FORMATS) {
+  const end = endingOf(name);
+  return rows.find((row) => !row.folder && row.ends.includes(end) && (!row.root || row.root(text, end)));
+}
