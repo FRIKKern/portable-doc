@@ -182,7 +182,7 @@ export async function feedText(entries, { root, format = 'atom', limit = Infinit
 }
 
 /** A doc's meta.tags: its non-blank strings, trimmed, each once. */
-const tagsOf = (doc) => {
+export const tagsOf = (doc) => {
   const tags = isMap(doc) && isMap(doc.meta) && Array.isArray(doc.meta.tags) ? doc.meta.tags : [];
   return [...new Set(tags.filter((t) => typeof t === 'string').map((t) => t.trim()).filter(Boolean))];
 };
