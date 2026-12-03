@@ -12,7 +12,7 @@ import { readConfig, withLint } from '../config.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
-import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { UsageError, isNote, isRenderable, jsonText, load, numberFlag, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export { RULES };
@@ -71,16 +71,12 @@ export const lint = (blocks, options) => rules(blocks, shown, options);
 
 /** --max-words as a number: a whole number from 20; anything else is a usage error. */
 export function maxWords(value) {
-  if (value === undefined) return MAX_WORDS;
-  if (!/^[0-9]+$/.test(value) || Number(value) < 20) throw new UsageError(`--max-words takes a whole number from 20, not ${shown(value)}`);
-  return Number(value);
+  return numberFlag('--max-words', value, { min: 20, max: 1000000 }) ?? MAX_WORDS;
 }
 
 /** --max-sentence-words as a number: a whole number from 10; anything else is a usage error. */
 export function maxSentenceWords(value) {
-  if (value === undefined) return MAX_SENTENCE_WORDS;
-  if (!/^[0-9]+$/.test(value) || Number(value) < MIN_SENTENCE_WORDS) throw new UsageError(`--max-sentence-words takes a whole number from ${MIN_SENTENCE_WORDS}, not ${shown(value)}`);
-  return Number(value);
+  return numberFlag('--max-sentence-words', value, { min: MIN_SENTENCE_WORDS, max: 1000000 }) ?? MAX_SENTENCE_WORDS;
 }
 
 /** The rule names in --ignore's value; an unknown one is a usage error that lists the rules. */

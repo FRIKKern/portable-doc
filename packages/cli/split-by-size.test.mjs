@@ -86,6 +86,6 @@ test('a 1,500-word section with no subheadings is kept whole, with a warning nam
     assert.equal(read(path.join(out, '02-huge.json')).blocks.length, 2);
   }));
 
-test('--max-words takes a whole number above 0', async () => {
+test('--max-words takes a whole number from 1', async () => {
   for (const bad of ['0', '-3', 'many', '1.5']) assert.equal((await call(['split', '-o', 'x', '--max-words', bad], JSON.stringify(six))).status, 2);
 });

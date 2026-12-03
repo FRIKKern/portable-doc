@@ -79,7 +79,7 @@ test('--heading-level 3 starts a slide at the h3 too; it is for slides only, 1 t
   assert.match(wrong.stderr, /--heading-level is for --format slides/);
   const range = run(['render', write('talk.json', talk), '--format', 'slides', '--heading-level', '7']);
   assert.equal(range.status, 2);
-  assert.match(range.stderr, /--heading-level must be 1 to 6, not "7"/);
+  assert.match(range.stderr, /--heading-level takes a whole number from 1 to 6, not 7/);
 });
 
 test('an overlong slide is kept whole and named on stderr by its word count', () => {

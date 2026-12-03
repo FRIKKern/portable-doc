@@ -4,7 +4,7 @@
 import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
 import { createIndex, queryWords } from '../search-index.js';
-import { UsageError, jsonText, parseArgs } from '../shared.js';
+import { UsageError, jsonText, numberFlag, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 7.61;
@@ -37,11 +37,7 @@ export async function run(args, io) {
   if (!queryWords(words).length) throw new UsageError(`"${shown(words)}" holds only common words such as "the" or "og"; give a word to rank by`);
   if (!files.length) throw new UsageError('give a file or folder to search');
   if (files.includes('-')) throw new UsageError('search reads files and folders, not stdin');
-  let limit = 10;
-  if (opts.limit !== undefined) {
-    if (!/^[1-9]\d*$/.test(opts.limit)) throw new UsageError(`--limit takes a whole number from 1, not "${shown(opts.limit)}"`);
-    limit = Number(opts.limit);
-  }
+  const limit = numberFlag('--limit', opts.limit, { min: 1, max: 1000000 }) ?? 10;
   const index = createIndex();
   let failed = false;
   for (const file of files.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f]))) {

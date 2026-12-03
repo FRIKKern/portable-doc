@@ -5,7 +5,7 @@ import { toPlainText } from '@portable-doc/text';
 import { eachBlock } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, closest, jsonText, parseArgs, readUtf8, readWords } from '../shared.js';
+import { UsageError, closest, jsonText, numberFlag, parseArgs, readUtf8, readWords } from '../shared.js';
 import { shown } from '../words.js';
 import { listTypes } from './types.js';
 
@@ -131,11 +131,7 @@ const line = (r) => `${r.count}  ${shown(r.word)}  ${r.places[0].file}:${shown(r
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
-  let min = 1;
-  if (opts.min !== undefined) {
-    if (!/^[0-9]+$/.test(opts.min) || Number(opts.min) < 1) throw new UsageError(`--min takes a whole number from 1, not "${shown(opts.min)}"`);
-    min = Number(opts.min);
-  }
+  const min = numberFlag('--min', opts.min, { min: 1, max: 1000000 }) ?? 1;
   const skip = opts.skipType === undefined ? new Set() : skipTypes(opts.skipType);
   if (opts.skipType !== undefined && !skip.size) throw new UsageError('--skip-type needs a block type');
   const known = opts.notIn === undefined ? null : allowed(opts.notIn);
