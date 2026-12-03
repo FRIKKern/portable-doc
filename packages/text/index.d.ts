@@ -240,6 +240,15 @@ export function toOrg(doc: Doc | unknown): string;
  */
 export function toAsciiDoc(doc: Doc | unknown): string;
 
+/**
+ * The doc as an OPML 2.0 outline for an outliner: <head><title> and <dateCreated> from its title and
+ * meta.date; each heading an <outline text> holding the blocks under it, sections nested by level;
+ * list items nested outlines, checklist items with _status; a paragraph the _note of the outline
+ * above it, or its own outline; words that are one link as text with type="link" and url; any other
+ * block an outline of its plain words. Every value is escaped for XML. fromOpml reads it back.
+ */
+export function toOpml(doc: Doc | unknown): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

@@ -133,6 +133,13 @@ const FORMATS = {
     markers: (o) => own(o.replace(/^(?:\{empty\})?\[\d+\] .*$/gm, ''), /footnote:fn-(\d+)\[|\[(\d+)\]/g),
     note: (o, n) => first(new RegExp(`footnote:fn-${n}\\[((?:\\\\.|[^\\]\\\\])+)\\]`), o) ?? first(new RegExp(`^(?:\\{empty\\})?\\[${n}\\] (.*)$`, 'm'), o),
   },
+  // OPML: the words of each attribute, entities read; note n an outline whose text opens with [n].
+  opml: {
+    typed: true,
+    plain: (s) => unHtml(s.replace(/<[^>]*>/g, (tag) => ` ${[...tag.matchAll(/="([^"]*)"/g)].map((m) => m[1]).join(' ')} `)),
+    markers: (o) => typed(o.replace(/ text="\[\d+\] /g, ' text="')),
+    note: (o, n) => first(new RegExp(` text="\\[${n}\\] ([^"]*)"`), o),
+  },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
   email: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, null, n) },

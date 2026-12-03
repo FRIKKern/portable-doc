@@ -429,6 +429,18 @@ a macro or a reference, and a line that would open a block starts with
 `{empty}`. `fromAsciiDoc` reads it back. `portable-doc render --format asciidoc`
 prints it.
 
+## OPML
+
+`toOpml(doc)` writes the doc as an OPML 2.0 outline for an outliner (Workflowy,
+Dynalist, OmniOutliner): `<head><title>` from its title and `<dateCreated>` from
+`meta.date`; each heading an `<outline text>` holding the blocks under it, so
+sections nest by level; list items nested outlines, checklist items with
+`_status="checked"` or `"unchecked"`; a paragraph the `_note` of the outline
+above it (its own outline at the top); words that are one link as `text` with
+`type="link"` and `url`; footnotes as `[n]` outlines; any other block an outline
+of its plain words. Every value is escaped for XML. `fromOpml` reads it back.
+`portable-doc render --format opml` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat

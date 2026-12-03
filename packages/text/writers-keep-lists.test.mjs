@@ -30,6 +30,7 @@ const UNREAD = {
   'Slack messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (• items, 1. numbered)',
   'Discord messages': 'no chat reader here: packages/text/chat.test.mjs pins its lists (- items, 1. numbered)',
   'search chunks': "its JSON lines hold each section's plain text, written by toPlainText as the plain text row is, and an h2's line repeats its h3's blocks, so its lists are read where plain text's are",
+  OPML: 'an outline has no start or ordered mark; packages/text/opml.test.mjs pins its nesting and _status boxes, and the round-trip test reads it back with fromOpml',
 };
 // Round-trip Markdown reads back each block it writes, which takes seconds on a list over KEEP_BYTES.
 const SLOW = ['round-trip Markdown'];

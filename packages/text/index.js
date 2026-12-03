@@ -269,6 +269,7 @@ export { toWikitext } from './wikitext.js';
 export { toRst } from './rst.js';
 export { toOrg } from './org.js';
 export { toAsciiDoc } from './asciidoc.js';
+export { toOpml } from './opml.js';
 export { CHAT_LIMITS, toChatMessages } from './chat.js';
 export { SLACK_BLOCK_LIMITS, toSlackBlocks } from './slack-blocks.js';
 export { toChunks } from './chunks.js';

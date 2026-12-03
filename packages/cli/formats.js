@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toChatMessages, toChunks, toSlackBlocks } from '@portable-doc/text';
+import { toChatMessages, toChunks, toOpml, toSlackBlocks } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { TEXT_FORMATS } from './text-formats.js';
@@ -51,6 +51,11 @@ export const FORMATS = [
     // One JSON line per section, each string JSON-escaped, so no word of the doc can end a line or a field.
     name: 'chunks', writer: '@portable-doc/text toChunks', about: 'JSON lines for a search or embedding index, one a section with its heading path, anchor, plain text, words and links', key: 'chunks', ending: 'jsonl', mcp: true, options: [], flags: ['--max-words'],
     write: (doc, o = {}) => toChunks(doc, { maxWords: o.maxWords }),
+  },
+  {
+    // Each value is XML-escaped; nothing is fetched or read.
+    name: 'opml', writer: '@portable-doc/text toOpml', about: 'an OPML outline for an outliner, sections nested as outlines with paragraphs as their notes', key: 'opml', ending: 'opml', mcp: true, options: [], flags: [],
+    write: (doc) => toOpml(doc),
   },
   {
     // A whole page, written by commands/render.js through slides.js; not in MCP yet.
