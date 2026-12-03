@@ -1391,6 +1391,17 @@ input, output, notices, losses }] }` instead, `notices` a code's count and
 each loss `{ path, reason }`; `--strict` exits 1 when any file has a notice
 or a loss. The conversion itself is the same.
 
+`--watch` keeps the output current while you write: after the first
+conversion it watches the input file, or the input folder, as
+[`watch`](#watch) does (saves within 150 ms count as one, so an editor
+that saves by rename reads as one change), converts only the saved input
+again and writes its output only when the bytes differ, so a viewer that
+reloads on change does not flicker. Each change prints one line,
+`notes/a.md -> out/a.tex: 2 notices, written` (or `unchanged`). An
+input deleted leaves its output, named as orphaned; `--prune` removes it.
+The output is never watched, even beside the input. Ctrl-C stops it with
+exit 0; `--watch` with stdout or `--report` is a usage error.
+
 ## Outline
 
 ```console
