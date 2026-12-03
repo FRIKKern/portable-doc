@@ -10,7 +10,7 @@ import { termsWrong } from '../cli/lint-terms.js';
 import { offRules } from '../cli/config-parse.js';
 import { closest } from '../cli/shared.js';
 import { lintRows } from './check-core.js';
-import { DICTIONARY, SEVERITY, TAGS } from './lint-config.js';
+import { DICTIONARY, DOMAINS, SEVERITY, TAGS } from './lint-config.js';
 
 export { HEADING_CASES, MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES };
 export const MIN_WORDS = 20;
@@ -58,7 +58,9 @@ function options(args) {
   const dictionary = args[DICTIONARY] instanceof Set ? args[DICTIONARY] : undefined;
   // config's lint.tags, checked by the CLI's reader; never a JSON argument of its own.
   const tags = Array.isArray(args[TAGS]) ? args[TAGS] : undefined;
-  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags };
+  // config's lint.domains, the same.
+  const domains = Array.isArray(args[DOMAINS]) ? args[DOMAINS] : undefined;
+  return { skip, maxWords, maxSentenceWords, terms, headingCase, dictionary, severity, tags, domains };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
