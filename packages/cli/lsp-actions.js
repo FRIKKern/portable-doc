@@ -66,7 +66,7 @@ export function codeActions(text, params, options) {
       if (!passes.has(rule)) {
         const copy = JSON.parse(body);
         const byPath = new Map();
-        for (const f of fixDoc(blocksOf(copy), new Set(FIXABLE.filter((r) => r !== rule)), options.terms).fixes) if (!byPath.has(f.path)) byPath.set(f.path, f);
+        for (const f of fixDoc(blocksOf(copy), new Set(['linked-heading-id', ...FIXABLE.filter((r) => r !== rule)]), options.terms).fixes) if (!byPath.has(f.path)) byPath.set(f.path, f);
         passes.set(rule, { copy, byPath });
       }
       return passes.get(rule);

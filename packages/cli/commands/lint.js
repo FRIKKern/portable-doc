@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc lint`: what the schema accepts but readers suffer from: heading jumps,
-// images without alt text, links without words, empty paragraphs, headings sharing an anchor,
+// images without alt text, links without words, empty paragraphs, headings sharing an anchor, a
+// heading with no id that links reach by its anchor,
 // links whose words are their address, long paragraphs, alt text that is a file name,
 // links whose words say nothing (click here), tables with no head row, long sentences, a word
 // twice in a row, a heading not in the team's case (lint.headingCase), an http:// address, alt text that
@@ -13,7 +14,8 @@ import { readConfig, withLint } from '../config.js';
 import { offRules, withSeverity } from '../config-parse.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
-import { fixTarget, loadFixed } from '../lint-fix.js';
+import path from 'node:path';
+import { fixTarget, linkedByFile, loadFixed } from '../lint-fix.js';
 import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
 import { UsageError, configFrom, isNote, isRenderable, jsonText, load, number, parseArgs, withStdinFilename } from '../shared.js';
 import { shown } from '../words.js';
@@ -29,7 +31,9 @@ export const usage = `Usage: portable-doc lint [file...] [--json | --format comp
 
 Each authoring problem the schema accepts, nested blocks too: a heading level that
 skips (h2 then h4), an image with no alt text, a link with no words, an empty paragraph,
-two headings with the same anchor, a link whose words are its address, a paragraph
+two headings with the same anchor, a heading with no id that #anchor links reach
+(linked-heading-id; over a folder, the links of every doc in it count), a link whose
+words are its address, a paragraph
 of more than --max-words words, alt text that is a file name (IMG_1234.jpg, ./img/hero.png),
 a link whose words say nothing of where it goes (click here, read more, les mer), a table
 of more than one row with no head row, a sentence of prose of more than
@@ -49,16 +53,16 @@ A note is read as import reads it, so block paths in the output are its imported
   --format compact   print one line per problem, file:line:col: severity lint/rule: message, at the
              block's line and column (1:1 for a note or stdin), sorted by file and line, as check --format compact
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
-             empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
-             link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
+             empty-paragraph, duplicate-anchor, linked-heading-id, bare-url, long-paragraph,
+             alt-filename, link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
              heading-empty, heading-case, insecure-link, spelling, footnote-unused,
              footnote-missing, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
   --fix      first fix heading jumps (the heading and those under it move up), remove empty
-             paragraphs, put in the team's terms, take out a word twice in a row and
-             recase headings to lint.headingCase,
+             paragraphs, put in the team's terms, take out a word twice in a row,
+             recase headings to lint.headingCase and give a linked heading its anchor as its id,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
@@ -143,11 +147,14 @@ export async function run(args, given) {
   const target = fixTarget(opts, files, one);
   // With the fixed doc on stdout, the problems left go to stderr.
   const say = target && !target.write && target.output === null ? io.stderr : io.stdout;
+  // A folder or more than one doc: linked-heading-id counts the links of every doc; one doc counts its own.
+  const linkedBy = one ? null : await linkedByFile(inputs, io);
+  const linkedAnchors = (file) => (file === '-' ? undefined : linkedBy?.get(path.resolve(file)));
   const docs = [];
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true) : await load(file, io, { markdown: true });
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file)) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
@@ -159,7 +166,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
@@ -186,6 +193,7 @@ notes.json: image-alt at /blocks/5: the image has no alt text; say what it shows
 notes.json: link-words at /blocks/6: the link to https://example.com/fuel has no words; give it text that says where it goes
 notes.json: empty-paragraph at /blocks/7: the paragraph has no words; write some or remove it
 notes.json: duplicate-anchor at /blocks/9: the anchor #install is also the heading's at /blocks/2, so links reach that one only; give one other words or its own id
+notes.json: linked-heading-id at /blocks/4: the heading has no id and 2 links reach its anchor #setup, so editing its words breaks them; give it the id setup
 notes.json: bare-url at /blocks/10: the link to https://example.com shows the address as its words; give it words that say where it goes
 notes.json: long-paragraph at /blocks/11: the paragraph has 212 words, more than 150; split it
 notes.json: alt-filename at /blocks/12: the alt text IMG_1234.jpg is a file name; say what the image shows
@@ -209,7 +217,8 @@ blocks too (in a section, a callout's body, a tab): a heading level that skips
 one (h2, then h4), an image with no \`alt\`, a link with no words, a
 paragraph with no words, two headings with the same anchor (so \`#install\`
 reaches the first only, in the HTML render with \`--heading-ids\` and in
-\`outline --markdown\`), a link whose words are its own address, a paragraph
+\`outline --markdown\`), a heading with no id that links reach by its anchor
+(\`linked-heading-id\`, below), a link whose words are its own address, a paragraph
 of more than 150 words (\`--max-words 250\` sets the most, a whole number
 from 20), alt text that is a file name or path, such as \`IMG_1234.jpg\`
 or \`./img/hero.png\` (it ends in an image extension, or has no space and a
@@ -259,7 +268,16 @@ a doc at its first place, with how often it is used and up to three words
 within two edits: \`"recieve" is in no dictionary, used 2 times; did you mean
 "receive"?\` (for the first 200 such words a doc). Words with a digit, of one
 letter or all in capitals (\`API\`) are left alone, and so is a hyphenated
-word whose parts are known. One line
+word whose parts are known.
+
+\`linked-heading-id\` names a heading with no \`id\` whose anchor links reach, with
+how many: its anchor comes from its words, so those links break the day someone
+edits them. Links are found and resolved as \`links --check\` does: a \`#install\`
+link in the same doc, and over a folder or more than one file a
+\`./setup.json#install\` link in any of them too; one doc counts its own links
+only, as \`check\` and \`lsp\` count each doc's. A heading whose anchor is already a block's id is left alone. \`--fix\` gives
+the heading the anchor the links use as its id, so nothing changes for readers and
+the words can change. One line
 each: \`file: rule at /path: fix\`. A doc's first heading may be any level.
 \`--ignore bare-url,duplicate-anchor\` leaves those rules out; an unknown rule
 name is a usage error that lists the rules. \`--only image-alt,alt-filename\`
@@ -292,7 +310,8 @@ an empty paragraph is removed, nested ones too; a word the terms list
 replaces gets the team's word, and the marks on it (bold, a link) stay; of a
 word twice in a row one is taken out, and the one with more marks (a bold
 \`the\`) stays; a heading not in \`lint.headingCase\`'s case is recased, word
-by word, and its marks stay. With \`--fix-footnotes\` too, each note no
+by word, and its marks stay; a heading links reach by its anchor gets that anchor
+as its \`id\`. With \`--fix-footnotes\` too, each note no
 marker uses is removed and the notes after it move up, their markers
 renumbered with them (\`[3] -> [2]\`); a note may be wanted, so plain
 \`--fix\` leaves notes alone. Each fix is named on stderr,

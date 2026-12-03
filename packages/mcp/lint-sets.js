@@ -4,6 +4,9 @@
 // to all. Each doc goes through the code lint --json runs (lint-options.js on ../cli/lint-core.js and,
 // with fix, ../cli/lint-fix.js). tools/lint.js takes the arguments.
 
+import path from 'node:path';
+import { target } from '../cli/link-list.js';
+import { anchorLinks } from '../cli/lint-linked.js';
 import { RULES, fixing, lintFix, lintOptions, lintProblems } from './lint-options.js';
 import { MAX_OUTLINE_DOCS, named } from './outline-sets.js';
 
@@ -22,12 +25,15 @@ export function summary(rows) {
 /**
  * lint on a list of { name, doc }, `args` the tool's other arguments (config already applied):
  * { docs: [{ name, problems }], summary }, the problems lint --json lists for a folder holding those
- * docs under those names; with fix: true each row is lintFix's reply for its doc under its name.
+ * docs under those names; with fix: true each row is lintFix's reply for its doc under its name. linked-heading-id
+ * counts the links of every doc sent, a relative one resolved from its doc's name as links --check resolves it from its file.
  */
 export function lintSets(docs, size, args) {
   const sorted = named(docs, size);
   lintOptions(args); // a wrong option is InvalidParams before any doc is linted
   const fix = fixing(args);
-  const rows = sorted.map(({ name, doc }) => ({ name, ...(fix ? lintFix({ ...args, doc }) : { problems: lintProblems({ ...args, doc }) }) }));
+  const at = (from, href) => path.posix.normalize(path.posix.join(path.posix.dirname(from), target(href)));
+  const linked = anchorLinks(sorted.map(({ name, doc }) => ({ name, blocks: Array.isArray(doc) ? doc : doc.blocks })), at);
+  const rows = sorted.map(({ name, doc }) => ({ name, ...(fix ? lintFix({ ...args, doc }, linked.get(name)) : { problems: lintProblems({ ...args, doc }, linked.get(name)) }) }));
   return { docs: rows, summary: summary(rows) };
 }

@@ -21,7 +21,7 @@ const doc = {
 const clean = {
   title: 'Harbour',
   blocks: [
-    { type: 'heading', level: 2, content: text('Tides') },
+    { type: 'heading', level: 2, content: text('Tides'), id: 'tides' },
     { type: 'heading', level: 3, content: text('Spring tides') },
     { type: 'paragraph', content: [{ type: 'link', href: '#tides', children: text('Back to tides') }] },
     { type: 'paragraph', content: [{ type: 'text', value: 'Also ' }, { type: 'wikilink', target: 'Harbour#spring-tides', children: text('spring tides') }] },
