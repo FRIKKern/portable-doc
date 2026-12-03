@@ -1261,6 +1261,16 @@ CI can keep Markdown notes the source of the docs beside them. `--json` prints
 `{ ok, files: [{ file, output, state }] }`, `state` `"same"`, `"missing"` or
 `"differs"`; with `--ids` (or `--keep-links`) it compares the docs that import would write.
 
+`import notes/ -o docs/ --dry-run` checks a big migration first: it imports as
+usual, through the same code, but writes nothing, not even an image or an
+attachment. It prints one line per input, the format it was read as, the doc
+it would write and whether that is `new`, `changed` or `same`, and its
+notices by code, `notes/a.md (markdown) -> docs/a.json: new, 1 notice
+(link_to_doc 1)`; under it each image or attachment it would write, and last
+a total. It works with any input import takes, `-o` required. `--json`
+prints `{ ok, dryRun, files: [{ file, format, output, state, notices,
+attachments }], other, total }`.
+
 `import notes/ -o docs/ --watch` imports the folder, then watches it as
 [`watch`](#watch) does (saves within 150 ms count as one, so an editor that
 saves by rename reads as one change) and imports each saved note again, one
@@ -1401,6 +1411,16 @@ reloads on change does not flicker. Each change prints one line,
 input deleted leaves its output, named as orphaned; `--prune` removes it.
 The output is never watched, even beside the input. Ctrl-C stops it with
 exit 0; `--watch` with stdout or `--report` is a usage error.
+
+`--dry-run` checks a conversion first, a file or a whole folder: each input
+is converted as usual, through the same code, into a temporary folder, and
+nothing is written where the output would go, not even an image beside it. It
+prints one line per input, its formats, the output it would write and whether
+that is `new`, `changed` or `same`, and its import notices by code,
+`notes/a.md (markdown to html) -> site/a.html: new, 0 notices`; under it each
+image it would write beside the output, and last a total. `--json` prints
+`{ ok, dryRun, files: [{ file, format, to, output, state, notices,
+attachments }], other, total }`. The exit is the one the conversion would have.
 
 ## Outline
 

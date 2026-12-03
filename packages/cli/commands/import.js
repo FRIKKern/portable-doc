@@ -7,6 +7,7 @@ import { fromDokuWiki, fromOrg } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
+import { done, dryRows, printDry, scratch } from '../dry-run.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { INPUT_FORMATS, TEXT_READS, dokuPage, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
@@ -23,7 +24,7 @@ import { shown } from '../words.js';
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--report [--strict]]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--report [--strict]] [--dry-run]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
@@ -135,6 +136,9 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --json                print { ok, file, doc, notices } (with -o, { ok, file, output, notices }), or { ok, file, error }
                         where error is { kind, message } and kind is "read" or "write"
   --ids                 give every block an id as ids does, listing each on stderr (with --json, an id_added notice)
+  --dry-run             with -o: write nothing; import as usual, then print one line per input: the format it was
+                        read as, its doc's path, new, changed or same, its notices by code, and under it each image or
+                        attachment it would write, then a total (--json: { ok, dryRun, files, other, total })
   --check               with a folder: write nothing; name each note whose doc is missing or differs from what
                         import would write, with the first differing line (--json: each file's state)
   --keep-links          with a folder: leave links to other notes as written, not renamed to their .json docs
@@ -186,7 +190,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--published-only': 'publishedOnly', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--published-only': 'publishedOnly', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--dry-run': 'dryRun' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -278,10 +282,7 @@ async function runUrl(href, output, opts, io) {
  * kept in step until Ctrl-C (or `hooks.stopped`; `hooks.watch` and `hooks.clock` replace fs.watch and the timers in tests).
  */
 export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
-  if (outFolder === undefined) throw new UsageError('importing a folder needs -o naming a folder');
-  const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
-  if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
-  if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
+  folderOutput(folder, outFolder);
   // A Notion export (import-notion.js) imports its databases' .csv files too, and names each doc without Notion's id.
   // A .txt note is a DokuWiki page under data/pages/ (dokuPage), its links already to the docs of the pages beside it; other .txt files are left out.
   const doku = (note) => dokuPage(path.resolve(note));
@@ -340,6 +341,44 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   return ok ? 0 : 2;
 }
 
+/** A usage error when `outFolder` cannot take a folder's docs: not given, inside `folder`, or a file. */
+function folderOutput(folder, outFolder) {
+  if (outFolder === undefined) throw new UsageError('importing a folder needs -o naming a folder');
+  const inside = path.relative(path.resolve(folder), path.resolve(outFolder));
+  if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
+  if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
+}
+
+/**
+ * --dry-run: import as importFiles does, -o pointed into a temporary folder and --json heard, then list each file
+ * it wrote there at the path it would have (dry-run.js). The format is the one the import picked (io.onFormat), else
+ * a folder note's by its name.
+ */
+async function dryRun(files, opts, io) {
+  const [input] = files;
+  const output = opts.output === '-' ? undefined : opts.output;
+  if (output === undefined) throw new UsageError('--dry-run lists what import would write, so it needs -o');
+  const other = ['check', 'report', 'watch'].find((k) => opts[k]);
+  if (other) throw new UsageError(`--dry-run and --${other} do not go together`);
+  if (input !== undefined && input !== '-' && !isWeb(input) && isFolder(input)) folderOutput(input, output);
+  else if (input !== undefined && input !== '-' && !isWeb(input) && sameFile(input, output)) throw new UsageError('-o would overwrite the input file');
+  const tmp = scratch();
+  try {
+    const dest = path.dirname(output);
+    let said = '';
+    let format;
+    const sink = { ...io, stdout: (t) => void (said += t), stderr: (t) => io.stderr(t.split(`${tmp}${path.sep}`).join(dest === '.' ? '' : `${dest}${path.sep}`)), onFormat: (f) => (format = f) };
+    const code = await importFiles(files, { ...opts, dryRun: false, json: true, output: path.join(tmp, path.basename(output)) }, sink);
+    const got = JSON.parse(said);
+    const list = Array.isArray(got.files) ? got.files.map((f) => ({ file: got.file, ...f })) : [got];
+    const named = (file) => format ?? (dokuPage(path.resolve(file)) ? 'dokuwiki' : (formatOf(file)?.id ?? 'markdown'));
+    printDry(dryRows(tmp, dest, list.map((f) => ({ file: f.file, format: named(f.file), output: f.output, notices: f.notices, error: f.ok === false ? f.error : undefined }))), opts.json, io);
+    return code;
+  } finally {
+    done(tmp);
+  }
+}
+
 /** watchNotes until `stopped`, else until Ctrl-C (SIGINT) or SIGTERM. */
 async function watchFolder({ stopped, ...rest }) {
   if (stopped) return watchNotes({ ...rest, stopped });
@@ -357,6 +396,11 @@ async function watchFolder({ stopped, ...rest }) {
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  return importFiles(files, opts, io);
+}
+
+/** Import `files` (one file, folder or address) with the parsed `opts`; io.onFormat, when given, hears the format picked. */
+async function importFiles(files, opts, io) {
   if (files.length > 1) throw new UsageError('import takes one file or folder');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe Markdown to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
@@ -371,14 +415,24 @@ export async function run(args, io) {
     const other = ['check', 'report', 'json'].find((k) => opts[k]);
     if (other) throw new UsageError(`--watch and --${other} do not go together`);
   }
-  if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
+  if (opts.dryRun) return dryRun(files, opts, io);
+  if (isWeb(files[0] ?? '')) {
+    io.onFormat?.('markdown');
+    return runUrl(files[0], output, opts, io);
+  }
   if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const roam = await import('../roam-import.js');
-    if (roam.isRoam(files[0])) return roam.importRoamExport(files[0], output, opts, io);
+    if (roam.isRoam(files[0])) {
+      io.onFormat?.('roam');
+      return roam.importRoamExport(files[0], output, opts, io);
+    }
   }
   if (/\.xml$/i.test(files[0] ?? '')) {
     const wxr = await import('../wxr-import.js');
-    if (wxr.isWxr(files[0])) return wxr.importWxrExport(files[0], output, opts, io);
+    if (wxr.isWxr(files[0])) {
+      io.onFormat?.('wordpress');
+      return wxr.importWxrExport(files[0], output, opts, io);
+    }
   }
   if (opts.publishedOnly) throw new UsageError('--published-only goes with a WordPress export (.xml holding a <wp:wxr_version>)');
   // Each row Node reads (import-formats.js), its module loaded only now: the first whose `is` takes the file runs; a folder row only for a folder, not with --notion.
@@ -386,7 +440,10 @@ export async function run(args, io) {
   for (const row of INPUT_FORMATS) {
     if (!row.module || (row.folder && (opts.notion || !folderGiven))) continue;
     const loaded = await import(`../${row.module}`);
-    if (loaded[row.is](files[0])) return loaded[row.run](files[0], output, opts, io);
+    if (loaded[row.is](files[0])) {
+      io.onFormat?.(row.id);
+      return loaded[row.run](files[0], output, opts, io);
+    }
   }
   const owner = INPUT_FORMATS.find((row) => row.owns?.flags.some((flag) => opts[flag] !== undefined && opts[flag] !== false));
   if (owner) throw new UsageError(owner.owns.said);
@@ -401,6 +458,7 @@ export async function run(args, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
+  if (io.onFormat) io.onFormat((formatOf(files[0], input.text) ?? MARKDOWN).id);
   const imported = importText(files[0], input.text, { ...opts, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
   if (imported.failure) return fail(input.name, imported.failure);
   const { doc, notices } = imported;
@@ -531,6 +589,16 @@ and the first differing line, and exits 1 when any does, 0 when all match, so
 CI can keep Markdown notes the source of the docs beside them. \`--json\` prints
 \`{ ok, files: [{ file, output, state }] }\`, \`state\` \`"same"\`, \`"missing"\` or
 \`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.
+
+\`import notes/ -o docs/ --dry-run\` checks a big migration first: it imports as
+usual, through the same code, but writes nothing, not even an image or an
+attachment. It prints one line per input, the format it was read as, the doc
+it would write and whether that is \`new\`, \`changed\` or \`same\`, and its
+notices by code, \`notes/a.md (markdown) -> docs/a.json: new, 1 notice
+(link_to_doc 1)\`; under it each image or attachment it would write, and last
+a total. It works with any input import takes, \`-o\` required. \`--json\`
+prints \`{ ok, dryRun, files: [{ file, format, output, state, notices,
+attachments }], other, total }\`.
 
 \`import notes/ -o docs/ --watch\` imports the folder, then watches it as
 [\`watch\`](#watch) does (saves within 150 ms count as one, so an editor that
