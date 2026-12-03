@@ -16,6 +16,7 @@ import { loadCommands } from './registry.js';
 // The writing commands: [command, args (run from the work folder), the paths it may touch there
 // (a trailing / is everything under that folder), options]. `out/` is made empty before each run.
 const ROWS = [
+  ['anchors', ['anchors', 'guide.json', '--since', 'HEAD', '--redirects', 'out/map.json'], ['out/', '.git/'], { git: 'commit' }],
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '-o', 'out/a.json'], ['out/']],
   ['apply', ['apply', 'guide.json', '--ops', 'ops.txt', '--write'], ['guide.json']],
   ['book', ['book', 'guide.json', '-o', 'out/guide.epub', '--force'], ['out/']],
@@ -55,7 +56,7 @@ const ROWS = [
 ];
 
 // The commands that write nothing: they print, serve or post.
-const READ_ONLY = ['anchors', 'blame', 'codes', 'completion', 'doctor', 'excerpt', 'explain', 'find', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'search', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
+const READ_ONLY = ['blame', 'codes', 'completion', 'doctor', 'excerpt', 'explain', 'find', 'get', 'history', 'lsp', 'outline', 'post', 'preview', 'search', 'stats', 'tasks', 'tree', 'types', 'validate', 'words'];
 
 // Writing commands that run until stopped, so `main` never returns for a row: each has its own sealed
 // test that drives it with a fake watcher and clock and checks the files it wrote.
@@ -148,6 +149,10 @@ async function sealed(may, act, { git = false } = {}) {
     Object.assign(process.env, env);
     for (const k of ['XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME']) delete process.env[k];
     if (git) assert.equal(spawnSync('git', ['init', '-q', work], { encoding: 'utf8' }).status, 0, 'git init');
+    // git: 'commit' commits the sample files too, for a row that reads them at HEAD.
+    for (const args of git === 'commit' ? [['add', '-A'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'Add the samples']] : []) {
+      assert.equal(spawnSync('git', ['-C', work, ...args], { encoding: 'utf8' }).status, 0, `git ${args.join(' ')}`);
+    }
     process.chdir(work);
     const before = snapshot(base);
     const status = await act();

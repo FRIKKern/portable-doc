@@ -119,6 +119,7 @@ const SKIP = {
   'portable-doc history guide.json --limit 3': 'needs git history',
   "portable-doc history guide.json --section '#installation'": 'needs git history',
   'portable-doc anchors docs/ --since main --check': 'needs git history',
+  'portable-doc anchors <file-or-folder>... --since <ref> --redirects <file> [--redirects-format json|js] [--merge]': 'needs git history',
   'portable-doc blame guide.json': 'needs git history',
   'portable-doc init': 'sets up a git repo and its hook',
   'portable-doc hook install': 'writes a git hook',
