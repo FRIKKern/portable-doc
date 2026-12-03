@@ -10,6 +10,7 @@ import { diffLines } from './diff.js';
 import { itemOf } from './read-aliases.js';
 import { texText } from './tex-text.js';
 import { obsidianEquation, obsidianOf } from './obsidian-flavor.js';
+import { mystEquation, mystOf } from './myst-flavor.js';
 
 const one = (ctx, s) => ctx.text(s, { oneLine: true });
 const STATUS_WORD = { allowed: '✓ allowed', denied: '⊘ denied', canceled: '— canceled' };
@@ -201,6 +202,8 @@ function equation(b, ctx) {
   // flavor: 'obsidian': $$ … $$ or $tex$, as Obsidian shows maths.
   const dollars = obsidianOf(ctx) ? obsidianEquation(b, tex) : null;
   if (dollars) return dollars;
+  // flavor: 'myst': a {math} directive or role (myst-flavor.js).
+  if (mystOf(ctx)) return mystEquation(b, tex);
   // A ```math fence or a $`…`$ span: the TeX can never become HTML or markup.
   return b.display === true ? fence(tex, 'math') : `$${ctx.code(tex)}$`;
 }

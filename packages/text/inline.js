@@ -8,6 +8,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
 import { wikiOfLink } from './obsidian-flavor.js';
+import { escMystText, mystLineStart, mystLink } from './myst-flavor.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
@@ -194,7 +195,7 @@ const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst) {
   let out = '';
   let pending = '';
   const stack = [];
@@ -206,6 +207,9 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     // flavor: 'obsidian': a link to a relative .json doc is a wikilink to its note.
     const wiki = md && obsidian && !ref ? wikiOfLink(out.slice(m.start), m.url) : null;
     if (wiki) return void (out = out.slice(0, m.start - 1) + wiki);
+    // flavor: 'myst': a #link to a heading's target as {ref}, a link to a relative .json doc as {doc}.
+    const role = md && myst && !ref ? mystLink(out.slice(m.start), m.url, myst.ids) : null;
+    if (role) return void (out = out.slice(0, m.start - 1) + role);
     const url = fullUrl(m.url, base);
     if (md) return void (out += ref ? `][${ref(url)}]` : `](${mdUrl(url)})`);
     // `bare` (an excerpt) keeps a link's words and leaves its address out.
@@ -241,7 +245,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : escText(core);
+    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : myst ? escMystText(escText(core)) : escText(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());
@@ -261,19 +265,22 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
  * With `page` ((href) => a link destination or null), Markdown writes a link it gives one there as is.
  * With `obsidian` ({ notes }, flavor 'obsidian'), Markdown writes a link to a relative .json doc as a
  * wikilink to its note, and a marker [n] of one of its `notes` footnotes as [^n].
+ * With `myst` ({ ids }, flavor 'myst'), Markdown writes a #link to one of the heading `ids` as {ref}, a link to a
+ * relative .json doc as {doc}, and escapes what MyST would read as maths, a substitution or a line-start block.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian).replace(/\r\n?/g, '\n');
+  const esc = myst ? mystLineStart : escLineStart;
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
-    return md && lineStart ? escLineStart(flat) : flat;
+    return md && lineStart ? esc(flat) : flat;
   }
   if (!md) return s.trim();
   return s
     .trim()
     .split(/\n[ \t]*\n\s*/)
-    .map((p) => p.split('\n').map((l) => escLineStart(l).trimEnd()).join('\\\n'))
+    .map((p) => p.split('\n').map((l) => esc(l).trimEnd()).join('\\\n'))
     .join('\n\n');
 }
