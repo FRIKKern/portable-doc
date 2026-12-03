@@ -38,7 +38,7 @@ import { COPY_LINK, headingLink, headingLinkActions } from './lsp-heading-link.j
 import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
-import { linkHover } from './lsp-link-hover.js';
+import { forgetWikiPages, linkHover } from './lsp-link-hover.js';
 import { described, withDiagnostics } from './lsp-explain.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
@@ -274,6 +274,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
           followSaving();
         }
         addresses.forget();
+        forgetWikiPages();
         headings.changed(p);
         return later(undefined, workspace.changed(p));
       }
@@ -292,6 +293,7 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
         docs.set(p.textDocument.uri, last.text);
         headings.edited(p.textDocument.uri, last.text);
         addresses.forget();
+        forgetWikiPages();
         return check(p.textDocument.uri);
       }
       case 'textDocument/didClose':

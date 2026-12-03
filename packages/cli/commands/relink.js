@@ -60,6 +60,29 @@ export function moved(href, from, to, prefix = false) {
   return null;
 }
 
+/**
+ * Write each place's new address (`places`: [{ sets, to }], as addresses gives them with a `to`) into `doc` and
+ * the doc back to `file`, laid out as format lays it out; undefined when written, else { message, shown } why not.
+ * A file whose keys or numbers JSON.parse would not keep as written is left as it is, as format leaves it, and so
+ * is one `refuse(doc)` (after the change) gives a reason for.
+ */
+export function relinkFile(file, doc, places, refuse = () => undefined) {
+  const lossy = lossyAt(readUtf8(file).replace(/^﻿/, ''));
+  if (lossy) {
+    const message = `left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`;
+    return { message, shown: shown(message) };
+  }
+  for (const a of places) for (const set of a.sets) set(a.to);
+  const refused = refuse(doc);
+  if (refused) return { message: `left as it is, as ${refused}`, shown: shown(`left as it is, as ${refused}`) };
+  try {
+    fs.writeFileSync(file, jsonText(doc));
+  } catch (error) {
+    const message = `cannot write: ${writeWords(error)}`;
+    return { message, shown: message };
+  }
+}
+
 export async function run(args, io) {
   const { files: words, opts } = parseArgs(flags, args);
   const PREFIX_RULE = 'with --prefix, each prefix ends with / or is a whole scheme and host, such as https://docs.example';
@@ -119,21 +142,10 @@ export async function run(args, io) {
       io.stdout(places.map((a) => `${input.name}: ${shown(a.path)}: ${shown(a.href)} -> ${shown(a.to)}\n`).join(''));
       continue;
     }
-    // A file whose keys or numbers JSON.parse would not keep as written is left as it is, as format leaves it.
-    const lossy = lossyAt(readUtf8(file).replace(/^﻿/, ''));
-    if (lossy) {
-      const message = `left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`;
-      fail(input.name, message, shown(message));
-      continue;
-    }
-    for (const a of places) for (const set of a.sets) set(a.to);
-    try {
-      fs.writeFileSync(file, jsonText(doc));
-      if (opts.json) rows.push({ file: input.name, relinked: places.length });
-      else io.stdout(`${input.name}: relinked ${places.length}\n`);
-    } catch (error) {
-      fail(input.name, `cannot write: ${writeWords(error)}`);
-    }
+    const why = relinkFile(file, doc, places);
+    if (why) fail(input.name, why.message, why.shown);
+    else if (opts.json) rows.push({ file: input.name, relinked: places.length });
+    else io.stdout(`${input.name}: relinked ${places.length}\n`);
   }
   if (opts.map) for (const [i, p] of pairs.entries()) if (!hits[i]) io.stderr(`${shown(opts.map)}:${p.line}: nothing links ${opts.prefix ? 'under' : 'to'} ${shown(p.from)}\n`);
   if (opts.json) {

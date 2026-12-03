@@ -26,7 +26,10 @@ hover inside a diagnostic shows what portable-doc codes <code> or lint --explain
 prints for it, and each diagnostic links to its section on the docs site.
 Hover on a link value (#anchor, ./other.json#anchor, [[page#heading]]) shows the heading it
 names, its level and the first 30 words of its section, or "no such heading" and the closest
-anchor; another doc is read only when it is open or on disk and at most 32 MiB.
+anchor; another doc is read only when it is open or on disk and at most 32 MiB. A [[page]]
+wikilink, found by file name, then title, among its folder's docs as links --check finds it,
+shows that doc's path, title and first 30 words, "ambiguous" with the docs it could be, or
+"no such note" and the closest names; the folder is read once per change, at most 5,000 docs.
 Insert contents (a doc with headings and no toc block) and Refresh contents (a toc block
 toc --check calls out of date) rewrite the doc as toc --write does.
 Refactors on the block under the cursor turn a paragraph into an info callout or, cut at its
