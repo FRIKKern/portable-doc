@@ -3,6 +3,8 @@
 // the block's JSON. A cell is an array of inline nodes, a string or number, or { content, align };
 // the align a column shows lives on its cells (left drops it), and `cols` and `spans` move with the
 // columns and rows they name. Each edit returns a new block; the block given is not changed.
+// Sort, transpose and drop empty rows are `portable-doc table`'s own edits (packages/cli/table-edit.js).
+import { Refused, editTable } from '../../packages/cli/table-edit.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const ALIGNS = ['left', 'center', 'right'];
@@ -158,3 +160,24 @@ export function setAlign(block, c, align) {
   if (Array.isArray(block.head)) next.head = along(block.head);
   return next;
 }
+
+// `portable-doc table`'s edit, or { error } with its reason; the CLI's hint to set --block reads as the JSON here.
+function tableEdit(block, action, word, opts) {
+  const grid = gridOf(block);
+  if (grid.error) return grid;
+  try {
+    return editTable(block, action, word, opts).table;
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return { error: error.message.replace(' (edit it with set --block)', '; edit it in the JSON') };
+  }
+}
+
+/** `block` with its body rows sorted by column `c`, as `table sort` sorts them: by number when cols names the column num. */
+export const sortRows = (block, c, desc = false) => tableEdit(block, 'sort', String(c + 1), { desc, numeric: block?.cols?.[c]?.type === 'num' });
+/** `block` with rows and columns swapped, as `table transpose` swaps them: the head row becomes the head column. */
+export const transpose = (block) => tableEdit(block, 'transpose');
+/** `block` without the body rows that hold no words, as `table drop-empty-rows` drops them. */
+export const dropEmptyRows = (block) => tableEdit(block, 'drop-empty-rows');
+/** The sort a click on column `c`'s sort button asks for after sort `last`: ascending, then descending on a second click. */
+export const nextSort = (last, c) => ({ c, desc: last?.c === c && !last.desc });
