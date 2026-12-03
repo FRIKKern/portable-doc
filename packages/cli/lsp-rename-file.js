@@ -52,7 +52,7 @@ const under = (folder, file) => {
 const escapeKey = (key) => key.replace(/~/g, '~0').replace(/\//g, '~1');
 
 /** Each string in `after` that differs from the one at its place in `before`: [pointer, new value]. */
-function changedStrings(before, after, pointer = '', out = []) {
+export function changedStrings(before, after, pointer = '', out = []) {
   if (typeof after === 'string') {
     if (before !== after) out.push([pointer, after]);
   } else if (after && typeof after === 'object' && before && typeof before === 'object') {
