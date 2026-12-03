@@ -29,6 +29,8 @@ import { lintFixOf } from './lint.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
+import { draftAge, pageStorage } from './draft.js';
+import { EDIT_SNAPSHOT_MS, keepVersion, listVersions, restoreOf, titleOf, VERSIONS_OFF } from './versions.js';
 
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
@@ -182,6 +184,24 @@ function Links({ links, onJump }) {
   );
 }
 
+// The Versions pane: each kept version, newest first, with its time, words and change in blocks.
+function Versions({ versions, onCompare, onRestore }) {
+  if (versions.off) return <p className="pg-hint" data-state="versions-off">{VERSIONS_OFF}</p>;
+  if (!versions.rows.length) return <p className="pg-hint">No versions yet: one is kept on each download, each share link and after ten minutes of edits.</p>;
+  const now = Date.now();
+  return (
+    <ul className="pg-round-trip pg-lost" aria-label="Versions">
+      {versions.rows.map((row, index) => (
+        <li key={`${row.at}-${index}`}>
+          {draftAge(row.at, now)} ({row.why}) · {row.words} · {row.change}{' '}
+          <button type="button" className="pg-show" title="Show what differs between this doc and the version" onClick={() => onCompare(row)}>Compare</button>{' '}
+          <button type="button" className="pg-show" title="Put the version in the editor; Undo takes it back" onClick={() => onRestore(row)}>Restore</button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function App({ examples, initial }) {
   const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial);
   const [view, setView] = useState(() => viewOf(initial.text, { html: '', markdown: '', text: '', blocks: 0, checks: [], more: 0, outline: [], links: { list: [], more: 0 } }));
@@ -197,8 +217,38 @@ function App({ examples, initial }) {
   const fileInput = useRef(null);
   const editor = useRef(null);
   const download = useRef(null);
+  const compare = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+
+  // Versions: kept on each download and share link, and ten minutes after the last kept one when
+  // the doc has changed since. A store that refuses once turns the pane off for the visit.
+  const [store] = useState(pageStorage);
+  const title = titleOf(view.doc);
+  const [versions, setVersions] = useState(() => listVersions(store, title));
+  const lastKept = useRef({ at: Date.now(), text: initial.text });
+  const textNow = useRef(text);
+  textNow.current = text;
+  const keep = (why) => {
+    lastKept.current = { at: Date.now(), text: textNow.current };
+    const kept = keepVersion(store, textNow.current, why, lastKept.current.at);
+    setVersions((shown) => (shown.off || kept.off ? { off: true } : listVersions(store, titleOf(parseJson(textNow.current).value))));
+  };
+  useEffect(() => setVersions((shown) => (shown.off ? shown : listVersions(store, title))), [title]);
+  useEffect(() => {
+    if (settled === lastKept.current.text) return undefined;
+    const timer = setTimeout(() => keep('edits'), Math.max(0, lastKept.current.at + EDIT_SNAPSHOT_MS - Date.now()));
+    return () => clearTimeout(timer);
+  }, [settled]);
+  const compareVersion = (row) => compare.current?.({ doc: row.doc, name: `the version from ${draftAge(row.at, Date.now())}` });
+  // Restore: the version in the editor through the browser's own edit, so one Undo takes it back.
+  const restoreVersion = (row) => {
+    const area = editor.current;
+    if (!area) return setStatus('Edit as JSON first: Restore puts the version in the JSON editor.');
+    const edit = restoreOf(area.value, row);
+    replaceRange(area, edit.start, edit.end, edit.replacement);
+    setStatus(`Restored the version from ${draftAge(row.at, Date.now())}. Undo takes it back.`);
+  };
 
   // Each pause in typing Markdown reads it back into the doc, so the render, checks and outline follow.
   // `modeText` is the JSON the mode itself last put in the editor; any other change (an example, a
@@ -304,6 +354,7 @@ function App({ examples, initial }) {
     }
     const url = location.href;
     setLink(url);
+    keep('share');
     const copied = await copyText(url);
     const long = url.length > LONG_LINK ? ' It is long; some apps cut links this long.' : '';
     const where = parsed.ok ? '' : parsed.error.line ? `line ${parsed.error.line}, column ${parsed.error.column}: ` : '';
@@ -599,8 +650,12 @@ function App({ examples, initial }) {
             <h2 id="pg-fields">Fields</h2>
             <BlockForm doc={view.doc} path={fieldsPath} onSet={setBlockField} onChange={changeBlock} onJump={jump} />
           </section>
+          <section className="pg-pane pg-versions-pane" aria-labelledby="pg-versions">
+            <h2 id="pg-versions">Versions</h2>
+            <Versions versions={versions} onCompare={compareVersion} onRestore={restoreVersion} />
+          </section>
         </div>
-        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} headingPrefix={ID_PREFIX} />
+        <Outputs view={view} json={text} base={base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} compareRef={compare} onSaved={() => keep('download')} headingPrefix={ID_PREFIX} />
       </div>
     </>
   );
