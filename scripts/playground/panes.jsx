@@ -2,7 +2,7 @@
 // every other text format of the formats table: LaTeX, Confluence, man page and more; what changed
 // since the doc was opened, every block with its path, lint's problems and each section's readability) and the box that
 // turns pasted Markdown into a doc, and the Find pane.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { changesOf } from './changes.js';
 import { compareWith, secondDoc } from './compare.js';
 import { ACCEPT } from './file-types.js';
@@ -16,6 +16,7 @@ import { pastedHtml, plainPasteKey } from './paste-html.js';
 import { copyOf, downloadOf, emailHtmlOf, markdownWithAnchors, textTabsOf, writerRowsOf } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
+import { actionOf, MAC, shortcutGroups } from './shortcuts.js';
 
 // The text tabs come from the formats table (packages/cli/text-formats.js), so a writer added there is a tab here.
 const WRITERS = writerRowsOf();
@@ -179,7 +180,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   };
   const onKeyDown = (event) => {
     const at = TABS.findIndex(([id]) => id === tab);
-    const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[event.key];
+    const next = { next: at + 1, previous: at - 1, first: 0, last: TABS.length - 1 }[actionOf('tabs', event, MAC)];
     if (next === undefined) return;
     event.preventDefault();
     choose(TABS[(next + TABS.length) % TABS.length][0]);
@@ -402,5 +403,48 @@ export function FindPane({ doc, onJump, onReplace }) {
         {found.more > 0 ? <li className="pg-errors-more">{found.more} more {found.more === 1 ? 'block' : 'blocks'}, not listed</li> : null}
       </ul>
     </>
+  );
+}
+
+/** The Shortcuts panel: every row of the shortcuts table, grouped by pane, in the reader's platform's keys. */
+export function ShortcutsPanel({ onClose }) {
+  const box = useRef(null);
+  useEffect(() => {
+    const dialog = box.current;
+    if (dialog?.showModal) dialog.showModal();
+    else dialog?.setAttribute('open', '');
+  }, []);
+  const close = () => (box.current?.open && box.current.close ? box.current.close() : onClose());
+  return (
+    <dialog
+      ref={box}
+      className="pg-shortcuts"
+      aria-labelledby="pg-shortcuts-title"
+      data-state="shortcuts"
+      onClose={onClose}
+      onKeyDown={(event) => {
+        if (actionOf('shortcuts', event, MAC) !== 'close') return;
+        event.preventDefault();
+        close();
+      }}
+    >
+      <h2 id="pg-shortcuts-title">Keyboard shortcuts</h2>
+      {shortcutGroups(MAC).map((group) => (
+        <section key={group.pane} aria-label={group.label}>
+          <h3>{group.label}</h3>
+          <table>
+            <tbody>
+              {group.rows.map((row) => (
+                <tr key={row.keys}>
+                  <td><kbd>{row.keys}</kbd></td>
+                  <td>{row.does}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+      <button type="button" autoFocus onClick={close}>Close</button>
+    </dialog>
   );
 }
