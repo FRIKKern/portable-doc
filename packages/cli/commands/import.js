@@ -89,6 +89,10 @@ post or page, posts/ or pages/<its wp:post_name>.json (drafts/ when not publishe
 status, categories, tags and excerpt as title and meta; its content read as an HTML page is, block comments left out,
 [caption] as a figure and [gallery] as a list of images, addresses as written. Attachments and menu items are left
 out, counted (wxr_items_left_out). Nothing is fetched; entities are never resolved; at most 10000.
+A BookStack book export (its .zip, holding a data.json) imports too, -o a folder: one doc per page, <slug of its
+name>.json, under a folder per chapter, in the book's order (meta.order, and index.json listing them); Markdown pages as
+Markdown, others as HTML, tags and dates as meta.tags, meta.date and meta.updated; links between pages become the target
+doc's path, and images in the zip are copied to <doc>-images/ beside it. Addresses stay as written; nothing is fetched.
 A Google Keep folder from Takeout (note .json files with Keep's keys) imports too, -o a folder: one doc per note,
 <slug of its title or first words>.json; text as paragraphs with bare addresses as links, lists as checklists, labels
 as meta.tags, stamps as meta.date and meta.updated, attachments copied to <doc>-files/. Trashed notes are skipped.
@@ -375,6 +379,10 @@ export async function run(args, io) {
   if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const roam = await import('../roam-import.js');
     if (roam.isRoam(files[0])) return roam.importRoamExport(files[0], output, opts, io);
+  }
+  if (/\.zip$/i.test(files[0] ?? '') && !isFolder(files[0])) {
+    const bookstack = await import('../bookstack-import.js');
+    if (bookstack.isBookStack(files[0])) return bookstack.importBookStackExport(files[0], output, opts, io);
   }
   if (/\.xml$/i.test(files[0] ?? '')) {
     const wxr = await import('../wxr-import.js');
