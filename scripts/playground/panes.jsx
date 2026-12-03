@@ -162,13 +162,13 @@ function Blocks({ view, onJump }) {
  * `json` on Render, else the tab's output (with its row's extension: .tex for LaTeX, .adoc for AsciiDoc), named after the view's parsed `doc`; `say` puts a line in the status. Changes
  * lists what changed since `base`, the JSON the doc was opened with (null when it was not);
  * Blocks lists every block, Lint each problem lint finds and Readability each section's score; a click hands its path to `onJump`;
- * Lint's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }.
+ * Lint's Fix calls `onFix` (none hides it), which gives { text, fixes } or { text, error }; `lintOptions` are lint's, from the Settings.
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
  * A saved Download calls `onDownload`; `compareRef.current(other)` opens Changes comparing with `other`.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '' }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions }) {
   const [tab, setTab] = useState('render');
   const [other, setOther] = useState(null);
   const [swapped, setSwapped] = useState(false);
@@ -308,7 +308,7 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
         {tab === 'blocks' ? <Blocks view={view} onJump={onJump} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-lint" aria-labelledby="pg-tab-lint" hidden={tab !== 'lint'} tabIndex={0}>
-        {tab === 'lint' ? <Lint view={view} json={json} onJump={onJump} onFix={onFix} /> : null}
+        {tab === 'lint' ? <Lint view={view} json={json} onJump={onJump} onFix={onFix} options={lintOptions} /> : null}
       </div>
       <div className="pg-source" role="tabpanel" id="pg-panel-readability" aria-labelledby="pg-tab-readability" hidden={tab !== 'readability'} tabIndex={0}>
         {tab === 'readability' ? <Readability view={view} onJump={onJump} /> : null}
