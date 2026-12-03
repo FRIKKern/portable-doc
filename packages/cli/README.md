@@ -3640,7 +3640,8 @@ built-in usage: a `help.js` there stops every command from loading, with an
 error naming the file. `portable-doc --help`, the dispatch and the sections above are
 built from that folder, so there is no other list to update. After adding or
 changing a command, run `node packages/cli/readme.mjs` to rewrite the
-sections; `npm run check` fails while they differ. A command whose usage names
+sections and `node scripts/generate-cli-man.mjs` to rewrite its man page in
+[`man/`](man/); `npm run check` fails while either differs. A command whose usage names
 `--json` also needs its output's shape in [`json-shapes/`](json-shapes/).
 
 `node --test packages/cli/*.test.mjs` runs the bin against the fixtures and a live preview.
