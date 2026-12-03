@@ -140,6 +140,8 @@ A Joplin RAW export folder (<id>.md items ending in id: and type_: lines) import
 under its notebook's folder, its first line the title, tags and dates as meta, :/<id> resources copied to <doc>-files/.
 A Joplin .jex archive (its default export, a tar of that folder) imports the same way, read in memory: only its regular
 files, an entry named from the root or with a .. step refused and links left out, each noticed.
+A .tar, .tar.gz or .tgz of notes imports as the folder it holds would, -o a folder, read in memory with the same
+limits and notices as a .jex; a file a doc points at that is no note (an image, an attachment) is copied beside it.
 A Medium export folder (posts/*.html with Medium's graf-- classes) imports too, -o a folder: one doc per post, <slug
 of its file name>.json; graf--title and graf--subtitle as title and meta.description, the published time as meta.date,
 the canonical link as meta.source (never fetched); h3 and h4 as h2 and h3, pullquotes as quotes, pre as code, figures
@@ -336,6 +338,8 @@ async function runUrl(href, output, opts, io) {
 /**
  * Every Markdown note under `folder` to a doc at the same relative path under `outFolder`; with opts.watch, then
  * kept in step until Ctrl-C (or `hooks.stopped`; `hooks.watch` and `hooks.clock` replace fs.watch and the timers in tests).
+ * `hooks.source` stands for a folder held in memory (tar-import.js): list(endings) its notes, read(note) as read gives
+ * one, saved(note, doc) after each doc is written (a failure as { kind, message }), and the notices --json adds.
  */
 export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   if (outFolder === undefined) throw new UsageError('importing a folder needs -o naming a folder');
@@ -345,7 +349,9 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   // A Notion export (import-notion.js) imports its databases' .csv files too, and names each doc without Notion's id.
   // A .txt note is a DokuWiki page under data/pages/ (dokuPage), its links already to the docs of the pages beside it; other .txt files are left out.
   const doku = (note) => dokuPage(path.resolve(note));
-  const listed = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org', '.csv', '.txt'], 'Markdown (.md or .markdown)').filter((n) => !n.endsWith('.txt') || doku(n));
+  const kinds = ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org', '.csv', '.txt'];
+  const { source } = hooks;
+  const listed = (source ? source.list(kinds) : filesUnder(folder, kinds, 'Markdown (.md or .markdown)')).filter((n) => !n.endsWith('.txt') || doku(n));
   const notion = !opts.noNotion && (opts.notion || isNotion(folder, listed));
   const endings = notion ? /\.(?:md|markdown|ipynb|html?|org|csv)$/i : /\.(?:md|markdown|ipynb|html?|org)$/i;
   const notes = listed.filter((n) => endings.test(n) || doku(n));
@@ -368,12 +374,12 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
     return { ...out, pictures: outImages(out.doc, out.notices, target(note), opts) };
   };
   // A note's doc and its images written beside it; a failure as { kind, message }.
-  const save = (note, { doc, images, pictures }) => write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note))) ?? writeDataImages(pictures, path.dirname(target(note)));
+  const save = (note, { doc, images, pictures }) => write(target(note), doc, true) ?? writeImages(images, path.dirname(target(note))) ?? writeDataImages(pictures, path.dirname(target(note))) ?? source?.saved(note, doc);
   if (opts.check) return reportCheck(await checkFolder(notes, target, relinked, opts.ids, io), opts.json, io);
   const files = [];
   const reports = [];
   for (const note of notes) {
-    const input = await read(note, io);
+    const input = source ? source.read(note) : await read(note, io);
     const output = shown(target(note));
     let entry;
     if (input.failure) entry = { ok: false, file: input.name, error: input.failure };
@@ -396,7 +402,7 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   if (opts.report) return printReport(reports, opts, io);
   const ok = files.every((f) => f.ok);
   if (opts.watch) return watchFolder({ folder, notes, endings, target, importNote: (text, note) => relinked(text, opts.ids, note), save, prune: opts.prune, io, ...hooks });
-  if (opts.json) io.stdout(jsonText({ ok, files }));
+  if (opts.json) io.stdout(jsonText({ ok, files, ...(source ? { notices: source.notices } : {}) }));
   return ok ? 0 : 2;
 }
 
@@ -489,6 +495,7 @@ async function runParsed(files, opts, io) {
     picked('joplin');
     return joplin.importJexExport(files[0], output, opts, io);
   }
+  if (/\.(?:tar|tgz|tar\.gz)$/i.test(files[0] ?? '') && !isFolder(files[0])) return (await import('../tar-import.js')).importTarArchive(files[0], output, opts, io);
   if (opts.publishedOnly) throw new UsageError('--published-only goes with a WordPress export (.xml holding a <wp:wxr_version>) or a Ghost export');
   if (opts.archived) throw new UsageError('--archived goes with an Outline wiki export (a .zip of collection folders of .md documents)');
   if (opts.baseUrl !== undefined) throw new UsageError('--base-url goes with a Ghost export (.json holding db[0].data.posts)');
