@@ -3,7 +3,7 @@
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
-// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
+// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js and Move section to new doc in lsp-move-section.js), completion (lsp-complete.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
@@ -23,6 +23,7 @@ import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
 import { completion } from './lsp-complete.js';
 import { linkFixes } from './lsp-fix-links.js';
+import { moveSectionActions } from './lsp-move-section.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -179,6 +180,7 @@ export function server(send, version) {
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
   const workspace = workspaceDiagnostics({ check: docDiagnostics, isOpen: (uri) => docs.has(uri), publish, message });
   let watch = false;
+  let canCreate = false;
   // An async answer: its result, or its failure as an internal error.
   const later = (id, work) => work.then((result) => id !== undefined && reply(id, result), (error) => id !== undefined && send(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: String(error?.message ?? error) } })));
   const handle = (m) => {
@@ -188,8 +190,9 @@ export function server(send, version) {
         roots = workspaceRoots(p);
         workspace.start(roots, p.capabilities);
         watch = p.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
+        canCreate = p.capabilities?.workspace?.workspaceEdit?.documentChanges === true && p.capabilities.workspace.workspaceEdit.resourceOperations?.includes?.('create') === true;
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll', ...(canCreate ? ['refactor.move'] : [])] }, completionProvider: { triggerCharacters: ['"'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -226,7 +229,8 @@ export function server(send, version) {
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file)]);
+        const moves = text === undefined ? [] : moveSectionActions(text, p, file, { roots, openText: (uri) => docs.get(uri), canCreate });
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...moves]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);

@@ -42,6 +42,9 @@ positions per request get a selection range (the rest an empty one). Renaming or
 a folder in the editor rewrites, in every doc under the workspace folder, each relative link to it
 (#anchor kept) and each [[wikilink]] naming it by file name, as rename does; at most 5,000 docs
 are read, and a rename that would touch more than 1,000 files gets no edit, only a message.
+Move section to new doc, on a top-level heading, puts its section in <anchor>.json beside the doc
+(-2, -3 when taken), leaves a link to it in its place and rewrites each #link to it there and in
+every doc under the workspace folder, as move-section does; at most 5,000 docs are read.
 Every doc under the workspace folder, open or not, gets the same checks from disk, with
 portable-doc.json's budget warnings and its exclude globs: pulled with workspace/diagnostic
 (unchanged docs reported unchanged by resultId), or, for a client that does not pull, pushed

@@ -45,7 +45,7 @@ export function workspaceRoots(params) {
   return roots;
 }
 
-const under = (folder, file) => {
+export const under = (folder, file) => {
   const rel = path.relative(folder, file);
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
@@ -61,8 +61,27 @@ function changedStrings(before, after, pointer = '', out = []) {
   return out;
 }
 
+/** The docs among `files`: [{ uri, text, file, doc }], an open doc's text (`openText(uri)`) read in place of its file's; each at most MAX_DOC_BYTES. */
+export function readDocs(files, openText) {
+  const docs = [];
+  for (const file of files) {
+    const uri = pathToFileURL(file).href;
+    let text = openText(uri);
+    try {
+      if (text === undefined && fs.statSync(file).size <= MAX_DOC_BYTES) text = fs.readFileSync(file, 'utf8');
+    } catch {
+      text = undefined;
+    }
+    if (text === undefined || Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) continue;
+    const parsed = parseText(text);
+    // A .json file that is not a doc (package.json, a bad one) holds no link to rewrite.
+    if (parsed && isRenderable(parsed.doc)) docs.push({ uri, text, file, doc: parsed.doc });
+  }
+  return docs;
+}
+
 /** The text edits that turn `text` (parsed as `before`) into `after`: one per JSON string that changed. */
-function textEdits(text, after) {
+export function textEdits(text, after) {
   const parsed = parseText(text);
   const at = pointerOffsets(parsed.body);
   const starts = lineStarts(text);
@@ -95,20 +114,7 @@ export function willRenameFiles(params, roots, openText = () => undefined) {
   }
   if (list.length > MAX_RENAME_DOCS) return { edit: null, message: `${list.length} .json files under the workspace, more than ${MAX_RENAME_DOCS}; links to the renamed doc were not rewritten` };
 
-  const docs = [];
-  for (const file of list) {
-    const uri = pathToFileURL(file).href;
-    let text = openText(uri);
-    try {
-      if (text === undefined && fs.statSync(file).size <= MAX_DOC_BYTES) text = fs.readFileSync(file, 'utf8');
-    } catch {
-      text = undefined;
-    }
-    if (text === undefined || Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) continue;
-    const parsed = parseText(text);
-    // A .json file that is not a doc (package.json, a bad one) holds no link to rewrite.
-    if (parsed && isRenderable(parsed.doc)) docs.push({ uri, text, file, doc: parsed.doc });
-  }
+  const docs = readDocs(list, openText);
 
   // Each doc moved: the file itself, or every doc under a folder, from its old path to its new one.
   const pairs = moves.flatMap((m) =>
