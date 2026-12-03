@@ -4,13 +4,14 @@
 
 import { byAddress } from '../../cli/commands/links.js';
 import { allLinks } from '../../cli/wikilinks.js';
+import { linkDomains } from '../links-domain.js';
 import { MAX_LINK_DOCS, checkDocs, linkCheck } from '../links-fix.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
 export const order = 150;
 export const help = 'list every link with its words and block path';
 export const flow = 'packages/cli/commands/links.js links ─► { links: [{ href, text, path }] }';
-export const readme = '| `links` | `doc` or `docs` (entries `{ name, doc }`, with `check`), `by_address` (optional, default `false`), `check` (optional, default `false`: `true` lists each link that resolves to nothing), `fix` (optional, with `check`, default `false`: `true` rewrites each dead link with one clear match) | `{ links: [{ href, text, path }] }`, the list `portable-doc links --json` prints: every address in the doc, nested blocks too, in document order, from inline links (a link mark or a link node) and the `href`, `src`, `poster` and `url` of blocks such as an image or a card\'s action; `text` is its words (the link text, an image\'s `alt`, an action\'s `label`) and `path` the JSON pointer of the block that holds it, such as `/blocks/2/slots/action/0`, so a dead or unsafe link is fixed with one `apply_ops` edit to that block; a wikilink is listed as `{ href: \'[[target]]\', text, path, kind: \'wikilink\', target }`; a doc without links gives `{ links: [] }`; `by_address: true` gives `{ addresses: [{ href, count, paths }] }` instead, each distinct address once, most used first (ties: first seen), as `portable-doc links --by-address` groups them, `paths` the JSON pointers using it, so each address is checked once; a `by_address` that is not `true` or `false` is `InvalidParams`; a `doc` that is not a doc is `InvalidParams` |';
+export const readme = '| `links` | `doc` or `docs` (entries `{ name, doc }`, with `check` or `by_domain`), `by_address` (optional, default `false`), `by_domain` (optional, default `false`), `fold_www` (optional, with `by_domain`, default `false`), `check` (optional, default `false`: `true` lists each link that resolves to nothing), `fix` (optional, with `check`, default `false`: `true` rewrites each dead link with one clear match) | `{ links: [{ href, text, path }] }`, the list `portable-doc links --json` prints: every address in the doc, nested blocks too, in document order, from inline links (a link mark or a link node) and the `href`, `src`, `poster` and `url` of blocks such as an image or a card\'s action; `text` is its words (the link text, an image\'s `alt`, an action\'s `label`) and `path` the JSON pointer of the block that holds it, such as `/blocks/2/slots/action/0`, so a dead or unsafe link is fixed with one `apply_ops` edit to that block; a wikilink is listed as `{ href: \'[[target]]\', text, path, kind: \'wikilink\', target }`; a doc without links gives `{ links: [] }`; `by_address: true` gives `{ addresses: [{ href, count, paths }] }` instead, each distinct address once, most used first (ties: first seen), as `portable-doc links --by-address` groups them, `paths` the JSON pointers using it, so each address is checked once; `by_domain: true` gives `{ domains: [{ domain, links, addresses, docs }] }` instead, as `portable-doc links --by-domain --json` prints for the same docs: each http(s) host, lower-cased, with how many links, distinct addresses (#fragment dropped) and docs use it, most links first (ties by name), `fold_www: true` counting `www.example.org` as `example.org`; nothing is fetched, and `by_domain` with `check` is `InvalidParams`; a `by_address` that is not `true` or `false` is `InvalidParams`; a `doc` that is not a doc is `InvalidParams` |';
 
 export const schema = {
   annotations: LOCAL,
@@ -20,6 +21,7 @@ export const schema = {
     "A wikilink is listed as href [[target]] with kind 'wikilink' and its target. " +
     'A doc without links gives { links: [] }. Check each address before publishing, then fix a dead or unsafe one with one apply_ops edit to the block at its path. ' +
     'With by_address: true it gives { addresses: [{ href, count, paths }] } instead, as portable-doc links --by-address groups them: each distinct address once, most used first (ties: first seen), paths the JSON pointers using it, so each address is checked once. ' +
+    'With by_domain: true (doc, or docs) it gives { domains: [{ domain, links, addresses, docs }] } instead, as portable-doc links --by-domain --json does: each http(s) host, lower-cased, with how many links, distinct addresses (#fragment dropped) and docs use it, most links first (ties by name), so before a vendor moves or a site shuts down you see how much depends on it; fold_www: true counts www.example.org as example.org. Nothing is fetched; by_domain with check is refused. ' +
     `check: true gives { missing: [{ name, href, path, near }], checked, skipped } instead, as portable-doc links --check --json does: each #anchor that is no heading anchor or block id of its doc, each relative .json address that names no doc sent (or no #anchor in it), and each [[target]] that names no doc's title or file name, near the closest real address within 2 edits or null. Send docs, 1 to ${MAX_LINK_DOCS} { name, doc } entries named by relative .json paths such as guide/setup.json (as graph takes them), instead of doc to check links between them; a lone doc has no name, so its rows have none and its relative addresses are skipped. ` +
     'fix: true (with check) also rewrites each one with exactly one clear match (one nearest within 2 edits, none tied), the #anchor kept when only the doc moved, as portable-doc links --check --fix does, and gives { docs: [{ name, doc }], fixed: [{ name, path, from, to }], left: [{ name, href, path, near }] }, docs only the changed ones (with doc: { doc, fixed, left }); a doc that would no longer validate is left as sent, its rows in left. ' +
     'Web addresses (http:, https:, //host), /paths, mailto:, tel:, data: and relative addresses to other files are never checked or fetched; they count as skipped.',
@@ -37,9 +39,11 @@ export const schema = {
           required: ['name', 'doc'],
           additionalProperties: false,
         },
-        description: 'Instead of doc, with check: the docs whose links are looked up against each other',
+        description: 'Instead of doc, with check: the docs whose links are looked up against each other; with by_domain: the docs whose web links are grouped by site',
       },
       by_address: { type: 'boolean', default: false, description: 'true lists each distinct address once with its count and paths' },
+      by_domain: { type: 'boolean', default: false, description: 'true groups the web links by site: each host with its link, address and doc counts' },
+      fold_www: { type: 'boolean', default: false, description: 'with by_domain, true counts www.example.org as example.org' },
       check: { type: 'boolean', default: false, description: 'true lists each #anchor, relative .json address or [[target]] that resolves to nothing, with its near match' },
       fix: { type: 'boolean', default: false, description: 'with check, true also rewrites each dead link that has one clear match and gives the changed docs' },
     },
@@ -51,10 +55,12 @@ export const schema = {
 export function handler(args, size) {
   const [one, many] = [Object.hasOwn(args, 'doc'), Object.hasOwn(args, 'docs')];
   if (one && many) throw bad('doc and docs cannot be used together: send one doc, or the docs as { name, doc } entries');
-  if (!one && !many) throw bad('links needs doc, or docs with check');
-  for (const key of ['by_address', 'check', 'fix']) if (Object.hasOwn(args, key) && typeof args[key] !== 'boolean') throw bad(`${key} must be true or false`);
+  if (!one && !many) throw bad('links needs doc, or docs with check or by_domain');
+  for (const key of ['by_address', 'by_domain', 'fold_www', 'check', 'fix']) if (Object.hasOwn(args, key) && typeof args[key] !== 'boolean') throw bad(`${key} must be true or false`);
   if (args.fix === true && args.check !== true) throw bad('fix works only with check: true');
-  if (many && args.check !== true) throw bad('docs works only with check: true');
+  if (args.by_domain === true && args.check === true) throw bad('by_domain and check cannot be used together: MCP never checks web addresses');
+  if (args.by_domain === true && args.by_address === true) throw bad('by_domain and by_address cannot be used together');
+  if (many && args.check !== true && args.by_domain !== true) throw bad('docs works only with check: true or by_domain: true');
   if (args.by_address === true && args.check === true) throw bad('by_address and check cannot be used together');
   if (many) checkDocs(args.docs, (doc, name) => checkDoc(doc, size, name));
   else checkDoc(args.doc, size);
@@ -63,6 +69,7 @@ export function handler(args, size) {
     if (args.fix !== true || many) return result(out, false, 'links');
     return result({ doc: out.docs[0]?.doc ?? args.doc, fixed: out.fixed, left: out.left }, false, 'links');
   }
+  if (args.by_domain === true) return result(linkDomains(many ? args.docs : [{ doc: args.doc }], args.fold_www === true), false, 'links');
   const found = allLinks(Array.isArray(args.doc) ? args.doc : args.doc.blocks);
   if (args.by_address !== true) return result({ links: found }, false, 'links');
   return result({ addresses: byAddress([{ links: found }]).map((g) => ({ href: g.href, count: g.count, paths: g.places.map((p) => p.path) })) }, false, 'links');
