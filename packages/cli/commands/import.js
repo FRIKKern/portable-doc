@@ -3,12 +3,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromOrg } from '@portable-doc/text';
+import { fromDokuWiki, fromOrg } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
 import { checkFolder, reportCheck } from '../import-check.js';
-import { INPUT_FORMATS, TEXT_READS, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
+import { INPUT_FORMATS, TEXT_READS, dokuPage, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
@@ -104,6 +104,9 @@ An OPML outline (.opml, from Workflowy, Dynalist or OmniOutliner) imports too: i
 with children at the first two levels as h2 and h3, the rest as nested lists, notes, links and checked items.
 A plain text note (.txt) imports too: a line underlined with = or - as an h1 or h2, - * 1. and 1) lines as lists
 (one level nested by indent), lines indented four spaces or a tab as code, the rest paragraphs; addresses stay text.
+A .txt file under a data/pages/ folder imports as a DokuWiki page: ====== headings, marks, [[ns:page]] links to
+./ns/page.json, {{images}} with their width (never read), <code> and <file>, nested lists, ^ and | tables; a folder
+import keeps the namespace folders, and ~~macros~~ are dropped with a notice.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
@@ -273,13 +276,15 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(outFolder) && !isFolder(outFolder)) throw new UsageError('-o must name a folder when importing a folder');
   // A Notion export (import-notion.js) imports its databases' .csv files too, and names each doc without Notion's id.
-  const listed = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org', '.csv'], 'Markdown (.md or .markdown)');
+  // A .txt note is a DokuWiki page under data/pages/ (dokuPage), its links already to the docs of the pages beside it; other .txt files are left out.
+  const doku = (note) => dokuPage(path.resolve(note));
+  const listed = filesUnder(folder, ['.md', '.markdown', '.ipynb', '.html', '.htm', '.org', '.csv', '.txt'], 'Markdown (.md or .markdown)').filter((n) => !n.endsWith('.txt') || doku(n));
   const notion = !opts.noNotion && (opts.notion || isNotion(folder, listed));
   const endings = notion ? /\.(?:md|markdown|ipynb|html?|org|csv)$/i : /\.(?:md|markdown|ipynb|html?|org)$/i;
-  const notes = listed.filter((n) => endings.test(n));
+  const notes = listed.filter((n) => endings.test(n) || doku(n));
   if (!notes.length) throw new UsageError(`no Markdown (.md or .markdown) file in ${shown(folder)}`);
   const renamed = notion ? notionTargets(folder, notes, outFolder) : new Map();
-  const plain = (note) => path.join(outFolder, path.relative(folder, note).replace(endings, '.json'));
+  const plain = (note) => path.join(outFolder, path.relative(folder, note).replace(doku(note) ? /\.txt$/i : endings, '.json'));
   const target = (note) => renamed.get(note) ?? plain(note);
   const twice = notes.find((n, i) => notes.findIndex((m) => target(m) === target(n)) !== i);
   if (twice) throw new UsageError(`${shown(twice)} and another note would both write ${shown(target(twice))}`);
@@ -288,7 +293,7 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
   const relinked = (text, ids, note) => {
     // Notion writes links between pages bare (Setup%20<id>.md); led by ./ they stay links to relink.
     if (notion && !isNotebook(note) && !isCsv(note) && !isHtml(note) && !isOrg(note) && !opts.keepLinks) text = notionLinks(text, note, notes);
-    const read = isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)), allCells: opts.allCells }) : isCsv(note) ? readCsv(text, note, ids) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : isOrg(note) ? convertOrg(text, ids) : convert(text, ids, false, opts.outliner);
+    const read = doku(note) ? convertOrg(text, ids, (t) => fromDokuWiki(t, undefined, { page: doku(note) })) : isNotebook(note) ? readNotebook(text, { ids, images: path.basename(note, path.extname(note)), allCells: opts.allCells }) : isCsv(note) ? readCsv(text, note, ids) : isHtml(note) ? convertHtml(text, ids, opts.wholePage) : isOrg(note) ? convertOrg(text, ids) : convert(text, ids, false, opts.outliner);
     if (read.failure) return { doc: null, ...read };
     const out = notion ? notionDoc(read, note) : read;
     if (renamed.has(note) && target(note) !== plain(note)) out.notices.unshift({ code: 'notion_renamed', path: '', from: path.relative(folder, note), to: path.relative(outFolder, target(note)) });
@@ -310,7 +315,7 @@ export async function runFolder(folder, outFolder, opts, io, hooks = {}) {
       const { doc, notices, failure } = out;
       const error = failure ?? save(note, out);
       entry = error ? { ok: false, file: input.name, ...(failure ? {} : { output }), error } : { ok: true, file: input.name, output, notices };
-      if (!error && opts.report && isMarkdown(note)) reports.push({ file: input.name, ...noteReport(input.text, doc, notices) });
+      if (!error && opts.report && isMarkdown(note) && !doku(note)) reports.push({ file: input.name, ...noteReport(input.text, doc, notices) });
     }
     files.push(entry);
     if (opts.report && !entry.ok) reports.push(entry);
