@@ -590,6 +590,23 @@ marker) has a zero-width space after it, so no forum reads it as a tag, and
 each `[/code` in code has one too. Nothing is fetched or read. `portable-doc
 render --format bbcode` prints it, `--bbcode-flavor steam` for Steam.
 
+## SSML
+
+`toSsml(doc)` writes the doc as SSML 1.1 for text-to-speech services (Azure,
+Google, Polly), to publish an audio version of a doc or a changelog: one
+`<speak>` with `xml:lang` from `meta.lang` (`en-US` when it has none or it is
+not a language tag); the title and each heading in `<emphasis level="strong">`
+with a 600 ms pause before and a 300 ms one after; paragraphs as `<p>`, their
+sentences as written; each list item an `<s>`, a numbered one read with its
+number and a checklist item led by `Done:` or `To do:`; a code block said as
+`Code example in python, 3 lines.`; a table as `Table with 2 rows and 3
+columns.` and its head row; images as their alt text; links as their words;
+equations as the symbols plain text writes; a callout led by its tone's label;
+a divider as a 1 s pause; and the doc's footnotes at the end, each with its
+number. Every piece of the doc's text is escaped XML text, and no element or
+attribute comes from it. Nothing is fetched or read.
+`portable-doc render --format ssml` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
