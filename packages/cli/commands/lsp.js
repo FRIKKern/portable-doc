@@ -39,6 +39,10 @@ folder; at most 5,000 docs are read, and it is offered only when every doc it ch
 On a heading, Copy link to this heading runs the command portable-doc.copyLink, which returns
 ./<path from the workspace folder>#<anchor> (the anchor render --heading-ids writes) to copy; on
 a heading with no id, Give this heading an id sets the id ids writes, so its links outlive a reword.
+A heading with no id reworded since the doc was opened or saved gets an Information diagnostic
+naming the links still on its old anchor (#old in the doc, ./doc.json#old in the docs under the
+workspace folder, at most 5,000 read); Update links rewrites them as relink does, and Keep the
+old anchor sets it as the heading's id.
 Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
