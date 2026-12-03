@@ -47,8 +47,11 @@ block href is a document link (a #anchor to its block's line, a relative .json p
 http and https as they are); each #anchor naming no heading or block id and each relative .json path
 not on disk gets a dead-link Warning, as links --check finds them, with nothing fetched. Inlay
 hints, in the range asked, follow each #anchor link with the heading it names ("→ Set up") or
-"→ nothing", and each block id with how many links in the doc point at it ("2 links"). A doc over
-32 MiB gets no link work or hints; at most 5,000 links are checked per change, and at most 10,000
+"→ nothing", and each block id with how many links in the doc point at it ("2 links"). Semantic
+tokens colour a doc by meaning: each "type" value (deprecated when its block holds an old field
+name upgrade moves), block id, href, src or wikilink target (resolved for a #anchor found in the
+doc) and value, text, title or alt. A doc over 32 MiB gets no link work, hints or tokens; at most
+5,000 links are checked per change, and at most 10,000
 positions per request get a selection range (the rest an empty one). Renaming or moving a doc or
 a folder in the editor rewrites, in every doc under the workspace folder, each relative link to it
 (#anchor kept) and each [[wikilink]] naming it by file name, as rename does; at most 5,000 docs
@@ -147,8 +150,13 @@ never fetched. Inlay hints, for the range the editor asks, follow each \`#anchor
 link with the text of the heading or block it names (\`→ Set up the database\`),
 or \`→ nothing\`, and each block \`"id"\` with how many links in the doc point at
 that block (\`2 links\`; none when no link does), resolved as the dead-link
-check reads anchors. A doc over 32 MiB gets no link work and no hints, and at most 5,000 links are
-checked per change. Renaming or moving a doc, or a folder of them, in the editor's
+check reads anchors. Semantic tokens colour the doc by meaning: each \`"type"\` value is a
+\`type\` (with \`deprecated\` when its block holds a field under an old name \`upgrade\`
+moves), each block \`"id"\` a \`variable\`, each \`href\`, \`src\` and wikilink
+target a \`string\` with \`link\` (and \`resolved\` for a \`#anchor\` found in the
+doc), and each \`value\`, \`text\`, \`title\` and \`alt\` a \`string\` with \`text\`;
+the rest keeps the editor's JSON colours. A doc over 32 MiB gets no link work, no hints and no
+tokens, and at most 5,000 links are checked per change. Renaming or moving a doc, or a folder of them, in the editor's
 explorer rewrites the links to it first, as \`portable-doc rename\` does: in every doc
 under the workspace folder, each relative link to it (its \`#anchor\` kept, the path
 relative to the linking doc) and each \`[[wikilink]]\` that names it by file name. It
