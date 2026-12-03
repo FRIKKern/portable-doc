@@ -1,0 +1,5 @@
+$ portable-doc stats docs --no-config
+docs/guide.json: 6 blocks (heading 2, image 1, list 1, paragraph 2), 40 words, 2 headings, 3 links, 1 image, 1 min read
+docs/tides.json: 4 blocks (heading 2, paragraph 2), 22 words, 2 headings, 1 link, 0 images, 1 min read
+total: 2 docs, 10 blocks (heading 4, image 1, list 1, paragraph 4), 62 words, 4 headings, 4 links, 1 image, 1 min read
+[exit 0]
