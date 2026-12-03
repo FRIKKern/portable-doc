@@ -3,13 +3,16 @@
 // --similar groups near-duplicates, --rename and --remove rewrite a tag everywhere if each doc still validates.
 
 import fs from 'node:fs';
-import { MAX_VALUE_DEPTH, validate } from '@portable-doc/validate';
+import { validate } from '@portable-doc/validate';
 import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
+import { similar, tagRows, tagsOf } from '../tags-core.js';
 import { shown } from '../words.js';
 import { MAX_DOCS, MAX_DOC_BYTES } from './rename.js';
+
+export { similar, similarKey, tagRows, tagsOf } from '../tags-core.js';
 
 export const order = 7.653;
 export const synopsis = '<file or folder...> [--rename <old> <new>] [--remove <tag>]';
@@ -37,32 +40,6 @@ a rewrite would change, or a file that cannot be written.`;
 
 export const flags = { '--docs': 'docs', '--similar': 'similar', '--json': 'json', '--rename': 'rename', '--remove': 'remove=', '--write': 'write', '--dry-run': 'dryRun' };
 
-const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-/** A tag's group key for --similar: case folded, hyphens out and a plural s off each part. */
-export const similarKey = (tag) => tag.toLowerCase().split('/').map((p) => p.replace(/-/g, '').replace(/(.)s$/, '$1')).join('/');
-const tagName = (v) => (typeof v.name === 'string' ? v.name : isMap(v.attrs) && typeof v.attrs.name === 'string' ? v.attrs.name : undefined);
-
-/** Each tag in `doc`: { tag, at, holder, key, index }, where holder[key] is the name, or holder (a list) holds the node at index. */
-export function* tagsOf(doc) {
-  if (isMap(doc) && isMap(doc.meta) && Array.isArray(doc.meta.tags)) {
-    for (const [i, tag] of doc.meta.tags.entries()) if (typeof tag === 'string') yield { tag, at: '/meta/tags', meta: true, index: i };
-  }
-  const walk = function* (v, at, depth) {
-    if (depth >= MAX_VALUE_DEPTH || v === null || typeof v !== 'object') return;
-    if (Array.isArray(v)) {
-      for (let i = 0; i < v.length; i++) {
-        const x = v[i];
-        const name = isMap(x) && x.type === 'tag' ? tagName(x) : undefined;
-        if (name !== undefined) yield { tag: name, at: `${at}/${i}`, list: v, index: i, node: x };
-        else yield* walk(x, `${at}/${i}`, depth + 1);
-      }
-      return;
-    }
-    for (const [k, x] of Object.entries(v)) yield* walk(x, `${at}/${k}`, depth + 1);
-  };
-  yield* walk(Array.isArray(doc) ? doc : doc.blocks, Array.isArray(doc) ? '' : '/blocks', 0);
-}
-
 const under = (tag, old) => tag === old || tag.startsWith(`${old}/`);
 
 /** Rename `from` to `to` (or remove it when `to` is null) in `doc`, in place: [{ at, before, after }]. */
@@ -88,31 +65,6 @@ export function retag(doc, from, to) {
     doc.meta.tags = next;
   }
   return [...metaChanges, ...changes];
-}
-
-/** The rows of `docs` ([{ file, doc }]): [{ tag, count, docs }], most used first. */
-export function tagRows(docs) {
-  const rows = new Map();
-  for (const { file, doc } of docs) {
-    for (const { tag } of tagsOf(doc)) {
-      const row = rows.get(tag) ?? { tag, count: 0, docs: [] };
-      rows.set(tag, row);
-      row.count++;
-      if (row.docs.at(-1) !== file) row.docs.push(file);
-    }
-  }
-  return [...rows.values()].sort((a, b) => b.count - a.count || (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0));
-}
-
-/** The groups of `rows` that differ only by case, a plural s or a hyphen: [{ uses, tags: [{ tag, count }] }], two tags or more. */
-export function similar(rows) {
-  const groups = new Map();
-  for (const { tag, count } of rows) {
-    const key = similarKey(tag);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ tag, count });
-  }
-  return [...groups.values()].filter((g) => g.length > 1).map((tags) => ({ uses: tags.reduce((n, t) => n + t.count, 0), tags })).sort((a, b) => b.uses - a.uses);
 }
 
 /** Rewrite each doc for --rename or --remove; the exit code. */
