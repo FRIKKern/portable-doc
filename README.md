@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 66 changes · import reads a Medium export: each published post in posts/ a doc with its title, subtitle, date and canonical link, Medium's markup read as headings, quotes, code and figures; drafts with --drafts ([#1514](https://github.com/FRIKKern/portable-doc/pull/1514))
+- **Today** · 67 changes · check --baseline hides the problems a --write-baseline file recorded and fails only on new ones; --prune-baseline drops fixed entries ([#1519](https://github.com/FRIKKern/portable-doc/pull/1519))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
