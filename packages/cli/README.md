@@ -40,7 +40,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`init [folder] [--docs <folder>] [--no-hook] [--no-editor] [--yes]`](#init) | set a repo up: portable-doc.json, the pre-commit hook, the editor schema setting and a starter doc |
 | [`doctor [folder] [--docs <folder>] [--json]`](#doctor) | check a repo's setup: Node, portable-doc.json, the hook, the editor schema, the React build and the docs |
 | [`new [file] [--title T] [--template NAME] [--list] [--force]`](#new) | write a starter doc that validates, to try the other commands on |
-| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
+| [`format [file...] [--write] [--check] [--staged] [--since <ref>] [--canonical] [--lines] [--indent <n>] [--headings <n>]`](#format) | lay a doc's JSON out one way, or list the files that are not |
 | [`explain [file...]`](#explain) | the same, with each error explained in full |
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
@@ -390,6 +390,22 @@ four spaces can run `format --check --indent 4` in CI; `--write` writes that
 indentation. With `--lines` each block stays one line and only the wrapper is
 indented. Any other value is a usage error.
 
+`--headings <n>` evens out the outline of docs gathered from many sources:
+in each doc it shifts every heading by the same amount, so the doc's highest
+heading sits at level `n` (1 to 6; `2` when the doc's title is its h1), a
+level past 6 staying 6, then closes any jump the way `lint --fix` closes
+`heading-jump`. Ids, text and order are kept. `--check --headings 2` names
+each doc whose levels would change, with each heading's path and its old and
+new level, and exits 1; `--write --headings 2` rewrites those docs and lists
+the same lines under each name.
+
+```console
+$ npx portable-doc format --check --headings 2 content/
+content/imported.json: headings would change
+  /blocks/0: h3 -> h2
+  /blocks/4: h4 -> h3
+```
+
 `--staged` and `--since <ref>` take only the docs that changed, picked as
 `validate --staged` and `validate --since` pick them, with `--check` or
 `--write`; the files given after `--` are git pathspecs, and nothing changed
@@ -409,7 +425,7 @@ docs/notes.json: formatted; git add it to commit the change
 | Exit | When |
 |---|---|
 | 0 | done; with `--check`, every file is laid out |
-| 1 | with `--check`, some file is not |
+| 1 | with `--check`, some file is not, or with `--headings` its headings would change |
 | 2 | a usage error, a file that cannot be read or written, bad JSON (with its line and column), a repeated key or inexact number, `--staged` or `--since` outside a git checkout, or an unknown `--since` ref |
 
 ## Explain
