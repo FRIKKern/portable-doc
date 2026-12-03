@@ -1394,6 +1394,21 @@ paragraphs split on blank lines, soft wraps joined by a space. Marks, links and 
 typed; nothing is fetched. Every line is charged to the import's meter; where it runs out the rest is
 one paragraph, with the `budget` notice. `import note.txt` reads it.
 
+## From RTF
+
+`fromRtf(text)` reads an RTF file, as WordPad, TextEdit and older Word save it, into `{ doc, notices }`.
+`\par` ends a paragraph and `\line` breaks a line; `\b`, `\i`, `\strike` and `\ul` are strong, em,
+strikethrough and underline. A paragraph in a `\stylesheet` style named heading 1 to 6, or at
+`\outlinelevel` 0 to 5, is a heading; one with a `\pntext` or `\listtext` marker is a list item (ordered
+when the marker is a number); `\trowd` … `\cell` … `\row` are table rows (`\trhdr` the head); a
+`HYPERLINK "url"` field is a link, its address kept when `safeUrl` keeps it and never fetched. `\info`'s
+title and author are the doc's `title` and `meta.author`. `\'hh` is read in the `\ansicpg` code page and
+`\uN` as Unicode, its `\ucN` fallback skipped. The font and colour tables, headers, footers and `\*`
+destinations are skipped; `\pict` and `\object` too, with one `rtf_object_skipped` notice per kind; any
+other group keeps its text. Every token is charged its length times its group depth on the import's meter;
+where it runs out the rest keeps its words as one paragraph, with the `budget` notice. `import note.rtf`
+reads it.
+
 ## From Confluence
 
 `fromConfluence(xml)` reads Confluence storage format, the XHTML a page is saved as,
@@ -1476,6 +1491,7 @@ is stale or an importer emits a code not in it.
 | `rst_kept_as_text` | reStructuredText with no doc form keeps its words (`kind`) | rst |
 | `wikitext_template_kept` | a template keeps its name and plain arguments as text (`name`) | wikitext |
 | `outliner_ref_kept_as_text` | a block reference with no block to link is kept as text (`id`) | outliner |
+| `rtf_object_skipped` | a picture or embedded object is left out, never run (`kind`, `count`) | rtf |
 | `outliner_properties_dropped` | block properties other than id, heading and collapsed are left out (`keys`) | outliner |
 <!-- notice-codes:end -->
 

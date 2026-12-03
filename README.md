@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 132 changes · MCP stats takes docs, a list of { name, doc }, and gives each doc's counts, the totals and with top N the largest, as stats &lt;folder> --json does ([#1707](https://github.com/FRIKKern/portable-doc/pull/1707))
+- **Today** · 136 changes · portable-doc lsp marks a stale toc block with a stale-toc Information and a "Contents out of date — refresh" lens, and a matching one with "Contents match the headings" ([#1717](https://github.com/FRIKKern/portable-doc/pull/1717))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
