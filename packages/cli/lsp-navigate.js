@@ -53,7 +53,7 @@ function wikiAnchor(target) {
   return { file: page === '' ? null : /\.json$/i.test(page) ? page : `${page}.json`, anchor };
 }
 
-/** A doc's text read for anchors: its block ids and links, each with the offsets of its JSON string; null for bad JSON or a file that is not a doc. */
+/** A doc's text read for anchors: its block ids, links and wikilink targets, each with the offsets of its JSON string; null for bad JSON or a file that is not a doc. */
 export function model(text) {
   const parsed = parseText(text);
   if (!parsed || !isRenderable(parsed.doc)) return null;
@@ -68,6 +68,7 @@ export function model(text) {
     if (typeof b.id === 'string' && start !== undefined) ids.push({ id: b.id, path, ...token(start) });
   });
   const links = [];
+  const wikis = [];
   const under = Array.isArray(doc) ? '/' : '/blocks/';
   for (const [pointer, start] of at) {
     if (!pointer.startsWith(under)) continue;
@@ -79,6 +80,7 @@ export function model(text) {
     const wiki = key === 'target' && parent.type === 'wikilink';
     const target = ADDRESS.has(key) ? addressAnchor(v) : wiki ? wikiAnchor(v) : null;
     if (target) links.push({ ...target, href: v, wiki, ...token(start) });
+    if (wiki) wikis.push({ target: v, ...token(start) });
   }
   const range = (from, to) => ({ start: positionAt(starts, from), end: positionAt(starts, to) });
   const blockRange = (path) => {
@@ -102,7 +104,7 @@ export function model(text) {
     }
     return byId.get(anchor) ?? byHead.get(anchor.replace(/^#/, ''));
   };
-  return { doc, blocks, starts, ids, links, range, blockRange, named };
+  return { doc, blocks, starts, ids, links, wikis, range, blockRange, named };
 }
 
 /** The path of the block `anchor` names in `m`: the first with that id, else the heading with that anchor (a wikilink's heading text slugged too). */
