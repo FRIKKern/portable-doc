@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
+import { MAX_DOCS, graphPage } from '../graph-html.js';
 import { mapDoc, mermaid } from '../graph-map.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, closest, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
@@ -15,7 +16,7 @@ import { isRelative, target } from './links.js';
 export const order = 8.52;
 export const synopsis = '<folder or file...>';
 export const summary = 'map which docs link to which, with backlinks and orphans';
-export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | --orphans [--root-doc <doc>]] [--dot | --mermaid | --doc [-o <file>] | --json]
+export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | --orphans [--root-doc <doc>]] [--dot | --mermaid | --doc [-o <file>] | --html <file> | --json]
 
 Reads every doc once and collects an edge for each link from one doc to another among them: a relative
 address (./guide.json, ../a.json#install; the #name is ignored) and a [[wikilink]] naming a doc by its title
@@ -24,19 +25,26 @@ outgoing and incoming counts. A folder stands for every .json doc and .md or .ma
 A note is read as import reads it, so block paths in the output are its imported doc's.
   --to <doc>        the backlinks of one doc: each linking doc, the block path and the link's words
   --orphans         the docs no other doc links to; exit 1 when there are any
-  --root-doc <doc>  with --orphans, a doc (an index or README) that is no orphan without links to it
+  --root-doc <doc>  with --orphans or --html, a doc (an index or README) that is no orphan without links to it
   --dot             write the graph as Graphviz dot
   --mermaid         write the graph as a Mermaid flowchart: a node per doc named by its title (else file
                     name), an edge per linking pair (|n| when n links make it), orphans dashed; over 200
                     docs, a subgraph per folder
   --doc             write a map doc: a heading, a diagram block of that flowchart, a table of each doc
                     with its counts and a relative link to it, and the orphans; ids on every block
+  --html <file>     write one offline page drawing the graph: a box per doc in a column per folder, in
+                    the order read, a line per linking pair (thicker for more links), orphans outlined
+                    dashed, the root doc starred (--root-doc, else the top index or README); hover a box
+                    to light its links, click it to list them with their words. Same folder, same
+                    bytes. With --to it lights that doc's backlinks, with --orphans it dims linked docs.
+                    Over ${MAX_DOCS} docs it writes the list instead and says to use --dot
   -o, --output <file>  with --doc, write the map to this file (links relative to it), not stdout
   --json            print { nodes: [{ file, out, in }], edges: [{ from, to, href, path, text }] }
                     (with --to the backlinks, with --orphans the orphan files)
-Exit: 0 listed, 1 --orphans found one, 2 usage error, a file that is not a doc, or a --to doc not in the graph.`;
+Exit: 0 listed, 1 --orphans found one, 2 usage error, a file that is not a doc, a --to doc not in the graph,
+or over the --html limit.`;
 
-export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--json': 'json' };
+export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--html': 'html=', '--json': 'json' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
@@ -86,16 +94,17 @@ export async function run(args, io) {
   const { files: given, opts } = parseArgs(flags, args);
   if (!given.length) throw new UsageError('give a folder or files');
   if (given.includes('-')) throw new UsageError('graph reads files, not stdin: links between docs need their names');
-  const forms = ['dot', 'mermaid', 'doc', 'json'].filter((k) => opts[k]).map((k) => `--${k}`);
+  const forms = ['dot', 'mermaid', 'doc', 'html', 'json'].filter((k) => opts[k] !== undefined && opts[k] !== false).map((k) => `--${k}`);
   if (forms.length > 1) throw new UsageError(`${forms[0]} and ${forms[1]} cannot be used together`);
   if (opts.to !== undefined && opts.orphans) throw new UsageError('--to and --orphans cannot be used together');
-  const drawn = forms.find((f) => f !== '--json');
+  const drawn = forms.find((f) => f !== '--json' && f !== '--html');
   if (drawn && (opts.to !== undefined || opts.orphans)) throw new UsageError(`${drawn} cannot be used with ${opts.orphans ? '--orphans' : '--to'}`);
   if (opts.output !== undefined && !opts.doc) throw new UsageError('-o works only with --doc');
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
-  if (opts.rootDoc !== undefined && !opts.orphans) throw new UsageError('--root-doc works only with --orphans');
+  if (opts.rootDoc !== undefined && !opts.orphans && opts.html === undefined) throw new UsageError('--root-doc works only with --orphans or --html');
   const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f])))];
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
+  if (opts.html !== undefined && opts.html !== '-' && inputs.some((f) => sameFile(f, opts.html))) throw new UsageError('--html would overwrite an input file');
   const docs = [];
   let failed = false;
   for (const file of inputs) {
@@ -107,6 +116,7 @@ export async function run(args, io) {
   }
   const files = docs.map((d) => d.file);
   const list = edges(docs);
+  if (opts.html !== undefined) return htmlPage(docs, list, opts, io, failed);
   if (opts.to !== undefined) {
     const to = named(files, opts.to, '--to');
     const back = list.filter((e) => e.to === to).map(({ from, href, path: at, text }) => ({ from, href, path: at, text }));
@@ -144,6 +154,30 @@ export async function run(args, io) {
   return failed ? 2 : 0;
 }
 
+// graph --html: the page, lighting --to's backlinks or dimming all but --orphans; the exit as theirs.
+function htmlPage(docs, list, opts, io, failed) {
+  const files = docs.map((d) => d.file);
+  const to = opts.to === undefined ? undefined : named(files, opts.to, '--to');
+  const tops = files.filter((f) => /^(index|readme)\.(json|md|markdown)$/i.test(path.basename(f)));
+  const parts = (f) => path.resolve(f).split(path.sep).length;
+  const root = opts.rootDoc !== undefined ? named(files, opts.rootDoc, '--root-doc') : tops.sort((a, b) => parts(a) - parts(b))[0];
+  const orphans = opts.orphans ? files.filter((f) => f !== root && !list.some((e) => e.to === f)).length : 0;
+  const code = failed ? 2 : orphans ? 1 : 0;
+  if (files.length > MAX_DOCS) {
+    io.stdout(files.map((file) => `${shown(file)}  ${list.filter((e) => e.from === file).length} out  ${list.filter((e) => e.to === file).length} in\n`).join(''));
+    io.stderr(`graph --html draws at most ${MAX_DOCS} docs and these are ${files.length}; listed them instead: use --dot for a graph this big\n`);
+    return 2;
+  }
+  const html = graphPage(docs, list, { root, to, orphans: opts.orphans === true });
+  if (opts.html === '-') return io.stdout(html), code;
+  try {
+    fs.writeFileSync(opts.html, html);
+  } catch (error) {
+    return io.stderr(`${shown(opts.html)}: cannot write: ${writeWords(error)}\n`), 2;
+  }
+  return code;
+}
+
 export const readme = `## Graph
 
 \`\`\`console
@@ -175,4 +209,8 @@ over 200 docs it groups each folder in a subgraph. \`--doc -o docs/map.json\`
 writes a map doc: that flowchart in a diagram block, a table of each doc with
 its counts and a link to it, and a list of the orphans, so \`render\` and
 \`preview\` show the folder as one page. Exit 2 for a file that is not a doc or a \`--to\`
-doc not in the graph.`;
+doc not in the graph. \`--html docs/graph.html\` writes one offline page that draws
+the folder: a box per doc in a column per folder, a line per linking pair, the
+orphans outlined dashed and the root doc starred; hover a doc to light its links,
+click it to list them with their words. The layout is a fixed grid, so the same
+folder gives the same page; it needs no Graphviz.`;
