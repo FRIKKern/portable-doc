@@ -62,18 +62,18 @@ test('--to github-wiki writes Home.md, hyphen-named pages with [[links]], the im
   assert.deepEqual(fs.readFileSync(path.join(dir, 'wiki/images/guide/img/map.png')), png);
   assert.equal(read(dir, 'wiki/_Sidebar.md'), '- guide\n  - [[Setup]]\n- harbour\n  - [[High tides]]\n- [[Harbour guide|Home]]\n');
 
-  // The wiki import reads each page back: the same blocks, each [[link]] naming a page the wiki holds.
+  // The wiki import reads each page back: the same blocks, each [[link]] a link to the doc of a page the wiki holds.
   const back = await run(['import', 'wiki', '-o', 'back'], dir);
   assert.equal(back.status, 0, back.stderr);
   const pages = { Home: 'src/index.json', Setup: 'src/guide/setup.json', 'High-tides': 'src/harbour/tides.json' };
-  const targets = [];
+  const hrefs = [];
   for (const [page, src] of Object.entries(pages)) {
     const doc = JSON.parse(read(dir, `back/${page}.json`));
     assert.deepEqual(doc.blocks.map((b) => b.type), HARBOUR[src].blocks.map((b) => b.type), page);
-    for (const b of doc.blocks) for (const n of b.content ?? []) if (n.type === 'wikilink') targets.push(n.target);
+    for (const b of doc.blocks) for (const n of b.content ?? []) if (n.type === 'link') hrefs.push(n.href);
   }
-  assert.deepEqual(targets, ['Setup', 'High tides', 'Setup']);
-  for (const t of targets) assert.ok(fs.existsSync(path.join(dir, 'wiki', `${t.replace(/ /g, '-')}.md`)), t);
+  assert.deepEqual(hrefs, ['./Setup.json', './High-tides.json', './Setup.json']);
+  for (const href of hrefs) assert.ok(fs.existsSync(path.join(dir, 'back', href)), href);
   assert.equal(JSON.parse(read(dir, 'back/Setup.json')).blocks[1].src, './images/guide/img/map.png');
 });
 
