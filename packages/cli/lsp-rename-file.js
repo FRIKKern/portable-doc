@@ -45,7 +45,7 @@ export function workspaceRoots(params) {
   return roots;
 }
 
-const under = (folder, file) => {
+export const under = (folder, file) => {
   const rel = path.relative(folder, file);
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
@@ -62,7 +62,7 @@ function changedStrings(before, after, pointer = '', out = []) {
 }
 
 /** The text edits that turn `text` (parsed as `before`) into `after`: one per JSON string that changed. */
-function textEdits(text, after) {
+export function textEdits(text, after) {
   const parsed = parseText(text);
   const at = pointerOffsets(parsed.body);
   const starts = lineStarts(text);
@@ -72,6 +72,36 @@ function textEdits(text, after) {
     const end = valueEnd(parsed.body, start);
     return [{ range: { start: positionAt(starts, start + parsed.shift), end: positionAt(starts, end + parsed.shift) }, newText: JSON.stringify(value) }];
   });
+}
+
+/**
+ * The docs under `root` as portable-doc.json leaves them: { docs: [{ uri, text, file, doc }] }, an open doc's text
+ * from `openText(uri)`; a .json that is not a doc, or is over MAX_DOC_BYTES, is left out. More than MAX_RENAME_DOCS
+ * files give { message } instead.
+ */
+export function workspaceDocs(root, openText = () => undefined) {
+  let list;
+  try {
+    list = jsonFiles(root, readConfig(root)).map((f) => path.resolve(f));
+  } catch {
+    return { docs: [] };
+  }
+  if (list.length > MAX_RENAME_DOCS) return { message: `${list.length} .json files under the workspace, more than ${MAX_RENAME_DOCS}` };
+  const docs = [];
+  for (const file of list) {
+    const uri = pathToFileURL(file).href;
+    let text = openText(uri);
+    try {
+      if (text === undefined && fs.statSync(file).size <= MAX_DOC_BYTES) text = fs.readFileSync(file, 'utf8');
+    } catch {
+      text = undefined;
+    }
+    if (text === undefined || Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) continue;
+    const parsed = parseText(text);
+    // A .json file that is not a doc (package.json, a bad one) holds no link to rewrite.
+    if (parsed && isRenderable(parsed.doc)) docs.push({ uri, text, file, doc: parsed.doc });
+  }
+  return { docs };
 }
 
 /**
@@ -87,28 +117,9 @@ export function willRenameFiles(params, roots, openText = () => undefined) {
   }
   const root = moves.find((m) => m.root)?.root;
   if (!root) return { edit: null };
-  let list;
-  try {
-    list = jsonFiles(root, readConfig(root)).map((f) => path.resolve(f));
-  } catch {
-    return { edit: null };
-  }
-  if (list.length > MAX_RENAME_DOCS) return { edit: null, message: `${list.length} .json files under the workspace, more than ${MAX_RENAME_DOCS}; links to the renamed doc were not rewritten` };
-
-  const docs = [];
-  for (const file of list) {
-    const uri = pathToFileURL(file).href;
-    let text = openText(uri);
-    try {
-      if (text === undefined && fs.statSync(file).size <= MAX_DOC_BYTES) text = fs.readFileSync(file, 'utf8');
-    } catch {
-      text = undefined;
-    }
-    if (text === undefined || Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) continue;
-    const parsed = parseText(text);
-    // A .json file that is not a doc (package.json, a bad one) holds no link to rewrite.
-    if (parsed && isRenderable(parsed.doc)) docs.push({ uri, text, file, doc: parsed.doc });
-  }
+  const read = workspaceDocs(root, openText);
+  if (read.message) return { edit: null, message: `${read.message}; links to the renamed doc were not rewritten` };
+  const { docs } = read;
 
   // Each doc moved: the file itself, or every doc under a folder, from its old path to its new one.
   const pairs = moves.flatMap((m) =>
