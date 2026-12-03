@@ -40,7 +40,7 @@
       "--max-errors": { "none": "gap" } } },
     "feed": { "tool": "feed", "flags": {
       "--base-url": "base_url", "--format": "format", "--title": "title", "--author": "author", "--limit": "limit", "--ext": "ext", "--content": "content",
-      "--output": { "none": "file" }, "-o": { "none": "file" } } },
+      "--output": { "none": "file" }, "-o": { "none": "file" }, "--per-tag": { "none": "file" }, "--tags": { "none": "file" } } },
     "find": { "tool": "find", "flags": { "--type": "type", "--regex": "regex", "--json": { "none": "format" }, "--files": { "none": "file" } } },
     "format": { "tool": "format", "flags": {
       "--canonical": "canonical", "--indent": "indent", "--check": { "none": "format" }, "--write": { "none": "file" }, "--lines": { "none": "gap" },
@@ -86,7 +86,7 @@
       "--man-section": "man_section", "--name": "name", "--language": { "none": "gap" }, "--heading-level": { "none": "gap" }, "--max-words": { "none": "gap" }, "--force": { "none": "gap" } } },
     "report": { "tool": "report", "flags": { "--json": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--fail-on": { "none": "gap" }, "--no-config": { "none": "file" }, "--baseline": { "none": "gap" }, "--show-baselined": { "none": "gap" },
       "--markdown": { "none": "format" }, "--since": { "none": "git" } } },
-    "search": { "tool": "search", "flags": { "--limit": "limit", "--json": { "none": "format" } } },
+    "search": { "tool": "search", "flags": { "--limit": "limit", "--json": { "none": "format" }, "--index": { "none": "file" }, "--update-index": { "none": "file" } } },
     "section": { "tool": "section", "flags": {
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" },
       "--format": "format", "--list": { "none": "tool" }, "--replace": { "none": "gap" } } },
