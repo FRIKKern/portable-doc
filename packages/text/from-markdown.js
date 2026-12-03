@@ -22,6 +22,7 @@ import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './t
 import { alertTitle } from './alert-title.js';
 import { toneOf } from './admonition-import.js';
 import { liquidToMarkdown } from './liquid-import.js';
+import { mystToMarkdown } from './myst-import.js';
 import { pandocToMarkdown } from './pandoc-import.js';
 import { highlightNotices, loneShortcode, paragraphSource, SHORTCODE_KEPT_AS_TEXT, SHORTCODE_OPTIONS_DROPPED, shortcodeCallout } from './shortcode-import.js';
 import { ADDRESS_KEYS, isMap, safeUrl, str } from './util.js';
@@ -443,6 +444,11 @@ function code(node, state) {
   // The display equation toMarkdown writes; a blank one stays an empty code block.
   if (lang === 'math' && source.trim() !== '') return [{ type: 'equation', tex: source, display: true }];
   if (lang === 'portabledoc') return fence(source, node, state);
+  // A MyST {toctree} (myst-import.js) is a toc block of the doc's own headings, its :maxdepth: the depth.
+  if (lang === '{toctree}') {
+    const depth = Number(/^[ \t]*:maxdepth:[ \t]*(\d)[ \t]*$/m.exec(source)?.[1]);
+    return [{ type: 'toc', ...(depth >= 1 && depth <= 6 ? { depth } : {}) }];
+  }
   // A ```diff fence is a diff block, a shell session's a terminal block (fence-types-import.js).
   const own = fenceTypeBlock(source, lang, title || undefined, state.depth + 1 < MAX_DEPTH);
   if (own) return [own];
@@ -689,7 +695,9 @@ export { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, IFRAME_NOT_EMBEDDED, 
  * (media-import.js), and a paragraph of one Hugo shortcode kept as written one { code: SHORTCODE_KEPT_AS_TEXT, path, line, lines, name }
  * and one read without some arguments one { code: SHORTCODE_OPTIONS_DROPPED, path, line, lines, name, options } (shortcode-import.js),
  * in source order with the splits. Liquid tags (liquid-import.js) are read first: each tag name kept
- * as written adds one { code: LIQUID_TAG_KEPT_AS_TEXT, path, line, lines, name }, before every other notice. Pandoc's extras
+ * as written adds one { code: LIQUID_TAG_KEPT_AS_TEXT, path, line, lines, name }, before every other notice. MyST directives,
+ * roles and targets (myst-import.js) next: a directive read with a notice adds one { code, path, line, lines, name } per name
+ * (MYST_DIRECTIVE_KEPT_AS_CODE, MYST_INCLUDE_NOT_FOLLOWED, MYST_TOCTREE_PLACEHOLDER), after the Liquid notices. Pandoc's extras
  * (pandoc-import.js) next: each div unwrapped adds one { code: PANDOC_DIV_UNWRAPPED, path, line, lines, classes }, and citations one
  * { code: PANDOC_CITATIONS_KEPT, path, line, lines, keys }, after the Liquid notices and before the rest. The notices come by kind: 'budget' and 'line' by first line, then the splits, dropped names, fences kept as code and nesting kept as text in source
  * order, then 'net'. Should the read throw or give blocks that do not validate, the
@@ -734,21 +742,40 @@ function readBody(md, given) {
   }
   if (!pass) {
     meter.undo(mark);
-    return readText(md, meter);
+    return readMyst(md, meter);
   }
-  const read = readText(pass.markdown, meter);
+  const read = readMyst(pass.markdown, meter);
   if (read.notices.some((n) => n.code === IMPORT_FELL_BACK)) {
     meter.undo(mark);
-    return readText(md, meter);
+    return readMyst(md, meter);
   }
-  const { from } = pass;
-  const back = (n) => {
-    if (typeof n.line !== 'number' || !from[n.line - 1]) return n;
-    const line = from[n.line - 1];
-    const last = typeof n.lines === 'number' ? from[Math.min(n.line + n.lines - 2, from.length - 1)] : undefined;
-    return last >= line ? { ...n, line, lines: last - line + 1 } : { ...n, line };
-  };
-  return { ...read, notices: [...pass.notices, ...read.notices.map(back)] };
+  return { ...read, notices: [...pass.notices, ...read.notices.map(lineBack(pass.from))] };
+}
+
+// A notice of a pass's output moved to the lines of its input: `from[k]` the input line (from 1) of output line k + 1.
+const lineBack = (from) => (n) => {
+  if (typeof n.line !== 'number' || !from[n.line - 1]) return n;
+  const line = from[n.line - 1];
+  const last = typeof n.lines === 'number' ? from[Math.min(n.line + n.lines - 2, from.length - 1)] : undefined;
+  return last >= line ? { ...n, line, lines: last - line + 1 } : { ...n, line };
+};
+
+// MyST directives, roles and targets next (myst-import.js): its notices, then the import's, each
+// line a line of `md`. One that falls back reads `md` as it is, its spend undone.
+function readMyst(md, meter) {
+  const mark = meter.mark();
+  let pass = null;
+  try {
+    pass = mystToMarkdown(md, meter);
+  } catch {
+    // read `md` as it is
+  }
+  if (pass) {
+    const read = readText(pass.markdown, meter);
+    if (!read.notices.some((n) => n.code === IMPORT_FELL_BACK)) return { ...read, notices: [...pass.notices, ...read.notices.map(lineBack(pass.from))] };
+  }
+  meter.undo(mark);
+  return readText(md, meter);
 }
 
 // Pandoc's extras first (pandoc-import.js): its notices, then the import's, its lines the same.

@@ -98,7 +98,7 @@ function tokens(s) {
     if (!m) continue; // <!DOCTYPE html>, <?xml ?>
     const name = m[2].toLowerCase();
     if (m[1]) {
-      out.push({ kind: 'close', name, end: i });
+      out.push({ kind: 'close', name, at: lt, end: i });
       continue;
     }
     const attrs = new Map();
@@ -113,10 +113,17 @@ function tokens(s) {
       i = gt === -1 ? s.length : gt + 1;
       continue;
     }
-    out.push({ kind: 'open', name, attrs, at: lt });
+    out.push({ kind: 'open', name, attrs, at: lt, end: i });
   }
   return { list: out, title };
 }
+
+/**
+ * The page's tags and text as this import reads them, in order: { kind: 'open', name, attrs, at, end },
+ * { kind: 'close', name, at, end } and { kind: 'text', value }; `at` and `end` bound the tag in `html`.
+ * Script, style, template and title content and comments are left out (scripts/docs-site-html.test.mjs).
+ */
+export const htmlTokens = (html) => tokens(html).list;
 
 /**
  * The tokens as a tree of { name, attrs, children, at, end? }, a child a string of text or an

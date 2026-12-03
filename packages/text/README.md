@@ -712,6 +712,40 @@ after or before it is a callout of that tone. `{% raw %}` and `{% endraw %}`
 go and the words between stay as written; any other tag stays as written,
 with one `{ code: 'liquid_tag_kept_as_text', path, line, lines, name }`
 (`LIQUID_TAG_KEPT_AS_TEXT`) per tag name.
+MyST Markdown (Jupyter Book, Sphinx with myst-parser) is read before the
+parse too, outside fences and inline code (`myst-import.js`), each line kept
+where it was:
+- ```` ```{note} ```` (`tip`, `warning`, `danger`, `important`, `caution`,
+  `attention`, `hint`, `error`, `seealso`) up to its closing fence, or
+  `:::{note}` up to `:::`, is a callout of that tone, its body read as
+  blocks; ```` ```{admonition} Title ```` is one titled `Title`, its
+  `:class: tip` the tone. Directives nest by their fences; past 32 deep a
+  callout's lines stay as written.
+- ```` ```{code-block} python ```` (or `{code}`, `{sourcecode}`) is a `code`
+  block, its `:caption: a.py` the block's `filename`.
+- ```` ```{figure} img/a.png ```` with `:alt: words` and a caption paragraph
+  is a `figure` of the image (paragraphs after the caption follow it);
+  `{image}` is the image alone.
+- ```` ```{math} ```` is a display `equation`, and `` {math}`x` `` is
+  $`x`$: an `equation` when it is the whole paragraph.
+- `(label)=` on the line before a heading (blank lines between are fine) is
+  the heading's `id`; `` {ref}`label` `` and `` {ref}`words <label>` `` are
+  links to `#label`, `` {doc}`path` `` a link to `./path.json`.
+- ```` ```{toctree} ```` is a `toc` block of the doc's own headings, its
+  `:maxdepth:` the depth, with one `{ code: 'myst_toctree_placeholder', path,
+  line, lines, name, entries }` (`MYST_TOCTREE_PLACEHOLDER`): the entries it
+  left out.
+- `{include}` and `{literalinclude}` are never followed (nothing is fetched or
+  read); their lines stay as text, with one `{ code:
+  'myst_include_not_followed', path, line, lines, name }`
+  (`MYST_INCLUDE_NOT_FOLLOWED`).
+- Any other directive keeps its argument, options and body as a `code`
+  block, with one `{ code: 'myst_directive_kept_as_code', path, line, lines,
+  name }` (`MYST_DIRECTIVE_KEPT_AS_CODE`). Each of these notices comes once
+  per directive name, at its first.
+Option lines (`:key: value`) right after a directive's line are read only
+where named above; the rest go. Every line the pass reads is charged its
+length on the import's meter, and a callout's indent the bytes it adds.
 Pandoc Markdown's extras are read before the parse too, outside fences and
 inline code (`pandoc-import.js`), each line kept where it was:
 - A fenced div whose class names a tone, `::: {.note}` (`.tip`, `.warning`,
@@ -922,7 +956,7 @@ Where it differs from Barkpark, on purpose:
     code; in a list item that opening line makes a new item.
 - One import, one budget. Each import makes one work meter from the same
   limits (`workMeter` in `import-work.js`), and everything it runs draws
-  from it: the Liquid, Pandoc and MDX passes before the parse are charged
+  from it: the Liquid, MyST, Pandoc and MDX passes before the parse are charged
   the bytes they write (a body's indent, a table's cells, a callout's
   colons), and the parse's budget is what they left. A pass that runs out
   stops where it is: the lines from there on stay as written, and the parse
