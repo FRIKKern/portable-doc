@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -108,6 +108,8 @@ An OPML outline (.opml, from Workflowy, Dynalist or OmniOutliner) imports too: i
 with children at the first two levels as h2 and h3, the rest as nested lists, notes, links and checked items.
 A plain text note (.txt) imports too: a line underlined with = or - as an h1 or h2, - * 1. and 1) lines as lists
 (one level nested by indent), lines indented four spaces or a tab as code, the rest paragraphs; addresses stay text.
+An RTF file (.rtf, from WordPad, TextEdit or Word) imports too: paragraphs, bold, italic, strike and underline,
+heading styles, lists, tables and HYPERLINK fields as links; pictures and objects are left out, noticed.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
@@ -234,6 +236,7 @@ export const IMPORT_FORMATS = [
   { name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true },
   { name: 'OPML outline', ends: ['opml'], text: true },
   { name: 'Plain text note', ends: ['txt'] },
+  { name: 'RTF document', ends: ['rtf'] },
   { name: 'Confluence storage format', ends: ['xml', 'confluence'] },
   { name: 'DocBook 5', ends: ['dbk', 'xml'] },
   { name: 'EPUB book', ends: ['epub'] },
@@ -267,6 +270,7 @@ export function importText(file, text, { ids = false, wholePage = false, allCell
   const docbook = /\.(?:dbk|xml)$/i.test(file ?? '') && convertOrg(text, ids, fromDocBook);
   if (docbook && (!docbook.failure || /\.dbk$/i.test(file))) return docbook;
   if (/\.txt$/i.test(file ?? '')) return convertOrg(text, ids, fromPlainText);
+  if (/\.rtf$/i.test(file ?? '')) return convertOrg(text, ids, fromRtf);
   return convert(text, ids, isMdx(file), outliner);
 }
 

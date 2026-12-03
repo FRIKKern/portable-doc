@@ -1369,6 +1369,14 @@ entity but the five XML ones is expanded, so nothing is fetched. The parse charg
 times its depth on the import's meter, as `fromOpml` does. Any other root gives `{ doc: null, failure }`.
 `import guide.dbk` reads it, and so does a `.xml` file with one of those roots.
 
+## From RTF
+
+`fromRtf(rtf)` reads an RTF file (WordPad, TextEdit, old Word) into `{ doc, notices }`: paragraphs,
+`\b` `\i` `\strike` `\ul` marks, `heading 1` to `6` styles and `\outlinelevel` as headings, `\listtext`
+lists, `\trowd … \row` tables, `HYPERLINK` fields as links (never fetched), and `\info`'s title and
+author. `\pict` and `\object` are left out with an `rtf_embed_skipped` notice. Every token costs its bytes
+plus its depth on the import's meter. `import note.rtf` reads it.
+
 ## From plain text
 
 `fromPlainText(text)` reads a plain `.txt` note, the shapes `toPlainText` writes and people type, into

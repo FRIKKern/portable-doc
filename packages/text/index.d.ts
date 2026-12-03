@@ -693,6 +693,18 @@ export function fromPlainText(text: string, limits?: Partial<ImportLimits>): {
 };
 
 /**
+ * An RTF file (WordPad, TextEdit, old Word) as a doc: paragraphs, marks, headings by style or outline level,
+ * lists, tables, HYPERLINK fields as links and \info's title and author; \pict and \object left out with a
+ * notice. Every token is charged on the import's meter. A file not opening with {\rtf gives { doc: null, failure }.
+ */
+export function fromRtf(text: string, limits?: Partial<ImportLimits>): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] } | null;
+  notices: ({ code: 'rtf_embed_skipped'; path: string; line: number; kind: 'picture' | 'object'; count: number; fix: string } | ImportNotice)[];
+  failure?: { kind: 'rtf'; message: string };
+};
+export const RTF_EMBED_SKIPPED: 'rtf_embed_skipped';
+
+/**
  * The import's limits, counted from the text before it parses: `budget` for the work (each
  * line (depth + 1) × (2 + its UTF-8 bytes)), `lineBytes` for one line (null until the shared
  * pack sets it), and the notice it gives past either.
