@@ -128,6 +128,7 @@ const SKIP = {
   'portable-doc import https://github.com/owner/repo/blob/main/README.md -o readme.json': 'needs the network',
   'portable-doc post notes.json --to discord': 'needs the network and a webhook',
   'portable-doc import <file.docx> -o <file> [--json] [--ids]': 'needs a Word file',
+  'portable-doc import <deck.pptx> -o <file> [--hidden] [--json] [--ids]': 'needs a PowerPoint deck',
   'portable-doc import <book.xlsx> [-o <file>] [--sheet <name> | --all-sheets] [--no-head] [--json] [--ids]': 'needs an Excel workbook',
   'portable-doc import <folder> -o <folder> --watch [--prune] [--ids] [--keep-links]': 'watches until stopped',
   'portable-doc watch docs/': 'watches until stopped',
