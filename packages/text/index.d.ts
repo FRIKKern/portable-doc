@@ -54,9 +54,12 @@ export interface TextOptions {
    * 'obsidian' writes an Obsidian note: callouts as `> [!tip]- Title`, relative .json links as
    * [[x]] or [[x|words]], vault images and videos as ![[name|300]], equations as $$ … $$ or $tex$,
    * footnotes as [^n], and a linked paragraph's or list item's id as a trailing ^id.
+   * 'myst' writes MyST for Jupyter Book and Sphinx: callouts, code with a filename, figures and
+   * equations as directives, a heading's id as an (id)= target, links to it as {ref} and relative
+   * .json links as {doc} roles.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo' | 'obsidian';
+  flavor?: 'hugo' | 'obsidian' | 'myst';
   /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
   blockIds?: 'linked' | 'all';
   /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */

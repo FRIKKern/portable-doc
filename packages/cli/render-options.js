@@ -6,7 +6,7 @@ import { shown } from './words.js';
 const LINKS = { markdown: ['inline', 'reference'], text: ['inline', 'notes'] };
 const IMAGES = ['inline', 'alt', 'none'];
 const CALLOUTS = ['github', 'mkdocs', 'docusaurus'];
-const FLAVORS = ['hugo', 'obsidian'];
+const FLAVORS = ['hugo', 'obsidian', 'myst'];
 
 /**
  * The writer options for --links, --images, --front-matter, --callouts and --flavor in `format` (with --round-trip
@@ -37,7 +37,7 @@ export function textOptions(opts, format) {
   }
   if (opts.flavor !== undefined) {
     if (writer !== 'markdown') return { error: '--flavor is for --format markdown, without --round-trip' };
-    if (!FLAVORS.includes(opts.flavor)) return { error: `--flavor must be hugo or obsidian, not "${shown(opts.flavor)}"` };
+    if (!FLAVORS.includes(opts.flavor)) return { error: `--flavor must be hugo, obsidian or myst, not "${shown(opts.flavor)}"` };
     if (opts.callouts !== undefined) return { error: `--flavor ${opts.flavor} writes its own callouts; give --callouts or --flavor, not both` };
     options.flavor = opts.flavor;
   }

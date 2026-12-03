@@ -8,6 +8,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
 import { wikiOfLink } from './obsidian-flavor.js';
+import { mystRole } from './myst-flavor.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
@@ -194,8 +195,10 @@ const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst) {
   let out = '';
+  // The words as written, no markup: a MyST role's words are not Markdown.
+  let plain = '';
   let pending = '';
   const stack = [];
   const close = (m) => {
@@ -206,6 +209,9 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     // flavor: 'obsidian': a link to a relative .json doc is a wikilink to its note.
     const wiki = md && obsidian && !ref ? wikiOfLink(out.slice(m.start), m.url) : null;
     if (wiki) return void (out = out.slice(0, m.start - 1) + wiki);
+    // flavor: 'myst': a link to a heading's #id or a relative .json doc is a {ref} or {doc} role.
+    const role = md && myst && !ref ? mystRole(plain.slice(m.plain), m.url, myst) : null;
+    if (role) return void (out = out.slice(0, m.start - 1) + role);
     const url = fullUrl(m.url, base);
     if (md) return void (out += ref ? `][${ref(url)}]` : `](${mdUrl(url)})`);
     // `bare` (an excerpt) keeps a link's words and leaves its address out.
@@ -226,12 +232,13 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     while (keep < stack.length && marks.some((m) => m.key === stack[keep].key)) keep++;
     while (stack.length > keep) close(stack.pop());
     out += pending + lead;
+    plain += pending + lead;
     pending = '';
     for (const m of marks) {
       if (stack.some((s) => s.key === m.key)) continue;
       if (m.url !== undefined) {
         if (md) out = escapeBang(out) + '[';
-        stack.push({ ...m, start: out.length });
+        stack.push({ ...m, start: out.length, plain: plain.length });
       } else {
         out += OPEN[m.key];
         stack.push(m);
@@ -242,6 +249,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
     else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : escText(core);
+    plain += leaf.code ? '`' : core;
     pending = trail;
   }
   while (stack.length) close(stack.pop());
@@ -261,11 +269,13 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
  * With `page` ((href) => a link destination or null), Markdown writes a link it gives one there as is.
  * With `obsidian` ({ notes }, flavor 'obsidian'), Markdown writes a link to a relative .json doc as a
  * wikilink to its note, and a marker [n] of one of its `notes` footnotes as [^n].
+ * With `myst` (the doc's heading ids, flavor 'myst'), Markdown writes a link to one of them, or to a
+ * relative .json doc, as a {ref} or {doc} role.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, myst = null } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, myst).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;
