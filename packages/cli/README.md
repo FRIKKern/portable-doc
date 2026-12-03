@@ -748,8 +748,11 @@ $ cat notes.json | npx portable-doc render --format text
   `[^1]` and a linked paragraph's id as `^id`, so an imported vault is
   written back as one. `--flavor gitlab` writes GitLab's own forms: a toc as
   `[[_TOC_]]`, callouts as `> [!warning] Title`, maths as a `$`-wrapped code
-  span or a `math` fence, and expandables as `<details><summary>`. Each is a
-  usage error where it does not apply (exit 2).
+  span or a `math` fence, and expandables as `<details><summary>`.
+  `--flavor notion` writes Markdown that pastes into Notion as blocks: callouts
+  as `> 💡 **Title**` quotes, expandables as `- ▸ summary` toggles with
+  their body indented, maths as `$$`, and checklists and code as Markdown. Each
+  is a usage error where it does not apply (exit 2).
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on

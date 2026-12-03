@@ -16,6 +16,7 @@ import { linkedIdsOf, notesOf } from './obsidian-flavor.js';
 import { targetIdsOf, mystLineStart, mystLink } from './myst-flavor.js';
 import { isLayout, jekyllFront, jekyllLineStart, jekyllText } from './jekyll-flavor.js';
 import { gitlabLineStart } from './gitlab-flavor.js';
+import { notionLineStart } from './notion-flavor.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -49,6 +50,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const jekyll = md && isMap(options) && options.flavor === 'jekyll';
   // flavor: 'gitlab': the words escaped for GitLab (gitlab-flavor.js).
   const gitlab = md && isMap(options) && options.flavor === 'gitlab';
+  // flavor: 'notion': the words escaped for Notion's paste (notion-flavor.js).
+  const notion = md && isMap(options) && options.flavor === 'notion';
   const ctx = {
     md,
     options,
@@ -57,12 +60,12 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst, jekyll, gitlab, notion }),
     // An already-rendered string placed at a line start.
-    start: (s) => (md ? s.replace(/^[^\n]*/, myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : escLineStart) : s),
+    start: (s) => (md ? s.replace(/^[^\n]*/, myst ? mystLineStart : jekyll ? jekyllLineStart : gitlab ? gitlabLineStart : notion ? notionLineStart : escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
     list: (items, o) =>
       bare
@@ -211,10 +214,10 @@ function frontMatterFlagOf(options, flavor) {
   return v === undefined ? (flavor === 'hugo' ? 'toml' : false) : v;
 }
 
-/** Markdown's `flavor` option and the options only it takes: absent, 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian', else a TypeError. */
+/** Markdown's `flavor` option and the options only it takes: absent, 'notion', 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian', else a TypeError. */
 function flavorOf(options) {
   const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds, jekyllLayout } = isMap(options) ? options : {};
-  if (flavor !== undefined && !['gitlab', 'jekyll', 'hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian'");
+  if (flavor !== undefined && !['notion', 'gitlab', 'jekyll', 'hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'notion', 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian'");
   if (jekyllLayout !== undefined && (flavor !== 'jekyll' || !isLayout(jekyllLayout))) throw new TypeError("toMarkdown: jekyllLayout is for flavor 'jekyll', a layout name such as 'post'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
@@ -259,6 +262,7 @@ export const MARKDOWN_FLAVORS = Object.freeze(
     ['hugo', 'Hugo', { flavor: 'hugo' }],
     ['myst', 'MyST', { flavor: 'myst' }],
     ['jekyll', 'Jekyll', { flavor: 'jekyll' }],
+    ['notion', 'Notion', { flavor: 'notion' }],
   ].map(([name, label, options]) => Object.freeze({ name, label, options: Object.freeze(options) })),
 );
 /** Markdown's `callouts` option: absent or 'label' (the default), 'github', 'mkdocs' or 'docusaurus', else a TypeError. */
@@ -421,6 +425,10 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * $`tex`$ or ```math, and an expandable <details><summary>, its summary HTML-escaped. $, ::include and
  * line-start ;;; and +++ in the words are escaped. fromMarkdown reads the callout, maths and
  * expandable back. It takes no `callouts`; round-trip mode refuses it.
+ * With `{ flavor: 'notion' }` the Markdown pastes into Notion as blocks (notion-flavor.js): a callout
+ * > 💡 **Title** (✅ ⚠️ 🛑 by tone), an expandable - ▸ summary with its body indented under it, an
+ * equation $$ … $$ or $tex$; checklists, code, tables and headings as Markdown writes them. $ and a
+ * line-start ▸ in the words are escaped. It takes no `callouts`; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);
