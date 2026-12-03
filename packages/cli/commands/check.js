@@ -176,10 +176,10 @@ function left(config) {
 }
 
 /**
- * --new-since: the fingerprints of the problems `docs` had at commit `base`, each doc read there as diff --rev reads
- * it and checked as now, its links against the folder now; a doc not there, or not a doc there, had none.
+ * --new-since (check's and report's): the problems `docs` had at commit `base`, each { file, check, rule, path }, each doc
+ * read there as diff --rev reads it and checked as now, its links against the folder now; a doc not there, or not a doc there, had none.
  */
-function printsAt(base, docs, checks, options, wanted, sources) {
+export function problemsAt(base, docs, checks, options) {
   const then = [];
   for (const d of docs) {
     const old = atRev(d.file, base);
@@ -187,6 +187,12 @@ function printsAt(base, docs, checks, options, wanted, sources) {
     if (!input || input.failure) continue;
     for (const check of checks) for (const p of RUN[check](d.file, input.doc, options)) then.push({ file: d.name, check, rule: p.rule, path: p.path });
   }
+  return then;
+}
+
+/** The fingerprints of problemsAt's problems, narrowed to --rule's `wanted`. */
+function printsAt(base, docs, checks, options, wanted, sources) {
+  const then = problemsAt(base, docs, checks, options);
   return new Set(fingerprints(wanted ? then.filter(isWanted(wanted)) : then, sources));
 }
 

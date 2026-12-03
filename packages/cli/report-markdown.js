@@ -20,6 +20,9 @@ const target = (file, base) =>
     .split(path.sep)
     .map((part) => encodeURIComponent(part).replace(/[()!*']/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`))
     .join('/');
+/** --new-since's lead line from report's summary, the ref passed through `quote`: "2 new problems in 2 docs since HEAD; ...". */
+export const newLine = (s, quote = String) =>
+  `${plural(s.new.problems, 'new problem')} in ${plural(s.new.docs, 'doc')} since ${quote(s.since)}; the folder had ${plural(s.totals.then, 'problem')} then and has ${s.totals.now} now.`;
 const capped = (items, none) => {
   if (!items.length) return `${none}\n`;
   const more = items.length - LISTED;
@@ -27,7 +30,7 @@ const capped = (items, none) => {
 };
 
 /**
- * `data` (reportData's) as Markdown. `files` maps each row's name to its path, linked relative to `base`;
+ * `data` (reportData's, or newSinceData's: then only its new problems) as Markdown. `files` maps each row's name to its path, linked relative to `base`;
  * with `only` (a Set of names, from --since), only those docs are listed: the totals still count the folder.
  */
 export function reportMarkdown(data, { files = new Map(), base = process.cwd(), only = null } = {}) {
@@ -36,7 +39,9 @@ export function reportMarkdown(data, { files = new Map(), base = process.cwd(), 
   const counts = Object.entries(s.problems);
   const total = counts.reduce((n, [, c]) => n + c, 0);
   const held = s.baselined === undefined ? '' : `, ${plural(s.baselined, 'baselined problem')}`;
-  const head = `# Docs report\n\n${plural(s.docs, 'doc')}, ${plural(total, s.baselined === undefined ? 'problem' : 'new problem')}${held}, ${plural(s.orphans, 'orphan')}, ${plural(s.deadLinks, 'dead link')}.\n`;
+  const counted = `${plural(s.docs, 'doc')}, ${plural(total, s.baselined === undefined ? 'problem' : 'new problem')}${held}, ${plural(s.orphans, 'orphan')}, ${plural(s.deadLinks, 'dead link')}.`;
+  // --new-since leads with what the change added; the tables below list only that.
+  const head = `# Docs report\n\n${s.new ? newLine(s, md) : counted}\n`;
   const since = only ? `\nListed below: only the ${plural(data.docs.filter((r) => listed(r.file)).length, 'doc')} changed since the given ref.\n` : '';
   const table = `\n## Problems by check\n\n| Check | Problems |\n|---|---:|\n${counts.map(([check, n]) => `| ${cell(check)} | ${n} |\n`).join('')}`;
   const bad = data.docs
@@ -45,7 +50,7 @@ export function reportMarkdown(data, { files = new Map(), base = process.cwd(), 
     .slice(0, WORST);
   const link = (name) => `[${md(name)}](${target(files.get(name) ?? name, base)})`;
   const rows = bad.map((r) => `| ${link(r.file)} | ${cell(r.title)} | ${r.words} | ${r.problems.length} |\n`).join('');
-  const worst = `\n## Docs with the most problems\n\n${bad.length ? `| File | Title | Words | Problems |\n|---|---|---:|---:|\n${rows}` : 'No doc has a problem.\n'}`;
+  const worst = `\n## Docs with the most ${s.new ? 'new ' : ''}problems\n\n${bad.length ? `| File | Title | Words | Problems |\n|---|---|---:|---:|\n${rows}` : 'No doc has a problem.\n'}`;
   const dead = data.deadLinks.filter((d) => listed(d.file)).map((d) => `${link(d.file)} at ${md(d.path || '(root)')}: ${md(d.message)}`);
   const orphans = data.orphans.filter(listed).map(link);
   return `${head}${since}${table}${worst}\n## Dead links\n\n${capped(dead, 'No dead links.')}\n## Orphans\n\n${capped(orphans, 'No orphans: every doc has a link to it.')}`;
