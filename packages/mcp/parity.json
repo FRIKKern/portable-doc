@@ -33,7 +33,8 @@
       "--json": { "none": "format" }, "--stat": { "none": "format" }, "--color": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--rev": { "none": "git" }, "--git": { "none": "git" },
       "--outputs": { "none": "file" }, "--verbose": { "none": "format" } } },
-    "excerpt": { "tool": "excerpt", "flags": { "--words": "words", "--chars": "chars", "--section": "section", "--json": { "none": "format" } } },
+    "excerpt": { "tool": "excerpt", "flags": { "--words": "words", "--chars": "chars", "--section": "section", "--json": { "none": "format" },
+      "--index": { "none": "file" }, "--drafts": { "none": "file" }, "--by-tag": { "none": "file" } } },
     "explain": { "tool": "explain", "flags": {
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--markdown": { "none": "format" }, "--summary": { "none": "format" }, "--quiet": { "none": "format" },
       "--max-errors": { "none": "gap" } } },

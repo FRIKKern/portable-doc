@@ -78,12 +78,13 @@ export function feedRoot(baseUrl) {
   return url;
 }
 
-function titleOf(doc, file) {
+/** A doc's title: its title, else its first heading, else its file name less .json, .md or .markdown. */
+export function titleOf(doc, file) {
   if (isMap(doc) && typeof doc.title === 'string' && doc.title.trim()) return doc.title.trim();
   const blocks = Array.isArray(doc) ? doc : doc.blocks;
   const head = blocks.find((b) => isMap(b) && typeof b.type === 'string' && isHeading(b));
   const text = head ? toPlainText([head]).trim() : '';
-  return text || path.basename(file).replace(/\.json$/i, '');
+  return text || path.basename(file).replace(/\.(?:json|md|markdown)$/i, '');
 }
 
 /** The checked flags: { root, format, limit, ext }, or a UsageError. */
