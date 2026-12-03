@@ -80,6 +80,10 @@ A Roam Research JSON export (a .json array of pages) imports too, -o a folder: o
 create-time and edit-time as meta.date and meta.updated; top-level blocks as headings (heading 1 to 3) and paragraphs,
 their uids as ids, children as nested lists, {{[[TODO]]}} and {{[[DONE]]}} as checklist items; ((uid)) becomes a link to
 the doc and block that holds it, or stays as written (roam_ref_kept_as_text). Nothing is fetched.
+A Simplenote export (notes.json) or a Standard Notes backup (.json of items) imports too, -o a folder: one doc per
+note, <slug of its first line or title>.json (-2, -3 for a clash); a short first line that is not Markdown as the title,
+the rest read as Markdown; tags, pinned and dates as meta.tags, meta.pinned, meta.date and meta.updated. Trashed notes
+are left out, counted; an encrypted or protected item is refused, counted, never decrypted. Nothing is fetched.
 A saved RSS or Atom feed (.rss, .atom, or .xml whose root is <rss> or <feed>; a blog's export) imports too, -o a
 folder: one doc per item or entry, <slug of its slug or title>.json (-2, -3 for a clash), its title, author, date
 (ISO 8601), categories and link as title, meta.author, meta.date, meta.tags and meta.source; its content:encoded,
@@ -375,6 +379,8 @@ export async function run(args, io) {
   if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const roam = await import('../roam-import.js');
     if (roam.isRoam(files[0])) return roam.importRoamExport(files[0], output, opts, io);
+    const notes = await import('../notes-json-import.js');
+    if (notes.isNotesJson(files[0])) return notes.importNotesJsonExport(files[0], output, opts, io);
   }
   if (/\.xml$/i.test(files[0] ?? '')) {
     const wxr = await import('../wxr-import.js');
