@@ -95,6 +95,18 @@ export const REORGANISE_STEPS = (has = hasTool) => {
   ];
 };
 
+// The release-notes path for two sets of docs: one diff of the sets, grouped by doc and kind of change, written for a reader.
+// ignore_ids: true keeps changes that only refill ids out of the diff; a block that only moved is layout, not news.
+const RELEASE_STEPS = (audience) => [
+  'Send the docs as two lists of { name, doc }: a, the docs of the old version, and b, the docs of the new one, each name a relative .json path such as guide/setup.json.',
+  'Call `diff` with a, b, ignore_ids: true and view: "markdown". It gives { added, removed, moved: [{ from, to }], changed: [{ name, summary, markdown }], same }; ignore_ids: true leaves out changes that only touch ids, so a doc whose ids were filled again is in same.',
+  'Group the changes by doc and kind: new docs (each name in added); removed or moved docs (each name in removed, and each moved doc as its old name and its new name, to); and substantive changes to existing docs (each doc in changed, and each moved doc whose summary counts a change).',
+  'Skip what is layout or ids only: a doc in same, a moved doc whose summary counts no change, a block the markdown shows as moved with no words or fields changed, and a change to ids alone. Those are not news to a reader.',
+  'Call `outline` with docs: the new docs and the changed ones from b, and anchors: true, to get each heading\'s anchor, so a note links to the section it is about.',
+  `Write short notes for ${audience}: under each group, one line per doc that says what changed in words they use, with a link to the doc (its name in b, such as ./guide/setup.json) and to the section (./guide/setup.json#install). Name a moved doc by its new name and say its old one; a removed doc has no link.`,
+  'Finish with a list for a person: each change you could not classify as new, removed, moved or substantive, with its doc and what the diff shows.',
+];
+
 const steps = (list = STEPS) => list.map((step, i) => `${i + 1}. ${step}`).join('\n');
 
 export const PROMPTS = [
@@ -170,6 +182,18 @@ export const PROMPTS = [
       { name: 'docs', description: 'The names of the docs to restructure, such as guide/setup.json, guide/usage.json', required: true },
     ],
     text: ({ goal, docs }) => `Restructure these PortableDocs:\n\n${docs}\n\nThe goal:\n\n${goal}\n\nUse the portable-doc tools in this order:\n${steps(REORGANISE_STEPS())}`,
+  },
+  {
+    name: 'release_notes',
+    description: 'Write release notes for docs: diff two sets of docs with ignore_ids and view markdown, group them into new, removed or moved, and substantive changes (skipping layout and id-only ones), outline for section links, then short notes for an audience and a list for a person.',
+    arguments: [
+      { name: 'audience', description: 'Who reads the notes, such as people who use the API', required: true },
+      { name: 'since', description: 'A label for the old version, such as v2.3 (default "the last release")', required: false },
+    ],
+    text: ({ audience, since }) => {
+      const old = typeof since === 'string' && since.trim() ? since.trim() : 'the last release';
+      return `Write release notes for the docs: what changed since ${old}, for ${audience.trim()}.\n\nUse the portable-doc tools in this order:\n${steps(RELEASE_STEPS(audience.trim()))}`;
+    },
   },
 ];
 
