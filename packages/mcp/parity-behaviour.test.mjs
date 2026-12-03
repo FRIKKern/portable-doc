@@ -74,6 +74,8 @@ const SHAPE = {
 };
 const base = (file) => path.basename(file);
 const fileless = (rows) => rows.map(({ file, ...rest }) => rest);
+// The tools give every lint and check row a severity; the CLI's --json only the rows lint.severity sets.
+const unrated = (rows) => rows.map(({ severity, ...rest }) => rest);
 const pick = (keys) => (row) => Object.fromEntries(keys.filter((k) => Object.hasOwn(row, k)).map((k) => [k, row[k]]));
 const deep = (blocks) => blocks.reduce((n, b) => n + 1 + deep(Array.isArray(b?.blocks) ? b.blocks : []), 0);
 // The tool lists a block that holds the words and the blocks inside it that do too; the CLI only the innermost.
@@ -87,7 +89,7 @@ const PAIRS = {
     cli_: (r) => r[0].anchors, tool_: (r) => r.anchors.map((a) => ({ anchor: a.anchor, heading: a.text })) },
   apply: { cli: [GUIDE, '--ops', OPS, '--json'], tool: { doc: guide, ops, diff: true }, shape: ['extra: the tool adds its validate check'],
     tool_: ({ check, ...rest }) => rest },
-  check: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.problems },
+  check: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped', 'extra: the tool gives each row its severity'], cli_: fileless, tool_: (r) => unrated(r.problems) },
   convert: { cli: [CSV, path.join(tmp, 'berths.md')], file: path.join(tmp, 'berths.md'), tool: { text: csv, from: 'csv', to: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   diff: { cli: [GUIDE, EDITED, '--json'], tool: { a: guide, b: edited }, shape: ['name: the CLI says equal and names both files, the tool says same'],
     cli_: ({ equal, from, to, ...rest }) => ({ same: equal, ...rest }) },
@@ -109,7 +111,7 @@ const PAIRS = {
   import: { cli: [CSV, '--json'], tool: { text: csv, format: 'csv', name: 'berths' }, shape: ['file', 'extra: the CLI adds ok, the tool the images it left out'],
     cli_: pick(['doc', 'notices']), tool_: pick(['doc', 'notices']) },
   links: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.links },
-  lint: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.problems },
+  lint: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped', 'extra: the tool gives each row its severity'], cli_: fileless, tool_: (r) => unrated(r.problems) },
   new: { cli: ['--title', 'Harbour guide', '--template', 'guide'], tool: { title: 'Harbour guide', template: 'guide' }, shape: ['wrapped'], tool_: (r) => r.doc },
   outline: { cli: [GUIDE, '--json', '--anchors'], tool: { doc: guide, anchors: true }, shape: ['wrapped'], tool_: (r) => r.headings },
   relink: { cli: ['#fuel', '#fuel-dock', GUIDE, '--json'], tool: { doc: guide, from: '#fuel', to: '#fuel-dock' }, shape: ['file', 'extra: the tool gives the changed doc'],
