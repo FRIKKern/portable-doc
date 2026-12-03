@@ -42,30 +42,39 @@ async function request(fetch, url, method, signal) {
  * The default fetch, pinnedFetch, connects only to the addresses it looked up and checked. `refusal` and
  * `lookup` are for tests.
  */
-export async function ask(href, { refusal = addressRefusal, lookup, fetch = pinnedFetch({ refusal, ...(lookup ? { lookup } : {}) }), timeout = TIMEOUT, redirects = REDIRECTS } = {}) {
+export const ask = async (href, options) => (await follow(href, options)).status;
+
+/**
+ * `ask`, with the way there: { status, url, chain }, url the last address reached (the refused one when a
+ * redirect leads off the public web) and chain the status of each redirect followed, in order.
+ */
+export async function follow(href, { refusal = addressRefusal, lookup, fetch = pinnedFetch({ refusal, ...(lookup ? { lookup } : {}) }), timeout = TIMEOUT, redirects = REDIRECTS } = {}) {
   let url;
+  const chain = [];
   try {
     url = new URL(href).href;
   } catch {
-    return 'invalid';
+    return { status: 'invalid', url: href, chain };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout * 1000);
+  const answer = (status) => ({ status, url, chain });
   try {
     for (let hop = 0; ; hop++) {
-      if (!mayAsk(new URL(url), refusal)) return 'refused';
+      if (!mayAsk(new URL(url), refusal)) return answer('refused');
       let res = await request(fetch, url, 'HEAD', controller.signal);
       if (REFUSED.has(res.status)) res = await request(fetch, url, 'GET', controller.signal);
       const to = res.headers.get('location');
-      if (res.status < 300 || res.status >= 400 || !to) return res.status;
-      if (hop === redirects) return 'redirects';
+      if (res.status < 300 || res.status >= 400 || !to) return answer(res.status);
+      chain.push(res.status);
+      if (hop === redirects) return answer('redirects');
       url = new URL(to, url).href;
     }
   } catch (err) {
-    if (controller.signal.aborted) return 'timeout';
+    if (controller.signal.aborted) return answer('timeout');
     const code = err?.cause?.code ?? err?.code;
-    if (code === 'ERR_NOT_PUBLIC') return 'refused';
-    return code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? 'dns' : 'unreachable';
+    if (code === 'ERR_NOT_PUBLIC') return answer('refused');
+    return answer(code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? 'dns' : 'unreachable');
   } finally {
     clearTimeout(timer);
   }
