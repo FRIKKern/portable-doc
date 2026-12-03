@@ -54,7 +54,7 @@ const SAMPLES = {
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
   check: { args: { only_checks: [['lint'], ['validate', 'links']], rule: [['heading-jump'], ['dead-link', 'not_a_doc']], terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }], config: [{ lint: { maxWords: 20 }, budget: { docWords: 1 } }], baseline: [[], [{ file: 'doc.json', check: 'lint', rule: 'heading-jump', path: '/blocks/1', fingerprint: '0'.repeat(64) }]] } },
   cite: { base: { docs: NAMED } },
-  concat: { base: { docs: [DOC, DOC] } },
+  concat: { base: { docs: [DOC, DOC] }, args: { tag: ['billing'] }, with: { tag: { docs: [NAMED[0], { name: 'b.json', doc: DOC }] } } },
   convert: {
     base: { text: MARKDOWN, from: 'markdown', to: 'markdown' },
     args: { section: ['harbour'], omit_types: [['code']], name: ['harbour'], man_section: [1, '3p'] },
