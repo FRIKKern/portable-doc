@@ -52,6 +52,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`index <folder>`](#index) | write the heading sections of a folder of docs as one search index a static site loads |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
@@ -1475,6 +1476,36 @@ score, snippet, blocks }`: `path` the heading's block path and `blocks` the
 paths of the section's blocks that hold a word. Exit 0 when a section holds a
 word, 1 when none does, 2 for an unreadable file, bad JSON or a file that is not
 a doc.
+
+## Index
+
+```console
+$ npx portable-doc index docs -o search.json --base-url https://example.org/docs/
+search.json: 4 sections of 2 docs
+```
+
+A static site built from a folder of docs gets the search `portable-doc
+search` gives, with no server. `index` writes the sections search ranks, for
+every `.json` doc and `.md` or `.markdown` note under the folder, as one
+compact JSON file: each doc's path under the folder, and each section's
+heading, `#anchor`, block path, word weights and block text, folded and with
+the same stop words as search. The page loads it with `readIndex` from
+`@portable-doc/cli/search-reader`, which imports no `node:` module:
+
+```js
+import { readIndex } from '@portable-doc/cli/search-reader';
+const index = readIndex(await (await fetch('/search.json')).json());
+index.search('install windows', { limit: 5 }); // [{ file, anchor, heading, path, score, snippet, blocks, url }]
+```
+
+The rows rank and read as `search --json` prints them, `file` the path under
+the folder. `--base-url` gives each doc a page address, its path under that
+address with `.json`, `.md` or `.markdown` replaced by `--ext` (`.html`
+by default, or `/` for folder-style addresses); each row then has a `url`,
+the page at its `#anchor`. `-o` writes a file instead of stdout, and is not
+read as a doc when it sits in the folder. At most 10000 docs, each at most 32
+MiB; an index over 20 MB is not written. Exit 0 written, 2 for an unreadable
+file, bad JSON, a file that is not a doc or a limit passed, and nothing is written.
 
 ## Tasks
 
