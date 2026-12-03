@@ -801,6 +801,28 @@ inline code (`pandoc-import.js`), each line kept where it was:
   written, with one `{ code: 'pandoc_citations_kept', path, line, lines, keys }`
   (`PANDOC_CITATIONS_KEPT`) listing every key.
 
+Quarto (`.qmd`) reads with `readQuarto(qmd, limits)`, which `portable-doc
+import report.qmd` uses: Pandoc Markdown as above (`::: {.callout-warning}`
+is a warning callout, `## Intro {#sec-intro}` a heading with id `sec-intro`),
+and one pass before it (`quarto-import.js`), each notice at its line of the
+`.qmd`:
+- A code cell fenced as `{python}` (or `{r}`, `{julia}`, `{r setup,
+  include=FALSE}`) is a `code` block of that `lang`. It is never run, and no output is made up.
+  The `#| key: value` lines at its top (`//|` and `%%|` too) leave the code:
+  `#| label: fig-plot` is the block's `id`, unless a block before it has that
+  id; `#| fig-cap: A plot` (or `tbl-cap`) makes it a `figure` with that
+  `caption`, the id on the figure and the code its `child`; `#| echo: false`
+  adds one `{ code: 'quarto_echo_false', path, line, lines, id? }`
+  (`QUARTO_ECHO_FALSE`).
+- `@fig-plot`, `@sec-intro`, `@tbl-x` (any Quarto prefix) is a link to
+  `#fig-plot`, its words the label, outside fences and inline code.
+- Front matter keys holding a map (`format:`, `execute:`) or nothing are left out, with
+  one `{ code: 'quarto_front_matter_dropped', path, line, lines, keys }`
+  (`QUARTO_FRONT_MATTER_DROPPED`), so `title`, `author`, `date` and `lang`
+  still read; an `author:` list of `- name:` items is a list of the names.
+Every line the pass reads is charged its length on the import's meter, and
+each node of the blocks it labels one; past the budget the rest is plain text.
+
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Five fences do more:
