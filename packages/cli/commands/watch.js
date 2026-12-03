@@ -13,7 +13,7 @@ import { UsageError, isRenderable, jsonText, load, parseArgs, parseDoc, read, re
 import { shown } from '../words.js';
 import { CHECKS, RUN, line, skipped } from './check.js';
 import { ignored, maxSentenceWords, maxWords, only } from './lint.js';
-import { MAX_DOCS, reportData, reportPage } from './report.js';
+import { MAX_DOCS, baselineFor, reportData, reportPage } from './report.js';
 import { findToc, writeToc } from './toc.js';
 import { upgraded } from './upgrade.js';
 
@@ -21,7 +21,7 @@ export const order = 8.85;
 export const synopsis = '[folder]';
 export const summary = 'run check over a folder, then recheck each doc as it is saved';
 export const usage = `Usage: portable-doc watch [folder] [--skip check[,check]] [--ignore rule[,rule]] [--max-words n] [--no-config] [--fix]
-                          [--report <file> [--report-refresh]]
+                          [--report <file> [--report-refresh] [--baseline <file> [--show-baselined]]]
 
 Runs check over every .json doc under the folder (default: the working folder), printing each
 problem as check does and a total, then watches it. Each time a doc is saved (a burst of saves
@@ -37,10 +37,12 @@ changes nothing prints nothing. Dot folders, node_modules and editor temp files 
          after a save only when the report's data changed; never a doc, and its own write is not
          checked. At most 10,000 docs, as report.
   --report-refresh  give that page a meta refresh of 5 seconds, so an open browser tab reloads it.
+  --baseline <file>, --show-baselined  as for report: the page leaves the baseline's problems out
+         and counts them apart (default: portable-doc.json's baseline); the lines watch prints do not.
 Runs until Ctrl-C. Not for stdin.
 Exit: 0 stopped, 2 usage error or a folder that cannot be watched.`;
 
-export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--fix': 'fix', '--report': 'report=', '--report-refresh': 'reportRefresh' };
+export const flags = { '--skip': 'skip=', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--fix': 'fix', '--report': 'report=', '--report-refresh': 'reportRefresh', '--baseline': 'baseline=', '--show-baselined': 'showBaselined' };
 export const DEBOUNCE_MS = 150;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -70,6 +72,15 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
   if (opts.reportRefresh && opts.report === undefined) throw new UsageError('--report-refresh needs --report <file>');
   if (opts.report === '' || opts.report === '-') throw new UsageError('--report takes a file to write the page to');
   const report = opts.report === undefined ? null : path.resolve(opts.report);
+  if (!report && (opts.baseline !== undefined || opts.showBaselined)) throw new UsageError(`--${opts.baseline !== undefined ? 'baseline' : 'show-baselined'} goes with --report <file>`);
+  if (opts.baseline === '' || opts.baseline === '-') throw new UsageError('--baseline takes the baseline file check --write-baseline wrote');
+  const baseline = report ? baselineFor(opts.baseline, config) : null;
+  if (opts.showBaselined && !baseline) throw new UsageError('--show-baselined needs --baseline <file> or a baseline in portable-doc.json');
+  if (baseline?.error) {
+    io.stderr(`${baseline.error}\n`);
+    return 2;
+  }
+  const isBaseline = (file) => baseline !== null && path.resolve(file) === path.resolve(baseline.file);
 
   const loaded = new Map(); // file -> its last load, for --report
 
@@ -133,7 +144,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
 
   let files = [];
   try {
-    files = jsonFiles(folder, config);
+    files = jsonFiles(folder, config).filter((f) => !isBaseline(f));
   } catch (error) {
     if (!(error instanceof UsageError)) throw error; // none there yet: watch for the first
   }
@@ -161,7 +172,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
       if (input.failure) unread.push(input);
       else docs.push({ file, name: input.name, doc: input.doc });
     }
-    const data = reportData(docs, unread, lintOptions, config);
+    const data = reportData(docs, unread, lintOptions, config, baseline && { entries: baseline.entries, show: Boolean(opts.showBaselined) });
     const json = jsonText(data);
     if (json === reported) return true;
     try {
@@ -203,6 +214,7 @@ export async function watchFolder(folder, opts, io, { watch = fs.watch, clock = 
     if (name == null || !isDoc(String(name))) return;
     const file = path.join(folder, String(name));
     if (report && path.resolve(file) === report) return; // --report's own page
+    if (isBaseline(file)) return; // read once, at the start
     clock.clearTimeout(pending.get(file));
     pending.set(
       file,
@@ -288,4 +300,8 @@ nothing leaves the file alone and a reload extension does not flicker. Its
 own write is never checked, even inside the watched folder, and it never
 overwrites a doc. \`--report-refresh\` gives the page a meta refresh of 5
 seconds, so a browser tab left open on it reloads by itself. At most 10,000
-docs, as \`report\`.`;
+docs, as \`report\`. With \`--baseline <file>\` (or \`portable-doc.json\`'s
+\`baseline\`) the page leaves the baseline's problems out and counts them
+apart, and \`--show-baselined\` lists them in their own section, as
+\`report\` does; the lines \`watch\` prints still name every problem. The
+baseline is read once, at the start, and never checked as a doc.`;

@@ -12,6 +12,7 @@ import { readConfig, withLint } from '../config.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES, lint as rules } from '../lint-core.js';
 import { explainText, rulesText } from '../lint-explain.js';
 import { fixTarget, loadFixed } from '../lint-fix.js';
+import { bareDiff, diffMode, fixDiff, printFixDiffs } from '../lint-fix-diff.js';
 import { UsageError, isNote, isRenderable, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
 
@@ -20,7 +21,7 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write]] [--no-config]
+export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write | --dry-run] [--diff[=json]]] [--no-config]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
 
@@ -56,6 +57,10 @@ A note is read as import reads it, so block paths in the output are its imported
              fixed doc (problems go to stderr)
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
+  --dry-run  with --fix, write nothing and lint nothing: print what each fix would change as
+             diff prints it, block by block with changed words marked; exit 1 when a doc would change
+  --diff[=json]   with --dry-run; or with -o or --write, after writing, print the same; =json (with
+             --dry-run) prints diff --json's object, a list of them for more than one doc
   --no-config  leave portable-doc.json out: its lint choices and exclude globs (a flag given wins over it anyway)
   --rules    list every rule instead: its name, --fix when lint --fix repairs it, and what it flags
   --explain <rule>   print what a rule flags, its fix, a doc that fails it with what lint prints, and the doc fixed
@@ -64,7 +69,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
+export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -103,7 +108,7 @@ export function only(value) {
 const line = (file) => (p) => `${file}: ${p.rule} at ${shown(p.path)}: ${p.message}\n`;
 
 export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+  const { files, opts } = parseArgs(flags, bareDiff(args));
   if (opts.rules || opts.explain !== undefined) {
     const asked = opts.rules ? '--rules' : '--explain';
     if (opts.rules && opts.explain !== undefined) throw new UsageError('give --rules or --explain, not both');
@@ -113,6 +118,8 @@ export async function run(args, io) {
   if (opts.only !== undefined && opts.ignore !== undefined) throw new UsageError('give --only or --ignore, not both');
   const compact = formatOf(opts.format);
   if (compact && opts.json) throw new UsageError('--format cannot be used with --json');
+  const diff = diffMode(opts);
+  if ((diff !== undefined || opts.dryRun) && (opts.json || compact)) throw new UsageError(`--dry-run and --diff print the changes, so they cannot go with ${opts.json ? '--json; use --diff=json' : '--format'}`);
   const config = opts.noConfig ? null : readConfig();
   const o = withLint(opts, config);
   const ignore = o.only !== undefined ? only(o.only) : ignored(o.ignore);
@@ -129,6 +136,7 @@ export async function run(args, io) {
   // With the fixed doc on stdout, the problems left go to stderr.
   const say = target && !target.write && target.output === null ? io.stderr : io.stdout;
   const docs = [];
+  const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
     const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase) : await load(file, io, { markdown: true });
@@ -140,9 +148,13 @@ export async function run(args, io) {
       docs.push({ file: input.name, error: input.failure });
       continue;
     }
+    if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
+    if (target?.dryRun) continue;
     const doc = input.doc;
     docs.push({ file: input.name, problems: lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase }).filter((p) => !ignore.has(p.rule)) });
   }
+  if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
+  if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
   const found = docs.some((d) => d.problems?.length);
   if (compact) {
     // Blocks are found in the file as read; a note, stdin or a fixed doc not written back is placed at 1:1.
@@ -244,4 +256,13 @@ printed (the problems left then go to stderr), written with \`-o file\`, or
 with \`--write\` each file that had a fix is rewritten. Then the fixed doc is
 linted, so the exit says what is left: alt text, link words and splitting a
 long paragraph or sentence need a person. \`--ignore\` leaves a rule unfixed too, and \`--only\` fixes just the rules it names. A doc whose repeated key or
-inexact number a rewrite would change is left as it is and exits 2.`;
+inexact number a rewrite would change is left as it is and exits 2.
+
+\`--fix --dry-run\` writes nothing and lints nothing: for each doc a fix would
+change it prints what changes as \`diff\` prints it, the doc as read against
+the doc fixed, a heading's level and a replaced word marked
+\`[-e-mail-]{+email+}\`; a doc no fix changes prints nothing. It exits 1 when
+any doc would change, so a CI step can say "run lint --fix". \`--diff=json\`
+prints \`diff --json\`'s object instead,
+\`{ equal, from, to, summary, changes }\`, a list of them for a folder or more than one file. \`--diff\` with
+\`--write\` or \`-o\` prints the same listing after writing, before the problems left.`;
