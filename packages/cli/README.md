@@ -76,7 +76,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`lsp [--stdio]`](#lsp) | a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor |
 | [`upgrade [file...] [--write] [--check] [--names]`](#upgrade) | move fields stored under old names to their current names |
 | [`ids [file...] [-o out] [--check] [--write]`](#ids) | give every block without an id a stable one, or list those blocks |
-| [`split [file] -o <folder> [--level n]`](#split) | write one doc per top-level heading into a folder |
+| [`split [file] -o <folder> [--level n] [--max-words n]`](#split) | write one doc per top-level heading into a folder |
 | [`move-section <from.json> <section> <to.json>`](#move-section) | move one heading's section into another doc and rewrite every #link to it |
 | [`merge <file> <file>... [-o file]`](#merge) | join docs into one, renaming block ids that would clash |
 | [`hook <action> [--append] [--check] [--format]`](#hook) | add, remove or report a git pre-commit hook that refuses a commit with an invalid doc |
@@ -2603,6 +2603,15 @@ anchor changes in its own part (`#setup-2` to `#setup`) follows it, so
 not have are left. Each is one line on stderr, as `merge` names its links
 (`<part>: <path>: link #configure -> ./03-configure.json#configure`);
 `--keep-links` leaves every address as it was.
+With `--max-words N`, the sections are grouped instead: consecutive
+sections go into one part as long as it stays at or under N words, as
+`stats --sections` counts them, so a doc of many small sections makes a few
+readable pages. A section over N alone is cut at its own subheadings, the
+next level down, and those are grouped the same way; one with no subheading
+is kept whole, with a warning on stderr naming it and its words. Each part is
+named after its first heading, and links are moved as above.
+`--max-minutes N` gives the budget in reading minutes (230 words a minute);
+with both, the smaller one counts.
 With `--dry-run`, nothing is written and no folder is made: one line per
 file the split would write (the parts, and `index.json` with `--index`)
 with its blocks and words as `stats` counts them, and
