@@ -30,7 +30,7 @@ const ESCAPE = /[\u001b\u009b]/;
 // Each command's sample run: C a doc, D a second doc unlike it, OUT/ the run's own folder. lsp, preview,
 // watch and hook run until stopped or touch the working repository, so they get --help alone.
 const SAMPLES = {
-  anchors: ['C'], apply: ['C', '--ops', 'D'], blame: ['C'], book: ['C', '-o', 'OUT/book.epub'], check: ['C'], codes: [], completion: ['bash'],
+  anchors: ['C'], apply: ['C', '--ops', 'D'], blame: ['C'], book: ['C', '-o', 'OUT/book.epub'], check: ['C'], cite: ['C'], codes: [], completion: ['bash'],
   convert: ['C', 'OUT/out.md'], diff: ['C', 'D'], doctor: ['C'], excerpt: ['C'], explain: ['C'], feed: ['C', '--base-url', 'https://example.com'],
   find: ['tide', 'C'], format: ['C'], get: ['C', '/blocks/0'], graph: ['C'], history: ['C'], ids: ['C'], images: ['C'], import: ['C'],
   index: ['C', '-o', 'OUT/search.json'], init: ['OUT/site', '--no-hook', '--no-editor', '--yes'], links: ['C'], lint: ['C'], merge: ['C', 'D'],

@@ -1,0 +1,16 @@
+{
+  "description": "cite <folder> --json: each cited key with its docs, the keys no reference has and the references nobody cites",
+  "type": "object", "additionalProperties": false, "required": ["references", "cited", "missing", "unused"],
+  "properties": {
+    "references": {"type": ["string", "null"]},
+    "cited": {
+      "type": "array",
+      "items": {"type": "object", "required": ["key", "count", "docs"], "properties": {"key": {"type": "string"}, "count": {"type": "integer"}, "docs": {"type": "array", "items": {"type": "string"}}}}
+    },
+    "missing": {
+      "type": "array",
+      "items": {"type": "object", "required": ["key", "count", "docs", "closest"], "properties": {"key": {"type": "string"}, "count": {"type": "integer"}, "docs": {"type": "array", "items": {"type": "string"}}, "closest": {"type": ["string", "null"]}}}
+    },
+    "unused": {"type": "array", "items": {"type": "string"}}
+  }
+}
