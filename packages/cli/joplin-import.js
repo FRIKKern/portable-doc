@@ -11,6 +11,7 @@
 // Each item draws on its own meter (import-work.js): its text is charged its length, each trailer line, each
 // notebook step, each link and each tag its work, and the Markdown read draws on the same meter. Past the
 // budget the item is left out with the meter's notice. Only the folder's own files are read; nothing is fetched.
+// A .jex archive, Joplin's default export, is a tar of the same folder: read in memory (tar.js), then as the folder.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +22,9 @@ import { convert } from './commands/import.js';
 import { unique } from './feed-import.js';
 import { MAX_ATTACHMENT } from './keep-import.js';
 import { UsageError, jsonText, readWords, writeWords } from './shared.js';
+import { untar } from './tar.js';
 import { shown } from './words.js';
+import { TOTAL_CAP_MB } from './zip.js';
 
 // What one file, trailer line, notebook step, link or tag costs the meter beyond its bytes (import-work.js CELL_WORK).
 const ENTRY_WORK = 64;
@@ -32,6 +35,29 @@ const LINK = /:\/([0-9a-f]{32})/g;
 // The item .md files directly in `folder` (a symlink is not one), sorted, each listed on `meter`.
 const itemFiles = (folder, meter) => fs.readdirSync(folder, { withFileTypes: true }).filter((e) => meter.spend(ENTRY_WORK) && e.isFile() && /\.md$/i.test(e.name)).map((e) => e.name).sort();
 const over = (meter) => ({ skip: { code: meter.limits.notice, fix: `the item is over the import's work budget of ${meter.limits.budget}` } });
+// The export's files: from `folder`, or from `entries` (a .jex archive's, untar) in memory. Its item names at the top,
+// an item's size and text, and a file under it as { size, copy(to) } when it is a regular file.
+function source(folder, entries) {
+  if (!entries) {
+    return {
+      names: (meter) => itemFiles(folder, meter),
+      size: (name) => fs.statSync(path.join(folder, name)).size,
+      text: (name) => fs.readFileSync(path.join(folder, name), 'utf8'),
+      file: (rel) => {
+        const from = path.join(folder, rel);
+        const stat = fs.lstatSync(from, { throwIfNoEntry: false });
+        return stat?.isFile() ? { size: stat.size, copy: (to) => fs.copyFileSync(from, to) } : undefined;
+      },
+    };
+  }
+  const held = new Map(entries.map((e) => [e.name, e.data]));
+  return {
+    names: (meter) => [...held.keys()].filter((name) => meter.spend(ENTRY_WORK) && /^[^/\\]+\.md$/i.test(name)).sort(),
+    size: (name) => held.get(name).length,
+    text: (name) => held.get(name).toString('utf8'),
+    file: (rel) => (held.has(rel) ? { size: held.get(rel).length, copy: (to) => fs.writeFileSync(to, held.get(rel)) } : undefined),
+  };
+}
 const safe = (name, or) => slug(name.slice(0, 200)).slice(0, 80).replace(/-+$/, '') || or;
 
 /** A folder holding a Joplin RAW export: one of its first 20 .md files (each up to 1 MiB) ends in a trailer with an id and a type_. */
@@ -83,14 +109,18 @@ function iso(stamp) {
   return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().replace('.000Z', 'Z') : undefined;
 }
 
-/** Import the Joplin RAW `folder` into `out`: { docs: [{ output, notices }], notices } or { error, output? }. */
-export function importJoplin(folder, out, { ids = false, limits, maxAttachment = MAX_ATTACHMENT } = {}) {
+/**
+ * Import the Joplin RAW `folder` into `out`: { docs: [{ output, notices }], notices } or { error, output? }.
+ * With `entries` (untar's, of a .jex archive) the export is read from them, not from `folder`.
+ */
+export function importJoplin(folder, out, { ids = false, limits, maxAttachment = MAX_ATTACHMENT, entries } = {}) {
   const items = new Map();
   const notices = [];
   const listing = meterFor(limits);
+  const src = source(folder, entries);
   let names;
   try {
-    names = itemFiles(folder, listing);
+    names = src.names(listing);
   } catch (error) {
     return { error: { kind: 'read', message: readWords(error) } };
   }
@@ -99,8 +129,7 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
     const meter = meterFor(limits);
     let got;
     try {
-      const file = path.join(folder, name);
-      got = fs.statSync(file).size > meter.limits.budget ? over(meter) : readJoplinItem(fs.readFileSync(file, 'utf8'), meter);
+      got = src.size(name) > meter.limits.budget ? over(meter) : readJoplinItem(src.text(name), meter);
     } catch (error) {
       got = { skip: { code: 'joplin_item_unreadable', fix: readWords(error) } };
     }
@@ -163,7 +192,7 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
           return rel.startsWith('../') ? rel : `./${rel}`;
         }
         if (it.type !== 4) return whole;
-        if (!copied.has(id)) copied.set(id, copy(folder, out, dir, base, it, taken, maxAttachment, docNotices));
+        if (!copied.has(id)) copied.set(id, copy(src, out, dir, base, it, taken, maxAttachment, docNotices));
         return copied.get(id) ?? whole;
       });
       if (unresolved) docNotices.push({ code: 'joplin_link_unresolved', path: '', count: unresolved, fix: 'the export holds no item with that id; export the linked note or resource too' });
@@ -179,21 +208,20 @@ export function importJoplin(folder, out, { ids = false, limits, maxAttachment =
       return { error: { kind: 'write', message: `cannot write: ${writeWords(error)}` }, output: shown(target) };
     }
   }
-  if (!docs.length && !notices.length) return { error: { kind: 'read', message: 'no note in the folder: is it a Joplin RAW export?' } };
+  if (!docs.length && !notices.length) return { error: { kind: 'read', message: entries ? 'no note in the archive: is it a Joplin .jex export?' : 'no note in the folder: is it a Joplin RAW export?' } };
   return { docs, notices };
 }
 
 // Resource `it` copied to <out>/<dir>/<base>-files/: its address from the doc, or undefined with a notice.
-function copy(folder, out, dir, base, it, taken, maxAttachment, notices) {
+function copy(src, out, dir, base, it, taken, maxAttachment, notices) {
   const ext = /^[a-z0-9]{1,10}$/i.test(it.props.file_extension ?? '') ? `.${it.props.file_extension}` : '';
-  const from = path.join(folder, 'resources', `${it.props.id}${ext}`);
-  const stat = fs.lstatSync(from, { throwIfNoEntry: false });
-  if (!stat?.isFile()) return void notices.push({ code: 'joplin_resource_missing', path: '', file: `resources/${it.props.id}${ext}`, fix: 'the export holds no such file under resources/; export it again' });
+  const stat = src.file(`resources/${it.props.id}${ext}`);
+  if (!stat) return void notices.push({ code: 'joplin_resource_missing', path: '', file: `resources/${it.props.id}${ext}`, fix: 'the export holds no such file under resources/; export it again' });
   if (stat.size > maxAttachment) return void notices.push({ code: 'joplin_resource_too_large', path: '', file: `resources/${it.props.id}${ext}`, bytes: stat.size, fix: `resources over ${maxAttachment} bytes are left out` });
   const stem = safe(path.basename(it.title, path.extname(it.title)), it.props.id);
   const name = `${unique(stem, taken, new Map())}${ext.toLowerCase()}`;
   fs.mkdirSync(path.join(out, dir, `${base}-files`), { recursive: true });
-  fs.copyFileSync(from, path.join(out, dir, `${base}-files`, name));
+  stat.copy(path.join(out, dir, `${base}-files`, name));
   return `./${base}-files/${name}`;
 }
 
@@ -205,7 +233,29 @@ export function runJoplin(folder, output, opts, io) {
   const inside = path.relative(path.resolve(folder), path.resolve(output));
   if (!inside || (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside))) throw new UsageError('-o cannot be inside the input folder');
   if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a Joplin RAW export');
-  const got = importJoplin(folder, output, { ids: opts.ids });
+  return told(folder, importJoplin(folder, output, { ids: opts.ids }), opts, io);
+}
+
+/** `import notes.jex -o folder`: Joplin's archive, a tar of a RAW export, read in memory and then as runJoplin reads the folder. */
+export function importJexExport(file, output, opts, io) {
+  if (output === undefined) throw new UsageError('importing a Joplin .jex archive needs -o naming a folder');
+  const other = ['check', 'report', 'watch'].find((k) => opts[k]);
+  if (other) throw new UsageError(`--${other} does not read a Joplin .jex archive`);
+  if (fs.existsSync(output) && !isFolder(output)) throw new UsageError('-o must name a folder when importing a Joplin .jex archive');
+  let got;
+  try {
+    if (fs.statSync(file).size > TOTAL_CAP_MB * 1024 * 1024) throw new Error(`the archive is past ${TOTAL_CAP_MB} MB`);
+    const tar = untar(fs.readFileSync(file));
+    got = importJoplin(file, output, { ids: opts.ids, entries: tar.entries });
+    if (!got.error) got = { ...got, notices: [...tar.notices, ...got.notices] };
+  } catch (error) {
+    got = { error: { kind: 'read', message: readWords(error) } };
+  }
+  return told(file, got, opts, io);
+}
+
+// What an import of `folder` (or archive) did, told on stdout and stderr as --json asks; 0, or 2 on an error.
+function told(folder, got, opts, io) {
   if (got.error) {
     if (opts.json) io.stdout(jsonText({ ok: false, file: shown(folder), ...(got.output ? { output: got.output } : {}), error: got.error }));
     else io.stderr(`${got.output ?? shown(folder)}: ${got.error.message}\n`);
