@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromConfluence, fromLatex, fromRst, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromRst, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -17,6 +17,7 @@ import { WAYS_IN, enter } from './playground/ways-in.js';
 
 const HTML = '<!doctype html><html><head><title>Sales</title></head><body><h1>Sales</h1><p>Some <em>words</em>.</p></body></html>';
 const CONFLUENCE = '<h1>Sales</h1><ac:structured-macro ac:name="info"><ac:rich-text-body><p>Look here.</p></ac:rich-text-body></ac:structured-macro>';
+const DOCBOOK = '<article xmlns="http://docbook.org/ns/docbook" version="5.0"><title>Sales</title><para>Some <emphasis>words</emphasis>.</para></article>';
 const NOTEBOOK = JSON.stringify({ nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [{ cell_type: 'markdown', metadata: {}, source: '# Sales\n\nSome *words*.' }] });
 
 // Each file, what the status says it was made from, and the { doc, notices } the command line makes of it.
@@ -39,6 +40,10 @@ const FILES = [
   { name: 'page.confluence', from: 'the Confluence page', text: CONFLUENCE, cli: (t) => convertOrg(t, false, fromConfluence) },
   { name: 'page.xml', from: 'the Confluence page', text: CONFLUENCE, cli: (t) => convertOrg(t, false, fromConfluence) },
   { name: 'notes.xml', from: 'the Markdown', text: '# Sales\n', cli: (t) => convert(t) },
+  { name: 'plan.opml', from: 'the OPML outline', text: '<opml version="2.0"><head><title>Sales</title></head><body><outline text="Q1"/></body></opml>', cli: (t) => convertOrg(t, false, fromOpml) },
+  { name: 'guide.dbk', from: 'the DocBook', text: DOCBOOK, cli: (t) => convertOrg(t, false, fromDocBook) },
+  { name: 'guide.xml', from: 'the DocBook', text: DOCBOOK, cli: (t) => convertOrg(t, false, fromDocBook) },
+  { name: 'notes.txt', from: 'the plain text', text: 'Sales\n=====\n\nSome words.\n', cli: (t) => convertOrg(t, false, fromPlainText) },
 ];
 
 // The status the file way gives, as the Markdown way words it.
@@ -64,7 +69,7 @@ test('every ending in the table with a browser importer has a file above', () =>
   const covered = new Set(FILES.flatMap(({ name }) => /\.([^.]+)$/.exec(name)[1].toLowerCase()));
   for (const type of FILE_TYPES) for (const end of type.ends) if (type.read) assert.ok(covered.has(end), `.${end} has a file`);
   assert.equal(fileTypeOf('a.CSV'), fileTypeOf('b.tsv'));
-  assert.equal(fileTypeOf('notes.txt'), undefined);
+  assert.equal(fileTypeOf('notes.pdf'), undefined);
 });
 
 test('an .epub or .docx names the command line import, even over the cap, and the doc stays', async () => {

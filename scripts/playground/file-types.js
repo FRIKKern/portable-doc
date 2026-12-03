@@ -1,9 +1,11 @@
 // Each file ending the playground opens, with the importer `portable-doc import` reads it by, as one
-// table: Open file's accept list and the file way in (ways-in.js) both come from it. An ending whose
-// importer needs Node is in the table as `cli`, and the playground names the command for it.
+// table built from import's own (packages/cli/import-formats.js): Open file's accept list and the file
+// way in (ways-in.js) both come from it. An ending whose importer needs Node is in the table as `cli`,
+// and the playground names the command for it.
 // Plain functions, so the tests run them without a browser.
-import { fromAsciiDoc, fromConfluence, fromLatex, fromOrg, fromRst, fromWikitext, readHtml, readMdx } from '@portable-doc/text';
+import { readHtml, readMdx } from '@portable-doc/text';
 import { csvDoc } from '../../packages/cli/csv-read.js';
+import { INPUT_FORMATS, inputFormatOf } from '../../packages/cli/import-formats.js';
 import { docFromMarkdown, docFromNotebook } from './outputs.js';
 import { tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
@@ -21,41 +23,54 @@ export function docOfImport({ doc, notices }, from, limit = MAX_DOC_BYTES) {
 
 // The name without its last ending, as the command line titles a CSV doc.
 const stem = (name) => name.replace(/(.)\.[^.]*$/, '$1');
-// Confluence storage format holds ac: or ri: elements; a .xml file without them is Markdown, as on the command line.
-const CONFLUENCE = /<(?:ac|ri):[a-z]/i;
 
-/**
- * The table: each entry's `ends` (lowercase, no dot), `from` (what the status says the doc was made
- * from) and `read(text, name)`, which gives { text, blocks, notices } or { error } as docFromMarkdown
- * does; `from` on its result, when there, names what it was read as instead. JSON has no `read`: it
- * goes in as it is. An entry with `cli` has no browser importer (its reason why) and is not offered by Open file.
- */
-export const FILE_TYPES = Object.freeze([
-  { ends: ['json'], from: 'JSON' },
-  { ends: ['md', 'markdown'], from: 'the Markdown', read: (text) => docFromMarkdown(text) },
-  { ends: ['mdx'], from: 'the MDX', read: (text) => docFromMarkdown(text, MAX_DOC_BYTES, readMdx) },
-  {
-    ends: ['html', 'htm'],
+// The readers the playground has of its own, by the input table's id; a row with a `read` needs none.
+const OWN = {
+  markdown: { from: 'the Markdown', read: (text) => docFromMarkdown(text) },
+  mdx: { from: 'the MDX', read: (text) => docFromMarkdown(text, MAX_DOC_BYTES, readMdx) },
+  html: {
     from: 'the page',
     read: (text) => {
       const { blocks, notices, title } = readHtml(text);
       return docOfImport({ doc: { ...(title ? { title } : {}), blocks }, notices }, 'the page');
     },
   },
-  { ends: ['ipynb'], from: 'the notebook', read: (text) => docFromNotebook(text) },
-  { ends: ['org'], from: 'the Org file', read: (text) => docOfImport(fromOrg(text), 'the Org file') },
-  { ends: ['tex'], from: 'the LaTeX', read: (text) => docOfImport(fromLatex(text), 'the LaTeX') },
-  { ends: ['adoc', 'asciidoc'], from: 'the AsciiDoc', read: (text) => docOfImport(fromAsciiDoc(text), 'the AsciiDoc') },
-  { ends: ['rst'], from: 'the reStructuredText', read: (text) => docOfImport(fromRst(text), 'the reStructuredText') },
-  { ends: ['wiki', 'mediawiki'], from: 'the wikitext', read: (text) => docOfImport(fromWikitext(text), 'the wikitext') },
-  { ends: ['csv', 'tsv'], from: 'the table', read: (text, name) => docOfImport(csvDoc(text, stem(name), /\.tsv$/i.test(name)), 'the table') },
-  {
-    ends: ['xml', 'confluence'],
-    from: 'the Confluence page',
-    read: (text) => (CONFLUENCE.test(text) ? docOfImport(fromConfluence(text), 'the Confluence page') : { ...docFromMarkdown(text), from: 'the Markdown' }),
-  },
-  { ends: ['epub', 'docx'], cli: 'it is a zip, which only the command line opens' },
-]);
+  ipynb: { from: 'the notebook', read: (text) => docFromNotebook(text) },
+  csv: { from: 'the table', read: (text, name) => docOfImport(csvDoc(text, stem(name), /\.tsv$/i.test(name)), 'the table') },
+};
+
+/**
+ * The table for the input `rows`: each entry's `ends` (lowercase, no dot; an ending only in the first
+ * row that has it), `from` (what the status says the doc was made from) and `read(text, name)`, which
+ * gives { text, blocks, notices } or { error } as docFromMarkdown does; `from` on its result, when there,
+ * names what it was read as instead (a .xml file by its root: Confluence, DocBook, else Markdown, as on
+ * the command line). JSON has no `read`: it goes in as it is. An entry with `cli` has no browser
+ * importer (its reason why) and is not offered by Open file. An export folder has no entry.
+ */
+export function fileTypes(rows = INPUT_FORMATS) {
+  const byRoot = (text, name) => {
+    const row = inputFormatOf(name, text, rows);
+    if (!row?.browser || !row.read) return { ...docFromMarkdown(text), from: 'the Markdown' };
+    const out = row.read(text);
+    // A reader that cannot read the file (a .dbk whose root is not DocBook's) says why, as the command line does.
+    if (out.failure) return { error: out.failure.message.replace(/^./, (c) => c.toUpperCase()) };
+    return { ...docOfImport(out, row.from), from: row.from };
+  };
+  const seen = new Set(['json']);
+  const types = [{ ends: ['json'], from: 'JSON' }];
+  for (const row of rows) {
+    const ends = row.ends.filter((end) => !seen.has(end));
+    ends.forEach((end) => seen.add(end));
+    if (!ends.length || row.kind === 'folder') continue;
+    if (row.browser && OWN[row.id]) types.push({ ends, ...OWN[row.id] });
+    else if (row.browser && row.read) types.push({ ends, from: row.from, read: byRoot });
+    else types.push({ ends, cli: row.cli ?? 'its importer needs the command line' });
+  }
+  return Object.freeze(types);
+}
+
+/** The playground's table, from import's. */
+export const FILE_TYPES = fileTypes();
 
 /** The table's entry for a file `name` by its ending, in any case, or undefined when it has none. */
 export function fileTypeOf(name) {

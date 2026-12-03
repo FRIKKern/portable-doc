@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromOrg, fromOutliner, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -16,6 +16,7 @@ import { isKeep, runKeep } from '../keep-import.js';
 import { isMedium, runMedium } from '../medium-import.js';
 import { isMhtml, runMhtml } from '../mhtml-import.js';
 import { checkFolder, reportCheck } from '../import-check.js';
+import { INPUT_FORMATS, inputFormatOf } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
 import { noteReport, printReport } from '../import-report.js';
 import { isNotebook, readNotebook, writeImages } from '../notebook-import.js';
@@ -191,8 +192,6 @@ export const isHtml = (file) => typeof file === 'string' && /\.html?$/i.test(fil
 export const isOrg = (file) => typeof file === 'string' && /\.org$/i.test(file);
 export const isTex = (file) => typeof file === 'string' && /\.tex$/i.test(file);
 export const isMdx = (file) => typeof file === 'string' && /\.mdx$/i.test(file);
-/** A .xml or .confluence file whose text holds ac: or ri: elements: Confluence storage format. */
-export const isConfluence = (file, text) => typeof file === 'string' && /\.(?:xml|confluence)$/i.test(file) && /<(?:ac|ri):[a-z]/i.test(text);
 
 /** An Org file's text as { doc, notices }: fromOrg (or `read`, such as fromLatex); with `ids`, withIds. */
 export function convertOrg(text, ids = false, read = fromOrg) {
@@ -208,56 +207,27 @@ export function convertHtml(text, ids = false, wholePage = false) {
   return ids ? withIds(doc, notices) : { doc, notices };
 }
 
-/**
- * The formats import reads from a file, one row each: `name`, its file `ends` (no dot) and `text` when
- * importText tells it by the name alone (TEXT_ENDINGS). The docs site's Formats page lists every row.
- */
-export const IMPORT_FORMATS = [
-  { name: 'Markdown (GFM)', ends: ['md', 'markdown'], text: true },
-  { name: 'MDX', ends: ['mdx'], text: true },
-  { name: 'Jupyter notebook', ends: ['ipynb'], text: true },
-  { name: 'HTML page', ends: ['html', 'htm'], text: true },
-  { name: 'Emacs Org', ends: ['org'], text: true },
-  { name: 'LaTeX article', ends: ['tex'], text: true },
-  { name: 'CSV or TSV table', ends: ['csv', 'tsv'], text: true },
-  { name: 'AsciiDoc', ends: ['adoc', 'asciidoc'], text: true },
-  { name: 'reStructuredText', ends: ['rst'], text: true },
-  { name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true },
-  { name: 'OPML outline', ends: ['opml'], text: true },
-  { name: 'Plain text note', ends: ['txt'] },
-  { name: 'Confluence storage format', ends: ['xml', 'confluence'] },
-  { name: 'DocBook 5', ends: ['dbk', 'xml'] },
-  { name: 'EPUB book', ends: ['epub'] },
-  { name: 'Word file', ends: ['docx'] },
-  { name: 'Evernote export', ends: ['enex'] },
-  { name: 'TextBundle or TextPack', ends: ['textbundle', 'textpack'] },
-];
+/** The formats import reads from a file (the table's rows with endings); the docs site's Formats page lists every row. */
+export const IMPORT_FORMATS = INPUT_FORMATS.filter((row) => row.ends.length);
 /** The endings of the text formats importText tells by a file's name (any other file imports as Markdown). */
 export const TEXT_ENDINGS = IMPORT_FORMATS.filter((row) => row.text).flatMap((row) => row.ends.map((end) => `.${end}`));
 /** True for a file of one of those formats. */
 export const importsText = (file) => typeof file === 'string' && TEXT_ENDINGS.some((end) => file.toLowerCase().endsWith(end));
 
 /**
- * One file's text as import reads it, its format told by its name (`file`, undefined for stdin: Markdown):
+ * One file's text as import reads it, its format the row of `rows` (import-formats.js) its name and root
+ * tell (`file`, undefined for stdin: Markdown, as is a file no row takes):
  * { doc, notices } (a notebook's with `images` to write beside the doc), or { failure } for a notebook it cannot read.
  * `opts`: ids, wholePage, allCells, outliner, and `images`, the file name start for a notebook's images.
  */
-export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images } = {}) {
-  if (isNotebook(file)) return readNotebook(text, { ids, images, allCells });
-  if (isCsv(file)) return readCsv(text, file, ids);
-  if (isHtml(file)) return convertHtml(text, ids, wholePage);
-  if (isOrg(file)) return convertOrg(text, ids);
-  if (isTex(file)) return convertOrg(text, ids, fromLatex);
-  if (isConfluence(file, text)) return convertOrg(text, ids, fromConfluence);
-  if (/\.(?:adoc|asciidoc)$/i.test(file ?? '')) return convertOrg(text, ids, fromAsciiDoc);
-  if (/\.rst$/i.test(file ?? '')) return convertOrg(text, ids, fromRst);
-  if (/\.(?:wiki|mediawiki)$/i.test(file ?? '')) return convertOrg(text, ids, fromWikitext);
-  if (/\.opml$/i.test(file ?? '')) return convertOrg(text, ids, fromOpml);
-  // A .xml file whose root is not DocBook's imports as before; a .dbk file that is not DocBook fails.
-  const docbook = /\.(?:dbk|xml)$/i.test(file ?? '') && convertOrg(text, ids, fromDocBook);
-  if (docbook && (!docbook.failure || /\.dbk$/i.test(file))) return docbook;
-  if (/\.txt$/i.test(file ?? '')) return convertOrg(text, ids, fromPlainText);
-  return convert(text, ids, isMdx(file), outliner);
+export function importText(file, text, { ids = false, wholePage = false, allCells = false, outliner = false, images } = {}, rows = INPUT_FORMATS) {
+  const row = inputFormatOf(file, text, rows);
+  const id = row?.kind === 'text' ? row.id : undefined;
+  if (id === 'ipynb') return readNotebook(text, { ids, images, allCells });
+  if (id === 'csv') return readCsv(text, file, ids);
+  if (id === 'html') return convertHtml(text, ids, wholePage);
+  if (id !== undefined && row.read) return convertOrg(text, ids, row.read);
+  return convert(text, ids, id === 'mdx', outliner);
 }
 
 export const noticeLine = (name, n) => n.code === 'id_added' ? idLine(name, n) : n.code === 'link_to_doc' ? `${name}: link_to_doc at ${n.path}: ${n.href} -> ${n.to}\n` : n.code === 'notion_renamed' ? `${name}: notion_renamed: ${n.from} -> ${n.to}\n` : `${name}${[n.cell && `cell ${n.cell}`, n.line].filter(Boolean).map((x) => `:${x}`).join('')}: ${n.code} at ${n.path}${n.fix ? `: ${n.fix}` : ''}\n`;

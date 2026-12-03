@@ -1260,9 +1260,9 @@ Goes from one format to another in one step: it imports the input as
 [`import`](#import) does and renders the doc as [`render`](#render) does,
 through the same code, so `convert a.md a.tex` writes what `import a.md -o
 a.json` and then `render a.json --format latex -o a.tex` would. The formats
-come from the endings: `.md` and `.markdown`, `.html` and `.htm`,
-`.ipynb`, `.csv` and `.tsv`, `.epub`, `.org` (Emacs Org) and `.json`
-(a doc, rendered as it is) on the way in; `.md`, `.txt`, `.html`, `.tex`, `.xml`
+come from the endings: each ending [`import`](#import) reads, from the same
+table (`packages/cli/import-formats.js`; a `.xml` file by its root
+element), and `.json` (a doc, rendered as it is) on the way in; `.md`, `.txt`, `.html`, `.tex`, `.xml`
 (Confluence storage format), `.1` to `.9` (a man page in that section),
 `.docx`, `.ipynb` and `.json` (the doc, not rendered) on the way out.
 `--from` and `--to` name a format instead; an ending neither knows is a
@@ -1278,8 +1278,8 @@ import would write beside its doc (a notebook's plots, a pasted `data:`
 image, a book's pictures) are written beside the output, or packed into a
 `.docx`. The output is never the input, by any path or link.
 
-Given a folder, convert writes each file under it with an ending it reads
-(`.json` and `.epub` only with `--from`) to the same relative path under
+Given a folder, convert writes each file under it with an ending import tells
+by the name alone (any other, such as `.txt`, `.xml` or `.epub`, only with `--from`) to the same relative path under
 the output folder with the `--to` format's ending, `notes/a/b.ipynb` as
 `site/a/b.html`, one line each, `file -> output`. `--to` is then
 required, and the output folder cannot be inside the input. The exit is the
