@@ -62,6 +62,8 @@ test('lsp: rewording a heading with no id names the links to its old anchor and 
   try {
     fs.writeFileSync(path.join(dir, 'guide.json'), guide);
     fs.writeFileSync(path.join(dir, 'other.json'), other);
+    // Each change is checked at once, so shown() reads its diagnostics after one round trip.
+    fs.writeFileSync(path.join(dir, 'portable-doc.json'), '{ "lsp": { "debounceMs": 0 } }');
     const uri = pathToFileURL(path.join(dir, 'guide.json')).href;
     const otherUri = pathToFileURL(path.join(dir, 'other.json')).href;
     await lsp.request('initialize', { processId: null, rootUri: pathToFileURL(dir).href, capabilities: {} });

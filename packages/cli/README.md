@@ -3095,7 +3095,12 @@ today gets an Information, and open docs are checked again as the day turns.
 block that `toc --check` calls out of date gets an Information, code
 `stale-toc`, and a lens above it, Contents out of date — refresh, that sends
 Refresh contents' edit to the editor; a toc that matches gets the lens Contents
-match the headings. A doc over 32 MiB gets neither. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+match the headings. A doc over 32 MiB gets neither. A typed doc is checked
+300 ms after its last change, not at each one, and requests meanwhile answer at
+once from its text and its last diagnostics; a doc gets at most 500
+diagnostics, the most severe, after one Information at its top giving the
+total. `"lsp": { "debounceMs": 300, "maxProblems": 500 }` in
+`portable-doc.json` sets both; a `debounceMs` of 0 checks at each change. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
@@ -3439,8 +3444,9 @@ or `--only` replaces both rule lists, `--max-words` and `--max-sentence-words` t
 `--no-config` on `lint`, `check` or `validate` leaves the file out.
 `"format": { "canonical": true }` makes `lsp` format docs as `format --canonical`
 does. `"lsp": { "onSave": ["format", "toc", "fix"] }`, any of the three, makes
-`lsp` tidy each doc as it is saved, and `"lsp": { "overdue": "off" }` stops its overdue
-checklist warnings; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
+`lsp` tidy each doc as it is saved, `"lsp": { "overdue": "off" }` stops its overdue
+checklist warnings, and `"lsp": { "debounceMs": 300, "maxProblems": 500 }` sets how long
+it waits after typing to check a doc and how many problems a doc shows; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
 limits `check` holds each doc and top-level section to, with `paths` for a
 folder's own; see Check above. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.

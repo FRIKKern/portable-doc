@@ -13,7 +13,7 @@
 // the doc's words, reading time, problems and budget use on its first line (lsp-doc-lens.js),
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js),
-// a stale toc block's diagnostic and its refresh lens (lsp-toc.js)
+// a stale toc block's diagnostic and its refresh lens (lsp-toc.js), a typed doc's diagnostics debounced and capped per doc (lsp-limits.js)
 // and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
 // the server only routes to them.
 
@@ -55,6 +55,7 @@ import { prepareTitleRename, renameTitle } from './lsp-rename-title.js';
 import { selectionRanges } from './lsp-select.js';
 import { legend, semanticTokens } from './lsp-semantic.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
+import { capped, lspLimits } from './lsp-limits.js';
 import { workspaceDiagnostics } from './lsp-workspace.js';
 import { workspaceSymbols } from './lsp-workspace-symbols.js';
 import { codeLenses } from './lsp-lens.js';
@@ -192,9 +193,10 @@ export function hover(text, position) {
  * A server: feed it each incoming chunk with `receive`; `send(text)` writes a framed message out.
  * `done` resolves to the exit code on the exit notification: 0 after shutdown, 1 without.
  * `today` gives the day overdue items count from (YYYY-MM-DD); by default the date in UTC, and open docs are
- * checked again as it turns.
+ * checked again as it turns. With `debounce` (as the lsp command runs it), a typed doc is checked portable-doc.json's
+ * lsp.debounceMs after its last change, not at each one; without, at once.
  */
-export function server(send, version, { baseline, today = utcToday } = {}) {
+export function server(send, version, { baseline, today = utcToday, debounce = false } = {}) {
   const docs = new Map();
   // check's baseline: --baseline's file, else each doc's portable-doc.json's.
   const held = baselines(baseline);
@@ -215,22 +217,48 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
     }, msToMidnight());
     midnight.unref?.();
   };
+  // A typed doc's check waiting for its debounce, by uri: a newer change moves it, and a check run at once takes its place.
+  const pending = new Map();
+  const settle = (uri) => {
+    if (!pending.has(uri)) return;
+    clearTimeout(pending.get(uri));
+    pending.delete(uri);
+  };
   void done.then(() => {
     clearTimeout(midnight);
+    for (const timer of pending.values()) clearTimeout(timer);
+    pending.clear();
     workspace.save();
   });
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
   // A request refused with a reason the editor shows, as LSP's RequestFailed.
   const refuse = (id, message) => send(frame({ jsonrpc: '2.0', id, error: { code: -32803, message } }));
   const answer = (id, result) => (result?.refused ? refuse(id, result.refused) : reply(id, result));
-  const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
+  // At most lsp.maxProblems a doc go out, open or not; the rest are summed up in one Information (lsp-limits.js).
+  const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list.length ? capped(list, lspLimits(fileOf(uri)).maxProblems) : list } }));
   const check = (uri) => {
+    settle(uri);
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
     const list = [...checkText(docs.get(uri), fileOf(uri)), ...renamed.diagnostics(uri, docs.get(uri))];
     shown.set(uri, list);
     publish(uri, list);
     // Lenses follow the diagnostics: a client that can refresh them is asked to, as the counts may have moved.
     if (lensRefresh) send(frame({ jsonrpc: '2.0', id: `portable-doc-lens-${++lensAsks}`, method: 'workspace/codeLens/refresh' }));
+  };
+  // A change checks the doc once typing pauses; requests meanwhile answer from its text and the diagnostics last shown.
+  const typed = (uri) => {
+    const wait = debounce ? lspLimits(fileOf(uri)).debounceMs : 0;
+    if (wait === 0) return check(uri);
+    settle(uri);
+    const timer = setTimeout(() => {
+      pending.delete(uri);
+      // As a notification's work, a failure is dropped, not thrown out of the timer.
+      try {
+        if (docs.has(uri)) check(uri);
+      } catch {}
+    }, wait);
+    timer.unref?.();
+    pending.set(uri, timer);
   };
   let lensRefresh = false;
   let lensAsks = 0;
@@ -312,13 +340,14 @@ export function server(send, version, { baseline, today = utcToday } = {}) {
         headings.edited(p.textDocument.uri, last.text);
         addresses.forget();
         forgetWikiPages();
-        return check(p.textDocument.uri);
+        return typed(p.textDocument.uri);
       }
       case 'textDocument/didSave':
         if (!docs.has(p.textDocument?.uri)) return;
         renamed.saved(p.textDocument.uri, docs.get(p.textDocument.uri));
         return check(p.textDocument.uri);
       case 'textDocument/didClose':
+        settle(p.textDocument.uri);
         docs.delete(p.textDocument.uri);
         renamed.closed(p.textDocument.uri);
         shown.delete(p.textDocument.uri);
