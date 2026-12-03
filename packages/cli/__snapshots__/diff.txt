@@ -1,0 +1,9 @@
+$ portable-doc diff old/guide.json docs/guide.json
+old/guide.json → docs/guide.json: 3 added, 1 removed, 0 moved, 2 changed
+- paragraph at [1]
++ paragraph at [1]
+~ heading at [2]: level: 2 → 3
+~ paragraph at [3]: content: Ask at the office.{+ [click here](https://example.com/rates) for rates.+}
++ image at [4]
++ list at [5]
+[exit 1]

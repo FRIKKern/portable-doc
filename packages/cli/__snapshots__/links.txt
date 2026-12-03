@@ -1,0 +1,9 @@
+$ portable-doc links docs
+docs/guide.json:
+  ./tides.json  the tide table  /blocks/1
+  ./missing.json  the fuel dock  /blocks/1
+  https://example.com/rates  click here  /blocks/3
+  ./img/pier.png  (no text)  /blocks/4
+docs/tides.json:
+  ./guide.json  the harbour guide  /blocks/1
+[exit 0]

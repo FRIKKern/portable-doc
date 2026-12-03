@@ -1,0 +1,5 @@
+$ portable-doc anchors docs/guide.json
+docs/guide.json:
+  #top  Harbour guide
+  #moorings  Moorings
+[exit 0]

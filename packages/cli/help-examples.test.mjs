@@ -64,6 +64,7 @@ const FILES = {
   'guide/': { 'setup.json': PLAIN('Setup', 'Set it up.') },
   'guide.nb.xlf': { run: ['strings', 'export', 'guide.json', '--to', 'nb', '-o', 'guide.nb.xlf'] },
   'book.epub': { run: ['book', 'guide.json', '-o', 'book.epub'] },
+  'note.textbundle/': { 'text.md': NOTE, 'info.json': '{"version":2,"type":"net.daringfireball.markdown"}' },
   'notes.enex': '<?xml version="1.0" encoding="UTF-8"?>\n<en-export><note><title>Notes</title><content><![CDATA[<en-note><div>The fox jumps.</div></en-note>]]></content></note></en-export>\n',
 };
 
@@ -82,6 +83,7 @@ const PLACEHOLDERS = {
   '<translation>': 'guide.nb.xlf',
   '<book.epub>': 'book.epub',
   '<notebook.enex>': 'notes.enex',
+  '<note.textbundle>': 'note.textbundle',
   '<path-or-id>': '/blocks/1',
   '<type>': 'heading',
   '<pattern>': 'fu.l',

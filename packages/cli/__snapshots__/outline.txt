@@ -1,0 +1,8 @@
+$ portable-doc outline docs
+docs/guide.json:
+  h1 Harbour guide  /blocks/0  id top
+      h3 Moorings  /blocks/2
+docs/tides.json:
+  h1 Tide table  /blocks/0
+    h2 Spring tides  /blocks/2
+[exit 0]
