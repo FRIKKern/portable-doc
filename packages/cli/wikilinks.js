@@ -2,14 +2,15 @@
 // Wikilinks, { type: 'wikilink', target, children, alias? }, as `portable-doc links` lists them, and
 // `links --check` resolving each [[target]] or [[target#heading]] against the docs it was given, then the docs in its folder.
 
-import path from 'node:path';
 import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { slug } from './anchors.js';
 import { eachBlock } from './block-walk.js';
 import { anchorsOf } from './doc-anchors.js';
 import { links } from './link-list.js';
-import { closest } from './shared.js';
+import { closest } from './closest.js';
 
+// path.basename without node:path, so the playground bundles this file: Windows splits at a backslash too.
+const baseName = (file) => file.replace(globalThis.process?.platform === 'win32' ? /^.*[\\/]/ : /^.*\//, '');
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const step = (key) => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 const words = (v, depth = 0) => (depth >= MAX_VALUE_DEPTH ? '' : typeof v === 'string' ? v : Array.isArray(v) ? v.map((x) => words(x, depth + 1)).join('') : isMap(v) ? (typeof v.value === 'string' ? v.value : typeof v.text === 'string' ? v.text : words(v.children, depth + 1)) : '');
@@ -54,7 +55,7 @@ const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArra
 export function wikiPages(docs) {
   return docs.map(({ file, doc }) => {
     const title = isMap(doc) && typeof doc.title === 'string' ? doc.title.trim() : '';
-    const base = file === '-' ? '' : path.basename(file).replace(/\.json$/i, '');
+    const base = file === '-' ? '' : baseName(file).replace(/\.json$/i, '');
     const names = [title, base].filter((n) => n !== '');
     return { file, names, base: base.toLowerCase(), keys: new Set(names.map((n) => n.toLowerCase())), anchors: [...anchorsOf(doc)] };
   });

@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+// The check tool's rows for one doc: validate, lint and the doc's own links. Nothing Node-only, so
+// the playground's Check tab bundles this same function MCP check runs (tools/check.js adds skip,
+// fix, config and budget around it).
+
+import { validate } from '@portable-doc/validate';
+import { anchorsOf } from '../cli/doc-anchors.js';
+import { eachBlock } from '../cli/block-walk.js';
+import { fragment, links } from '../cli/link-list.js';
+import { lint } from '../cli/lint-core.js';
+import { shown } from '../cli/shown.js';
+import { missingWikilinks, wikiPages } from '../cli/wikilinks.js';
+
+const blocksOf = (doc) => (Array.isArray(doc) ? doc : doc.blocks);
+
+/** validate's errors as check rows: { rule (the code), path, message }. */
+export function validateRows(doc) {
+  const result = validate(doc);
+  return result.ok ? [] : result.errors.map((e) => ({ rule: e.code, path: e.path, message: e.message }));
+}
+
+/** lint's problems, as the lint tool gives them: every rule but those in `skip`, with lint's limits, terms and heading case. */
+export const lintRows = (doc, { skip = new Set(), maxWords, maxSentenceWords, terms, headingCase } = {}) =>
+  lint(blocksOf(doc), shown, { maxWords, maxSentenceWords, terms, headingCase }).filter((p) => !skip.has(p.rule));
+
+/** The doc's own links that point nowhere in it: each #anchor link and each [[target]] naming no heading anchor or block id here, in block order. */
+export function ownLinks(doc) {
+  const blocks = blocksOf(doc);
+  const names = anchorsOf(doc);
+  const anchorsMissing = links(blocks).filter((l) => l.href.startsWith('#') && fragment(l.href) !== '' && !names.has(fragment(l.href)));
+  // [[Title]] and [[#anchor]] resolve against this doc alone; a [[target]] that is itself one of its anchors or ids counts too.
+  const lower = new Set([...names].map((n) => n.toLowerCase()));
+  const wikiMissing = missingWikilinks('-', doc, wikiPages([{ file: '-', doc }])).missing.filter((w) => !lower.has(w.href.slice(2, -2).trim().replace(/^#/, '').toLowerCase()));
+  const rank = new Map();
+  eachBlock(blocks, (_, at) => rank.set(at, rank.size));
+  return [...anchorsMissing, ...wikiMissing]
+    .sort((a, b) => (rank.get(a.path) ?? 0) - (rank.get(b.path) ?? 0))
+    .map((l) => ({ rule: 'missing', path: l.path, message: `${shown(l.href)} is not there` }));
+}
+
+/**
+ * The checks in `run` (in check's order) on `doc`: { valid, counts, problems: [{ check, rule, path, message }], skipped }.
+ * `rows` gives a check's rows past validate's: lint at its defaults and the doc's own links unless given. A doc
+ * that does not validate skips the rest, each named in skipped with why.
+ */
+export function checkRows(doc, run = ['validate', 'lint', 'links'], rows = {}) {
+  const rowsOf = { lint: (d) => lintRows(d), links: ownLinks, ...rows };
+  const problems = [];
+  const counts = {};
+  const skipped = {};
+  const add = (check, found) => {
+    counts[check] = found.length;
+    for (const p of found) problems.push({ check, rule: p.rule, path: p.path, message: p.message });
+  };
+  let valid;
+  if (run.includes('validate')) {
+    const found = validateRows(doc);
+    valid = found.length === 0;
+    add('validate', found);
+  } else valid = validate(doc).ok;
+  for (const check of run) {
+    if (check === 'validate') continue;
+    if (valid) add(check, rowsOf[check](doc));
+    else skipped[check] = 'the doc does not validate; fix the validate rows first';
+  }
+  return { valid, counts, problems, skipped };
+}
