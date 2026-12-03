@@ -161,6 +161,17 @@
             "off"
           ],
           "description": "Whether portable-doc lsp warns on unchecked checklist items past their due: date; \"off\" turns it off."
+        },
+        "debounceMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "description": "How many milliseconds after the last change portable-doc lsp checks a typed doc; 0 checks at once. 300 by default."
+        },
+        "maxProblems": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most diagnostics portable-doc lsp publishes for one doc: past it, the most severe, after one giving the total. 500 by default."
         }
       },
       "additionalProperties": false
