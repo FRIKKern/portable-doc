@@ -17,6 +17,7 @@ import { writeStarters } from './lib/docs-starters.mjs';
 import { writeExamples } from './lib/docs-examples.mjs';
 import { writeLintRules } from './lib/docs-lint-rules.mjs';
 import { writeFormats } from './lib/docs-formats.mjs';
+import { blockFormats, blockFormatsCss } from './lib/docs-block-formats.mjs';
 import { codesFinder } from './lib/docs-codes-find.mjs';
 import { insertRuns } from './lib/docs-cli-examples.mjs';
 import { searchBox, searchCss, sitePages, writeSearchIndex } from './docs-search.mjs';
@@ -316,8 +317,8 @@ function blockPage(type, definition, spellings, golden, reports, stamp, { previo
   }).join('');
   const tryIt = golden ? `<p><a class="try-it" href="../${escapeHtml(tryItTarget(type))}">Try it in the playground</a></p>` : '';
   const neighbours = neighbourLinks(previous, next);
-  const body = `<h1>${escapeHtml(type)}</h1>${neighbours}${tryIt}<p class="stamp">Tier <code>${escapeHtml(definition['x-tier'] ?? 'none')}</code> · pack stamp <code>${stamp}</code></p>${goldenPart}<h2>Fields</h2><table class="fields"><thead><tr><th>Field</th><th>Takes</th><th>Required</th></tr></thead><tbody>${fieldRows}</tbody></table>${oldNamesFor(type)}${examplePart(type)}${spellingList}<h2>Renderers</h2><p>Each renderer's result on this golden, from <code>conformance/</code>.</p><table class="fields"><thead><tr><th>Renderer</th><th>Compared by</th><th>Result</th></tr></thead><tbody>${resultRows}</tbody></table>${neighbours}`;
-  return page(type, stamp, body, { base: '../', htmlAttrs: ' data-theme="light"', head: '<link rel="stylesheet" href="../css/paper-surface.css"><link rel="stylesheet" href="../css/code-tokens.css">' });
+  const body = `<h1>${escapeHtml(type)}</h1>${neighbours}${tryIt}<p class="stamp">Tier <code>${escapeHtml(definition['x-tier'] ?? 'none')}</code> · pack stamp <code>${stamp}</code></p>${goldenPart}<h2>Fields</h2><table class="fields"><thead><tr><th>Field</th><th>Takes</th><th>Required</th></tr></thead><tbody>${fieldRows}</tbody></table>${oldNamesFor(type)}${examplePart(type)}${spellingList}<h2>Renderers</h2><p>Each renderer's result on this golden, from <code>conformance/</code>.</p><table class="fields"><thead><tr><th>Renderer</th><th>Compared by</th><th>Result</th></tr></thead><tbody>${resultRows}</tbody></table>${golden ? blockFormats(golden.input) : ''}${neighbours}`;
+  return page(type, stamp, body, { base: '../', htmlAttrs: ' data-theme="light"', head: `<link rel="stylesheet" href="../css/paper-surface.css"><link rel="stylesheet" href="../css/code-tokens.css">${golden ? blockFormatsCss : ''}` });
 }
 
 // One cell per type and renderer: the report's status; a type with a golden but no row is missing, one with no golden unchecked.
