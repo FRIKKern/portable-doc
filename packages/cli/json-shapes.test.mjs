@@ -50,6 +50,7 @@ const RUNS = {
   codes: { args: () => ['codes', '--json'] },
   convert: { args: (d) => ['convert', `${d}/a.json`, `${d}/a.md`, '--report', '--json'] },
   diff: { args: (d) => ['diff', `${d}/a.json`, `${d}/b.json`, '--json'] },
+  doctor: { args: (d) => ['doctor', d, '--json'] },
   excerpt: { args: (d) => ['excerpt', d, '--json'] },
   explain: { args: (d) => ['explain', d, '--json'] },
   find: { args: (d) => ['find', 'tides', d, '--json'] },
