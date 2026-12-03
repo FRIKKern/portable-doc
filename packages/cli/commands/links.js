@@ -8,6 +8,7 @@ import { anchorsOf } from '../doc-anchors.js';
 import { decoded, fragment, links } from '../link-list.js';
 import { checkJson, missingRows } from '../links-check-json.js';
 import { externalLinks, isWeb } from '../links-external.js';
+import { redirectRun } from '../links-redirects.js';
 import { csvByAddress, csvRows } from '../links-csv.js';
 import { fixRun } from '../links-fix.js';
 import { UsageError, closest, jsonText, load, parseArgs, parseDoc } from '../shared.js';
@@ -17,7 +18,7 @@ import { allLinks, missingWikilinks, wikiPages } from '../wikilinks.js';
 export const order = 8.5;
 export const synopsis = '[file...]';
 export const summary = 'list every link in a doc with its words and block path';
-export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>]] [--fix [--dry-run]]] [--by-address]
+export const usage = `Usage: portable-doc links [file...] [--json | --csv | --check [--root <folder>] [--external [--timeout <s>] [--fix-redirects [--dry-run]]] [--fix [--dry-run]]] [--by-address]
 
 Each address in a doc, nested blocks too: inline links (link marks and link nodes),
 and the href, src, poster and url of blocks such as image, video and a card's action.
@@ -48,18 +49,25 @@ A note is read as import reads it, so block paths in the output are its imported
            with status refused. With --json the dead ones join missing with a status, the warnings
            are listed under warnings, and asked counts the addresses.
   --timeout <s>  with --external, seconds to wait for each address; default 10.
+  --fix-redirects  with --external, instead of the check: follow each address's redirects (at most 5, each one
+           only when it is public) and, when all are permanent (301, 308) and the last answers 200, rewrite the
+           link in place to that address, as relink writes it, its #fragment kept; print '<file>: fixed <from> ->
+           <to> at <block path>' for each. A temporary redirect (302, 303, 307) is listed and left, a redirect to an
+           address that is not public is refused and named, and more than 5 redirects stop with a message.
+           A .md note, or a doc that would no longer validate, is not written. Only this CLI asks the web:
+           no MCP tool or playground does. Not with --json or --fix.
   --fix    with --check, rewrite in place each missing relative .json address, #name or [[target]] that has one
            clear match (one nearest within 2 edits, none tied), as relink writes it, the #name kept when only the
            file moved; print '<file>: fixed <from> -> <to> at <block path>' for each, then list the rest as --check
            does. A .md note, or a doc that would no longer validate, is not written. With --json: { fixed:
            [{ file, path, from, to }], left: [{ file, href, path, near }] }. Exit 0 when nothing is left missing.
-  --dry-run  with --fix, print '<file>: would fix ...' and write no file; each would-fix counts as missing.
+  --dry-run  with --fix or --fix-redirects, print '<file>: would fix ...' and write no file; each would-fix counts as missing.
   --by-address  each distinct address once, most used first: its count, the address and the files using it;
            with --json a list of { href, count, places: [{ file, path }] }, with --csv rows of href, count, files. Not with --check.
 Exit: 0 listed (a doc without links says so) or nothing missing, 1 a relative address or #name is missing or a web address is dead,
 2 usage error, unreadable file or bad JSON.`;
 
-export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=' };
+export const flags = { '--json': 'json', '--csv': 'csv', '--check': 'check', '--fix': 'fix', '--dry-run': 'dryRun', '--by-address': 'byAddress', '--root': 'root=', '--external': 'external', '--timeout': 'timeout=', '--fix-redirects': 'fixRedirects' };
 
 // addresses and links live in link-list.js, so the playground can bundle them.
 export { addresses, links } from '../link-list.js';
@@ -230,7 +238,9 @@ export async function run(args, io) {
   if (opts.root !== undefined && !opts.check) throw new UsageError('--root works only with --check');
   if (opts.external && !opts.check) throw new UsageError('--external works only with --check');
   if (opts.fix && !opts.check) throw new UsageError('--fix works only with --check');
-  if (opts.dryRun && !opts.fix) throw new UsageError('--dry-run works only with --fix');
+  if (opts.fixRedirects && !opts.external) throw new UsageError('--fix-redirects works only with --check --external');
+  if (opts.fixRedirects && opts.json) throw new UsageError('--fix-redirects and --json cannot be used together');
+  if (opts.dryRun && !opts.fix && !opts.fixRedirects) throw new UsageError('--dry-run works only with --fix or --fix-redirects');
   if (opts.fix && opts.external) throw new UsageError('--fix and --external cannot be used together');
   if (opts.timeout !== undefined && !opts.external) throw new UsageError('--timeout works only with --external');
   const timeout = opts.timeout === undefined ? 10 : Number(opts.timeout);
@@ -240,6 +250,8 @@ export async function run(args, io) {
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
   if (opts.fix && (!files.length || inputs.includes('-'))) throw new UsageError('--fix rewrites files, so it needs files, not stdin');
+  if (opts.fixRedirects && (!files.length || inputs.includes('-'))) throw new UsageError('--fix-redirects rewrites files, so it needs files, not stdin');
+  if (opts.fixRedirects) return redirectRun(inputs, io, { dryRun: opts.dryRun, timeout });
   if (opts.fix) return fixRun(inputs, io, { json: opts.json, root: opts.root, dryRun: opts.dryRun });
   if (opts.check) return check(inputs, io, opts.json, opts.root, opts.external ? { timeout } : undefined);
   const one = inputs.length === 1 && !files.some((f) => f !== '-' && isFolder(f));
