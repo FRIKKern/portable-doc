@@ -24,7 +24,8 @@ import { sizeOf } from './size.js';
 import { codeHref } from './code-link.js';
 import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
-import { FindPane, MarkdownBox, Outputs, save } from './panes.jsx';
+import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
+import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { replaceIn } from './find.js';
@@ -41,7 +42,6 @@ const DRAG_TYPE = 'application/x-portable-doc-heading';
 const explain = explainWith(readCodes(codesMarkdown));
 const renderOptions = { blocks: { ...fieldBlocks, ...embedBlocks() }, headingIds: true, idPrefix: ID_PREFIX };
 const LONG_LINK = 8000;
-const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const MOD = MAC ? 'Cmd' : 'Ctrl';
 const pretty = (value) => JSON.stringify(value, null, 2);
 // The doc's errors in plain words, each with its path, as the Check pane lists them.
@@ -164,9 +164,10 @@ function Outline({ headings, onJump, onExport, onMove }) {
     refocus.current = true;
   };
   const keyMove = (event, path) => {
-    if (!event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    const where = actionOf('outline', event, MAC);
+    if (!where) return;
     event.preventDefault();
-    move(path, event.key === 'ArrowUp' ? 'up' : 'down');
+    move(path, where);
   };
   const ours = (event) => dragged.current !== null && [...(event.dataTransfer?.types ?? [])].includes(DRAG_TYPE);
   if (headings.length === 0) return <p className="pg-hint" data-state="no-headings">No headings in this doc.</p>;
@@ -258,6 +259,7 @@ function App({ examples, initial }) {
   const [exampleId, setExampleId] = useState(initial.exampleId);
   const [link, setLink] = useState('');
   const [pasting, setPasting] = useState(false);
+  const [showKeys, setShowKeys] = useState(false);
   const [fieldsPath, setFieldsPath] = useState(null);
   // Edit as Markdown: null in JSON; { asking, lost } while the switch waits on its warning;
   // { markdown, typed, notices } in the mode, `typed` once the Markdown differs from what it opened on.
@@ -296,6 +298,16 @@ function App({ examples, initial }) {
     }, EDIT_SNAPSHOT_MS);
   }, [settled]);
   useEffect(() => () => clearTimeout(editTimer.current), []);
+  // ? opens the Shortcuts panel from anywhere but a text field, where it types a ?.
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.defaultPrevented || pageActionOf(event, MAC) !== 'shortcuts') return;
+      event.preventDefault();
+      setShowKeys(true);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   const versionAt = (index) => {
     const version = versions.list?.[index];
     return version ? { version, when: `the version from ${draftAge(version.at, Date.now())}` } : null;
@@ -469,18 +481,18 @@ function App({ examples, initial }) {
       else download.current?.();
       return;
     }
-    if (event.key === 'Escape') {
+    const action = actionOf('editor', event, MAC);
+    if (action === 'leave') {
       tabOut.current = true;
       return;
     }
-    if (event.key === 'Shift') return;
-    const plainTab = event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey;
-    if (!plainTab || tabOut.current) {
+    if (comboOf(event, MAC) === 'Shift') return;
+    if ((action !== 'indent' && action !== 'outdent') || tabOut.current) {
       tabOut.current = false;
       return;
     }
     event.preventDefault();
-    shiftLines(event.currentTarget, event.shiftKey);
+    shiftLines(event.currentTarget, action === 'outdent');
   };
   // Puts the editor's selection at start..end and scrolls its line into view; focus false leaves the focus where it is.
   const selectIn = (area, start, end, focus = true) => {
@@ -689,6 +701,7 @@ function App({ examples, initial }) {
         <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
         <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
         <input ref={fileInput} type="file" hidden accept={ACCEPT} aria-label={OPEN_LABEL} onChange={pickFile} />
+        <button type="button" title="Every keyboard shortcut (press ?)" aria-haspopup="dialog" onClick={() => setShowKeys(true)}>Shortcuts</button>
         <span className="pg-status" role="status">{status}</span>
         {undo !== null ? (
           <span className="pg-undo" aria-live="polite">
@@ -697,6 +710,7 @@ function App({ examples, initial }) {
         ) : null}
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
+      {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
         <div className="pg-column">
@@ -763,7 +777,7 @@ function App({ examples, initial }) {
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, or drop or paste a png, jpeg, gif or webp image to add it after the block the caret is in. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link. Shortcuts lists every key.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
