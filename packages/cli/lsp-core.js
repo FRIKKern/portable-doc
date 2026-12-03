@@ -3,7 +3,7 @@
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does, on a link its target's heading and first
-// words (lsp-link-hover.js); hover inside a
+// words (lsp-link-hover.js), on an image src its file's size, alt and problems (lsp-images.js, with its Fill width and height fix); hover inside a
 // diagnostic shows its code's or rule's full explanation, and each diagnostic links to its docs page (lsp-explain.js).
 // Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
@@ -32,6 +32,7 @@ import { convertActions } from './lsp-convert.js';
 import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
+import { imageActions, imageHover } from './lsp-images.js';
 import { linkHover } from './lsp-link-hover.js';
 import { described, withDiagnostics } from './lsp-explain.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
@@ -251,13 +252,13 @@ export function server(send, version) {
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
-        const here = text === undefined ? null : (hover(text, p.position) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)));
+        const here = text === undefined ? null : (hover(text, p.position) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)));
         return reply(m.id, text === undefined ? null : withDiagnostics(here, shown.get(p.textDocument.uri), p.position));
       }
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...imageActions(text, p, file)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
