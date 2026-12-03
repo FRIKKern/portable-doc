@@ -2,7 +2,8 @@
 // `portable-doc lsp`: a Language Server Protocol server over a byte stream, framed with
 // Content-Length headers. An open .json doc gets diagnostics as it is typed: bad JSON at its
 // place, every validate error as an Error and every lint problem as a Warning, at its block.
-// Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does.
+// Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does; hover inside a
+// diagnostic shows its code's or rule's full explanation, and each diagnostic links to its docs page (lsp-explain.js).
 // Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
@@ -26,6 +27,7 @@ import { linkCompleter } from './lsp-complete-links.js';
 import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
+import { described, withDiagnostics } from './lsp-explain.js';
 import { documentLinks, linkDiagnostics } from './lsp-links.js';
 import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format.js';
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
@@ -121,8 +123,8 @@ export function diagnostics(text, file) {
   return [...errors, ...warnings, ...budgetDiagnostics(doc, text, file, place)];
 }
 
-/** Every check a doc gets, open or on disk: diagnostics, then its dead links. */
-export const docDiagnostics = (text, file) => [...diagnostics(text, file), ...linkDiagnostics(text, file)];
+/** Every check a doc gets, open or on disk: diagnostics, then its dead links, each linked to its docs page. */
+export const docDiagnostics = (text, file) => described([...diagnostics(text, file), ...linkDiagnostics(text, file)]);
 
 /** The hover for `position` in `text`: a type's fields when it is on the value of a "type" key, else null. */
 export function hover(text, position) {
@@ -151,6 +153,8 @@ export function hover(text, position) {
  */
 export function server(send, version) {
   const docs = new Map();
+  // The diagnostics last published for each open doc, for hover to explain.
+  const shown = new Map();
   let shutdown = false;
   let roots = [];
   let finish;
@@ -162,7 +166,9 @@ export function server(send, version) {
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
-    publish(uri, docDiagnostics(docs.get(uri), fileOf(uri)));
+    const list = docDiagnostics(docs.get(uri), fileOf(uri));
+    shown.set(uri, list);
+    publish(uri, list);
   };
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
   const workspace = workspaceDiagnostics({ check: docDiagnostics, isOpen: (uri) => docs.has(uri), publish, message });
@@ -227,11 +233,12 @@ export function server(send, version) {
       }
       case 'textDocument/didClose':
         docs.delete(p.textDocument.uri);
+        shown.delete(p.textDocument.uri);
         publish(p.textDocument.uri, []);
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : hover(text, p.position));
+        return reply(m.id, text === undefined ? null : withDiagnostics(hover(text, p.position), shown.get(p.textDocument.uri), p.position));
       }
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
