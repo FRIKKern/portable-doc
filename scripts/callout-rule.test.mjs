@@ -95,7 +95,7 @@ const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
 const textOf = (writer, blocks) => {
   const { output } = writer.write(blocks);
   if (writer.writes === 'jsonl') return chunkText(output);
-  if (writer.writes === 'docbook') return docbookText(output);
+  if (writer.writes === 'docbook' || writer.writes === 'dita') return docbookText(output);
   if (writer.writes === 'opml') return opmlText(output);
   return writer.writes === 'html' ? output.replace(/<[^>]*\balt="([^"]*)"[^>]*>/g, ' $1 ').replace(/<[^>]*>/g, ' ').replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]) : output;
 };
@@ -123,7 +123,7 @@ const alone = (writer) => (isRoundTrip(writer) ? cases.filter(({ callout }) => c
 const inPlace = (writer) => cases.filter(({ name }) => small.has(name) && !(isRoundTrip(writer) && deepCase.has(name)));
 
 test('React and the text writers show a callout\'s content, then every block of its body, each once', (t) => {
-  assert.deepEqual(READERS.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'Slack messages', 'Discord messages', 'search chunks', 'round-trip Markdown', 'HTML', 'HTML page', 'HTML with field and embed blocks']);
+  assert.deepEqual(READERS.map((w) => w.name), ['readable Markdown', 'plain text', 'LaTeX', 'Confluence', 'man page', 'wikitext', 'reStructuredText', 'Org', 'AsciiDoc', 'DocBook', 'OPML', 'Jira', 'Typst', 'DITA', 'Slack messages', 'Discord messages', 'search chunks', 'round-trip Markdown', 'HTML', 'HTML page', 'HTML with field and embed blocks']);
   t.diagnostic(READERS.map((w) => `${w.name}: in place ${inPlace(w).length} of ${cases.length}, alone ${alone(w).length} of ${cases.length}`).join('; '));
   const wrong = [];
   const judge = (writer, { name, path, callout }, where, at) => {
