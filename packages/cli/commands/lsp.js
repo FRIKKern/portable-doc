@@ -31,6 +31,10 @@ toc --check calls out of date) rewrite the doc as toc --write does.
 Refactors on the block under the cursor turn a paragraph into an info callout or, cut at its
 hard breaks, a list; a list into a checklist and back; and a callout into its content and body
 blocks. Each keeps the block id and is offered only when the doc it gives validates.
+On a top-level heading, Move section to new doc (for a client that takes file creation) makes
+<anchor>.json beside the doc (-2, -3 when taken) with the section, as move-section cuts it, leaves
+a link to it in its place and rewrites each #link to it there and in every doc under the workspace
+folder; at most 5,000 docs are read, and it is offered only when every doc it changes validates.
 Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a

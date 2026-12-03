@@ -21,6 +21,7 @@ const ROWS = [
   ['book', ['book', 'guide.json', '-o', 'out/guide.epub', '--force'], ['out/']],
   ['check', ['check', 'messy.json', '--fix'], ['messy.json']],
   ['check', ['check', 'messy.json', '--sarif', '-o', 'out/check.sarif'], ['out/']],
+  ['check', ['check', 'messy.json', '--write-baseline', 'out/baseline.json'], ['out/']],
   ['convert', ['convert', 'page.md', 'out/page.md'], ['out/']],
   ['diff', ['diff', 'guide.json', 'notes.json', '--html', '-o', 'out/diff.html'], ['out/']],
   ['feed', ['feed', '.', '--base-url', 'https://example.org/', '-o', 'out/feed.xml'], ['out/']],
