@@ -16,6 +16,7 @@ export { fixDoc };
  */
 export function fixTarget(opts, files, one) {
   if (!opts.fix) {
+    if (opts.fixFootnotes) throw new UsageError('--fix-footnotes says what --fix may do with footnotes, so it goes with --fix');
     if (opts.write || opts.output !== undefined) throw new UsageError('-o and --write write the fixed doc, so they go with --fix');
     return null;
   }
@@ -41,7 +42,7 @@ export function fixTarget(opts, files, one) {
  * Read, fix and write one input, naming each fix on stderr: { name, doc, before } or { name, failure }.
  * `before` is the doc as read when target.diff; under target.dryRun nothing is written or named.
  */
-export async function loadFixed(file, io, target, skip, terms, headingCase) {
+export async function loadFixed(file, io, target, skip, terms, headingCase, footnotes = false) {
   const raw = await read(file, io);
   const input = raw.failure ? raw : parseDoc(raw.name, raw.text);
   if (input.failure) return input;
@@ -50,7 +51,7 @@ export async function loadFixed(file, io, target, skip, terms, headingCase) {
   const lossy = lossyAt(raw.text);
   if (lossy) return { name: input.name, failure: { kind: 'lossy', message: shown(`left as it is, as a rewrite would change a value at line ${lossy.line}, column ${lossy.column}: ${lossy.message}`) } };
   const before = target.diff ? structuredClone(input.doc) : undefined;
-  const { fixes } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase);
+  const { fixes } = fixDoc(Array.isArray(input.doc) ? input.doc : input.doc.blocks, skip, terms, headingCase, footnotes);
   if (target.dryRun) return { ...input, before };
   io.stderr(fixes.map((f) => `${input.name}: fixed ${f.rule} at ${shown(f.path)}: ${shown(f.message)}\n`).join(''));
   const output = target.write ? (fixes.length ? file : null) : target.output;

@@ -2532,6 +2532,8 @@ notes.json: heading-empty at /blocks/21: the h2 heading has no words; write some
 notes.json: heading-case at /blocks/22: the heading "Install The Tool" is not in sentence case; write "Install the tool"
 notes.json: insecure-link at /blocks/23: the address http://example.com/fuel is not encrypted; use https://example.com/fuel if the site serves it
 notes.json: spelling at /blocks/24: "recieve" is in no dictionary, used 2 times; did you mean "receive"?
+notes.json: footnote-unused at /blocks/26: note 2 ("Tide tables are printed yearly.") has no [2] marker in the doc; refer to it or remove it
+notes.json: footnote-missing at /blocks/25: the marker [4] has no note 4: the footnote block holds 3 notes; write the note or remove the marker
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 ```
@@ -2569,7 +2571,11 @@ or one the terms list puts in is left as it is; code is left out), an
 `https://` form named (`localhost` and `127.0.0.1` left alone; nothing is
 fetched), a word in none of the team's dictionaries (spelling, below), and
 alt text of more than 150 characters
-(read in one breath; put the rest in a caption), and a word the team's
+(read in one breath; put the rest in a caption), a note of the doc's
+footnote block that no `[n]` marker refers to (footnote-unused) and a
+marker `[n]` with no note n (footnote-missing), markers read as import
+numbers them from `[^name]`, outside code and the notes themselves (a doc
+with no footnote block has none), and a word the team's
 terms list replaces. The list is `lint.terms` in `portable-doc.json`, such as
 `{ "e-mail": "email", "Github": "GitHub" }`, or the path of a JSON file
 holding it; each key is matched as a whole word, case and all, in a block's
@@ -2607,7 +2613,10 @@ an empty paragraph is removed, nested ones too; a word the terms list
 replaces gets the team's word, and the marks on it (bold, a link) stay; of a
 word twice in a row one is taken out, and the one with more marks (a bold
 `the`) stays; a heading not in `lint.headingCase`'s case is recased, word
-by word, and its marks stay. Each fix is named on stderr,
+by word, and its marks stay. With `--fix-footnotes` too, each note no
+marker uses is removed and the notes after it move up, their markers
+renumbered with them (`[3] -> [2]`); a note may be wanted, so plain
+`--fix` leaves notes alone. Each fix is named on stderr,
 `notes.json: fixed heading-jump at /blocks/3: h4 -> h3`. The fixed doc is
 printed (the problems left then go to stderr), written with `-o file`, or
 with `--write` each file that had a fix is rewritten. Then the fixed doc is

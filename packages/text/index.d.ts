@@ -410,6 +410,15 @@ export function currentNames<T>(doc: T, onDrop?: (drop: OldNameDrop) => void): T
 /** The alias table: each old name, keyed "<owner>.<name>", with its current name `to` and the `reason` it was renamed. */
 export function aliasTable(): { aliases: Readonly<Record<string, { to: string; reason: string; convert?: string; currentWhitespaceWins: boolean }>> };
 
+/** Each [n] footnote marker in a text node of `blocks`, as the importers number them, in document order: `n` and `at`, the text node's JSON pointer under /blocks; code and the footnote blocks' own notes left out. */
+export function footnoteMarkers(blocks: unknown): Array<{ n: number; at: string }>;
+
+/** `blocks`' first top-level footnote block, with its index, or null when it has none. */
+export function footnoteBlock(blocks: unknown): { block: { type: 'footnote'; notes: unknown[] }; index: number } | null;
+
+/** Writes each [n] marker in a text node of `blocks` whose n `renumber` maps as [renumber.get(n)], in place; footnote blocks and code left alone. */
+export function renumberMarkers(blocks: unknown, renumber: ReadonlyMap<number, number>): void;
+
 /**
  * GFM Markdown as PortableDoc blocks: headings, paragraphs with marks and
  * links, lists (task lists as checklists), code, tables, quotes, callouts
