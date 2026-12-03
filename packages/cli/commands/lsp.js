@@ -42,6 +42,9 @@ On a top-level heading, Move section to new doc (for a client that takes file cr
 <anchor>.json beside the doc (-2, -3 when taken) with the section, as move-section cuts it, leaves
 a link to it in its place and rewrites each #link to it there and in every doc under the workspace
 folder; at most 5,000 docs are read, and it is offered only when every doc it changes validates.
+On a top-level heading, Promote section and Demote section move it and every heading in its
+section one level up or down in one edit, ids kept; offered only when every level stays 1 to 6
+and lint's heading-jump rule finds no jump the doc did not have.
 On a heading, Copy link to this heading runs the command portable-doc.copyLink, which returns
 ./<path from the workspace folder>#<anchor> (the anchor render --heading-ids writes) to copy; on
 a heading with no id, Give this heading an id sets the id ids writes, so its links outlive a reword.
@@ -186,7 +189,10 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as \`format\` writes it and is offered only when the
-doc it gives validates. On a link to a relative \`.json\` doc in its
+doc it gives validates. Promote section and Demote section, on a top-level
+heading, move it and every heading in its section one level up or down,
+ids kept, offered only when every level stays 1 to 6 and lint's
+heading-jump rule finds no new jump. On a link to a relative \`.json\` doc in its
 folder, Convert to wikilink puts \`[[Title#Heading]]\` in its place (the file
 name when titles clash), the link's words as its alias; on a wikilink that
 resolves, Convert to relative link puts \`./page.json#anchor\` there with the
