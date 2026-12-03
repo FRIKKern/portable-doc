@@ -4,8 +4,8 @@
 // links whose words are their address, long paragraphs, alt text that is a file name,
 // links whose words say nothing (click here), tables with no head row, long sentences, a word
 // twice in a row, a heading not in the team's case (lint.headingCase), an http:// address, alt text that
-// runs long, words the team's terms list (portable-doc.json lint.terms) replaces and words in none of
-// the team's dictionaries (lint.dictionaries).
+// runs long, words the team's terms list (portable-doc.json lint.terms) replaces, words in none of
+// the team's dictionaries (lint.dictionaries), a footnote no marker uses and a marker with no footnote.
 
 import { docsAndNotes, isFolder, jsonFiles } from '../check.js';
 import { compactLines, failureRow, formatOf } from '../compact.js';
@@ -22,7 +22,7 @@ export { RULES };
 export const order = 8.7;
 export const synopsis = '[file...]';
 export const summary = 'list what a valid doc does that readers suffer from';
-export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--stdin-filename <path>]
+export const usage = `Usage: portable-doc lint [file...] [--json | --format compact] [--ignore rule[,rule] | --only rule[,rule]] [--max-words n] [--max-sentence-words n] [--fix [--fix-footnotes] [-o file | --write | --dry-run] [--diff[=json]]] [--no-config] [--stdin-filename <path>]
        portable-doc lint --rules [--json]
        portable-doc lint --explain <rule> [--json]
 
@@ -38,7 +38,8 @@ portable-doc.json's lint.headingCase sets (sentence or title), an http:// addres
 (insecure-link; not localhost), alt text of more than
 150 characters, a word portable-doc.json's lint.terms replaces (e-mail for email),
 a word in none of lint.dictionaries' files nor lint.words (spelling, with up to three
-words within two edits), outside code and maths.
+words within two edits), outside code and maths, a note of the footnote block no [n] marker
+uses (footnote-unused) and a marker [n] with no note n (footnote-missing).
 One line each: file: rule at /block/path: fix.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
 A note is read as import reads it, so block paths in the output are its imported doc's.
@@ -48,7 +49,8 @@ A note is read as import reads it, so block paths in the output are its imported
   --ignore   leave these rules out, comma-separated: heading-jump, image-alt, link-words,
              empty-paragraph, duplicate-anchor, bare-url, long-paragraph, alt-filename,
              link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
-             heading-empty, heading-case, insecure-link, spelling, alt-long, terms
+             heading-empty, heading-case, insecure-link, spelling, footnote-unused,
+             footnote-missing, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
@@ -57,6 +59,8 @@ A note is read as import reads it, so block paths in the output are its imported
              recase headings to lint.headingCase,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
+  --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
+             after it and their markers; off by default, as a note may be wanted
   -o, --output <file>   with --fix, write the fixed doc to this file; never the input
   --write    with --fix, rewrite each file that had a fix; files only, not stdin
   --dry-run  with --fix, write nothing and lint nothing: print what each fix would change as
@@ -73,7 +77,7 @@ Exit: 0 no problems, 1 problems listed, 2 usage error, unreadable file, bad JSON
 that is not a doc; with --fix also a doc whose repeated key or inexact number a rewrite
 would change (left as it is), or an output that cannot be written.`;
 
-export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
+export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
 
 /** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
@@ -141,7 +145,7 @@ export async function run(args, given) {
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase) : await load(file, io, { markdown: true });
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
@@ -192,6 +196,8 @@ notes.json: heading-empty at /blocks/21: the h2 heading has no words; write some
 notes.json: heading-case at /blocks/22: the heading "Install The Tool" is not in sentence case; write "Install the tool"
 notes.json: insecure-link at /blocks/23: the address http://example.com/fuel is not encrypted; use https://example.com/fuel if the site serves it
 notes.json: spelling at /blocks/24: "recieve" is in no dictionary, used 2 times; did you mean "receive"?
+notes.json: footnote-unused at /blocks/26: note 2 ("Tide tables are printed yearly.") has no [2] marker in the doc; refer to it or remove it
+notes.json: footnote-missing at /blocks/25: the marker [4] has no note 4: the footnote block holds 3 notes; write the note or remove the marker
 notes.json: alt-long at /blocks/15: the alt text has 212 characters, more than 150; keep what the image shows and put the rest in a caption
 notes.json: terms at /blocks/16: "e-mail" is not the word the team uses; write "email"
 \`\`\`
@@ -229,7 +235,11 @@ or one the terms list puts in is left as it is; code is left out), an
 \`https://\` form named (\`localhost\` and \`127.0.0.1\` left alone; nothing is
 fetched), a word in none of the team's dictionaries (spelling, below), and
 alt text of more than 150 characters
-(read in one breath; put the rest in a caption), and a word the team's
+(read in one breath; put the rest in a caption), a note of the doc's
+footnote block that no \`[n]\` marker refers to (footnote-unused) and a
+marker \`[n]\` with no note n (footnote-missing), markers read as import
+numbers them from \`[^name]\`, outside code and the notes themselves (a doc
+with no footnote block has none), and a word the team's
 terms list replaces. The list is \`lint.terms\` in \`portable-doc.json\`, such as
 \`{ "e-mail": "email", "Github": "GitHub" }\`, or the path of a JSON file
 holding it; each key is matched as a whole word, case and all, in a block's
@@ -267,7 +277,10 @@ an empty paragraph is removed, nested ones too; a word the terms list
 replaces gets the team's word, and the marks on it (bold, a link) stay; of a
 word twice in a row one is taken out, and the one with more marks (a bold
 \`the\`) stays; a heading not in \`lint.headingCase\`'s case is recased, word
-by word, and its marks stay. Each fix is named on stderr,
+by word, and its marks stay. With \`--fix-footnotes\` too, each note no
+marker uses is removed and the notes after it move up, their markers
+renumbered with them (\`[3] -> [2]\`); a note may be wanted, so plain
+\`--fix\` leaves notes alone. Each fix is named on stderr,
 \`notes.json: fixed heading-jump at /blocks/3: h4 -> h3\`. The fixed doc is
 printed (the problems left then go to stderr), written with \`-o file\`, or
 with \`--write\` each file that had a fix is rewritten. Then the fixed doc is

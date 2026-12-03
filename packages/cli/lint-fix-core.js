@@ -4,8 +4,10 @@
 // that jumps a level becomes the level after the one before it, and the headings under it
 // move with it; an empty paragraph is removed from the list that holds it; a word the team's
 // terms list replaces gets the team's word; a word twice in a row loses one; a heading not in the
-// team's case (lint.headingCase) is recased, its marks kept.
+// team's case (lint.headingCase) is recased, its marks kept. Asked for (--fix-footnotes), a note no
+// [n] marker uses is removed and the notes after it move up, their markers renumbered with them.
 
+import { footnoteBlock, footnoteMarkers, renumberMarkers } from '@portable-doc/text';
 import { anchors } from './anchors.js';
 import { eachBlock, isHeading, levelOf } from './block-walk.js';
 import { headings as outline, isEmptyParagraph } from './lint-core.js';
@@ -46,13 +48,37 @@ function keepAnchors(blocks, before) {
   }
 }
 
+// footnote-unused's fix: each note no marker uses taken out of the footnote block, and each note
+// after one moved up, its markers [n] renumbered to its new place. Markers with no note stay as written.
+function fixFootnotes(blocks) {
+  const found = footnoteBlock(blocks);
+  if (!found) return [];
+  const path = `/blocks/${found.index}`;
+  const used = new Set(footnoteMarkers(blocks).map((m) => m.n));
+  const kept = [];
+  const fixes = [];
+  const renumber = new Map();
+  found.block.notes.forEach((note, i) => {
+    if (!used.has(i + 1)) return void fixes.push({ rule: 'footnote-unused', path, message: `note ${i + 1} -> removed` });
+    kept.push(note);
+    if (kept.length !== i + 1) renumber.set(i + 1, kept.length);
+  });
+  if (!fixes.length) return [];
+  found.block.notes = kept;
+  renumberMarkers(blocks, renumber);
+  for (const [from, to] of renumber) fixes.push({ rule: 'footnote-unused', path, message: `[${from}] -> [${to}]` });
+  return fixes;
+}
+
 /**
  * Fixes `blocks` in place: { blocks, fixes }, each fix { rule, path, message } with the path
  * in the doc as given. `skip` holds rules not to fix (lint's --ignore); `terms` the team's words;
- * `headingCase` the team's heading case, 'sentence' or 'title' (none recased when unset).
+ * `headingCase` the team's heading case, 'sentence' or 'title' (none recased when unset);
+ * `footnotes` true removes unused notes and renumbers the rest (--fix-footnotes; a note may be wanted).
  */
-export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined) {
-  const fixes = [];
+export function fixDoc(blocks, skip = new Set(), terms = undefined, headingCase = undefined, footnotes = false) {
+  // First, so its path is the doc's as given: the footnote block stays where it is.
+  const fixes = footnotes && !skip.has('footnote-unused') ? fixFootnotes(blocks) : [];
   // Before empty paragraphs go, so each path is the doc's as given.
   const wording = !skip.has('terms') || !skip.has('repeated-word') || (headingCase !== undefined && !skip.has('heading-case'));
   const before = wording ? anchors(outline(blocks)) : [];

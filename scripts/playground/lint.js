@@ -33,14 +33,15 @@ function sides(message) {
 
 /**
  * The Fix button's repair: `portable-doc lint --fix` (fixDoc) on a copy of `doc`, leaving out the
- * rules in `skip`, with the team's `terms` and `headingCase` when given. { doc, fixes: [{ rule, path, before, after }] },
+ * rules in `skip`, with the team's `terms` and `headingCase` when given, and with `footnotes` each
+ * footnote no marker uses removed and the rest renumbered, as --fix-footnotes does. { doc, fixes: [{ rule, path, before, after }] },
  * paths as lintOf gives them; doc is the fixed copy, or `doc` itself when nothing is fixed. A fixed doc
  * that would not validate is not given: { doc, fixes: [], error } says why.
  */
-export function lintFixOf(doc, { skip = new Set(), terms, headingCase } = {}) {
+export function lintFixOf(doc, { skip = new Set(), terms, headingCase, footnotes = false } = {}) {
   if (!isDoc(doc)) return { doc, fixes: [] };
   const copy = structuredClone(doc);
-  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase);
+  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, skip, terms, headingCase, footnotes);
   if (!fixes.length) return { doc, fixes: [] };
   const checked = validate(copy);
   if (!checked.ok) {

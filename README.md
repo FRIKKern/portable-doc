@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 150 changes · MCP lint takes docs, a list of { name, doc }, and gives each doc's problems with a summary by rule, as lint --json does for a folder ([#1743](https://github.com/FRIKKern/portable-doc/pull/1743))
+- **Today** · 154 changes · import reads a Simplenote or Standard Notes JSON export: one doc per active note with its tags, pinned state and dates ([#1759](https://github.com/FRIKKern/portable-doc/pull/1759))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
