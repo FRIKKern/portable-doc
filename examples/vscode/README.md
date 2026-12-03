@@ -48,3 +48,8 @@ outline lists the headings, nested by level.
 
 VS Code needs a generic LSP client extension; give it the same command, `npx portable-doc lsp --stdio`,
 for JSON files. See [`lsp`](../../packages/cli/README.md#lsp).
+
+Without an LSP client, [.vscode/tasks.json](.vscode/tasks.json) runs `portable-doc check --format compact`
+on the open file as a task (Terminal > Run Task > portable-doc check). Its problem matcher reads each
+`file:line:col: severity check/rule: message` line, so every problem lands in the Problems panel at its
+block's line. See [`check`](../../packages/cli/README.md#check).
