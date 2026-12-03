@@ -4,6 +4,10 @@
 // cuts them; a block id shows that block's type and first words; an anchor nothing has shows "no such
 // heading" and the closest anchor there. Another doc is read only for a relative .json path that is open
 // or on disk and at most MAX_DOC_BYTES, and at most one other doc per request.
+// A [[page]] or [[page#heading]] wikilink is resolved as links --check resolves it (wikilinks.js), by file name, then
+// title, among the .json docs in its folder: the doc's path, title and first words, "ambiguous" with the candidates,
+// or "no such note" with the closest names. The folder's names are read once per change (forgetWikiPages), at most
+// MAX_WIKI_DOCS docs, each at most MAX_DOC_BYTES.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,10 +18,18 @@ import { outline } from './commands/outline.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 import { eachBlock } from './block-walk.js';
 import { model } from './lsp-navigate.js';
-import { offsetAt } from './lsp-text.js';
-import { distance } from './shared.js';
+import { offsetAt, parseText } from './lsp-text.js';
+import { distance, isRenderable } from './shared.js';
+import { wikiMatches, wikiPages } from './wikilinks.js';
 
 const WORDS = 30;
+export const MAX_WIKI_DOCS = 5000;
+const folders = new Map();
+
+/** Drop the folders' wikilink pages, so the next hover reads them again (each change). */
+export function forgetWikiPages() {
+  folders.clear();
+}
 const DISK = { size: (file) => fs.statSync(file).size, read: (file) => fs.readFileSync(file, 'utf8') };
 const md = (s) => s.replace(/[\\`*_{}[\]()#+!|<>]/g, '\\$&');
 
@@ -43,6 +55,87 @@ function excerpt(blocks, section) {
   }
 }
 
+/** A doc's text: the open one, else from disk when at most MAX_DOC_BYTES; else undefined. */
+function textOf(file, open, io) {
+  try {
+    return open(pathToFileURL(file).href) ?? (io.size(file) > MAX_DOC_BYTES ? undefined : io.read(file));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The wikiPages of the docs in `dir` (not portable-doc.json), at most MAX_WIKI_DOCS, kept until forgetWikiPages(). */
+function folderPages(dir, open, io) {
+  if (!folders.has(dir)) {
+    let names = [];
+    try {
+      names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && /\.json$/i.test(e.name) && e.name !== 'portable-doc.json').map((e) => e.name).sort();
+    } catch {
+      // an unreadable folder has no pages
+    }
+    const docs = [];
+    for (const name of names.slice(0, MAX_WIKI_DOCS)) {
+      const file = path.join(dir, name);
+      const doc = parseText(textOf(file, open, io) ?? '')?.doc;
+      if (isRenderable(doc)) docs.push({ file, doc });
+    }
+    folders.set(dir, wikiPages(docs));
+  }
+  return folders.get(dir);
+}
+
+/** The hover for an anchor in `there` (a link's #anchor, or a wikilink's #heading, `wiki` slugging it too). */
+function anchorHover(there, anchor, wiki, where, say) {
+  const hit = anchor === '' ? undefined : (there.named(anchor) ?? (wiki ? there.named(slug(anchor)) : undefined));
+  const heads = outline(there.blocks);
+  if (hit === undefined) {
+    const names = [...new Set([...there.ids.map((i) => i.id), ...anchors(heads)])];
+    let [near, best] = [undefined, Infinity];
+    for (const n of names) {
+      const d = distance(anchor, n);
+      if (d < best) [near, best] = [n, d];
+    }
+    return say(`no such heading: \`#${anchor}\`${where}${near === undefined ? '; it has no headings or block ids' : `; the closest is \`#${near}\``}`);
+  }
+  const head = heads.find((h) => h.path === hit);
+  let block;
+  eachBlock(there.blocks, (b, p) => {
+    if (p === hit) block = b;
+  });
+  const words = head ? (/^\/blocks\/\d+$/.test(hit) ? excerpt(there.blocks, hit) : '') : excerpt([block]);
+  const title = head ? `**${md(head.text)}** (heading, level ${head.level})${where}` : `the \`${block?.type ?? 'untyped'}\` block \`#${anchor}\`${where}`;
+  return say(words ? `${title}\n\n${md(words)}` : title);
+}
+
+/** The hover for a [[page]] or [[page#heading]] target in the doc at `file`, resolved among the docs in its folder. */
+function wikiHover(target, file, open, io, say) {
+  const cut = target.indexOf('#');
+  const page = (cut < 0 ? target : target.slice(0, cut)).trim();
+  const heading = cut < 0 ? '' : target.slice(cut + 1).trim();
+  const dir = path.dirname(file);
+  const pages = folderPages(dir, open, io);
+  const found = wikiMatches(page, pages);
+  const rel = (p) => md(path.relative(dir, p.file).split(path.sep).join('/'));
+  if (found.length === 0) {
+    const seen = new Map();
+    for (const n of pages.flatMap((p) => p.names)) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n);
+    const near = [...seen.values()]
+      .map((n) => [distance(page.toLowerCase(), n.toLowerCase()), n])
+      .filter(([d]) => d <= 2)
+      .sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]))
+      .slice(0, 3)
+      .map(([, n]) => `\`[[${n}]]\``);
+    return say(`no such note: \`[[${page}]]\`${near.length === 0 ? '; no note in this folder has a name close to it' : `; the closest ${near.length === 1 ? 'is' : 'are'} ${near.join(', ')}`}`);
+  }
+  if (found.length > 1) return say(`ambiguous: \`[[${page}]]\` names ${found.length} notes: ${found.map((p) => `${rel(p)} (${md(p.names[0])})`).join(', ')}`);
+  const there = model(textOf(found[0].file, open, io) ?? '');
+  if (!there) return null;
+  if (heading !== '') return anchorHover(there, heading, true, ` in ${rel(found[0])}`, say);
+  const title = typeof there.doc.title === 'string' && there.doc.title.trim() !== '' ? there.doc.title.trim() : found[0].names.at(-1);
+  const words = excerpt(there.blocks);
+  return say(`**${md(title)}** in ${rel(found[0])}${words ? `\n\n${md(words)}` : ''}`);
+}
+
 /**
  * The hover for a link value at `position` in `text` (the doc at `file`, null when unsaved), else null.
  * `open(uri)` gives an open doc's text; `io` { size, read } reads another from disk.
@@ -52,30 +145,14 @@ export function linkHover(text, position, file, open = () => undefined, io = DIS
   const m = model(text);
   if (!m) return null;
   const offset = offsetAt(text, m.starts, position);
-  const link = m.links.find((l) => offset >= l.start && offset <= l.end);
+  const inside = (l) => offset >= l.start && offset <= l.end;
+  const wiki = file ? m.wikis.find((w) => inside(w) && !w.target.trim().startsWith('#')) : undefined;
+  const link = wiki ?? m.links.find(inside);
   if (!link) return null;
-  const there = link.file === null ? m : model(otherText(link, file, open, io) ?? '');
-  if (!there) return null;
-  const where = link.file === null ? '' : ` in ${md(link.file)}`;
   const range = m.range(link.start, link.end);
   const say = (value) => ({ contents: { kind: 'markdown', value }, range });
-  const hit = link.anchor === '' ? undefined : (there.named(link.anchor) ?? (link.wiki ? there.named(slug(link.anchor)) : undefined));
-  const heads = outline(there.blocks);
-  if (hit === undefined) {
-    const names = [...new Set([...there.ids.map((i) => i.id), ...anchors(heads)])];
-    let [near, best] = [undefined, Infinity];
-    for (const n of names) {
-      const d = distance(link.anchor, n);
-      if (d < best) [near, best] = [n, d];
-    }
-    return say(`no such heading: \`#${link.anchor}\`${where}${near === undefined ? '; it has no headings or block ids' : `; the closest is \`#${near}\``}`);
-  }
-  const head = heads.find((h) => h.path === hit);
-  let block;
-  eachBlock(there.blocks, (b, p) => {
-    if (p === hit) block = b;
-  });
-  const words = head ? (/^\/blocks\/\d+$/.test(hit) ? excerpt(there.blocks, hit) : '') : excerpt([block]);
-  const title = head ? `**${md(head.text)}** (heading, level ${head.level})${where}` : `the \`${block?.type ?? 'untyped'}\` block \`#${link.anchor}\`${where}`;
-  return say(words ? `${title}\n\n${md(words)}` : title);
+  if (wiki) return wikiHover(wiki.target, file, open, io, say);
+  const there = link.file === null ? m : model(otherText(link, file, open, io) ?? '');
+  if (!there) return null;
+  return anchorHover(there, link.anchor, link.wiki, link.file === null ? '' : ` in ${md(link.file)}`, say);
 }

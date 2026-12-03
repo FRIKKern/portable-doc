@@ -601,6 +601,16 @@ $ cat notes.json | npx portable-doc render --format text
   gives one slide per page. A slide of more than 150 words is kept whole and
   named on stderr with its word count, to split by hand. `lang` and `dir` come
   from `meta` as for `--standalone`. `-o` and `--section` work as for html.
+- `--format pptx -o talk.pptx` writes the same slides as a PowerPoint deck for
+  PowerPoint and Keynote: each slide's heading is its title, and its blocks fill
+  the body: paragraphs, lists as bullets (a nested list one level in), bold,
+  italic and code text, code blocks in a shaded monospace box, tables with a
+  header row, callouts in a shaded box led by their label, and local or data:
+  png, jpeg and gif images packed in, scaled to fit. A web image is never
+  fetched, and an image outside the doc's folder is never read: each is its alt
+  text, named on stderr. A section's notes blocks are its speaker notes. The
+  file holds no clock, so the same doc writes the same bytes. `-o` is needed,
+  and `--section` works as for html.
 - `--format html --standalone` writes one whole page instead: a doctype, a
   `<title>` from the doc's `title` or else its file name, and
   `paper-surface.css` inline, light or dark as the reader's system asks. The
@@ -650,7 +660,10 @@ $ cat notes.json | npx portable-doc render --format text
   writes an Obsidian note: callouts as `> [!tip]- Title`, links to `./x.json`
   as `[[x]]`, vault images as `![[img.png|300]]`, maths as `$$`, footnotes as
   `[^1]` and a linked paragraph's id as `^id`, so an imported vault is
-  written back as one. Each is a usage error where it does not apply (exit 2).
+  written back as one. `--flavor gitlab` writes GitLab's own forms: a toc as
+  `[[_TOC_]]`, callouts as `> [!warning] Title`, maths as a `$`-wrapped code
+  span or a `math` fence, and expandables as `<details><summary>`. Each is a
+  usage error where it does not apply (exit 2).
 - `--round-trip` writes Markdown that `import` reads back as the same blocks,
   for each block import accepts (the types are listed in the text package's
   README). Each block it cannot keep that way is written readably and listed on
