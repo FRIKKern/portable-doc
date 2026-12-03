@@ -14,6 +14,7 @@ import { TABS_IMPORT } from './callout-flavors.js';
 import { HUGO_NOTICES, hugoRef, hugoText } from './hugo-flavor.js';
 import { linkedIdsOf, notesOf } from './obsidian-flavor.js';
 import { targetIdsOf, mystLineStart, mystLink } from './myst-flavor.js';
+import { gitlabLineStart } from './gitlab-flavor.js';
 
 const HANDLERS = { ...proseHandlers, ...layoutHandlers, ...dataHandlers, ...appHandlers };
 
@@ -43,6 +44,8 @@ function makeCtx(md, options, depth, state, width = 0) {
   const page = md && isMap(options) && options.flavor === 'hugo' ? hugoRef : null;
   // flavor: 'myst': links as {ref} and {doc} roles, the words escaped for MyST (myst-flavor.js).
   const myst = md && isMap(options) && options.flavor === 'myst' ? state.myst ?? { ids: new Set() } : null;
+  // flavor: 'gitlab': the words escaped for GitLab (gitlab-flavor.js).
+  const gitlab = md && isMap(options) && options.flavor === 'gitlab';
   const ctx = {
     md,
     options,
@@ -51,12 +54,12 @@ function makeCtx(md, options, depth, state, width = 0) {
     width,
     wrap: (s) => (width ? wrapText(s, width, md) : s),
     narrow: (n) => (width ? makeCtx(md, options, depth, state, Math.max(width - n, 1)) : ctx),
-    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst }),
-    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst }),
+    inline: (nodes, o) => renderInline(nodes, md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, gitlab }),
+    text: (s, o) => renderInline(str(s), md, { ...o, ref, bare, base, embeds, wikilink, page, obsidian, myst, gitlab }),
     // A string as one line that starts a line: escaped so it cannot open a block.
-    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst }),
+    line: (s) => renderInline(str(s), md, { oneLine: true, lineStart: true, ref, bare, base, embeds, wikilink, page, obsidian, myst, gitlab }),
     // An already-rendered string placed at a line start.
-    start: (s) => (md ? s.replace(/^[^\n]*/, myst ? mystLineStart : escLineStart) : s),
+    start: (s) => (md ? s.replace(/^[^\n]*/, myst ? mystLineStart : gitlab ? gitlabLineStart : escLineStart) : s),
     // An excerpt reads a list as its items' words, with no markers or boxes.
     list: (items, o) =>
       bare
@@ -201,10 +204,10 @@ function frontMatterFlagOf(options, hugo) {
   return v === undefined ? (hugo ? 'toml' : false) : v;
 }
 
-/** Markdown's `flavor` option and the options only it takes: absent, 'hugo', 'myst' or 'obsidian', else a TypeError. */
+/** Markdown's `flavor` option and the options only it takes: absent, 'gitlab', 'hugo', 'myst' or 'obsidian', else a TypeError. */
 function flavorOf(options) {
   const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds } = isMap(options) ? options : {};
-  if (flavor !== undefined && !['hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'hugo', 'myst' or 'obsidian'");
+  if (flavor !== undefined && !['gitlab', 'hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'gitlab', 'hugo', 'myst' or 'obsidian'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
   const obsidian = flavor === 'obsidian';
@@ -370,6 +373,11 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * #link to it {ref}`words <id>`, and a link to a relative .json doc {doc}`words <path>`. A fence is
  * longer than any inside it, and $, {{ and line-start %, +++, ::: and (x)= in the words are escaped.
  * fromMarkdown reads each back. It takes no `callouts`; round-trip mode refuses it.
+ * With `{ flavor: 'gitlab' }` the Markdown is GitLab Flavored Markdown (gitlab-flavor.js): a toc block
+ * [[_TOC_]], a callout > [!note] Title (tip, important, caution or warning by tone), an equation
+ * $`tex`$ or ```math, and an expandable <details><summary>, its summary HTML-escaped. $, ::include and
+ * line-start ;;; and +++ in the words are escaped. fromMarkdown reads the callout, maths and
+ * expandable back. It takes no `callouts`; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
   const offset = headingOffsetOf(options);

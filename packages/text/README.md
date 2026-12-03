@@ -156,6 +156,14 @@ its target instead.
   longer than any inside it, and the doc's words never become a role, maths, a
   target or a directive's options. `fromMarkdown` reads each back. It takes no
   `callouts`, and round-trip mode refuses it.
+  `toMarkdown(doc, { flavor: 'gitlab' })` writes GitLab Flavored Markdown: a
+  toc block as `[[_TOC_]]`, a callout as `> [!note] Title` (`tip`,
+  `important`, `caution` or `warning` by tone), an equation as a `$`-wrapped
+  code span or a `math` fence, and an expandable as `<details><summary>` with
+  its body as Markdown inside. The summary is HTML-escaped, and `$`,
+  `::include` and a line opening with `;;;` or `+++` in the doc's words are
+  escaped. `fromMarkdown` reads the callout, maths and expandable back. It
+  takes no `callouts`, and round-trip mode refuses it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up
