@@ -9,7 +9,7 @@
         "type": "object", "additionalProperties": false,
         "required": ["name", "ok", "detail", "fix"],
         "properties": {
-          "name": {"type": "string", "enum": ["node", "config", "hook", "editor", "react", "docs"]},
+          "name": {"type": "string", "enum": ["node", "config", "hook", "editor", "react", "docs", "baseline", "cache", "templates", "dictionaries", "index", "lsp"]},
           "ok": {"type": "boolean"},
           "detail": {"type": "string"},
           "fix": {"type": ["string", "null"]}
