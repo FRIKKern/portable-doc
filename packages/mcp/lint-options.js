@@ -67,13 +67,14 @@ export function lintProblems(args) {
   return problems(args.doc, options(args));
 }
 
-/** Whether `args` asks for fix; anything but true or false is InvalidParams. */
+/** Whether `args` asks for fix; anything but true or false is InvalidParams, for fix_footnotes too. */
 export function fixing(args) {
   if (Object.hasOwn(args, 'fix') && typeof args.fix !== 'boolean') throw bad('fix must be true or false');
+  if (Object.hasOwn(args, 'fix_footnotes') && typeof args.fix_footnotes !== 'boolean') throw bad('fix_footnotes must be true or false');
   return args.fix === true;
 }
 
-// A fix row from lint --fix's message: h4 -> h3 for a heading, e-mail -> email for a term, Install The Tool -> Install the tool for a heading's case, the the -> the for a repeated word, removed for an empty paragraph.
+// A fix row from lint --fix's message: note 2 -> removed or [3] -> [2] for a footnote, h4 -> h3 for a heading, e-mail -> email for a term, Install The Tool -> Install the tool for a heading's case, the the -> the for a repeated word, removed for an empty paragraph.
 function row({ rule, path, message }) {
   if (rule === 'empty-paragraph') return { rule, path, before: 'empty paragraph', after: null };
   const cut = message.indexOf(' -> ');
@@ -88,7 +89,7 @@ function row({ rule, path, message }) {
 export function lintFix(args) {
   const opts = options(args);
   const copy = structuredClone(args.doc);
-  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase);
+  const { fixes } = fixDoc(Array.isArray(copy) ? copy : copy.blocks, opts.skip, opts.terms, opts.headingCase, args.fix_footnotes === true);
   const checked = validate(copy);
   if (checked.ok) return { doc: copy, fixed: fixes.map(row), problems: problems(copy, opts), valid: true };
   const reason = validate(args.doc).ok

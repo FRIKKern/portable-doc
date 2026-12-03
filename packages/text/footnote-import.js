@@ -92,3 +92,41 @@ export function numberMarkers(value, numbers, kept = false) {
   }
   return out;
 }
+
+// A marker as numberMarkers writes it: [n], n a note's place in the doc's footnote block.
+const NUMBERED = /\[(\d{1,4})\]/gu;
+
+// Each text node in `value` and its JSON pointer from `at`; footnote blocks (a note's words are no
+// marker) and code, a block or inline, left out.
+function eachText(value, at, visit) {
+  if (Array.isArray(value)) return value.forEach((v, i) => eachText(v, `${at}/${i}`, visit));
+  if (!isMap(value) || value.type === 'footnote' || value.type === 'code') return;
+  if (value.type === 'text' && typeof value.value === 'string') return visit(value, at);
+  for (const [key, child] of Object.entries(value)) eachText(child, `${at}/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`, visit);
+}
+
+/**
+ * Each [n] marker in a text node of `blocks`, as numberMarkers writes them, in document order:
+ * { n, at }, `at` the text node's JSON pointer under /blocks. Code is a 'code' node and is left
+ * out, inline or a block, and so are the footnote blocks' own notes.
+ */
+export function footnoteMarkers(blocks) {
+  const out = [];
+  eachText(blocks, '/blocks', (node, at) => {
+    for (const m of node.value.matchAll(NUMBERED)) if (Number(m[1]) >= 1) out.push({ n: Number(m[1]), at });
+  });
+  return out;
+}
+
+/** `blocks`' footnote block, the first at the top as the writers read it, with its place: { block, index }, or null. */
+export function footnoteBlock(blocks) {
+  const index = Array.isArray(blocks) ? blocks.findIndex((b) => isMap(b) && b.type === 'footnote' && Array.isArray(b.notes)) : -1;
+  return index === -1 ? null : { block: blocks[index], index };
+}
+
+/** Writes each [n] marker in a text node of `blocks` whose n `renumber` maps as [renumber.get(n)], in place; footnote blocks and code left alone. */
+export function renumberMarkers(blocks, renumber) {
+  eachText(blocks, '', (node) => {
+    node.value = node.value.replace(NUMBERED, (m, n) => (renumber.has(Number(n)) ? `[${renumber.get(Number(n))}]` : m));
+  });
+}
