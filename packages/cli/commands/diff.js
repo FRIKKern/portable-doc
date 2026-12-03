@@ -14,7 +14,7 @@ import { MAX_LINES, lineDiff, linesOf, unified } from '../diff-text.js';
 import { isNotebook } from '../notebook-import.js';
 import { importText, importsText, noticeLine } from './import.js';
 import { jsonFailureText, parseJson } from '../json.js';
-import { UsageError, jsonText, parseArgs, readUtf8, readWords, sameFile } from '../shared.js';
+import { UsageError, colorOn, jsonText, paint as sgr, parseArgs, readUtf8, readWords, sameFile } from '../shared.js';
 import { clip, shown } from '../words.js';
 
 export const order = 4;
@@ -255,8 +255,8 @@ export async function run(args, io) {
   // Under git, a side that cannot be read is reported in the diff, and git goes on to the next file.
   if (failed.length && opts.git) return io.stdout(failed.map((f) => `${head}: ${f}\n`).join('')), 0;
   if (failed.length) return io.stderr(failed.map((f) => `${f}\n`).join('')), 2;
-  const color = !opts.markdown && (opts.color === 'always' || (opts.color === 'auto' && io.stdoutIsTTY && !process.env.NO_COLOR));
-  const paint = (op, text) => (color ? `\u001b[${SGR[op]}m${text}\u001b[0m` : text);
+  const color = !opts.markdown && colorOn(opts.color, io);
+  const paint = (op, text) => sgr(color, SGR[op], text);
   if (opts.text) return textDiff(sides, names, paint, io);
   const [a, b] = sides.map((side) => (opts.ignoreIds ? withoutIds(side.doc) : side.doc));
   const result = diffDocs(a, b);

@@ -45,7 +45,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs, docusaurus, antora or github-wiki> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source or a GitHub wiki: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus, antora, github-wiki or hugo> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source, a GitHub wiki or a Hugo content tree: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -70,6 +70,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text, HTML or any text format render writes |
 | [`section <file> <section>`](#section) | print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
+| [`table <file> <id-or-path> <action>`](#table) | sort, transpose, add or remove a column, or drop the empty rows of one table, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
 | [`schema [--config] [-o file]`](#schema) | print a JSON Schema for a whole doc, for editor autocompletion |
@@ -786,6 +787,7 @@ $ npx portable-doc publish content --to mkdocs -o site
 $ npx portable-doc publish content --to docusaurus -o website --dry-run
 $ npx portable-doc publish content --to antora -o component --name harbour
 $ npx portable-doc publish content --to github-wiki -o wiki
+$ npx portable-doc publish content --to hugo -o site --menu
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -818,6 +820,14 @@ $ npx portable-doc publish content --to github-wiki -o wiki
   `[[Page Name#anchor]]`; each local image copied under `images/` with its
   `src` set to match; and `_Sidebar.md` of nested `[[links]]` by title in
   the outline's order.
+- `--to hugo` writes a Hugo content tree: each doc as `content/<name>.md`
+  (a folder's `index` doc as its `_index.md`) by `render --format markdown
+  --flavor hugo`, with `+++` front matter holding its title, its meta
+  (`date`, `draft`, `tags`) and a `weight` in the outline's order; a
+  link to a doc of the folder as `{{< ref "/page.md#anchor" >}}`; each local
+  image copied under `static/` with its `src` set to match. `--bundles`
+  writes each page as a bundle, `content/<name>/index.md`, its images beside
+  it; `--menu` puts each page at the top of `content/` in the main menu.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder. `--dry-run` lists the
@@ -2085,6 +2095,30 @@ sets keys on the doc itself rather than a block: `title`, and `meta.<key>` for
 any key (`meta` is made when missing); `key=` removes one. `blocks` cannot be
 set this way, and a bare blocks array has no keys to set (exit 2). The doc must
 still validate, else nothing is written, and `-o` and `--write` work as for a block.
+
+## Table
+
+```console
+$ npx portable-doc table prices.json prices sort Price --numeric --desc --write
+prices.json: table /blocks/1 sorted by column 2
+$ npx portable-doc table prices.json prices add-column Notes --after Item --write
+prices.json: table /blocks/1 added column 2
+```
+
+One table's common edits, without rewriting its nested JSON by hand: the
+table is found by its id or block path, as `get` finds a block. `sort
+<column>` orders the body rows by that column's plain text, compared character
+by character with no locale, so every machine gives the same order (`--numeric` reads each cell as a
+number, cells that are not one last; `--desc` turns it round); the head row
+stays where it is. `transpose` swaps rows and columns, the head row becoming
+the head column. `add-column <title>` adds an empty column with that head
+cell, at the end or `--after <column>`; `remove-column <column>` removes one;
+`drop-empty-rows` removes the body rows with no words. A column is its head
+cell's text or its number from 1; one the table has not exits 1, naming its
+columns. Cells move whole, so bold, links and each cell's align go with them,
+and a `cols` entry, such as a `num` column's, follows its column. The changed
+doc must validate, else nothing is written (exit 1). Without `-o` or
+`--write` it prints the doc.
 
 ## Apply
 

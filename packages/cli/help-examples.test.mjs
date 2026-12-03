@@ -44,6 +44,7 @@ const FILES = {
   'pasted.json': { blocks: [para('a', 'One.'), para('a', 'Two.')] },
   'notes-ids.json': { blocks: [{ id: 'setup', type: 'heading', level: 2, text: 'Setup' }] },
   'broken.json': { blocks: [{ type: 'nope' }] },
+  'prices.json': { title: 'Prices', blocks: [para('p', 'What the shop sells.'), { id: 'prices', type: 'table', cols: [{}, { type: 'num' }], head: [[{ type: 'text', value: 'Item' }], [{ type: 'text', value: 'Price' }]], rows: [[[{ type: 'text', value: 'Rope' }], [{ type: 'text', value: '12' }]], [[{ type: 'text', value: 'Anchor' }], [{ type: 'text', value: '140' }]]] }] },
   'block.json': para('new', 'A new block.'),
   'ops.json': [{ op: 'set-text', id: 'p1', text: 'Moor at the fuel dock.' }],
   'bad.json': [{ op: 'set-text', id: 'intro-paragrap', text: 'No such block.' }],
