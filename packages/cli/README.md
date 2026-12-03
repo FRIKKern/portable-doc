@@ -2564,6 +2564,7 @@ problem shows in the Problems panel at its line: copy it into your own
 ```console
 $ npx portable-doc report content/ -o report.html
 $ npx portable-doc report content/ --json --fail-on problems
+$ npx portable-doc report content/ --markdown -o health.md
 ```
 
 `report` writes one HTML page of a docs folder's health, to open after CI or
@@ -2579,6 +2580,12 @@ JSON each doc gains `budget: { words, minutes, sections }`. It needs no
 script and no outside file and carries the
 Content-Security-Policy `render --standalone` uses, so it opens offline.
 `--json` writes the same data as `{ summary, docs, deadLinks, orphans }`.
+`--markdown` writes it as Markdown to paste into a pull request or wiki: the
+totals, a table of problems per check, the 20 docs with the most problems
+(file as a relative link, title, words, problems) and the dead links and
+orphans, 50 of each at most, every text escaped as `explain --markdown`
+escapes it. With `--since <ref>` it lists only the docs changed since the
+ref, as `check --since` picks them.
 It exits 0 whatever the docs hold, as a report; `--fail-on problems` exits
 1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.
 
