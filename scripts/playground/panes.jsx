@@ -37,7 +37,7 @@ const copyable = TABS.filter(([id]) => !LISTS.includes(id)).map(([, label]) => l
 const COPYABLE = `${copyable.slice(0, -1).join(', ')} or ${copyable.at(-1)}`;
 
 /** Saves `file` ({ name, type, text }, `text` a string or bytes) through a Blob and a throwaway link. */
-function save(file) {
+export function save(file) {
   const url = URL.createObjectURL(new Blob([file.text], { type: file.type }));
   const link = Object.assign(document.createElement('a'), { href: url, download: file.name });
   document.body.append(link);
