@@ -1275,6 +1275,19 @@ and its description as alt. Other content keeps its words; what is left out (a
 link within the document, a footnote, a linked image) is one `docx_left_out`
 notice per kind with its count. The zip is read with the same limits as an EPUB's.
 
+An Excel workbook imports as one table, `import book.xlsx -o book.json`: its
+first sheet, or the one `--sheet <name>` names (an unknown name is a usage
+error listing the sheets), titled `book: <sheet>`, in the shape a CSV import
+writes, the first row the head unless `--no-head`, a column of plain numbers
+typed `num`. Each cell is its cached value: shared and inline strings as text,
+a number as its format writes it when that is a plain number (`0.00`), a
+percent or a date (ISO), else as stored, booleans as `TRUE` and `FALSE`, and
+a formula as its cached value only, never evaluated. A merged range's value fills
+each of its cells, with one `xlsx_merged_spread` notice. `--all-sheets` writes
+one table per sheet under an h2 of its name. The zip is read with the same limits
+as an EPUB's, and its reading draws from the import's work budget
+(`import_work_spent` where a sheet passes it, the rest left out).
+
 ## Convert
 
 ```console
@@ -2848,7 +2861,12 @@ read once, at most 5,000 docs each at most 32 MiB, and then kept per file from t
 editor's edits and file changes, so a query never reads it again. A code lens
 above each top-level heading shows its section's words and reading time
 (`120 words · 1 min`), counted as `stats --sections` counts them and
-refreshed with the diagnostics as the doc is typed. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+refreshed with the diagnostics as the doc is typed. A lens above each checklist
+(a list with `task: true`, at any depth) shows `3 of 5 done`, counted as
+`tasks` counts its items; on a checklist the actions Check all and Uncheck all
+set every item's `checked` field, and Check this item checks the item under
+the cursor, each laid out as `format` writes it. At most 500 checklists a doc
+are counted, and a doc over 32 MiB gets none. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
