@@ -102,11 +102,11 @@ export function model(text) {
     }
     return byId.get(anchor) ?? byHead.get(anchor.replace(/^#/, ''));
   };
-  return { doc, blocks, starts, ids, links, range, blockRange, named };
+  return { doc, body, shift, at, blocks, starts, ids, links, range, blockRange, named };
 }
 
 /** The path of the block `anchor` names in `m`: the first with that id, else the heading with that anchor (a wikilink's heading text slugged too). */
-function resolve(m, anchor, wiki) {
+export function resolve(m, anchor, wiki) {
   if (anchor === '') return undefined;
   const hit = m.named(anchor);
   return hit ?? (wiki && slug(anchor) !== anchor ? resolve(m, slug(anchor), false) : undefined);
