@@ -90,6 +90,7 @@ export const EXAMPLES = {
   stats: { doc: TIDES },
   strings: { action: 'export', doc: MOORINGS, to: 'nb', format: 'po' },
   table: { doc: FEES, table: 'fees', op: 'sort', column: 'Fee', numeric: true, desc: true },
+  tags: { docs: [{ name: 'tides.json', doc: { ...TIDES, meta: { ...TIDES.meta, tags: ['harbour', 'tides'] } } }, { name: 'moorings.json', doc: { ...MOORINGS, meta: { ...MOORINGS.meta, tags: ['Harbour', 'harbour/berths'] } } }] },
   tasks: { doc: TIDES, all: true },
   terms: { docs: [...DOCS, { name: 'visits.json', doc: { blocks: [para('visits', 'Book a berth by e-mail. The office reads each email by noon and answers by email.')] } }] },
   toc: { doc: TIDES, insert: true },
