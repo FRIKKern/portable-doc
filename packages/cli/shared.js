@@ -187,6 +187,16 @@ export function parseDoc(name, text) {
 export const jsonSafe = (json) => json.replace(/[\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const jsonText = (value) => `${jsonSafe(JSON.stringify(value, null, 2))}\n`;
 
+/**
+ * Whether this run colors its output, decided once: `--color always` or `never` wins; under `auto`
+ * (or no option) only a terminal stdout is colored, and never when NO_COLOR is set (not empty).
+ * Every colored write goes through paint, so no command writes an escape code past this.
+ */
+export const colorOn = (when, io, env = process.env) => (when === 'always' ? true : when === 'never' ? false : Boolean(io.stdoutIsTTY) && !env.NO_COLOR);
+
+/** `text` in the SGR color `code` when `on`, else as it is. */
+export const paint = (on, code, text) => (on ? `\u001b[${code}m${text}\u001b[0m` : text);
+
 export const errorLine = (name, e) => `${name}: ${e.code} at ${shown(e.path) || '(root)'}: ${shown(e.message)}`;
 
 // validate lists up to MAX_ERRORS errors; the rest are only counted.
