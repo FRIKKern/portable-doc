@@ -104,6 +104,8 @@ const SKIP = {
   'portable-doc validate --github --since origin/main -- \'docs/*.json\'': 'needs git history',
   'portable-doc check --staged [-- pathspec...] [options]': 'needs a git repo with staged docs',
   'portable-doc check --since <ref> [-- pathspec...] [options]': 'needs git history',
+  'portable-doc check --new-since <ref> [-- pathspec...] [options]': 'needs git history',
+  'portable-doc check --new-since origin/main -- \'docs/*.json\'': 'needs git history',
   'portable-doc check --github --since origin/main -- \'docs/*.json\'': 'needs git history',
   'portable-doc check content/ --baseline check-baseline.json': 'needs the baseline the --write-baseline line before it writes',
   'portable-doc format --check | --write --staged [-- pathspec...]': 'needs a git repo with staged docs',

@@ -20,6 +20,7 @@ import { junitXml } from '../check-junit.js';
 import { sarifLog } from '../check-sarif.js';
 import { appendStepSummary } from '../check-step-summary.js';
 import { compactLines, formatOf } from '../compact.js';
+import { atRev } from '../diff-rev.js';
 import { githubError, isFolder, jsonFiles } from '../check.js';
 import { CONFIG_FILE, excluder, readConfig, withLint } from '../config.js';
 import { bareDiff, diffMode, printFixDiffs } from '../lint-fix-diff.js';
@@ -37,6 +38,7 @@ export const usage = `Usage: portable-doc check <file...> [--json | --github | -
              [--profile] [--baseline file [--prune-baseline] | --write-baseline file] [--cache [--cache-file file]]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
+       portable-doc check --new-since <ref> [-- pathspec...] [options]
 
 Runs three checks over the same docs, in order: validate (schema errors), lint (authoring
 problems) and links (relative links to missing files, as links --check), and a fourth, budget,
@@ -85,6 +87,10 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
            and HEAD, as validate --since; deleted ones are skipped. Cannot go with --staged
            Links are still looked up in the working tree.
+  --new-since <ref>  check the docs --since picks, and report and fail only on problems whose fingerprint
+           (as --baseline's) the doc did not have at the merge base, read as diff --rev reads it; a doc
+           added since has only new ones. Links are judged on the folder now. A last line counts the old
+           problems left. Cannot go with --since, --staged or a baseline
   --write-baseline <file>  write every problem found to this file as a baseline, a JSON list of { file, check,
            rule, path, fingerprint } (the fingerprint --gitlab gives, kept while the block stays), then report
            none of them
@@ -103,9 +109,9 @@ One line per problem: file: check rule at /block/path: message; then one line pe
            its folder and relative links resolved from there; the file there is never read or written.
            Cannot go with --fix, --staged, --since, --cache, --sarif, --junit or --gitlab
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o, job summary, baseline or cache file it cannot read or write,
---staged or --since outside a git checkout, or an unknown --since ref.`;
+--staged, --since or --new-since outside a git checkout, or an unknown ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--format': 'format=', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--only': 'onlyChecks=', '--rule': 'rule=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--new-since': 'newSince=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline', '--dry-run': 'dryRun', '--diff': 'diff=', '--cache': 'cache', '--cache-file': 'cacheFile=', '--stdin-filename': 'stdinFilename=', '--annotation-limit': 'annotationLimit=', '--profile': 'profile' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -169,6 +175,21 @@ function left(config) {
   };
 }
 
+/**
+ * --new-since: the fingerprints of the problems `docs` had at commit `base`, each doc read there as diff --rev reads
+ * it and checked as now, its links against the folder now; a doc not there, or not a doc there, had none.
+ */
+function printsAt(base, docs, checks, options, wanted, sources) {
+  const then = [];
+  for (const d of docs) {
+    const old = atRev(d.file, base);
+    const input = old.error || old.missing ? null : parseDoc(d.name, old.text.replace(/^\uFEFF/, ''));
+    if (!input || input.failure) continue;
+    for (const check of checks) for (const p of RUN[check](d.file, input.doc, options)) then.push({ file: d.name, check, rule: p.rule, path: p.path });
+  }
+  return new Set(fingerprints(wanted ? then.filter(isWanted(wanted)) : then, sources));
+}
+
 export const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
 const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
 
@@ -176,7 +197,7 @@ export async function run(args, given) {
   const parsed = parseArgs(flags, bareDiff(args));
   const { opts } = parsed;
   // The reports place problems by reading each file, and --cache keys docs by file, so they cannot go with stdin.
-  const refused = { fix: '--fix', staged: '--staged', since: '--since', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
+  const refused = { fix: '--fix', staged: '--staged', since: '--since', newSince: '--new-since', cache: '--cache', sarif: '--sarif', junit: '--junit', gitlab: '--gitlab' };
   const { files, io } = withStdinFilename(parsed.files, opts, given, refused);
   const named = io.stdinFilename;
   if (opts.diff !== undefined && !opts.dryRun) throw new UsageError('--diff goes with --fix --dry-run');
@@ -206,10 +227,17 @@ export async function run(args, given) {
   const options = { ...lintOptions, ignore: lintIgnore, budget: config?.budget ? { budget: config.budget, dir: config.dir } : null };
   if (opts.baseline !== undefined && opts.writeBaseline !== undefined) throw new UsageError('--baseline and --write-baseline cannot be used together');
   if (opts.pruneBaseline && opts.writeBaseline !== undefined) throw new UsageError('--prune-baseline and --write-baseline cannot be used together');
+  // --new-since holds the problems against the docs at a ref instead of a baseline.
+  const newSince = opts.newSince !== undefined;
+  if (newSince) {
+    const other = opts.since !== undefined ? '--since' : opts.staged ? '--staged' : opts.baseline !== undefined ? '--baseline' : opts.writeBaseline !== undefined ? '--write-baseline' : opts.pruneBaseline ? '--prune-baseline' : null;
+    if (other) throw new UsageError(`--new-since cannot go with ${other}: it picks the changed docs and holds them against the ref instead of a baseline`);
+  }
   // The baseline: --baseline's file, else portable-doc.json's baseline from its folder; --write-baseline sets its own.
-  const baselineFile = opts.writeBaseline ?? opts.baseline ?? (config?.baseline ? path.join(config.dir, config.baseline) : undefined);
+  const baselineFile = newSince ? undefined : opts.writeBaseline ?? opts.baseline ?? (config?.baseline ? path.join(config.dir, config.baseline) : undefined);
   if (opts.pruneBaseline && baselineFile === undefined) throw new UsageError('--prune-baseline needs --baseline <file> or a baseline in portable-doc.json');
-  const changed = opts.staged || opts.since !== undefined;
+  const since = opts.since ?? opts.newSince;
+  const changed = opts.staged || since !== undefined;
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
   if (opts.cacheFile !== undefined && !opts.cache) throw new UsageError('--cache-file goes with --cache');
   if (opts.cache && changed) throw new UsageError('--cache cannot go with --staged or --since');
@@ -226,12 +254,15 @@ export async function run(args, given) {
   if (profile) options.mark = profile.mark;
   let inputs;
   let preloaded; // under --staged or --since, the changed docs as git gave them, read once
+  let base; // under --new-since, the merge base's commit
   if (changed) {
-    const got = opts.staged ? stagedDocs(files) : changedDocs(opts.since, files);
+    const got = opts.staged ? stagedDocs(files) : changedDocs(since, files);
     if (!got || got.error) {
-      io.stderr(`portable-doc check: ${got ? got.error : '--staged needs a git checkout, and this folder is not in one'}\n`);
+      const error = got ? (newSince ? got.error.replace('--since', '--new-since') : got.error) : '--staged needs a git checkout, and this folder is not in one';
+      io.stderr(`portable-doc check: ${error}\n`);
       return 2;
     }
+    base = got.base;
     const out = left(config);
     preloaded = (opts.staged ? got : got.docs).filter((d) => !out(d.name));
     inputs = preloaded.map((d) => d.name);
@@ -291,6 +322,14 @@ export async function run(args, given) {
     return 2;
   }
   if (wanted) problems = problems.filter(isWanted(wanted));
+  let old = null; // with --new-since, how many problems the docs already had at the ref
+  if (newSince) {
+    const before = printsAt(base, docs, checks, { ...options, mark: undefined }, wanted, sources);
+    const prints = fingerprints(problems, sources);
+    const kept = problems.filter((p, i) => p.check === 'read' || !before.has(prints[i]));
+    old = problems.length - kept.length;
+    problems = kept;
+  }
   let held = null; // with a baseline, { kept, hidden, fixed }
   if (baselineFile !== undefined) {
     const prints = fingerprints(problems, sources);
@@ -324,13 +363,15 @@ export async function run(args, given) {
     const fixed = held.fixed.length ? `, ${held.fixed.length} fixed${opts.pruneBaseline ? ' and pruned' : ''}` : '';
     counts.push(`baseline: ${held.hidden} hidden${fixed}${opts.writeBaseline !== undefined ? `, written to ${shown(opts.writeBaseline)}` : ''}`);
   }
+  if (old !== null) counts.push(`new-since ${shown(opts.newSince)}: ${old} old problem${old === 1 ? '' : 's'} left`);
+  const tail = held || old !== null; // a last count line, on stderr beside a report
   const fixedLines = held ? held.fixed.map(fixedLine).join('') : '';
   // --profile: after the output, on stdout unless stdout is a report or annotations; in --json's object.
   const timed = profile ? profile.result() : null;
   const timedLines = timed ? profileLines(timed) : '';
   if (report) {
     const log = report === 'junit' ? junitXml(problems, checks, sources) : jsonText(report === 'gitlab' ? gitlabIssues(problems, sources) : sarifLog(problems, checks, sources));
-    if (held) io.stderr(fixedLines + `${counts.at(-1)}\n`);
+    if (tail) io.stderr(fixedLines + `${counts.at(-1)}\n`);
     if (opts.output === undefined || opts.output === '-') io.stdout(log);
     else {
       try {
@@ -341,9 +382,9 @@ export async function run(args, given) {
       }
     }
   } else if (compact) {
-    if (held) io.stderr(fixedLines + `${counts.at(-1)}\n`);
+    if (tail) io.stderr(fixedLines + `${counts.at(-1)}\n`);
     io.stdout(compactLines(problems, sources));
-  } else if (opts.json) io.stdout(jsonText(held || timed ? { problems, ...(held ? { baselined: held.hidden, fixed: held.fixed } : {}), ...(timed ? { profile: timed } : {}) } : problems));
+  } else if (opts.json) io.stdout(jsonText(tail || timed ? { problems, ...(held ? { baselined: held.hidden, fixed: held.fixed } : {}), ...(old !== null ? { old } : {}), ...(timed ? { profile: timed } : {}) } : problems));
   else if (opts.github) {
     if (fixedLines) io.stderr(fixedLines);
     const env = io.env ?? process.env;
@@ -517,6 +558,26 @@ takes a baseline: \`--json\` prints \`{ problems, baselined, fixed }\`,
 \`--sarif\`, \`--junit\` and \`--gitlab\` report the rest, with the baseline line on
 stderr.
 A baseline it cannot read is exit 2.
+
+\`\`\`console
+$ npx portable-doc check --new-since origin/main -- 'docs/*.json'
+docs/notes.json: lint image-alt at /blocks/7: the image has no alt text; say what it shows in alt
+validate: 0 problems
+lint: 1 problem
+links: 0 problems
+new-since origin/main: 2 old problems left
+\`\`\`
+
+\`--new-since <ref>\` asks only "did this change add problems", with no baseline
+file to write or keep. It checks the docs \`--since\` picks, each also as it was
+at the merge base of the ref and \`HEAD\`, read as \`diff --rev\` reads a doc at a
+commit, and reports and fails only on problems whose fingerprint, the one
+\`--baseline\` uses, the doc did not have then; a last line counts the old
+problems left. A doc added since has only new problems. Links are judged on the
+folder now, both sides. Every output form takes it: \`--json\` prints
+\`{ problems, old }\`, and \`--format compact\`, \`--sarif\`, \`--junit\` and
+\`--gitlab\` put the last line on stderr. It cannot go with \`--since\`,
+\`--staged\` or a baseline, and \`portable-doc.json\`'s baseline is not used with it.
 
 \`\`\`console
 $ npx portable-doc check content/ --cache
