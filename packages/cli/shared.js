@@ -7,10 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jsonFailureText, parseJson } from './json.js';
+import { UsageError } from './usage-error.js';
 import { shown } from './words.js';
 
-/** A usage error: the CLI prints the message and the command's usage, and exits 2. */
-export class UsageError extends Error {}
+export { UsageError };
 
 /** Edit distance between two strings (insert, delete or change one character, counted by code point). */
 export function distance(a, b) {
