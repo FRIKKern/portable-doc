@@ -2,15 +2,15 @@
 // The feed MCP tool. tools.js lists this file as the tool feed, at its order; the bin's --help
 // and the README's tool table are built from help, flow and readme. See tools.js.
 
-import { EXT, LEFT_OUT, feedEntry, feedRoot, feedText } from '../../cli/commands/feed.js';
-import { DOC, LOCAL, bad, checkDoc, isMap, result } from '../tool-kit.js';
+import { EXT, LEFT_OUT, feedEntry, feedRoot, feedText, tagFiles, tagsOf } from '../../cli/commands/feed.js';
+import { DOC, LOCAL, MAX_REPLY_BYTES, bad, checkDoc, isMap, result } from '../tool-kit.js';
 
 export const MAX_FEED_DOCS = 200;
 
 export const order = 320;
 export const help = 'write the Atom feed or JSON Feed of the dated docs sent, newest first';
 export const flow = 'packages/cli/commands/feed.js feedEntry + feedText ─► { feed, format, entries, left_out }';
-export const readme = `| \`feed\` | \`docs\` (1 to ${MAX_FEED_DOCS} \`{ name, doc }\`, \`name\` the relative \`.json\` path the post would have in the folder), \`base_url\` (http or https), optional \`format\` (\`atom\`, the default, or \`json\`), \`title\` (default \`Feed\`), \`author\` (default the title), \`limit\`, \`ext\` (default \`.html\`, or \`/\`) and \`content\` (default \`false\`) | \`{ feed, format, entries, left_out: [{ name, reason }] }\`: \`feed\` the text \`portable-doc feed\` writes for the same docs written as files under those names, newest first and then by name, \`entries\` how many it holds; a draft (\`meta.draft\` true) and a doc with no ISO \`meta.date\` or \`meta.published\` are in \`left_out\` with the reason; \`base_url\` is only written into links and ids, never fetched; a \`base_url\` that is not http or https, a duplicate \`name\` or one that is not a relative \`.json\` path is \`InvalidParams\` naming it |`;
+export const readme = `| \`feed\` | \`docs\` (1 to ${MAX_FEED_DOCS} \`{ name, doc }\`, \`name\` the relative \`.json\` path the post would have in the folder), \`base_url\` (http or https), optional \`format\` (\`atom\`, the default, or \`json\`), \`title\` (default \`Feed\`), \`author\` (default the title), \`limit\`, \`ext\` (default \`.html\`, or \`/\`), \`content\` (default \`false\`), \`per_tag\` (default \`false\`) and \`tags\` (with \`per_tag\`, the tags to give feeds for) | \`{ feed, format, entries, left_out: [{ name, reason }] }\`, with \`per_tag\` also \`feeds: [{ tag, file, feed }]\`: \`feed\` the text \`portable-doc feed\` writes for the same docs written as files under those names, newest first and then by name, \`entries\` how many it holds; \`per_tag\` adds a feed for each tag in the dated docs' \`meta.tags\` (only those in \`tags\` when given), as \`portable-doc feed --per-tag\` writes it: titled \`<title> — <tag>\`, the same entry rules and \`limit\` per feed, \`file\` the name it writes (\`feeds/<slug>.xml\`, \`.json\` for \`format\` \`json\`); a draft (\`meta.draft\` true) and a doc with no ISO \`meta.date\` or \`meta.published\` are in \`left_out\` with the reason; \`base_url\` is only written into links and ids, never fetched; a \`base_url\` that is not http or https, a duplicate \`name\` or one that is not a relative \`.json\` path is \`InvalidParams\` naming it, as is \`tags\` without \`per_tag\`; a reply over the size one reply may carry is refused naming its size |`;
 
 export const schema = {
   annotations: LOCAL,
@@ -19,7 +19,8 @@ export const schema = {
     `docs is 1 to ${MAX_FEED_DOCS} { name, doc }, name the relative .json path the post has in that folder (posts/hello.json); its link is base_url plus that path with .json replaced by ext (.html by default, or / for folder-style addresses). ` +
     'Each entry takes its date from meta.date or meta.published (an ISO date), meta.updated as when it changed, its title (else its first heading, else its file name) and a 160-character excerpt; content: true adds the rendered HTML. Entries are newest first, then by name; limit keeps the newest that many. ' +
     'A draft (meta.draft true) and a doc with no ISO date are left out, listed in left_out with the reason. base_url is only written into links and ids, never fetched: this tool asks no network. ' +
-    'Gives { feed, format, entries, left_out: [{ name, reason }] }, entries the number in the feed. A base_url that is not http or https, a duplicate name or a name that is not a relative .json path is InvalidParams naming it.',
+    'per_tag: true adds feeds: [{ tag, file, feed }], one feed for each tag in the dated docs\' meta.tags (sorted), exactly as portable-doc feed --per-tag writes them: titled "<title> — <tag>", with the same entry rules and limit, file the name it writes (feeds/<slug>.xml, or .json with format json). tags limits that to the tags listed. ' +
+    'Gives { feed, format, entries, left_out: [{ name, reason }] }, entries the number in the feed. A base_url that is not http or https, a duplicate name or a name that is not a relative .json path is InvalidParams naming it, as is tags without per_tag; a reply over the size one reply may carry is refused naming its size.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -37,6 +38,8 @@ export const schema = {
       limit: { type: 'integer', minimum: 1, description: 'At most this many entries, the newest' },
       ext: { type: 'string', default: '.html', description: 'What replaces .json in each link: .html, another .ext, or /' },
       content: { type: 'boolean', default: false, description: "true adds each entry's rendered HTML as its content" },
+      per_tag: { type: 'boolean', default: false, description: "true adds feeds: one feed for each tag in the docs' meta.tags, as feed --per-tag writes them" },
+      tags: { type: 'array', minItems: 1, items: { type: 'string' }, description: 'With per_tag, give feeds for only these tags' },
     },
     required: ['docs', 'base_url'],
     additionalProperties: false,
@@ -67,6 +70,8 @@ export async function handler(args, size) {
   const ext = args.ext ?? '.html';
   if (typeof ext !== 'string' || !EXT.test(ext)) throw bad(`ext is an extension such as .html, or /, not ${quoted(ext)}`);
   if (args.content !== undefined && typeof args.content !== 'boolean') throw bad('content must be true or false');
+  if (args.per_tag !== undefined && typeof args.per_tag !== 'boolean') throw bad('per_tag must be true or false');
+  const only = tagsWanted(args.tags, args.per_tag === true);
 
   const seen = new Set();
   const entries = [];
@@ -79,11 +84,40 @@ export async function handler(args, size) {
     seen.add(item.name);
     checkDoc(item.doc, size, `docs[${i}].doc`);
     const made = feedEntry(item.doc, item.name, root, ext);
-    if (made.entry) entries.push(made.entry);
+    if (made.entry) entries.push({ ...made.entry, tags: tagsOf(item.doc) });
     else leftOut.push({ name: item.name, reason: LEFT_OUT[made.left] });
   });
 
-  const written = await feedText(entries, { root, format, limit: args.limit ?? Infinity, title: args.title ?? 'Feed', author: args.author, content: args.content === true });
+  const title = args.title ?? 'Feed';
+  const shape = { root, format, limit: args.limit ?? Infinity, author: args.author ?? title, content: args.content === true };
+  const written = await feedText(entries, { ...shape, title });
   if (written.missing) return result({ error: written.missing }, true, 'feed');
-  return result({ feed: written.out, format, entries: written.kept.length, left_out: leftOut }, false, 'feed');
+  const reply = { feed: written.out, format, entries: written.kept.length, left_out: leftOut };
+  if (args.per_tag !== true) return result(reply, false, 'feed');
+
+  // As feed --per-tag: slugs come from every tag, so a tag's file name is the same with or without tags.
+  const extension = format === 'json' ? '.json' : '.xml';
+  reply.feeds = [];
+  let bytes = Buffer.byteLength(JSON.stringify(reply));
+  for (const { tag, slug } of tagFiles([...entries.flatMap((e) => e.tags), ...(only ?? [])], '', extension)) {
+    if (only !== null && !only.includes(tag)) continue;
+    const tagged = await feedText(entries.filter((e) => e.tags.includes(tag)), { ...shape, title: `${title} — ${tag}`, id: `${root.href}#tag-${slug}` });
+    if (tagged.missing) return result({ error: tagged.missing }, true, 'feed');
+    const one = { tag, file: `feeds/${slug}${extension}`, feed: tagged.out };
+    // Stop before building more than one reply may carry; result() still measures the whole reply.
+    bytes += Buffer.byteLength(JSON.stringify(one)) + 1;
+    if (bytes > MAX_REPLY_BYTES) return result({ error: `the feed reply would be at least ${bytes} bytes, over the ${MAX_REPLY_BYTES} one reply may carry; send fewer docs or tags, or leave content out` }, true, 'feed');
+    reply.feeds.push(one);
+  }
+  return result(reply, false, 'feed');
+}
+
+/** The tags per_tag is limited to (trimmed, each once), or null for every tag. */
+function tagsWanted(tags, perTag) {
+  if (tags === undefined) return null;
+  if (!perTag) throw bad('tags picks the per_tag feeds; give per_tag: true too');
+  if (!Array.isArray(tags) || tags.some((t) => typeof t !== 'string')) throw bad('tags must be a list of tag names');
+  const only = [...new Set(tags.map((t) => t.trim()).filter(Boolean))];
+  if (!only.length) throw bad('tags names the tags, such as ["news", "release"]');
+  return only;
 }
