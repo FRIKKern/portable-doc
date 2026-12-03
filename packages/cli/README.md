@@ -1861,6 +1861,19 @@ list of `{ file, excerpt }`. A doc with no words prints an empty excerpt and
 exits 0; a length out of range exits 2, as does an unreadable file, bad JSON
 or a file that is not a doc.
 
+A static site's index page, tag pages and "recent docs" need every doc's
+title, summary, date and tags. `excerpt site/ --index site/index.json`
+writes one JSON listing of the folder (`portable-doc.json`'s skips apply,
+and the listing itself is not read back): `{ items }`, one
+`{ path, title, excerpt, date, updated, tags, words, minutes, draft }` per
+doc, newest first by `meta.date` or `meta.published`, undated docs last,
+ties by path. The title is `title` or the first heading, the counts are
+`stats`' and the excerpt follows `--words` or `--chars`. A doc whose
+`meta.draft` is true is left out unless `--drafts`; `--by-tag` adds
+`tags`, each tag to its docs' paths. There is no clock in it, so it diffs
+cleanly when committed. `--index -` prints it; a doc that cannot be read
+exits 2 and writes nothing; more than 10000 docs is a usage error.
+
 ## Feed
 
 ```console

@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // `portable-doc excerpt`: a doc's first words on one line, for meta descriptions, feeds and search snippets.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { toExcerpt, toPlainText } from '@portable-doc/text';
 import { anchors } from '../anchors.js';
 import { isHeading } from '../block-walk.js';
 import { docsAndNotes, isFolder } from '../check.js';
-import { UsageError, closest, isRenderable, jsonText, load, parseArgs } from '../shared.js';
+import { excerptIndex } from '../excerpt-index.js';
+import { UsageError, closest, isRenderable, jsonText, load, parseArgs, sameFile, writeWords } from '../shared.js';
 import { shown } from '../words.js';
 
 export const order = 7.66;
 export const synopsis = '[file...]';
 export const summary = "print a doc's first words on one line, for meta descriptions, feeds and search snippets";
-export const usage = `Usage: portable-doc excerpt [file...] [--words N] [--chars N] [--section <name>] [--json]
+export const usage = `Usage: portable-doc excerpt [file...] [--words N] [--chars N] [--section <name>] [--json] [--index <file>] [--drafts] [--by-tag]
 
 The first 40 words of a doc's readable text on one line, ending in … when it cut. Code, tables,
 the toc, images and dividers are left out; a link keeps its words, a list its items' words.
@@ -22,10 +25,19 @@ A note is read as import reads it, so block paths in the output are its imported
                     never inside an emoji; given both, the shorter cut wins
   --section <name>  only the blocks under the top-level heading with that id or anchor (#anchor too)
   --json            print a JSON list of { file, excerpt }
+  --index <file>    for one folder, write (- prints) one JSON listing for a site's index and tag pages:
+                    { items: [{ path, title, excerpt, date, updated, tags, words, minutes, draft }] },
+                    newest first by meta.date or meta.published (undated last), then by path; no clock, so
+                    two runs give the same bytes. At most 10000 docs; portable-doc.json's skips apply
+  --drafts          with --index, keep docs whose meta.draft is true (left out by default)
+  --by-tag          with --index, add tags: each meta.tags tag, sorted, to its docs' paths
 Exit: 0 printed (a doc with no words prints an empty excerpt), 2 usage error, unreadable file,
-bad JSON, not a doc, or a --section the doc has not.`;
+bad JSON, not a doc, or a --section the doc has not (--index then writes nothing).`;
 
-export const flags = { '--words': 'words=', '--chars': 'chars=', '--section': 'section=', '--json': 'json' };
+export const flags = { '--words': 'words=', '--chars': 'chars=', '--section': 'section=', '--json': 'json', '--index': 'index=', '--drafts': 'drafts', '--by-tag': 'byTag' };
+
+/** The most docs --index lists. */
+export const INDEX_LIMIT = 10000;
 
 const whole = (v) => (v === undefined ? undefined : /^[0-9]+$/.test(v) ? Number(v) : NaN);
 
@@ -55,9 +67,45 @@ export function sectionKey(doc, name) {
   return { missing: `no section "${shown(name)}"${near === undefined ? '' : `, did you mean "${shown(near)}"?`}${list}` };
 }
 
+/** --index: one folder's listing as JSON, written to the file it names (- prints it); nothing is written when a doc fails. */
+async function writeIndex(files, opts, want, io) {
+  if (files.length !== 1 || files[0] === '-' || !isFolder(files[0])) throw new UsageError('--index reads one folder of docs');
+  if (opts.section !== undefined) throw new UsageError('--index lists whole docs; leave out --section');
+  if (opts.json) throw new UsageError('--index writes JSON already; leave out --json');
+  const [folder] = files;
+  const out = opts.index;
+  // The listing written last time (--index site/index.json) is not a doc; read it as one and the next run fails.
+  const found = docsAndNotes(folder).filter((f) => out === '-' || !sameFile(f, out));
+  if (found.length > INDEX_LIMIT) throw new UsageError(`--index lists at most ${INDEX_LIMIT} docs; ${shown(folder)} has ${found.length}`);
+  const docs = [];
+  let failed = false;
+  for (const file of found) {
+    const input = await load(file, io, { markdown: true });
+    const why = input.failure ? input.failure.message : isRenderable(input.doc) ? null : 'not a doc: a blocks array or { "blocks": [...] }';
+    if (why) {
+      failed = true;
+      io.stderr(`${input.name}: ${why}\n`);
+      continue;
+    }
+    docs.push({ path: path.relative(folder, file).split(path.sep).join('/'), doc: input.doc });
+  }
+  if (failed) return 2;
+  const listing = excerptIndex(docs, { want, drafts: Boolean(opts.drafts), byTag: Boolean(opts.byTag) });
+  if (out === '-') return io.stdout(jsonText(listing)), 0;
+  try {
+    fs.writeFileSync(out, jsonText(listing));
+  } catch (error) {
+    return io.stderr(`${shown(out)}: cannot write: ${writeWords(error)}\n`), 2;
+  }
+  io.stderr(`${shown(out)}: ${listing.items.length} ${listing.items.length === 1 ? 'doc' : 'docs'}\n`);
+  return 0;
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const want = options(opts);
+  if (opts.index !== undefined) return writeIndex(files, opts, want, io);
+  if (opts.drafts || opts.byTag) throw new UsageError(`${opts.drafts ? '--drafts' : '--by-tag'} goes with --index <file>`);
   const inputs = files.length ? files.flatMap((f) => (f !== '-' && isFolder(f) ? docsAndNotes(f) : [f])) : ['-'];
   if (inputs.filter((f) => f === '-').length > 1) throw new UsageError('stdin can be read only once');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe a doc to stdin');
@@ -106,4 +154,17 @@ the doc has not exits 2, naming the closest section and every one. Give a folder
 than one file, and each doc gets a \`file: excerpt\` line; \`--json\` prints a
 list of \`{ file, excerpt }\`. A doc with no words prints an empty excerpt and
 exits 0; a length out of range exits 2, as does an unreadable file, bad JSON
-or a file that is not a doc.`;
+or a file that is not a doc.
+
+A static site's index page, tag pages and "recent docs" need every doc's
+title, summary, date and tags. \`excerpt site/ --index site/index.json\`
+writes one JSON listing of the folder (\`portable-doc.json\`'s skips apply,
+and the listing itself is not read back): \`{ items }\`, one
+\`{ path, title, excerpt, date, updated, tags, words, minutes, draft }\` per
+doc, newest first by \`meta.date\` or \`meta.published\`, undated docs last,
+ties by path. The title is \`title\` or the first heading, the counts are
+\`stats\`' and the excerpt follows \`--words\` or \`--chars\`. A doc whose
+\`meta.draft\` is true is left out unless \`--drafts\`; \`--by-tag\` adds
+\`tags\`, each tag to its docs' paths. There is no clock in it, so it diffs
+cleanly when committed. \`--index -\` prints it; a doc that cannot be read
+exits 2 and writes nothing; more than 10000 docs is a usage error.`;
