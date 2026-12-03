@@ -24,7 +24,7 @@ export const TEXT_FORMATS = [
   },
   {
     name: 'latex', writer: '@portable-doc/text toLatex', about: 'a LaTeX article; build one you did not write with pdflatex -no-shell-escape, openin_any=p and openout_any=p, in an empty folder, never lualatex',
-    key: 'latex', mcp: true, options: ['omit_types', 'body'], flags: [], write: (doc) => toLatex(doc),
+    key: 'latex', mcp: true, options: ['omit_types', 'body'], flags: [], write: (doc, o) => toLatex(doc, o?.bibliography ? { bibliography: o.bibliography } : undefined),
     label: 'LaTeX', file: ['tex', 'application/x-tex;charset=utf-8'],
   },
   {
