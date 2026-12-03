@@ -28,7 +28,7 @@ import { opening, useEditorDoc } from './ways-in.js';
 import { ACCEPT, OPEN_LABEL } from './file-types.js';
 import { edit, folderZip, linkIn, readFolder, switchTo, undoIn } from './folder.js';
 import { folderIndex, searchFolder } from './folder-search.js';
-import { folderLinks } from './folder-links.js';
+import { folderLinks, linkedHere } from './folder-links.js';
 import { FindPane, MarkdownBox, Outputs, save, ShortcutsPanel } from './panes.jsx';
 import { actionOf, comboOf, MAC, pageActionOf } from './shortcuts.js';
 import { BlockForm } from './block-form.jsx';
@@ -369,6 +369,8 @@ function App({ examples, initial, startSettings, startFlavor }) {
   // Folder links: every doc's links checked against the folder, each edit reading again only the doc it changed.
   const linksKept = useRef(null);
   const folderLinkView = useMemo(() => (linksKept.current = folder ? folderLinks(folder, linksKept.current) : null), [folder]);
+  // lint's options with an Open folder: linked-heading-id counts the links of every doc in it, as lint <folder> does.
+  const lintHere = useMemo(() => (folderLinkView ? { ...lintOptions, linkedAnchors: linkedHere(folder, folderLinkView.read) } : lintOptions), [lintOptions, folder, folderLinkView]);
   const selectTo = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
@@ -819,7 +821,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
     if (!area) return null;
     const parsed = parseJson(area.value);
     if (!parsed.ok) return { text: area.value, error: 'the JSON in the editor does not parse' };
-    const fixed = lintFixOf(parsed.value, { ...lintOptions, footnotes });
+    const fixed = lintFixOf(parsed.value, { ...lintHere, footnotes });
     if (fixed.error || !fixed.fixes.length) return { text: area.value, error: fixed.error ?? 'lint --fix finds nothing to repair in it' };
     const next = pretty(fixed.doc);
     replaceRange(area, 0, area.value.length, next);
@@ -910,7 +912,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
       </div>
       {link ? <input className="pg-link" readOnly value={link} aria-label="Share link" onFocus={(event) => event.target.select()} /> : null}
       {showKeys ? <ShortcutsPanel onClose={() => setShowKeys(false)} /> : null}
-      {showGoto ? <GotoPalette view={view} lintOptions={lintOptions} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
+      {showGoto ? <GotoPalette view={view} lintOptions={lintHere} onJump={jump} onClose={() => setShowGoto(false)} /> : null}
       {pasting ? <MarkdownBox onDoc={fromMarkdown} onHtml={fromHtml} onClose={() => setPasting(false)} /> : null}
       <div className="pg-grid">
         <div className="pg-column">
@@ -1044,7 +1046,7 @@ function App({ examples, initial, startSettings, startFlavor }) {
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintOptions} flavor={flavor} onFlavor={setFlavor} />
+        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintHere} flavor={flavor} onFlavor={setFlavor} />
       </div>
     </>
   );

@@ -59,7 +59,7 @@ test('lint --ignore leaves the named rules out; an unknown rule is a usage error
   const nope = await call(['lint', '--ignore', 'nope', at]);
   assert.equal(nope.status, 2);
   assert.equal(nope.stdout, '');
-  assert.match(nope.stderr, /unknown rule nope in --ignore; the rules: heading-jump, image-alt, link-words, empty-paragraph, duplicate-anchor, bare-url/);
+  assert.match(nope.stderr, /unknown rule nope in --ignore; the rules: heading-jump, image-alt, link-words, empty-paragraph, duplicate-anchor, linked-heading-id, bare-url/);
 });
 
 test('headings with different anchors and a link with its own words are not flagged', async () => {

@@ -22,6 +22,7 @@ export const LINT_RULES = {
   'link-words': ['A link has no words', 'Give the link text that says where it goes.'],
   'empty-paragraph': ['A paragraph has no words', 'Write some or remove it; lint --fix removes it.'],
   'duplicate-anchor': ['Two headings have the same anchor, so links reach the first only', 'Give one heading other words or its own id.'],
+  'linked-heading-id': ['Links reach a heading by the anchor its words make, so editing the words breaks them', 'Give the heading the anchor the links use as its id; lint --fix does.'],
   'bare-url': ['A link shows its address as its words', 'Give the link words that say where it goes.'],
   'long-paragraph': ['A paragraph holds more words than --max-words', 'Split the paragraph.'],
   'alt-filename': ['Alt text is a file name', 'Say in alt what the image shows.'],
@@ -60,6 +61,10 @@ export const LINT_EXAMPLES = {
   'link-words': { fails: [para(link(tides, ''))], fixed: [para(link(tides, 'Tide tables'))] },
   'empty-paragraph': { fails: [para('Tides turn twice a day.'), para()], fixed: [para('Tides turn twice a day.')] },
   'duplicate-anchor': { fails: [heading(2, 'Install'), heading(2, 'Install')], fixed: [heading(2, 'Install'), heading(2, 'Install on Windows')] },
+  'linked-heading-id': {
+    fails: [heading(2, 'Install'), para('Read ', link('#install', 'the install steps'), ' first.')],
+    fixed: [{ ...heading(2, 'Install'), id: 'install' }, para('Read ', link('#install', 'the install steps'), ' first.')],
+  },
   'bare-url': { fails: [para(link(tides, tides))], fixed: [para(link(tides, 'Tide tables'))] },
   'long-paragraph': {
     options: { maxWords: 20 },
