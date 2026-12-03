@@ -8,6 +8,7 @@ import { MAX_VALUE_DEPTH } from '@portable-doc/validate';
 import { TOO_DEEP, asList, codeSpan, escInline, escLineStart, fullUrl, isMap, isTagName, mdUrl, safeUrl, str } from './util.js';
 import { itemOf, readItem } from './read-aliases.js';
 import { wikiOfLink } from './obsidian-flavor.js';
+import { escGitlab } from './gitlab-flavor.js';
 
 const STRONG = { key: 'strong' };
 const EM = { key: 'em' };
@@ -194,7 +195,7 @@ const markers = (s, count) => s.replace(/\\\[(\d{1,4})\\\]/g, (m, n) => (Number(
  * and a wikilink `wikilink` gives an address (not inside a link) as [words](address);
  * plain text writes a link's URL once, after its text, or its number as "text [n]" when `ref` numbers it.
  * A relative URL is written full against `base` (the baseUrl option), when there is one. */
-function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
+function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, gitlab) {
   let out = '';
   let pending = '';
   const stack = [];
@@ -241,7 +242,7 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
     const href = md && wikilink && leaf.target !== undefined && !stack.some((s) => s.url !== undefined) ? wikilink(leaf.target) : null;
     if (typeof href === 'string') out = `${escapeBang(out)}[${escInline(core)}]${ref ? `[${ref(href)}]` : `(${mdUrl(href)})`}`;
     else if (md && leaf.wiki) out = leaf.embed && embeds ? `${out}!${leaf.wiki}` : escapeBang(out) + leaf.wiki;
-    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : escText(core);
+    else out += !md ? core : leaf.code ? codeSpan(core) : leaf.tag ? core : obsidian ? markers(escObsidian(escText(core)), obsidian.notes) : gitlab ? escGitlab(escText(core)) : escText(core);
     pending = trail;
   }
   while (stack.length) close(stack.pop());
@@ -261,11 +262,12 @@ function emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian) {
  * With `page` ((href) => a link destination or null), Markdown writes a link it gives one there as is.
  * With `obsidian` ({ notes }, flavor 'obsidian'), Markdown writes a link to a relative .json doc as a
  * wikilink to its note, and a marker [n] of one of its `notes` footnotes as [^n].
+ * With `gitlab` (flavor 'gitlab'), Markdown escapes text GitLab would read as maths or a reference.
  */
-export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null } = {}) {
+export function renderInline(nodes, md, { oneLine = false, lineStart = false, breaks = false, ref = null, bare = false, base = null, embeds = false, wikilink = null, page = null, obsidian = null, gitlab = false } = {}) {
   const leaves = [];
   flatten(nodes, [], leaves, 0);
-  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian).replace(/\r\n?/g, '\n');
+  const s = emit(leaves, md, ref, bare, base, embeds, wikilink, page, obsidian, gitlab).replace(/\r\n?/g, '\n');
   if (oneLine) {
     const flat = s.trim().replace(/\s*\n\s*/g, breaks ? '\n' : ' ');
     return md && lineStart ? escLineStart(flat) : flat;

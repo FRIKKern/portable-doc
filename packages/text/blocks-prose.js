@@ -9,6 +9,7 @@ import { hugoCallout, hugoFigure, hugoHighlight, hugoOf, hugoVideo } from './hug
 import { inlineText, spaced, unknownPieces } from './inline.js';
 import { embedImage, embedVideo } from './obsidian-embed.js';
 import { blockIdOf, obsidianCallout, obsidianOf } from './obsidian-flavor.js';
+import { gitlabCallout, gitlabOf } from './gitlab-flavor.js';
 import { fieldOf, itemOf, namesOf, readItem } from './read-aliases.js';
 import { asList, fence, isMap, listIndent, nonblank, paras, quote, safeImageUrl, safeUrl, str } from './util.js';
 
@@ -152,6 +153,8 @@ function callout(b, ctx) {
   const rest = within.blocks(isMap(b.slots) ? asList(b.slots.body) : []);
   // flavor: 'obsidian': `> [!tip]- Title`, its fold sign kept (obsidian-flavor.js).
   if (obsidianOf(ctx)) return obsidianCallout(b, ctx, tone, within.wrap(content), rest);
+  // flavor: 'gitlab': `> [!warning] Title`, GitLab's alert (gitlab-flavor.js).
+  if (gitlabOf(ctx)) return gitlabCallout(b, ctx, tone, within.wrap(content), rest);
   // A GitHub alert: its marker alone on the first line, the title in bold under it, then text and body.
   if (ctx.md && ctx.options.callouts === 'github') {
     const title = ctx.bold(ctx.text(nonblank(b.title), { oneLine: true }));

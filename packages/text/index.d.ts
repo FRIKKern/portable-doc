@@ -54,9 +54,12 @@ export interface TextOptions {
    * 'obsidian' writes an Obsidian note: callouts as `> [!tip]- Title`, relative .json links as
    * [[x]] or [[x|words]], vault images and videos as ![[name|300]], equations as $$ … $$ or $tex$,
    * footnotes as [^n], and a linked paragraph's or list item's id as a trailing ^id.
+   * 'gitlab' writes GitLab-flavoured Markdown: a toc as [[_TOC_]], callouts as `> [!warning] Title`,
+   * equations as ```math or $`tex`$, expandables as <details><summary>, and a $ or a reference
+   * sigil (@user, #1) in the doc's text escaped.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo' | 'obsidian';
+  flavor?: 'hugo' | 'obsidian' | 'gitlab';
   /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
   blockIds?: 'linked' | 'all';
   /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */
