@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromQuarto, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -203,6 +203,7 @@ export function convertHtml(text, ids = false, wholePage = false) {
 export const IMPORT_FORMATS = [
   { name: 'Markdown (GFM)', ends: ['md', 'markdown'], text: true },
   { name: 'MDX', ends: ['mdx'], text: true },
+  { name: 'Quarto document', ends: ['qmd'], text: true },
   { name: 'Jupyter notebook', ends: ['ipynb'], text: true },
   { name: 'HTML page', ends: ['html', 'htm'], text: true },
   { name: 'Emacs Org', ends: ['org'], text: true },
@@ -240,6 +241,7 @@ export function importText(file, text, { ids = false, wholePage = false, allCell
   if (/\.rst$/i.test(file ?? '')) return convertOrg(text, ids, fromRst);
   if (/\.(?:wiki|mediawiki)$/i.test(file ?? '')) return convertOrg(text, ids, fromWikitext);
   if (/\.opml$/i.test(file ?? '')) return convertOrg(text, ids, fromOpml);
+  if (/\.qmd$/i.test(file ?? '')) return convertOrg(text, ids, fromQuarto);
   // A .xml file whose root is not DocBook's imports as before; a .dbk file that is not DocBook fails.
   const docbook = /\.(?:dbk|xml)$/i.test(file ?? '') && convertOrg(text, ids, fromDocBook);
   if (docbook && (!docbook.failure || /\.dbk$/i.test(file))) return docbook;

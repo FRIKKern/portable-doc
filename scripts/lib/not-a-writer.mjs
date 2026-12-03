@@ -45,6 +45,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/text fromOpml': 'reads an OPML outline into a doc and notices',
   '@portable-doc/text fromOrg': 'reads an Org file into blocks and notices',
   '@portable-doc/text fromOutliner': 'reads a Logseq or Roam page into blocks and notices',
+  '@portable-doc/text fromQuarto': 'reads a Quarto document into a doc and notices',
   '@portable-doc/text fromRst': 'reads a reStructuredText file into blocks and notices',
   '@portable-doc/text fromWikitext': "reads a MediaWiki page's wikitext into blocks and notices",
   '@portable-doc/text htmlMeta': "reads an HTML page's head into meta fields for an importer",
