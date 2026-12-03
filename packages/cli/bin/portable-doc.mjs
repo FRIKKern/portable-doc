@@ -3,9 +3,14 @@ import { main } from '../index.js';
 
 // shared.js loads the doc tools; --version and --help never need it, so it loads on first use.
 const shared = () => import('../shared.js');
-const readStdin = async () => {
+// Past `max` bytes the read stops, refused.
+const readStdin = async (max = Infinity) => {
   const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    if ((size += chunk.length) > max) throw (await shared()).tooBig();
+    chunks.push(chunk);
+  }
   return (await shared()).utf8Text(Buffer.concat(chunks));
 };
 // A reader that stops early (`| head`, a pager quit) closes stdout. The rest of
