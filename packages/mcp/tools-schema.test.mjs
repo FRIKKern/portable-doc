@@ -74,7 +74,7 @@ const SAMPLES = {
   feed: { base: { docs: NAMED, base_url: 'https://example.com/' }, args: { title: ['Harbour news'], author: ['Harbour office'], ext: ['.html', '/'] } },
   find: { base: { doc: DOC, text: 'water' }, args: { regex: ['wat.r'], type: ['paragraph'] }, with: { regex: { text: undefined } } },
   get: { base: { doc: DOC, key: 'start' }, args: { key: ['start', '/blocks/2'], keys: [['start', '/blocks/0']] }, with: { keys: { key: undefined } } },
-  graph: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }] }, args: { to: ['b.json'], root: ['a.json'] } },
+  graph: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }] }, args: { to: ['b.json'], root: ['a.json'], from: ['a.json'] } },
   images: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   import: { base: { text: MARKDOWN, format: 'markdown' }, args: { name: ['report'], base_url: ['https://example.com/'] }, with: { format: (v) => ({ text: TEXTS[v] ?? MARKDOWN }) } },
   import_html: { base: { html: TEXTS.html }, args: { base_url: ['https://example.com/'] } },
