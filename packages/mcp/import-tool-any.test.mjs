@@ -38,6 +38,11 @@ const SAMPLES = {
   org: '#+TITLE: Notes\n* Heading\n- [ ] task\nSome /italic/ text.\n',
   latex: '\\documentclass{article}\n\\title{Paper}\n\\begin{document}\n\\maketitle\n\\section{Intro}\nHello \\textbf{world}.\n\\end{document}\n',
   confluence: '<p>Hi</p><ac:structured-macro ac:name="info"><ac:rich-text-body><p>Note this.</p></ac:rich-text-body></ac:structured-macro>',
+  wikitext: "= Guide =\n\nRun '''this''' first.\n\n* one\n* two\n",
+  opml: '<?xml version="1.0"?>\n<opml version="2.0"><head><title>Plan</title></head><body><outline text="Start"><outline text="Pack water"/></outline></body></opml>\n',
+  quarto: '---\ntitle: Report\n---\n\n## Intro\n\nSee [the data](./data.csv).\n',
+  docbook: '<article xmlns="http://docbook.org/ns/docbook" version="5.0"><title>Guide</title><section><title>Install</title><para>Run it.</para></section></article>\n',
+  text: 'Notes\n\nPack water before noon.\n',
 };
 
 const call = (args) => callTool({}, 'import', args);
