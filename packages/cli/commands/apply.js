@@ -26,7 +26,7 @@ result that would not validate, with its errors. Nothing is written then. Withou
   -o, --output <file>   write the doc to this file, not stdout; never the input
   --write               rewrite the file itself, laid out as format lays it out
   --dry-run             print one line per op with what it changed, and write nothing
-  --json                print { ok, doc, changes } (after writing, with -o or --write), with
+  --json                print { ok, doc, changes, summary } (after writing, with -o or --write), with
                         imported for Markdown ops as apply_ops gives it, or
                         { ok: false, op, error } for a refused op
                         and { ok: false, errors } for a result that would not validate
@@ -97,9 +97,12 @@ export async function run(args, io) {
     return io.stderr(`${input.name}: not changed, the doc would not validate\n`), 1;
   }
   const imported = applied.imported ? { imported: applied.imported } : {};
-  const printJson = () => io.stdout(jsonText({ ok: true, doc, changes: diffDocs(asDoc(input.doc), asDoc(doc)).changes, ...imported }));
+  const printJson = () => {
+    const { changes, summary } = diffDocs(asDoc(input.doc), asDoc(doc));
+    io.stdout(jsonText({ ok: true, doc, changes, summary, ...imported }));
+  };
   for (const { index, op, notices } of applied.imported ?? []) for (const n of notices) io.stderr(`${opsInput.name}: op ${index} (${op}): ${shown(`${n.code} at ${n.path}`)}\n`);
-  // With -o or --write, --json writes the doc first, then prints { ok, doc, changes }.
+  // With -o or --write, --json writes the doc first, then prints { ok, doc, changes, summary }.
   if (opts.json && output === null) return printJson(), 0;
   if (opts.dryRun) {
     // Each op's own change: the doc after the ops up to it, against the doc after the ops before it.
@@ -146,8 +149,8 @@ naming its index (from 0) and why, and a result that would not validate is
 refused with its errors; nothing is written then and it exits 1. Without \`-o\`
 or \`--write\` it prints the changed doc; \`--write\` rewrites the file, laid out
 as \`format\` lays it out. \`--dry-run\` prints one line per op with what it
-changed and writes nothing. \`--json\` prints \`{ ok, doc, changes }\`, the
-changes as \`diff --json\` lists them, after writing the doc with \`-o\` or
+changed and writes nothing. \`--json\` prints \`{ ok, doc, changes, summary }\`,
+the changes and summary as \`diff --json\` gives them, after writing the doc with \`-o\` or
 \`--write\`, or \`{ ok: false, op, error }\` for a
 refused op. Exit 2 for a usage error, an unreadable file, bad JSON, a file that
 is not a doc, ops that are not a list, or a file that cannot be written.`;
