@@ -129,6 +129,11 @@
         }
       },
       "additionalProperties": false
+    },
+    "baseline": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The path, from this file's folder, of the baseline check reads as --baseline: the problems it accepts."
     }
   },
   "additionalProperties": false,

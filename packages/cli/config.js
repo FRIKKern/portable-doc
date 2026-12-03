@@ -36,11 +36,12 @@ function globRegex(glob) {
 }
 
 /**
- * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase? }, exclude: [glob], format: { canonical? }, budget, lsp: { onSave? } }, or null
+ * The config in effect from `from`: { file, dir, lint: { ignore?, only?, maxWords?, maxSentenceWords?, terms?, headingCase? }, exclude: [glob], format: { canonical? }, budget, lsp: { onSave? }, baseline }, or null
  * when there is no file. lint.terms is the team's words, given as { "e-mail": "email" } or as the path, from the
  * file's folder, of a JSON file holding them; it comes back as the words. budget is check's size limits
  * ({ docWords?, docMinutes?, sectionWords?, sectionMinutes?, paths? }, as budget.js reads them), null when unset.
- * lsp.onSave is what portable-doc lsp does to a doc as it is saved: any of "format", "toc" and "fix". Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * lsp.onSave is what portable-doc lsp does to a doc as it is saved: any of "format", "toc" and "fix". baseline is the path,
+ * from the file's folder, of the baseline check reads as --baseline, null when unset. Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
 export function readConfig(from = process.cwd()) {
   const file = findConfig(from);
@@ -57,7 +58,7 @@ export function readConfig(from = process.cwd()) {
 
 /**
  * A portable-doc.json already parsed, `data`, checked as readConfig checks the file (config-parse.js):
- * { lint, exclude, format, budget, lsp }, or a UsageError starting `name: ` with `at` and `near` as there.
+ * { lint, exclude, format, budget, lsp, baseline }, or a UsageError starting `name: ` with `at` and `near` as there.
  * A lint.terms path is read from `file`'s folder; with no `file` it must be the words.
  */
 export function parseConfig(data, name = 'config', file = null) {
