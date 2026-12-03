@@ -201,6 +201,8 @@ const HOLDS = {
   // SSML: the symbols plain text writes, a sentence or paragraph of their own.
   ssml: (output, { tex }) => ownLine(ssmlText(output), texText(tex)),
   mjml: mjmlHolds,
+  // reveal.js: the MJML writer's equations.
+  revealjs: mjmlHolds,
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
@@ -215,7 +217,7 @@ function keeps(writer, unit) {
 }
 
 // What each format writes as math, which an equation with no TeX must not get.
-const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, mjml: /<pre\b|<code>/, html: /<math/ };
+const MATH = { markdown: /```+math|\$`/, latex: /\$|equation\*/, xml: /ac:name="code"/, roff: /^\.EX$/m, wikitext: /<math/, rst: /math::/, org: /\\[[[(]/, asciidoc: /stem:\[|\[stem\]/, docbook: /<mathphrase/, dita: /<equation-/, jira: /\{noformat\}|\{\{/, typst: /(?<!\\)\$/, textile: /^bc\. |<pre>|@[^@\n]+@/m, bbcode: /\[code\]/, mjml: /<pre\b|<code>/, revealjs: /<pre\b|<code>/, html: /<math/ };
 
 test('every writer keeps each equation as TeX, symbols or MathML as its format allows, inline ones inline and display ones as their own block', () => {
   const all = units();
