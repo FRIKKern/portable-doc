@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc tasks`: the checklist items across a folder of docs, open ones by default, with the heading each sits under.
+// `portable-doc tasks`: the checklist items across a folder of docs, open ones by default, with the heading each sits under,
+// the @owner and the due: date each item names.
 
 import { toPlainText } from '@portable-doc/text';
 import { eachBlock, isHeading } from '../block-walk.js';
@@ -11,24 +12,43 @@ import { shown } from '../words.js';
 export const order = 7.62;
 export const synopsis = '<file or folder...>';
 export const summary = 'list the open checklist items across docs, with file, the heading above and block path';
-export const usage = `Usage: portable-doc tasks <file | folder...> [--all] [--json] [--markdown | --count] [--check]
+export const usage = `Usage: portable-doc tasks <file | folder...> [--all] [--owner <name>] [--overdue] [--by owner] [--today <date>] [--json] [--markdown | --count] [--check]
 
 Each item of a checklist (a list with task: true), at any depth: in a section, a callout
 body, a tab or a nested list. Prints the open ones grouped by file: the file on its own line,
 then one line per item: [ ], its words, (under <heading>) for the nearest heading before
 it, and its block path as <list path>/items/<index>. A folder stands for every .json file
-under it, with the same skips as check.
+under it, with the same skips as check. An item that starts or ends with @name (letters,
+digits, - and _) has that owner; one with due:YYYY-MM-DD, due:today or due:tomorrow has
+that due date, and is overdue while open past it. The item's words stay as written.
   --all       list the done items too, as [x]
+  --owner     list only the items of this owner (@ optional, any case)
+  --overdue   list only the open items whose due date is before today; marked (overdue)
+  --by        group by owner instead of file: --by owner, the unowned items last
+  --today     the day due:today, due:tomorrow and --overdue count from, as YYYY-MM-DD;
+              the current date in UTC when not given
   --json      print a JSON list of { file, path, index, checked, text, under }: path the
-              list's block path, index the item's place in it, under the heading's text or null
+              list's block path, index the item's place in it, under the heading's text or
+              null; owner (without @) and due (YYYY-MM-DD) too when the item names them
   --markdown  print one Markdown checklist of the items, to paste into an issue
   --count     print one line per file with items: the file, its open and its done count;
               with --json, a list of { file, open, done }
-  --check     exit 1 when any item is open, as for a release checklist in CI
+  --check     exit 1 when any listed item is open, as for a release checklist in CI;
+              with --overdue, only when one is overdue
 Exit: 0 listed, 1 with --check: an item is open, 2 usage error, unreadable file, bad JSON or a
 file that is not a doc.`;
 
-export const flags = { '--all': 'all', '--json': 'json', '--markdown': 'markdown', '--count': 'count', '--check': 'check' };
+export const flags = {
+  '--all': 'all',
+  '--owner': 'owner=',
+  '--overdue': 'overdue',
+  '--by': 'by=',
+  '--today': 'today=',
+  '--json': 'json',
+  '--markdown': 'markdown',
+  '--count': 'count',
+  '--check': 'check',
+};
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const collapse = (s) => s.replace(/\s+/g, ' ').trim();
@@ -45,28 +65,84 @@ function inlineOf(item) {
 
 const itemText = (item) => collapse(toPlainText([{ type: 'paragraph', content: inlineOf(item) }]));
 
-/** Each checklist item under `blocks`, in document order: { path, index, checked, text, under }. */
-export function tasks(blocks) {
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DUE = /(?:^|\s)due:(\d{4}-\d{2}-\d{2}|today|tomorrow)(?=\s|$)/i;
+const LEADING = /^@([A-Za-z0-9_-]+)(?=\s|$)/;
+const TRAILING = /(?:^|\s)@([A-Za-z0-9_-]+)$/;
+
+/** True for a real calendar day written as YYYY-MM-DD. */
+export const isDay = (s) => DAY.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+/** Today in UTC, as YYYY-MM-DD. */
+export const utcToday = () => new Date().toISOString().slice(0, 10);
+const nextDay = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+
+/**
+ * The owner and due date an item's words name: one leading or trailing @name, and one
+ * due:YYYY-MM-DD, due:today or due:tomorrow (counted from `today`). Either is absent when not named.
+ */
+export function ownerAndDue(text, today = utcToday()) {
+  const out = {};
+  const due = DUE.exec(text);
+  const rest = due ? collapse(text.replace(DUE, ' ')) : text;
+  const owner = LEADING.exec(rest) ?? TRAILING.exec(rest);
+  if (owner) out.owner = owner[1];
+  if (due) {
+    const word = due[1].toLowerCase();
+    const day = word === 'today' ? today : word === 'tomorrow' ? nextDay(today) : word;
+    if (isDay(day)) out.due = day;
+  }
+  return out;
+}
+
+/**
+ * Each checklist item under `blocks`, in document order: { path, index, checked, text, under },
+ * with owner and due when the item names them (due:today and due:tomorrow counted from `today`).
+ */
+export function tasks(blocks, today = utcToday()) {
   const out = [];
   let under = null;
   eachBlock(blocks, (b, path) => {
     if (isHeading(b)) under = collapse(toPlainText([b])) || null;
     if (b.task !== true || !Array.isArray(b.items)) return;
-    b.items.forEach((item, index) => out.push({ path, index, checked: isMap(item) && item.checked === true, text: itemText(item), under }));
+    b.items.forEach((item, index) => {
+      const text = itemText(item);
+      out.push({ path, index, checked: isMap(item) && item.checked === true, text, under, ...ownerAndDue(text, today) });
+    });
   });
   return out;
 }
 
+/** True for an open item whose due date is before `today`. */
+export const isOverdue = (r, today) => !r.checked && typeof r.due === 'string' && r.due < today;
+
 const box = (r) => (r.checked ? '[x]' : '[ ]');
 const tail = (under) => (under === null ? '' : `  (under ${shown(under)})`);
-const line = (r) => `  ${box(r)} ${shown(r.text)}${tail(r.under)}  ${shown(`${r.path}/items/${r.index}`)}\n`;
-const markdownLine = (r) => `- ${box(r)} ${shown(r.text)} (${shown(r.file)}${r.under === null ? '' : `, under ${shown(r.under)}`})\n`;
+const late = (r, today) => (isOverdue(r, today) ? '  (overdue)' : '');
+const line = (r, today, file = '') => `  ${box(r)} ${shown(r.text)}${tail(r.under)}${late(r, today)}  ${file}${shown(`${r.path}/items/${r.index}`)}\n`;
+const markdownLine = (r, today) =>
+  `- ${box(r)} ${shown(r.text)} (${shown(r.file)}${r.under === null ? '' : `, under ${shown(r.under)}`}` +
+  `${r.owner === undefined ? '' : `, owner @${shown(r.owner)}`}${r.due === undefined ? '' : `, due ${r.due}${isOverdue(r, today) ? ', overdue' : ''}`})\n`;
+const NO_OWNER = '(no owner)';
+const ownerKey = (r) => (r.owner === undefined ? NO_OWNER : `@${r.owner}`);
+/** `rows` by owner: owners A to Z (any case), the unowned last; document order within each. */
+const byOwner = (rows) =>
+  rows
+    .map((r, i) => [r, i])
+    .sort(([a, i], [b, j]) => (a.owner === undefined) - (b.owner === undefined) || (a.owner ?? '').toLowerCase().localeCompare((b.owner ?? '').toLowerCase()) || i - j)
+    .map(([r]) => r);
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   if (!files.length) throw new UsageError('give a file or folder to list the tasks of');
   if (files.includes('-')) throw new UsageError('tasks reads files and folders, not stdin');
   if (opts.markdown && (opts.json || opts.count)) throw new UsageError(`--markdown and --${opts.json ? 'json' : 'count'} do not go together`);
+  if (opts.by !== undefined && opts.by !== 'owner') throw new UsageError(`--by takes owner, not ${shown(opts.by)}`);
+  if (opts.by && opts.count) throw new UsageError('--by and --count do not go together');
+  if (opts.today !== undefined && !isDay(opts.today)) throw new UsageError(`--today takes a date as YYYY-MM-DD, not ${shown(opts.today)}`);
+  const owner = opts.owner?.replace(/^@/, '').toLowerCase();
+  if (owner !== undefined && !/^[a-z0-9_-]+$/.test(owner)) throw new UsageError(`--owner takes a name of letters, digits, - and _, not ${shown(opts.owner)}`);
+  const today = opts.today ?? utcToday();
+  const keep = (r) => (owner === undefined || r.owner?.toLowerCase() === owner) && (!opts.overdue || isOverdue(r, today));
   const rows = [];
   const counts = [];
   let failed = false;
@@ -77,20 +153,22 @@ export async function run(args, io) {
       io.stderr(`${input.name}: ${input.failure.message}\n`);
       continue;
     }
-    const found = tasks(Array.isArray(input.doc) ? input.doc : input.doc.blocks);
+    const found = tasks(Array.isArray(input.doc) ? input.doc : input.doc.blocks, today).filter(keep);
     if (found.length) counts.push({ file: input.name, open: found.filter((r) => !r.checked).length, done: found.filter((r) => r.checked).length });
     for (const r of found) if (opts.all || !r.checked) rows.push({ file: input.name, ...r });
   }
+  const listed = opts.by ? byOwner(rows) : rows;
   if (opts.count) io.stdout(opts.json ? jsonText(counts) : counts.map((c) => `${shown(c.file)}  ${c.open} open  ${c.done} done\n`).join(''));
-  else if (opts.json) io.stdout(jsonText(rows));
-  else if (opts.markdown) io.stdout(rows.map(markdownLine).join(''));
+  else if (opts.json) io.stdout(jsonText(listed));
+  else if (opts.markdown) io.stdout(listed.map((r) => markdownLine(r, today)).join(''));
   else {
     let text = '';
     let last;
-    for (const r of rows) {
-      if (r.file !== last) text += `${shown(r.file)}\n`;
-      last = r.file;
-      text += line(r);
+    for (const r of listed) {
+      const group = opts.by ? ownerKey(r) : shown(r.file);
+      if (group !== last) text += `${group}\n`;
+      last = group;
+      text += opts.by ? line(r, today, `${shown(r.file)}  `) : line(r, today);
     }
     io.stdout(text);
   }
@@ -120,4 +198,25 @@ it. \`--markdown\` prints one checklist to paste into an issue, each item with i
 file and heading. \`--count\` prints each file's open and done count, as JSON
 with \`--json\`. Exit 0; with \`--check\` exit 1 while any item is open, for a
 release checklist in CI. Exit 2 for an unreadable file, bad JSON or a file that
-is not a doc.`;
+is not a doc.
+
+\`\`\`console
+$ npx portable-doc tasks docs --by owner --today 2026-12-03
+@ada
+  [ ] @ada send the draft due:2026-12-01  (under Actions)  (overdue)  docs/monday.json  /blocks/2/items/0
+@bo
+  [ ] @bo review  (under Actions)  docs/monday.json  /blocks/2/items/1
+(no owner)
+  [ ] Book the room  (under Actions)  docs/monday.json  /blocks/2/items/2
+\`\`\`
+
+Meeting notes become an action list: an item that starts or ends with
+\`@name\` (letters, digits, \`-\` and \`_\`) has that owner, and one with
+\`due:YYYY-MM-DD\`, \`due:today\` or \`due:tomorrow\` has that due date; the
+item's words stay as written. \`--owner ada\` lists one owner's items,
+\`--overdue\` only the open items due before today, marked \`(overdue)\`, and
+\`--by owner\` groups by owner instead of file, the unowned last. \`--today\`
+sets the day those count from, the current date in UTC by default. \`--json\`
+rows carry \`owner\` and \`due\` when the item names them, and \`--markdown\`
+names them after the file. \`--check --overdue\` exits 1 only while an item is
+overdue.`;
