@@ -58,7 +58,7 @@ const ATTR = /([A-Za-z_][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
  * line (from 1) where the meter ran out, else 0. A root other than <rss> or <feed> stops the read.
  * The one loop, every step charged on `meter`.
  */
-function parse(s, meter) {
+export function parseFeed(s, meter) {
   const top = { name: '#doc', attrs: new Map(), kids: [], text: '', from: 0, to: s.length };
   const stack = [top];
   let cut = 0;
@@ -116,7 +116,7 @@ function parse(s, meter) {
   return { root: top.kids[0] ?? null, cut };
 }
 
-const kid = (node, ...names) => {
+export const kid = (node, ...names) => {
   for (const name of names) {
     const found = node?.kids.find((k) => k.name === name);
     if (found) return found;
@@ -127,7 +127,7 @@ const kid = (node, ...names) => {
 const budgetNotice = (meter, path, line, lines) => ({ code: meter.limits.notice, rule: 'budget', path, line, lines: Math.max(1, lines) });
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 // An element's words: its own text, or for Atom's type="html" and "xhtml" the text its markup holds.
-function words(node, s) {
+export function words(node, s) {
   if (!node) return '';
   const type = (node.attrs.get('type') ?? '').toLowerCase();
   if (type === 'xhtml') return squash(decode(s.slice(node.from, node.to).replace(/<[^<>]*>/g, ' ')));
@@ -188,7 +188,7 @@ export function unique(base, taken, next) {
 export function readFeed(text, limits) {
   const s = typeof text === 'string' ? text : '';
   const meter = meterFor(limits);
-  const { root, cut } = parse(s, meter);
+  const { root, cut } = parseFeed(s, meter);
   if (!root || (root.name !== 'rss' && root.name !== 'feed')) {
     return { error: { kind: 'read', message: root ? `not an RSS or Atom feed: its root element is <${root.name}>, not <rss> or <feed>` : 'not an RSS or Atom feed: it has no <rss> or <feed> root element' } };
   }
