@@ -3649,7 +3649,11 @@ does. `"lsp": { "onSave": ["format", "toc", "fix"] }`, any of the three, makes
 checklist warnings, and `"lsp": { "debounceMs": 300, "maxProblems": 500 }` sets how long
 it waits after typing to check a doc and how many problems a doc shows; see Lsp above. `"budget": { "docWords": 3000, "sectionMinutes": 8 }` sets the size
 limits `check` holds each doc and top-level section to, with `paths` for a
-folder's own; see Check above. The file is checked strictly: bad JSON, an
+folder's own; see Check above. `"references": "references.json"`, a doc from
+the file's folder such as `import refs.bib` writes, makes `check`'s links check
+resolve each `[@key]` citation (as the Markdown import keeps Pandoc's) against
+its block ids and report a key it lacks as `missing`; a references doc it cannot
+read exits 2. The file is checked strictly: bad JSON, an
 unknown key or rule, or a wrong value exits 2 with the file and the key named.
 
 ## In a pre-commit hook or CI
