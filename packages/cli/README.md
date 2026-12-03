@@ -2788,6 +2788,13 @@ JSON each doc gains `budget: { words, minutes, sections }`. It needs no
 script and no outside file and carries the
 Content-Security-Policy `render --standalone` uses, so it opens offline.
 `--json` writes the same data as `{ summary, docs, deadLinks, orphans }`.
+`--markdown` writes it as Markdown to paste into a pull request comment
+or a wiki page: a totals line, a table of problems by check, the 20 docs
+with the most problems (each file a relative link, its title, words and
+problems), and the dead links and orphans, 50 of each at most and then an
+"and N more" line. Every piece of text is escaped as `explain --markdown`
+escapes it. With `--since <ref>` it lists only the docs added or changed
+since the merge base of the ref and `HEAD`; the totals still count them all.
 It exits 0 whatever the docs hold, as a report; `--fail-on problems` exits
 1 when a check lists a problem or a doc cannot be read. At most 10,000 docs.
 
