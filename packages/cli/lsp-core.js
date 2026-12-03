@@ -119,7 +119,7 @@ export const frame = (message) => {
 export function lintOptions(file) {
   try {
     const o = withLint({}, file ? readConfig(path.dirname(file)) : null);
-    return { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), severity: o.severity, maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary };
+    return { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), severity: o.severity, maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, tags: o.tags };
   } catch {
     return { ignore: new Set(), maxWords: maxWords(undefined), maxSentenceWords: maxSentenceWords(undefined), terms: undefined, headingCase: undefined };
   }

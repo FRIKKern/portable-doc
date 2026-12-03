@@ -8,11 +8,11 @@ import { isFolder, jsonFiles } from '../check.js';
 import { lossyAt } from '../json.js';
 import { loadDoc } from '../load-doc.js';
 import { UsageError, jsonText, parseArgs, readUtf8, writeWords } from '../shared.js';
-import { similar, tagRows, tagsOf } from '../tags-core.js';
+import { retag, similar, tagRows, tagsOf } from '../tags-core.js';
 import { shown } from '../words.js';
 import { MAX_DOCS, MAX_DOC_BYTES } from './rename.js';
 
-export { similar, similarKey, tagRows, tagsOf } from '../tags-core.js';
+export { retag, similar, similarKey, tagRows, tagsOf } from '../tags-core.js';
 
 export const order = 7.653;
 export const synopsis = '<file or folder...> [--rename <old> <new>] [--remove <tag>]';
@@ -39,33 +39,6 @@ Exit: 0 listed or changed, 1 a doc would not validate after the change and is no
 a rewrite would change, or a file that cannot be written.`;
 
 export const flags = { '--docs': 'docs', '--similar': 'similar', '--json': 'json', '--rename': 'rename', '--remove': 'remove=', '--write': 'write', '--dry-run': 'dryRun' };
-
-const under = (tag, old) => tag === old || tag.startsWith(`${old}/`);
-
-/** Rename `from` to `to` (or remove it when `to` is null) in `doc`, in place: [{ at, before, after }]. */
-export function retag(doc, from, to) {
-  const changes = [];
-  const found = [...tagsOf(doc)].filter((t) => under(t.tag, from));
-  // Back to front, so a node taken out of a list leaves the earlier indexes as they were.
-  for (const t of found.filter((t) => !t.meta).reverse()) {
-    const after = to === null ? null : to + t.tag.slice(from.length);
-    if (after === null) t.list.splice(t.index, 1);
-    else if (typeof t.node.name === 'string') t.node.name = after;
-    else t.node.attrs.name = after;
-    changes.unshift({ at: t.at, before: `#${t.tag}`, after: after === null ? null : `#${after}` });
-  }
-  const metaChanges = [];
-  if (found.some((t) => t.meta)) {
-    const next = [];
-    for (const tag of doc.meta.tags) {
-      const after = typeof tag !== 'string' || !under(tag, from) ? tag : to === null ? null : to + tag.slice(from.length);
-      if (after !== tag) metaChanges.push({ at: '/meta/tags', before: tag, after });
-      if (after !== null && !next.includes(after)) next.push(after);
-    }
-    doc.meta.tags = next;
-  }
-  return [...metaChanges, ...changes];
-}
 
 /** Rewrite each doc for --rename or --remove; the exit code. */
 function rewrite(docs, from, to, opts, io) {

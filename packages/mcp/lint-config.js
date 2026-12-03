@@ -13,6 +13,8 @@ import { bad } from './tool-kit.js';
 export const DICTIONARY = Symbol('dictionary');
 /** Where withConfig puts config's lint.severity: a symbol, as only the config argument gives it. */
 export const SEVERITY = Symbol('severity');
+/** Where withConfig puts config's lint.tags, the allowed tags tag-unknown holds tags to: a symbol, as only the config argument gives them. */
+export const TAGS = Symbol('tags');
 
 // portable-doc.json's lint keys, each as the argument the lint tool takes.
 const ARGUMENTS = { maxWords: 'max_words', maxSentenceWords: 'max_sentence_words', terms: 'terms', headingCase: 'heading_case' };
@@ -23,7 +25,7 @@ export function configSchema(budget) {
     type: 'object',
     description:
       'a portable-doc.json as an object, such as { "lint": { "ignore": ["long-paragraph"], "terms": { "e-mail": "email" } } }, applied as the CLI applies the file: ' +
-      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file), lint.headingCase, lint.dictionaries (lists of words, not files) with lint.words, lint.severity (each row of a rule it sets gets that severity; off leaves the rule out)${budget ? ', and budget' : ''}; ` +
+      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file), lint.headingCase, lint.dictionaries (lists of words, not files) with lint.words, lint.severity (each row of a rule it sets gets that severity; off leaves the rule out), lint.tags (the allowed tags: tag-unknown names each other tag with the closest, and fix renames a clear one)${budget ? ', and budget' : ''}; ` +
       `exclude and format are checked and left alone${budget ? ', and so is budget.paths, as one doc has no folder' : ', and so is budget'}. ` +
       'An unknown key or a wrong value is InvalidParams with the reader\'s own message. A separate argument given beside it wins: ignore or only replaces both of its rule lists',
   };
@@ -50,6 +52,7 @@ export function withConfig(args, budget = false) {
     if (lint.only !== undefined) out.only = lint.only;
   }
   if (lint.severity !== undefined) out[SEVERITY] = lint.severity;
+  if (lint.tags !== undefined) out[TAGS] = lint.tags;
   for (const [key, argument] of Object.entries(ARGUMENTS)) if (lint[key] !== undefined && !Object.hasOwn(args, argument)) out[argument] = lint[key];
   if (lint.dictionaries) out[DICTIONARY] = spellingSet(lint.dictionaries, lint.words);
   if (budget && config.budget && !Object.hasOwn(args, 'budget')) out.budget = Object.fromEntries(BUDGET_KEYS.filter((k) => config.budget[k] !== undefined).map((k) => [k, config.budget[k]]));

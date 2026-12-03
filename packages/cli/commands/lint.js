@@ -44,7 +44,8 @@ portable-doc.json's lint.headingCase sets (sentence or title), an http:// addres
 150 characters, a word portable-doc.json's lint.terms replaces (e-mail for email),
 a word in none of lint.dictionaries' files nor lint.words (spelling, with up to three
 words within two edits), outside code and maths, a note of the footnote block no [n] marker
-uses (footnote-unused) and a marker [n] with no note n (footnote-missing).
+uses (footnote-unused), a marker [n] with no note n (footnote-missing) and a tag in
+meta.tags or a #tag node outside lint.tags (tag-unknown, named with the closest allowed tag).
 One line each: file: rule at /block/path: fix, with the severity first (file: error rule ...) for a rule
 portable-doc.json's lint.severity sets to error or warning; one it sets to off is left out, as --ignore.
 A folder stands for every .json doc and .md or .markdown note under it (with --fix, .json only).
@@ -56,13 +57,14 @@ A note is read as import reads it, so block paths in the output are its imported
              empty-paragraph, duplicate-anchor, linked-heading-id, bare-url, long-paragraph,
              alt-filename, link-vague, table-head, long-sentence, repeated-word, link-ambiguous,
              heading-empty, heading-case, insecure-link, spelling, footnote-unused,
-             footnote-missing, alt-long, terms
+             footnote-missing, tag-unknown, alt-long, terms
   --only     run just these rules, comma-separated; with --fix, fix just these
   --max-words <n>   the most words a paragraph may hold, a whole number from 20 (default 150)
   --max-sentence-words <n>   the most words a sentence may hold, a whole number from 10 (default 35)
   --fix      first fix heading jumps (the heading and those under it move up), remove empty
              paragraphs, put in the team's terms, take out a word twice in a row,
-             recase headings to lint.headingCase and give a linked heading its anchor as its id,
+             recase headings to lint.headingCase, give a linked heading its anchor as its id and
+             rename a tag outside lint.tags when one allowed tag is within two edits,
              naming each fix on stderr; print the
              fixed doc (problems go to stderr)
   --fix-footnotes   with --fix, also remove each footnote no marker uses and renumber the notes
@@ -85,7 +87,7 @@ would change (left as it is), or an output that cannot be written.`;
 
 export const flags = { '--json': 'json', '--format': 'format=', '--ignore': 'ignore=', '--only': 'only=', '--max-words': 'maxWords=', '--max-sentence-words': 'maxSentenceWords=', '--fix': 'fix', '--fix-footnotes': 'fixFootnotes', '--write': 'write', '--dry-run': 'dryRun', '--diff': 'diff=', '--output': 'output=', '-o': 'output=', '--no-config': 'noConfig', '--rules': 'rules', '--explain': 'explain=', '--stdin-filename': 'stdinFilename=' };
 
-/** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase. */
+/** A doc's problems, in rule order, each in document order: { rule, path, message }. `options.maxWords` as --max-words, `options.maxSentenceWords` as --max-sentence-words, `options.terms` as lint.terms, `options.headingCase` as lint.headingCase, `options.tags` as lint.tags with `options.meta` the doc's meta. */
 export const lint = (blocks, options) => rules(blocks, shown, options);
 
 /** --max-words as a number: a whole number from 20; anything else is a usage error. */
@@ -154,7 +156,7 @@ export async function run(args, given) {
   const diffs = []; // under --dry-run or --diff, each doc read against its fixed doc
   let failed = false;
   for (const file of inputs) {
-    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file)) : await load(file, io, { markdown: true });
+    const loaded = target ? await loadFixed(file, io, target, ignore, o.terms, o.headingCase, opts.fixFootnotes === true, linkedAnchors(file), o.tags) : await load(file, io, { markdown: true });
     const input = loaded.failure || isRenderable(loaded.doc) ? loaded : { name: loaded.name, failure: { kind: 'doc', message: 'not a doc: a blocks array or { "blocks": [...] }' } };
     if (input.failure) {
       failed = true;
@@ -166,7 +168,7 @@ export async function run(args, given) {
     if (target?.diff) diffs.push(fixDiff(input.before, input.doc, input.name));
     if (target?.dryRun) continue;
     const doc = input.doc;
-    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file) }).filter((p) => !ignore.has(p.rule)), o.severity) });
+    docs.push({ file: input.name, problems: withSeverity(lint(Array.isArray(doc) ? doc : doc.blocks, { maxWords: max, maxSentenceWords: sentence, terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary, linkedAnchors: linkedAnchors(file), tags: o.tags, meta: doc.meta }).filter((p) => !ignore.has(p.rule)), o.severity) });
   }
   if (target?.dryRun) return await printFixDiffs(diffs, diff ?? 'text', !one, io), failed ? 2 : diffs.some((d) => !d.equal) ? 1 : 0;
   if (target?.diff) await printFixDiffs(diffs, 'text', !one, io);
@@ -269,6 +271,15 @@ within two edits: \`"recieve" is in no dictionary, used 2 times; did you mean
 "receive"?\` (for the first 200 such words a doc). Words with a digit, of one
 letter or all in capitals (\`API\`) are left alone, and so is a hyphenated
 word whose parts are known.
+
+\`tag-unknown\` is off until \`lint.tags\` in \`portable-doc.json\` lists the team's
+tags, such as \`{ "tags": ["ops", "billing"] }\`, so a free-typed tag (\`Ops\` beside
+\`ops\`, \`billling\`) does not split a topic. Each tag in \`meta.tags\` or a \`#tag\`
+node outside the list is named with the closest allowed tag: one that differs only
+by case, a hyphen or a plural s, as \`tags --similar\` groups them, else the nearest
+by edits. A nested tag counts when its parent is listed (\`ops/oncall\` under
+\`ops\`). \`--fix\` renames a tag when exactly one allowed tag is that near (within
+two edits), everywhere in the doc, as \`tags --rename\` does.
 
 \`linked-heading-id\` names a heading with no \`id\` whose anchor links reach, with
 how many: its anchor comes from its words, so those links break the day someone
