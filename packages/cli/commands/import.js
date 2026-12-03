@@ -381,6 +381,7 @@ export async function run(args, io) {
     if (wxr.isWxr(files[0])) return wxr.importWxrExport(files[0], output, opts, io);
   }
   if (opts.publishedOnly) throw new UsageError('--published-only goes with a WordPress export (.xml holding a <wp:wxr_version>)');
+  if (/\.zip$/i.test(files[0] ?? '') && !isFolder(files[0])) return (await import('../bookstack-import.js')).runBookStack(files[0], output, opts, io);
   // Each row Node reads (import-formats.js), its module loaded only now: the first whose `is` takes the file runs; a folder row only for a folder, not with --notion.
   const folderGiven = files[0] !== undefined && files[0] !== '-' && isFolder(files[0]);
   for (const row of INPUT_FORMATS) {
