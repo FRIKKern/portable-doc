@@ -1329,6 +1329,18 @@ CI can keep Markdown notes the source of the docs beside them. `--json` prints
 `{ ok, files: [{ file, output, state }] }`, `state` `"same"`, `"missing"` or
 `"differs"`; with `--ids` (or `--keep-links`) it compares the docs that import would write.
 
+`import notes/ -o docs/ --dry-run` checks a big migration first and writes
+nothing, not even images or attachments: it imports into a temporary folder
+through the same code, then prints one line per input with the format it was
+read as, its doc, `new`, `would change` or `same` against what is there
+now, and its notice counts by code, `notes/a.md (markdown) -> docs/a.json:
+new, 1 notice (link_to_doc x1)`; then each image or attachment it would write,
+indented, and a total. It works for a file, a folder and every export, and
+needs `-o`. `--json` prints `{ ok, files: [{ input, format, output, state,
+notices }], attachments: [{ output, state }] }`, `state` `"missing"`,
+`"differs"` or `"same"` and `notices` a code's count (`id_added` left out).
+With `--watch`, `--check` or `--report` it is a usage error.
+
 `import notes/ -o docs/ --watch` imports the folder, then watches it as
 [`watch`](#watch) does (saves within 150 ms count as one, so an editor that
 saves by rename reads as one change) and imports each saved note again, one
@@ -1469,6 +1481,16 @@ reloads on change does not flicker. Each change prints one line,
 input deleted leaves its output, named as orphaned; `--prune` removes it.
 The output is never watched, even beside the input. Ctrl-C stops it with
 exit 0; `--watch` with stdout or `--report` is a usage error.
+
+`--dry-run` checks a big conversion first and writes nothing: it converts
+into a temporary folder through the same code, then prints one line per
+input, `notes/a.md (markdown) -> site/a.html: new, 2 notices (link_to_doc
+x2)`, each image it would write beside the output (`new`, `would change`
+or `same` against what is there now), and a total. `--json` prints `{ ok,
+files: [{ input, format, output, state, notices }], attachments: [{ output,
+state }] }`, `state` `"missing"`, `"differs"` or `"same"` and
+`notices` a code's count. With stdout, `--watch` or `--report` it is a
+usage error.
 
 ## Outline
 

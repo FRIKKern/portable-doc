@@ -7,6 +7,7 @@ import { fromDokuWiki, fromOrg } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
+import { dryRunImport } from '../dry-run.js';
 import { checkFolder, reportCheck } from '../import-check.js';
 import { INPUT_FORMATS, TEXT_READS, dokuPage, formatOf, htmlDoc, markdownDoc } from '../import-formats.js';
 import { idLine, withIds } from '../import-ids.js';
@@ -23,7 +24,7 @@ import { shown } from '../words.js';
 export const order = 6;
 export const synopsis = '[file]';
 export const summary = 'turn a Markdown, notebook or HTML file into a doc';
-export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--report [--strict]]
+export const usage = `Usage: portable-doc import [file] [-o out] [--json] [--ids] [--allow-svg] [--keep-data-images] [--whole-page] [--all-cells] [--outliner] [--report [--strict]] [--dry-run]
        portable-doc import <https address> -o <file> [--json] [--ids]
        portable-doc import <book.epub> -o <file> [--split] [--json] [--ids]
        portable-doc import <file.docx> -o <file> [--json] [--ids]
@@ -171,6 +172,10 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --ids                 give every block an id as ids does, listing each on stderr (with --json, an id_added notice)
   --check               with a folder: write nothing; name each note whose doc is missing or differs from what
                         import would write, with the first differing line (--json: each file's state)
+  --dry-run             with -o: write nothing; import into a temporary folder, then print one line per input, its format,
+                        its doc, new, would change or same, and its notice counts by code, each image or attachment it would
+                        write under it, and a total (--json: { ok, files: [{ input, format, output, state, notices }],
+                        attachments: [{ output, state }] }, state missing, differs or same, notices { code: count })
   --keep-links          with a folder: leave links to other notes as written, not renamed to their .json docs
   --notion              with a folder: read it as a Notion export, though no name ends in a Notion id
   --no-notion           with a folder: never read it as a Notion export
@@ -224,7 +229,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--from': 'from=', '--published-only': 'publishedOnly', '--base-url': 'baseUrl=', '--research': 'research', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden', '--dry-run': 'dryRun' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
@@ -395,6 +400,13 @@ async function watchFolder({ stopped, ...rest }) {
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
+  if (opts.dryRun) return dryRunImport(files, opts, io, runParsed);
+  return runParsed(files, opts, io);
+}
+
+/** import with its flags read; `io.onFormat`, when there, hears the format id it reads the file as (--dry-run). */
+async function runParsed(files, opts, io) {
+  const picked = (id) => io.onFormat?.(id);
   if (files.length > 1) throw new UsageError('import takes one file or folder');
   if (!files.length && io.stdinIsTTY) throw new UsageError('give a file, or pipe Markdown to stdin');
   const output = opts.output === '-' ? undefined : opts.output;
@@ -413,23 +425,41 @@ export async function run(args, io) {
   if (isWeb(files[0] ?? '')) return runUrl(files[0], output, opts, io);
   if (/\.(?:json|html?)$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const tiddlywiki = await import('../tiddlywiki-import.js');
-    if (tiddlywiki.isTiddlyWiki(files[0])) return tiddlywiki.importTiddlyWikiFile(files[0], output, opts, io);
+    if (tiddlywiki.isTiddlyWiki(files[0])) {
+      picked('tiddlywiki');
+      return tiddlywiki.importTiddlyWikiFile(files[0], output, opts, io);
+    }
   }
   if (/\.json$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const roam = await import('../roam-import.js');
     const ghost = await import('../ghost-import.js');
-    if (ghost.isGhost(files[0])) return ghost.importGhostExport(files[0], output, opts, io);
-    if (roam.isRoam(files[0])) return roam.importRoamExport(files[0], output, opts, io);
+    if (ghost.isGhost(files[0])) {
+      picked('ghost');
+      return ghost.importGhostExport(files[0], output, opts, io);
+    }
+    if (roam.isRoam(files[0])) {
+      picked('roam');
+      return roam.importRoamExport(files[0], output, opts, io);
+    }
     const notes = await import('../notes-json-import.js');
-    if (notes.isNotesJson(files[0])) return notes.importNotesJsonExport(files[0], output, opts, io);
+    if (notes.isNotesJson(files[0])) {
+      picked('notes-json');
+      return notes.importNotesJsonExport(files[0], output, opts, io);
+    }
   }
   if (/\.zip$/i.test(files[0] ?? '') && !isFolder(files[0])) {
     const bookstack = await import('../bookstack-import.js');
-    if (bookstack.isBookStack(files[0])) return bookstack.importBookStackExport(files[0], output, opts, io);
+    if (bookstack.isBookStack(files[0])) {
+      picked('bookstack');
+      return bookstack.importBookStackExport(files[0], output, opts, io);
+    }
   }
   if (/\.xml$/i.test(files[0] ?? '')) {
     const wxr = await import('../wxr-import.js');
-    if (wxr.isWxr(files[0])) return wxr.importWxrExport(files[0], output, opts, io);
+    if (wxr.isWxr(files[0])) {
+      picked('wordpress');
+      return wxr.importWxrExport(files[0], output, opts, io);
+    }
   }
   if (opts.publishedOnly) throw new UsageError('--published-only goes with a WordPress export (.xml holding a <wp:wxr_version>) or a Ghost export');
   if (opts.baseUrl !== undefined) throw new UsageError('--base-url goes with a Ghost export (.json holding db[0].data.posts)');
@@ -438,7 +468,10 @@ export async function run(args, io) {
   for (const row of INPUT_FORMATS) {
     if (!row.module || (row.folder && (opts.notion || !folderGiven))) continue;
     const loaded = await import(`../${row.module}`);
-    if (opts.from === row.id || loaded[row.is](files[0])) return loaded[row.run](files[0], output, opts, io);
+    if (opts.from === row.id || loaded[row.is](files[0])) {
+      picked(row.id);
+      return loaded[row.run](files[0], output, opts, io);
+    }
   }
   const owner = INPUT_FORMATS.find((row) => row.owns?.flags.some((flag) => opts[flag] !== undefined && opts[flag] !== false));
   if (owner) throw new UsageError(owner.owns.said);
@@ -453,6 +486,7 @@ export async function run(args, io) {
     return 2;
   };
   if (input.failure) return fail(input.name, input.failure);
+  picked((formatOf(files[0], input.text, TEXT_READS) ?? MARKDOWN).id);
   const imported = importText(files[0], input.text, { ...opts, images: output === undefined ? undefined : path.basename(output, path.extname(output)) });
   if (imported.failure) return fail(input.name, imported.failure);
   const { doc, notices } = imported;
@@ -583,6 +617,18 @@ and the first differing line, and exits 1 when any does, 0 when all match, so
 CI can keep Markdown notes the source of the docs beside them. \`--json\` prints
 \`{ ok, files: [{ file, output, state }] }\`, \`state\` \`"same"\`, \`"missing"\` or
 \`"differs"\`; with \`--ids\` (or \`--keep-links\`) it compares the docs that import would write.
+
+\`import notes/ -o docs/ --dry-run\` checks a big migration first and writes
+nothing, not even images or attachments: it imports into a temporary folder
+through the same code, then prints one line per input with the format it was
+read as, its doc, \`new\`, \`would change\` or \`same\` against what is there
+now, and its notice counts by code, \`notes/a.md (markdown) -> docs/a.json:
+new, 1 notice (link_to_doc x1)\`; then each image or attachment it would write,
+indented, and a total. It works for a file, a folder and every export, and
+needs \`-o\`. \`--json\` prints \`{ ok, files: [{ input, format, output, state,
+notices }], attachments: [{ output, state }] }\`, \`state\` \`"missing"\`,
+\`"differs"\` or \`"same"\` and \`notices\` a code's count (\`id_added\` left out).
+With \`--watch\`, \`--check\` or \`--report\` it is a usage error.
 
 \`import notes/ -o docs/ --watch\` imports the folder, then watches it as
 [\`watch\`](#watch) does (saves within 150 ms count as one, so an editor that
