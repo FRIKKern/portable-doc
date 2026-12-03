@@ -13,13 +13,23 @@ import { UsageError } from './usage-error.js';
 // The keys the reader takes, at each level; config-schema.js builds the file's JSON Schema from them.
 export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', 'templates', 'index'];
 export const ON_SAVE = ['format', 'toc', 'fix'];
-export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words'];
+export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words', 'severity'];
+// lint.severity: a rule to "error", "warning" (every rule's default) or "off".
+export const SEVERITIES = ['error', 'warning', 'off'];
 export const FORMAT_KEYS = ['canonical'];
 export const LSP_KEYS = ['onSave', 'overdue', 'debounceMs', 'maxProblems'];
 // lsp.overdue: "warning", the default, or "off" to publish no overdue diagnostics.
 export const OVERDUE_SETTINGS = ['warning', 'off'];
 // lsp.debounceMs's largest value: ten seconds.
 export const DEBOUNCE_MAX = 10000;
+
+/** `rows` ({ rule, ... }) with a lint rule's severity from lint.severity (`severity`, none: as they are) as `severity`, on the rules it lists. */
+export const withSeverity = (rows, severity) => (severity ? rows.map((p) => (severity[p.rule] ? { ...p, severity: severity[p.rule] } : p)) : rows);
+/** Into `skip`, a Set of lint rules left out, the rules lint.severity (`severity`) turns off; `skip` back. */
+export function offRules(skip, severity) {
+  for (const [rule, level] of Object.entries(severity ?? {})) if (level === 'off') skip.add(rule);
+  return skip;
+}
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
@@ -45,6 +55,13 @@ export function parseConfig(data, name = 'config', readTerms = null) {
   if (lint.ignore !== undefined && lint.only !== undefined) throw bad('give lint.ignore or lint.only, not both', ['lint', 'only']);
   if (lint.maxWords !== undefined && !(Number.isInteger(lint.maxWords) && lint.maxWords >= 20)) throw bad('"lint.maxWords" must be a whole number from 20', ['lint', 'maxWords']);
   if (lint.maxSentenceWords !== undefined && !(Number.isInteger(lint.maxSentenceWords) && lint.maxSentenceWords >= 10)) throw bad('"lint.maxSentenceWords" must be a whole number from 10', ['lint', 'maxSentenceWords']);
+  if (lint.severity !== undefined) {
+    if (!isMap(lint.severity)) throw bad('"lint.severity" must be an object such as { "heading-jump": "error" }', ['lint', 'severity']);
+    for (const [rule, level] of Object.entries(lint.severity)) {
+      if (!RULES.includes(rule)) throw bad(`unknown rule "${shown(rule)}" in lint.severity; the rules: ${RULES.join(', ')}`, ['lint', 'severity', rule], closest(rule, RULES));
+      if (!SEVERITIES.includes(level)) throw bad(`"lint.severity.${rule}" must be ${SEVERITIES.map((v) => `"${v}"`).join(', ')}`, ['lint', 'severity', rule]);
+    }
+  }
   if (lint.headingCase !== undefined && !HEADING_CASES.includes(lint.headingCase)) throw bad('"lint.headingCase" must be "sentence" or "title"', ['lint', 'headingCase']);
   if (lint.terms !== undefined) {
     let terms = lint.terms;
