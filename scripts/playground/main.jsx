@@ -29,6 +29,7 @@ import { BlockForm } from './block-form.jsx';
 import { lintFixOf } from './lint.js';
 import { replaceIn } from './find.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
+import { droppedImage, isImageFile, readImageFile } from './image-drop.js';
 import { lostLine, lostWarning, MARKDOWN_PAUSE_MS, markdownModeOf, readBack } from './markdown-mode.js';
 
 const explain = explainWith(readCodes(codesMarkdown));
@@ -207,6 +208,15 @@ function App({ examples, initial }) {
   const download = useRef(null);
 
   useEffect(() => setView((previous) => viewOf(settled, previous)), [settled]);
+  // An image just dropped or pasted: once the Fields pane shows its block, its alt box takes the focus.
+  const askAlt = useRef(null);
+  useEffect(() => {
+    if (askAlt.current === null || askAlt.current !== fieldsPath) return;
+    const alt = document.getElementById('pg-field-alt');
+    if (!alt) return;
+    askAlt.current = null;
+    alt.focus();
+  }, [view, fieldsPath]);
 
   // Each pause in typing Markdown reads it back into the doc, so the render, checks and outline follow.
   // `modeText` is the JSON the mode itself last put in the editor; any other change (an example, a
@@ -275,11 +285,27 @@ function App({ examples, initial }) {
   const dragOver = (event) => {
     if (hasFiles(event)) event.preventDefault();
   };
+  // An image file (png, jpeg, gif, webp) goes in as an image block after the block the caret is in,
+  // through the browser's own edit so Undo takes it back, and its alt box asks for words.
+  const addImage = async (file) => {
+    const read = await readImageFile(file);
+    const area = editor.current;
+    if (read.error) return setStatus(`Cannot add the image: ${read.error}.`);
+    if (!area) return;
+    const added = droppedImage(read, area.value, area.selectionStart);
+    if (added.error) return setStatus(`Cannot add the image: ${added.error}.`);
+    replaceRange(area, 0, area.value.length, added.text);
+    setExampleId('');
+    askAlt.current = added.at;
+    setFieldsPath(added.at);
+    setStatus(added.status);
+  };
   const dropFile = (event) => {
     const [file] = event.dataTransfer?.files ?? [];
     if (!file) return;
     event.preventDefault();
-    openFile(file);
+    if (isImageFile(file)) addImage(file);
+    else openFile(file);
   };
   const format = () => {
     const parsed = parseJson(text);
@@ -357,6 +383,11 @@ function App({ examples, initial }) {
     const plain = plainPaste.current;
     plainPaste.current = false;
     const area = event.currentTarget;
+    const image = plain ? undefined : [...(event.clipboardData?.files ?? [])].find(isImageFile);
+    if (image) {
+      event.preventDefault();
+      return addImage(image);
+    }
     const html = plain ? '' : (event.clipboardData?.getData('text/html') ?? '');
     const pasted = pastedHtml(html, area.value, area.selectionStart, undefined, event.clipboardData?.getData('text/plain') ?? '');
     if (!pasted) return;
@@ -602,7 +633,7 @@ function App({ examples, initial }) {
                 onDrop={dropFile}
               />
             )}
-            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
+            <p id="pg-keys" hidden={editingMarkdown} className="pg-hint">Tab indents, Shift+Tab outdents. Press Escape, then Tab, to leave the editor. Drop a .json or .md file here to open it, or drop or paste a png, jpeg, gif or webp image to add it as an image block. Paste from a web page or Google Docs adds its blocks after the one the caret is in; Shift+paste pastes plain text. {MOD}+Shift+F formats, {MOD}+S downloads the open tab, {MOD}+Shift+L makes a share link.</p>
           </section>
           <section className="pg-pane pg-checks" aria-labelledby="pg-check" aria-live="polite">
             <h2 id="pg-check">Check</h2>
