@@ -11,7 +11,7 @@
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
 // each section's words and reading time above its heading (lsp-lens.js) and each checklist's done count with Check all,
-// Uncheck all and Check this item (lsp-checklist.js) each live in their own module;
+// Uncheck all and Check this item (lsp-checklist.js), and overdue checklist items with their Check this item fix (lsp-overdue.js), each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -51,6 +51,8 @@ import { workspaceDiagnostics } from './lsp-workspace.js';
 import { workspaceSymbols } from './lsp-workspace-symbols.js';
 import { codeLenses } from './lsp-lens.js';
 import { checklistActions, checklistLenses } from './lsp-checklist.js';
+import { msToMidnight, overdueFixes, overdueProblems } from './lsp-overdue.js';
+import { utcToday } from './commands/tasks.js';
 import { documentSymbols } from './lsp-symbols.js';
 
 const ERROR = 1;
@@ -109,10 +111,11 @@ const fileOf = (uri) => {
 
 /**
  * The diagnostics of a doc's text: bad JSON, validate errors, lint warnings and, with portable-doc.json's budget, budget warnings;
- * with `held` (lsp-baseline.js), each one check's baseline records is a Hint. A portable-doc.json gets the config reader's
+ * with `held` (lsp-baseline.js), each one check's baseline records is a Hint; then its overdue checklist items on `today`
+ * (lsp-overdue.js). A portable-doc.json gets the config reader's
  * error instead (none at 1 MiB or more); another file that is not a doc, or the baseline file, gets none.
  */
-export function diagnostics(text, file, held = null) {
+export function diagnostics(text, file, held = null, today = utcToday()) {
   if (held?.isBaseline(file)) return [];
   const config = isConfig(file);
   if (config && Buffer.byteLength(text, 'utf8') >= CONFIG_MAX) return [];
@@ -147,11 +150,11 @@ export function diagnostics(text, file, held = null) {
       .map((p) => ({ check: 'lint', rule: p.rule, path: p.path, severity: WARNING, message: p.message })),
     ...budgetProblems(doc, text, file).map((p) => ({ check: 'budget', rule: p.rule, path: p.path, severity: WARNING, message: p.message })),
   ];
-  return (held && file ? held.hold(found, file) : found).map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));
+  return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));
 }
 
 /** Every check a doc gets, open or on disk: diagnostics, then its dead links, each linked to its docs page. */
-export const docDiagnostics = (text, file, held = null) => described([...diagnostics(text, file, held), ...linkDiagnostics(text, file)]);
+export const docDiagnostics = (text, file, held = null, today = utcToday()) => described([...diagnostics(text, file, held, today), ...linkDiagnostics(text, file)]);
 
 /** The hover for `position` in `text`: a type's fields when it is on the value of a "type" key, else null. */
 export function hover(text, position) {
@@ -177,12 +180,14 @@ export function hover(text, position) {
 /**
  * A server: feed it each incoming chunk with `receive`; `send(text)` writes a framed message out.
  * `done` resolves to the exit code on the exit notification: 0 after shutdown, 1 without.
+ * `today` gives the day overdue items count from (YYYY-MM-DD); by default the date in UTC, and open docs are
+ * checked again as it turns.
  */
-export function server(send, version, { baseline } = {}) {
+export function server(send, version, { baseline, today = utcToday } = {}) {
   const docs = new Map();
   // check's baseline: --baseline's file, else each doc's portable-doc.json's.
   const held = baselines(baseline);
-  const checkText = (text, file) => docDiagnostics(text, file, held);
+  const checkText = (text, file) => docDiagnostics(text, file, held, today());
   // The diagnostics last published for each open doc, for hover to explain.
   const shown = new Map();
   let shutdown = false;
@@ -190,6 +195,16 @@ export function server(send, version, { baseline } = {}) {
   let canCreate = false;
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
+  // Once a day, at midnight UTC, open docs are checked again, so an item falls due without an edit.
+  let midnight;
+  const nextDay = () => {
+    midnight = setTimeout(() => {
+      for (const uri of docs.keys()) check(uri);
+      nextDay();
+    }, msToMidnight());
+    midnight.unref?.();
+  };
+  void done.then(() => clearTimeout(midnight));
   const reply = (id, result) => send(frame({ jsonrpc: '2.0', id, result }));
   // A request refused with a reason the editor shows, as LSP's RequestFailed.
   const refuse = (id, message) => send(frame({ jsonrpc: '2.0', id, error: { code: -32803, message } }));
@@ -241,6 +256,7 @@ export function server(send, version, { baseline } = {}) {
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
+        if (midnight === undefined) nextDay();
         if (watch) send(frame({ jsonrpc: '2.0', id: 'portable-doc-watch', method: 'client/registerCapability', params: { registrations: [{ id: 'portable-doc-watch', method: 'workspace/didChangeWatchedFiles', registerOptions: { watchers: [{ globPattern: '**/*.json' }] } }] } }));
         return later(undefined, workspace.initialized());
       case 'workspace/diagnostic':
@@ -289,7 +305,7 @@ export function server(send, version, { baseline } = {}) {
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...checklistActions(text, p)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...checklistActions(text, p), ...overdueFixes(text, p)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);

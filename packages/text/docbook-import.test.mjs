@@ -107,19 +107,20 @@ test('an unknown element keeps its words with one notice per name, and an outsid
   assert.deepEqual(notices.map((n) => [n.code, n.element]), [['docbook_element_kept', 'gadget'], ['docbook_image_dropped', undefined]]);
 });
 
-test('hostile DocBook is cut by the work meter: a billion-laughs file, 10,000 deep and a huge text node each finish under 1 s', () => {
+test('hostile DocBook is cut by the work meter: a billion-laughs file, 10,000 deep and a huge text node each finish under 2 s', () => {
+  // 2 s, not 1 s: one of these three took 1.03 s of CPU on a loaded CI runner; an uncut expansion or parse would take far longer.
   const ents = ['<!ENTITY lol0 "lol">', ...Array.from({ length: 9 }, (_, k) => `<!ENTITY lol${k + 1} "${`&lol${k};`.repeat(10)}">`)].join('\n');
-  const laughs = underBudget(1000, () => fromDocBook(`<!DOCTYPE article [\n${ents}\n]>\n<article><para>&lol9;</para></article>`));
+  const laughs = underBudget(2000, () => fromDocBook(`<!DOCTYPE article [\n${ents}\n]>\n<article><para>&lol9;</para></article>`));
   assert.ok(validate(laughs.doc).ok);
   assert.deepEqual(laughs.doc.blocks, [{ type: 'paragraph', content: [{ type: 'text', value: '&lol9;' }] }]);
 
-  const deep = underBudget(1000, () => fromDocBook(`<article>${'<section><para>x'.repeat(10_000)}${'</para></section>'.repeat(10_000)}</article>`));
+  const deep = underBudget(2000, () => fromDocBook(`<article>${'<section><para>x'.repeat(10_000)}${'</para></section>'.repeat(10_000)}</article>`));
   assert.ok(validate(deep.doc).ok);
   const codes = deep.notices.map((n) => n.code);
   assert.ok(codes.includes('import_work_spent'), codes.join());
   assert.ok(codes.includes('docbook_nesting_flattened'), codes.join());
 
-  const huge = underBudget(1000, () => fromDocBook(`<article><section><title>T</title><para>${'word '.repeat(1_000_000)}</para></section></article>`));
+  const huge = underBudget(2000, () => fromDocBook(`<article><section><title>T</title><para>${'word '.repeat(1_000_000)}</para></section></article>`));
   assert.ok(validate(huge.doc).ok);
   assert.ok(huge.notices.some((n) => n.code === 'import_work_spent'));
   assert.ok(JSON.stringify(huge.doc).includes('word word'));

@@ -9,6 +9,7 @@
 //                                                      or {{< vimeo id >}} (an embed, never fetched), else <url>
 //   {% include image.html src= alt= caption= %}        {{< figure … >}}: an image, in a figure when captioned
 //   a quote with {: .note } on the line after or before   `> [!note]`: a callout of that tone
+//   a # heading with {: #id } on the line under it    the heading with ` {#id}`: its id
 //   {% raw %} … {% endraw %}                           the tags go, the words between stay as written
 // Any other tag stays as written, one notice per name. Nothing changes in a fence or in inline
 // code, nor a tag after a backslash. Each written line keeps the source line it came from.
@@ -27,6 +28,10 @@ const ARG = /([A-Za-z_][\w-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"']+)|("[^"]*"|'[^']*'
 const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
 const IAL = /^[ \t]*\{:\s*\.(note|warning|important|highlight)\s*\}[ \t]*$/i;
 const QUOTE = /^[ \t]{0,3}>/;
+const HEADING_ID = /^[ \t]*\{:\s*#([\w-]+)\s*\}[ \t]*$/;
+// An ATX heading, not already ending in an attribute block with an id.
+const ATX = /^ {0,3}#{1,6}[ \t]+\S/;
+const HAS_ID = /[ \t]\{:?[ \t]*#[^{}]*\}[ \t]*$/;
 const IMAGE_INCLUDE = /(?:^|\/)(?:image|img|figure|picture)[\w.-]*$/i;
 
 const unquote = (v) => (/^(["']).*\1$/s.test(v) ? v.slice(1, -1) : v);
@@ -283,6 +288,13 @@ export function liquidToMarkdown(md, meter = null) {
       fence = { char: f[1][0], len: f[1].length };
       emit(title === null ? line : `${line}${f[2].trim() ? ' ' : ''}title="${title}"`, at);
       title = null;
+      quote = -1;
+      continue;
+    }
+    // kramdown's {: #id } under a heading: its id, as a trailing {#id} the import reads.
+    const h = plain && !depth ? HEADING_ID.exec(line) : null;
+    if (h && from.at(-1) === at && ATX.test(out.at(-1)) && !HAS_ID.test(out.at(-1))) {
+      out[out.length - 1] += ` {#${h[1]}}`;
       quote = -1;
       continue;
     }
