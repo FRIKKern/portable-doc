@@ -31,6 +31,9 @@
       "--baseline": "baseline", "--write-baseline": { "none": "file" }, "--prune-baseline": { "none": "file" }, "--dry-run": { "none": "gap" }, "--diff": { "none": "gap" },
       "--cache": { "none": "file" }, "--cache-file": { "none": "file" }, "--stdin-filename": { "none": "file" }, "--annotation-limit": { "none": "format" }, "--profile": { "none": "format" } } },
     "convert": { "tool": "convert", "flags": { "--from": "from", "--to": "to", "--report": { "none": "format" }, "--json": { "none": "format" }, "--strict": { "none": "gap" }, "--watch": { "none": "file" }, "--prune": { "none": "file" }, "--dry-run": { "none": "file" } } },
+    "digest": { "tool": "digest", "flags": {
+      "--since": "since", "--base-url": "base_url", "--title": "title", "--by": "by_tag", "--ext": { "none": "gap" },
+      "--output": { "none": "file" }, "-o": { "none": "file" }, "--html": { "none": "file" }, "--text": { "none": "file" } } },
     "diff": { "tool": "diff", "flags": {
       "--ignore-ids": "ignore_ids", "--markdown": "view", "--text": "view", "--html": "view",
       "--json": { "none": "format" }, "--stat": { "none": "format" }, "--color": { "none": "format" },

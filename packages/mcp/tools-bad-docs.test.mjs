@@ -24,6 +24,7 @@ const BASE = {
   cite: { docs: named(1) },
   concat: { docs: [DOC, DOC] },
   diff: { a: DOC, b: DOC },
+  digest: { docs: named(1), since: '2026-11-01', base_url: 'https://example.com/' },
   explain: { errors: [{ code: 'not_a_doc', path: '' }] },
   feed: { docs: named(1), base_url: 'https://example.com/' },
   find: { doc: DOC, text: 'water' },
