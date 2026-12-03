@@ -15,9 +15,11 @@ export const KEYS = ['lint', 'exclude', 'format', 'budget', 'lsp', 'baseline', '
 export const ON_SAVE = ['format', 'toc', 'fix'];
 export const LINT_KEYS = ['ignore', 'only', 'maxWords', 'maxSentenceWords', 'terms', 'headingCase', 'dictionaries', 'words'];
 export const FORMAT_KEYS = ['canonical'];
-export const LSP_KEYS = ['onSave', 'overdue'];
+export const LSP_KEYS = ['onSave', 'overdue', 'debounceMs', 'maxProblems'];
 // lsp.overdue: "warning", the default, or "off" to publish no overdue diagnostics.
 export const OVERDUE_SETTINGS = ['warning', 'off'];
+// lsp.debounceMs's largest value: ten seconds.
+export const DEBOUNCE_MAX = 10000;
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string' && s !== '');
@@ -80,6 +82,9 @@ export function parseConfig(data, name = 'config', readTerms = null) {
     throw bad(`"lsp.onSave" must be a list of ${ON_SAVE.map((s) => `"${s}"`).join(', ')}, each at most once`, ['lsp', 'onSave']);
   }
   if (lsp.overdue !== undefined && !OVERDUE_SETTINGS.includes(lsp.overdue)) throw bad(`"lsp.overdue" must be ${OVERDUE_SETTINGS.map((s) => `"${s}"`).join(' or ')}`, ['lsp', 'overdue']);
+  // lsp.debounceMs: how long after the last change a typed doc is checked; lsp.maxProblems: the most diagnostics a doc gets.
+  if (lsp.debounceMs !== undefined && !(Number.isInteger(lsp.debounceMs) && lsp.debounceMs >= 0 && lsp.debounceMs <= DEBOUNCE_MAX)) throw bad(`"lsp.debounceMs" must be a whole number of milliseconds from 0 to ${DEBOUNCE_MAX}, such as 300`, ['lsp', 'debounceMs']);
+  if (lsp.maxProblems !== undefined && !(Number.isInteger(lsp.maxProblems) && lsp.maxProblems >= 1)) throw bad('"lsp.maxProblems" must be a whole number of 1 or more, such as 500', ['lsp', 'maxProblems']);
   const exclude = data.exclude ?? [];
   if (!strings(exclude)) throw bad('"exclude" must be a list of globs, such as ["drafts/**"]', ['exclude']);
   const baseline = data.baseline ?? null;
