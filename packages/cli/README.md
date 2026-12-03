@@ -1810,6 +1810,10 @@ guide.json: applied 2 ops
 $ npx portable-doc apply guide.json --ops ops.json --dry-run
 op 0 (set-text): changed paragraph intro
 op 1 (remove-block): removed callout old-note
+$ npx portable-doc apply guide.json --ops ops.json --dry-run --diff
+guide.json → guide.json after ops.json: 0 added, 1 removed, 0 moved, 1 changed
+~ paragraph intro: content: The tide turns at [-noon.-]{+one.+}
+- callout old-note at [3]
 $ npx portable-doc apply guide.json --ops bad.json
 bad.json: op 1 (patch-block) refused: block_not_found intro-paragrap
 Did you mean intro-paragraph?
@@ -1826,7 +1830,14 @@ naming its index (from 0) and why, and a result that would not validate is
 refused with its errors; nothing is written then and it exits 1. Without `-o`
 or `--write` it prints the changed doc; `--write` rewrites the file, laid out
 as `format` lays it out. `--dry-run` prints one line per op with what it
-changed and writes nothing. `--json` prints `{ ok, doc, changes, summary }`,
+changed and writes nothing. `--diff`, with `--dry-run` (in place of
+those lines) or after writing with `-o` or `--write`, prints what the ops
+change as `diff` prints it: one line per added, removed, moved or changed
+block, changed words marked `[-old-]{+new+}`. `--diff=json` prints
+`diff --json`'s object, whose `changes` and `summary` are what MCP
+`apply_ops` gives with `diff: true`, and `--diff=html` writes
+`diff --html`'s page to the file `--diff-out` names. A refused batch prints
+the refusal and no diff. `--json` prints `{ ok, doc, changes, summary }`,
 the changes and summary as `diff --json` gives them, after writing the doc with `-o` or
 `--write`, or `{ ok: false, op, error }` for a
 refused op. Exit 2 for a usage error, an unreadable file, bad JSON, a file that
