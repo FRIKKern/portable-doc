@@ -3,6 +3,10 @@
 // the block's JSON. A cell is an array of inline nodes, a string or number, or { content, align };
 // the align a column shows lives on its cells (left drops it), and `cols` and `spans` move with the
 // columns and rows they name. Each edit returns a new block; the block given is not changed.
+// Sort, transpose and drop empty rows are portable-doc table's own edits (packages/cli/table-edit.js).
+
+import { Refused, editTable } from '../../packages/cli/table-edit.js';
+import * as tableOps from '../../packages/mcp/ops/table.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const ALIGNS = ['left', 'center', 'right'];
@@ -158,3 +162,30 @@ export function setAlign(block, c, align) {
   if (Array.isArray(block.head)) next.head = along(block.head);
   return next;
 }
+
+// One of portable-doc table's edits on `block`, or { error } with why it refused.
+function tableEdit(block, action, word, opts = {}) {
+  const grid = gridOf(block);
+  if (grid.error) return grid;
+  try {
+    return editTable(block, action, word, opts, tableOps).table;
+  } catch (error) {
+    if (error instanceof Refused) return { error: error.message };
+    throw error;
+  }
+}
+
+/** Whether a sort of column `c` after `last` (the grid's last sort, { c, desc }, or null) goes down: a second click on the same column turns it round. */
+export const sortsDown = (last, c) => last?.c === c && !last.desc;
+
+/** `block` with its body rows in the order of column `c`, as portable-doc table sort <c + 1> does: by number when its cols entry is num (--numeric), from the largest with `desc` (--desc). */
+export function sortBy(block, c, desc = false) {
+  const numeric = Array.isArray(block?.cols) && block.cols[c]?.type === 'num';
+  return tableEdit(block, 'sort', String(c + 1), { desc, numeric });
+}
+
+/** `block` with rows and columns swapped, as portable-doc table transpose does: the head row becomes the head column. */
+export const transpose = (block) => tableEdit(block, 'transpose');
+
+/** `block` without the body rows whose cells hold no words, as portable-doc table drop-empty-rows does. */
+export const dropEmptyRows = (block) => tableEdit(block, 'drop-empty-rows');

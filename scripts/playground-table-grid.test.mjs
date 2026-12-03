@@ -3,11 +3,16 @@
 // so every result is a table that validates; a cell with marks is left as it is.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { buildSync } from 'esbuild';
 import { validate } from '@portable-doc/validate';
+import { main } from '../packages/cli/index.js';
 import { explainWith, readCodes } from '../packages/mcp/explain-words.js';
 import { setBlock } from './playground/block-form.js';
-import { addColumn, addRow, gridOf, removeColumn, removeRow, setAlign, setCellText, toggleHead } from './playground/table-grid.js';
+import { addColumn, addRow, dropEmptyRows, gridOf, removeColumn, removeRow, setAlign, setCellText, sortBy, sortsDown, toggleHead, transpose } from './playground/table-grid.js';
 
 const explain = explainWith(readCodes(fs.readFileSync(new URL('../packages/validate/CODES.md', import.meta.url), 'utf8')));
 const checkOf = (doc) => {
@@ -119,4 +124,76 @@ test('a grid edit goes through the same write-back as a field: the block alone c
   want.blocks[1] = addRow(base(), 1);
   assert.equal(done.text, JSON.stringify(want, null, 2) + '\n');
   assert.deepEqual(setBlock(text, '/blocks/1', (b) => removeRow(b, 9), checkOf), { error: 'no such row' });
+});
+
+// A 4-row price list, one name bold, as the grid's sort, transpose and drop-empty-rows get it.
+const bold = [{ type: 'text', value: 'Cake', marks: ['strong'] }];
+const four = () => ({
+  type: 'table',
+  id: 'prices',
+  head: [t('Item'), t('Price')],
+  rows: [
+    [t('Tea'), right('3')],
+    [bold, right('12')],
+    [t('Bun'), right('5')],
+    [t('Pie'), right('-1')],
+  ],
+  cols: [{}, { type: 'num' }],
+});
+
+/** The table portable-doc table <args> leaves in a doc holding `block`. */
+async function cliTable(block, ...args) {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'grid-table-')), 'doc.json');
+  fs.writeFileSync(file, JSON.stringify({ title: 'Menu', blocks: [block] }));
+  const io = { stdout: () => {}, stderr: () => {}, readStdin: async () => '', stdinIsTTY: false, stdoutIsTTY: false };
+  assert.equal(await main(['table', file, 'prices', ...args, '--write'], io), 0);
+  return JSON.parse(fs.readFileSync(file, 'utf8')).blocks[0];
+}
+
+test('sorting by a num column gives the rows portable-doc table sort --numeric gives, a second click turning it round', async () => {
+  assert.equal(sortsDown(null, 1), false);
+  assert.equal(sortsDown({ c: 1, desc: false }, 1), true, 'a second click on the column sorts down');
+  assert.equal(sortsDown({ c: 1, desc: true }, 1), false);
+  assert.equal(sortsDown({ c: 0, desc: false }, 1), false, 'another column starts up');
+  const down = valid(sortBy(four(), 1, true));
+  assert.deepEqual(down, await cliTable(four(), 'sort', '2', '--numeric', '--desc'));
+  assert.deepEqual(gridOf(down).rows.map((r) => r[1].text), ['12', '5', '3', '-1'], 'by number, not by text');
+  assert.deepEqual(down.rows[0][0], bold, 'the bold cell keeps its mark');
+  assert.deepEqual(down.cols, four().cols, 'the column types stay');
+  assert.deepEqual(down.head, four().head, 'the head row stays');
+  assert.deepEqual(valid(sortBy(four(), 1)), await cliTable(four(), 'sort', '2', '--numeric'));
+  assert.deepEqual(valid(sortBy(four(), 0)), await cliTable(four(), 'sort', '1'), 'a column not typed num sorts by text');
+});
+
+test('transpose and drop empty rows give what portable-doc table gives, and a refusal says why', async () => {
+  const flipped = valid(transpose(four()));
+  assert.deepEqual(flipped, await cliTable(four(), 'transpose'));
+  assert.equal(flipped.headCol, true, 'the head row becomes the head column');
+  assert.deepEqual(flipped.rows[0][2], bold);
+  const gaps = { ...four(), rows: [...four().rows.slice(0, 2), [[], { content: [], align: 'right' }], four().rows[2]] };
+  const dropped = valid(dropEmptyRows(gaps));
+  assert.deepEqual(dropped, await cliTable(gaps, 'drop-empty-rows'));
+  assert.deepEqual(dropped.rows, four().rows.slice(0, 3));
+  assert.match(dropEmptyRows({ ...four(), rows: [[[], []]] }).error, /every body row is empty/);
+  assert.match(sortBy({ ...four(), spans: [{ row: 0, col: 0, rowspan: 2, colspan: 1 }] }, 1).error, /merged cells/);
+});
+
+test('a sort is one change to the JSON, and undoing it gives back the table', () => {
+  const doc = { title: 'Menu', blocks: [four()] };
+  const text = JSON.stringify(doc, null, 2) + '\n';
+  const done = setBlock(text, '/blocks/0', (b) => sortBy(b, 1, true), checkOf, 'sorting by column 2');
+  assert.equal(done.error, undefined);
+  assert.deepEqual(JSON.parse(done.text).blocks[0], sortBy(four(), 1, true));
+  // Undo takes the one replaced range back.
+  const undone = done.text.slice(0, done.start) + text.slice(done.start, done.end) + done.text.slice(done.start + done.replacement.length);
+  assert.equal(undone, text);
+  assert.deepEqual(setBlock(text, '/blocks/0', (b) => dropEmptyRows({ ...b, rows: [[[], []]] }), checkOf), { error: 'every body row is empty; remove the table instead' });
+});
+
+test('the grid bundles portable-doc table\'s own edits for the browser, with no node: import and no command module', () => {
+  const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
+  const { metafile } = buildSync({ absWorkingDir: root, entryPoints: ['scripts/playground/table-grid.js'], bundle: true, format: 'esm', platform: 'browser', metafile: true, write: false, logLevel: 'silent' });
+  const inputs = Object.keys(metafile.inputs);
+  assert.ok(inputs.includes('packages/cli/table-edit.js'), "table's edits are bundled, not copied");
+  assert.deepEqual(inputs.filter((f) => f.startsWith('node:') || f.includes('packages/cli/commands/')), []);
 });
