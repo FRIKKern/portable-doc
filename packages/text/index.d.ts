@@ -352,6 +352,15 @@ export function toSsml(doc: Doc | unknown): string;
  */
 export function toMjml(doc: Doc | unknown): string;
 
+/**
+ * The document as reveal.js slides, cut as render --format slides cuts them: a <div class="slides"> holding a
+ * title <section>, then a <section> per top-level heading with each subheading's vertical slide nested in it;
+ * blocks as HTML (code as <pre><code class="language-x" data-trim>), a notes block or a callout titled Notes as
+ * <aside class="notes">. Every piece of the doc's text is escaped; a link or an image keeps only a safe address.
+ * `fragments` writes each list item with class fragment; `standalone` a whole page loading reveal.js 5.1.0 from a CDN.
+ */
+export function toRevealJs(doc: Doc | unknown, options?: { standalone?: boolean; fragments?: boolean }): string;
+
 /** Each chat platform's message cap: Slack 4000, Discord 2000. */
 export const CHAT_LIMITS: Readonly<{ slack: 4000; discord: 2000 }>;
 

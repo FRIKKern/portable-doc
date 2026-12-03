@@ -42,11 +42,11 @@ function wrapped(text) {
 }
 const formatHelp = () => wrapped(orList(FORMATS.map((row) => `${row.name} (${row.name === 'markdown' ? 'the default, ' : ''}${row.about}${row.binary ? '; needs -o' : ''})`)));
 
-export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [-o out] [--force]
+export const usage = `Usage: portable-doc render [file] [--format ${formatNames().join('|')}] [--standalone [--print [--break-level n]] | --template page.html [--social]] [--base-url url] [--heading-ids] [--width n] [--links inline|reference|notes] [--images inline|alt|none] [--front-matter] [--callouts github|mkdocs|docusaurus] [--flavor hugo|obsidian|myst|jekyll|gitlab] [--round-trip] [--section name] [--wikilinks folder] [--heading-level n] [--man-section n] [--name tool] [--language lang] [--max-words n] [--bbcode-flavor phpbb|steam] [--fragments] [-o out] [--force]
 
   --format <f>          ${formatHelp()}
   --standalone          with --format html: one whole page, title and stylesheet inline, that opens
-                        offline in any browser, light or dark
+                        offline in any browser, light or dark; revealjs: a page that runs reveal.js
   --print               with --standalone: also print-ready: a cover (title, author, date), a page
                         break before each h1 and h2, page numbers and link addresses after links
   --break-level <n>     with --print: break before each heading of level n or higher, 1 to 6; else 2
@@ -86,6 +86,7 @@ export const usage = `Usage: portable-doc render [file] [--format ${formatNames(
                         parts, 1 to 100000; 400 unless given
   --bbcode-flavor <f>   with --format bbcode: phpbb (the default, for phpBB, vBulletin and most
                         forums) or steam, whose [h1] to [h3] headings and [table] it uses
+  --fragments           with --format revealjs: each list item a fragment, shown one step at a time
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
   --force               render a doc that fails validation
 Exit: 0 rendered, 1 the doc is invalid (without --force), 2 usage error, unreadable file, bad JSON,
@@ -93,7 +94,7 @@ html asked for before @portable-doc/react is built, a --section the doc has not,
 --template or a {{name}} in it the doc has no value for, or an output that cannot be written,
 3 rendered with --round-trip but some blocks not kept (listed on stderr).`;
 
-export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--output': 'output=', '-o': 'output=', '--force': 'force' };
+export const flags = { '--format': 'format=', '--standalone': 'standalone', '--print': 'print', '--break-level': 'breakLevel=', '--template': 'template=', '--social': 'social', '--base-url': 'baseUrl=', '--heading-ids': 'headingIds', '--width': 'width=', '--links': 'links=', '--images': 'images=', '--front-matter': 'frontMatter', '--callouts': 'callouts=', '--flavor': 'flavor=', '--round-trip': 'roundTrip', '--section': 'section=', '--wikilinks': 'wikilinks=', '--man-section': 'manSection=', '--heading-level': 'headingLevel=', '--name': 'name=', '--language': 'language=', '--max-words': 'maxWords=', '--bbcode-flavor': 'bbcodeFlavor=', '--fragments': 'fragments', '--output': 'output=', '-o': 'output=', '--force': 'force' };
 
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
@@ -101,7 +102,9 @@ export async function run(args, io) {
   const format = opts.format ?? 'markdown';
   const row = formatRow(format);
   if (row === undefined) throw new UsageError(`--format must be ${orList(formatNames())}, not "${shown(format)}"`);
-  if (opts.standalone && format !== 'html') throw new UsageError('--standalone is for --format html');
+  if (opts.standalone && format !== 'html' && format !== 'revealjs') throw new UsageError('--standalone is for --format html or revealjs');
+  if (format === 'revealjs' && (opts.print || opts.baseUrl !== undefined)) throw new UsageError(`${opts.print ? '--print' : '--base-url'} is for --format html`);
+  if (opts.fragments && format !== 'revealjs') throw new UsageError('--fragments is for --format revealjs');
   if (opts.print && !opts.standalone) throw new UsageError('--print is for --standalone');
   if (opts.breakLevel !== undefined && !opts.print) throw new UsageError('--break-level is for --print');
   const breakAt = number('--break-level', opts.breakLevel, { max: 6, fallback: 2 });
@@ -208,7 +211,7 @@ export async function run(args, io) {
     out = made.html;
   } else if (format !== 'markdown' && format !== 'text') {
     // Every other format is its row's writer (formats.js), printed as the row says.
-    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, bbcodeFlavor: opts.bbcodeFlavor, base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
+    const value = row.write(doc, { name: opts.name, manSection: opts.manSection, language: opts.language, maxWords, bbcodeFlavor: opts.bbcodeFlavor, standalone: Boolean(opts.standalone), fragments: Boolean(opts.fragments), base: files[0] && files[0] !== '-' ? path.dirname(files[0]) : '.' });
     // convert --report hears what a writer says it wrote as words only, and each block round-trip did not keep.
     if (row.binary) io.onLosses?.(value.notes.map((note) => ({ path: null, reason: note })));
     if (row.binary) for (const note of value.notes) io.stderr(`${input.name}: ${shown(note)}\n`);
@@ -464,6 +467,15 @@ $ cat notes.json | npx portable-doc render --format text
   end. Every piece of text is escaped; a link or button keeps only an http,
   https or mailto address, an image an http or https one, any other its words.
   \`-o\` and \`--section\` work as for html.
+- \`--format revealjs\` prints the doc as reveal.js slides, cut as \`--format slides\`
+  cuts them: a title \`<section>\`, then one per top-level heading, each
+  subheading a vertical slide nested in its section; blocks as HTML, code as
+  \`<pre><code class="language-x" data-trim>\`, and a \`notes\` block or a callout
+  titled Notes as the slide's \`<aside class="notes">\`. It is the
+  \`<div class="slides">\` for a page of your own; \`--standalone\` writes a whole
+  page that loads reveal.js 5.1.0 from a CDN, and \`--fragments\` shows each list
+  item one step at a time. Every piece of text is escaped, and links and images
+  keep only safe addresses. \`-o\` and \`--section\` work as for html.
 - \`--format docx -o notes.docx\` writes a Word file: the doc's title in the
   Title style and headings in Heading 1 to 6, so Word's navigation pane and
   contents work; bullet and numbered lists (nested, each keeping its start);

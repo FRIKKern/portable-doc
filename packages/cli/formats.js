@@ -3,7 +3,7 @@
 // completion) and by the MCP render tool (its enum, check and description), so a writer added
 // here is in both with no other edit; one written as text by @portable-doc/text goes in
 // text-formats.js, which the playground's tabs read too. formats-table.test.mjs holds every registered writer to a row.
-import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toJira, toMjml, toOpml, toSlackBlocks, toSsml, toTextile, toTypst } from '@portable-doc/text';
+import { toBBCode, toChatMessages, toChunks, toDita, toDocBook, toJira, toMjml, toOpml, toRevealJs, toSlackBlocks, toSsml, toTextile, toTypst } from '@portable-doc/text';
 import { toDocx } from './docx.js';
 import { toIpynb } from './notebook-export.js';
 import { toPptx } from './pptx.js';
@@ -17,7 +17,7 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
  * bytes), `mcp` (it may run in the MCP server: it reads no file and fetches nothing), `options` (the
  * MCP render arguments it takes besides doc, format and section), `flags` (the render flags it
  * takes besides --format, --section, -o and --force), `write(doc, o)` (the value under `key`;
- * docx gives { data, notes }; o holds name, manSection, language, maxWords, bbcodeFlavor and base from the CLI) and
+ * docx gives { data, notes }; o holds name, manSection, language, maxWords, bbcodeFlavor, standalone, fragments and base from the CLI) and
  * `print` (that value as the CLI prints it, when it is not the value itself). html, markdown and
  * text are written where their many options are read: commands/render.js and mcp/local.js; slides by
  * commands/render.js through slides.js.
@@ -74,6 +74,11 @@ export const FORMATS = [
     // Not a playground tab yet. Nothing is fetched: an image keeps its address for the mail app to load.
     name: 'mjml', writer: '@portable-doc/text toMjml', about: 'MJML for newsletters, which mjml and email platforms compile to responsive email', key: 'mjml', ending: 'mjml', mcp: true, options: [], flags: [],
     write: (doc) => toMjml(doc),
+  },
+  {
+    // Slides for reveal.js; MCP writes the <div class="slides"> fragment. Nothing is fetched: a standalone page names reveal.js on a CDN.
+    name: 'revealjs', writer: '@portable-doc/text toRevealJs', about: 'reveal.js slides: a section per top-level heading, vertical slides for subheadings and speaker notes', key: 'revealjs', ending: 'html', mcp: true, options: [], flags: ['--standalone', '--fragments'],
+    write: (doc, o = {}) => toRevealJs(doc, { standalone: o.standalone === true, fragments: o.fragments === true }),
   },
   {
     // With no base folder nothing is read: a local image is its alt text, named in notes.

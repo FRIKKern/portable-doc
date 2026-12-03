@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
-import { WRITERS, ssmlText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, revealText, ssmlText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { unsafeMath } from './latex-math.js';
 import { texText } from './tex-text.js';
@@ -201,6 +201,8 @@ const HOLDS = {
   // SSML: the symbols plain text writes, a sentence or paragraph of their own.
   ssml: (output, { tex }) => ownLine(ssmlText(output), texText(tex)),
   mjml: mjmlHolds,
+  // reveal.js: the symbols plain text writes, a paragraph of their own.
+  revealjs: (output, { tex }) => ownLine(revealText(output), texText(tex)),
   html: htmlHolds,
   email: emailHolds,
   slack: (output, { tex }) => ownLine(UNCHAT.slack(output), texText(tex)),
