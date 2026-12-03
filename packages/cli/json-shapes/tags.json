@@ -1,0 +1,17 @@
+{
+  "description": "tags <folder> --json: each tag in meta.tags and #tag nodes with its count and the docs that use it; with --similar, each group of near-duplicate tags",
+  "type": "array",
+  "items": {
+    "type": "object", "additionalProperties": false,
+    "properties": {
+      "tag": {"type": "string"},
+      "count": {"type": "integer"},
+      "docs": {"type": "array", "items": {"type": "string"}},
+      "uses": {"type": "integer"},
+      "tags": {
+        "type": "array",
+        "items": {"type": "object", "additionalProperties": false, "required": ["tag", "count"], "properties": {"tag": {"type": "string"}, "count": {"type": "integer"}}}
+      }
+    }
+  }
+}
