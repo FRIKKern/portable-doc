@@ -876,6 +876,23 @@ export interface LiquidTagKeptAsTextNotice {
   name: string;
 }
 
+/** The code of the notice that a MyST directive the import does not read kept its content as a code block. */
+export const MYST_DIRECTIVE_KEPT_AS_CODE: 'myst_directive_kept_as_code';
+/** The code of the notice that a MyST {include} or {literalinclude} was not followed: its lines stay as text. */
+export const MYST_INCLUDE_NOT_FOLLOWED: 'myst_include_not_followed';
+/** The code of the notice that a MyST {toctree} became a toc block of the doc's own headings, its entries left out. */
+export const MYST_TOCTREE_PLACEHOLDER: 'myst_toctree_placeholder';
+
+/** A MyST directive read with a notice, one per directive `name`, at its first `line`; `lines` its lines. `path` is '/blocks'. A toctree's names how many `entries` it left out. */
+export interface MystDirectiveNotice {
+  code: 'myst_directive_kept_as_code' | 'myst_include_not_followed' | 'myst_toctree_placeholder';
+  path: string;
+  line: number;
+  lines: number;
+  name: string;
+  entries?: number;
+}
+
 /** The code of the notice that a Pandoc fenced div whose classes name no callout tone kept its content as blocks. */
 export const PANDOC_DIV_UNWRAPPED: 'pandoc_div_unwrapped';
 
@@ -900,7 +917,7 @@ export interface PandocCitationsKeptNotice {
   keys: string[];
 }
 
-export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice | BlockIdUsedNotice | CommentsDroppedNotice | LiquidTagKeptAsTextNotice | PandocDivUnwrappedNotice | PandocCitationsKeptNotice;
+export type ImportNotice = ImportWorkNotice | LineNoticesCappedNotice | ListItemSplitNotice | ImportFallbackNotice | OldNameDroppedNotice | NestingKeptAsTextNotice | FenceKeptAsCodeNotice | HtmlTableKeptAsTextNotice | HtmlTableSpansSpreadNotice | IframeNotEmbeddedNotice | ShortcodeKeptAsTextNotice | ShortcodeOptionsDroppedNotice | BlockIdUsedNotice | CommentsDroppedNotice | LiquidTagKeptAsTextNotice | MystDirectiveNotice | PandocDivUnwrappedNotice | PandocCitationsKeptNotice;
 
 /**
  * fromMarkdown, with what it noticed: { blocks, notices, work }. `work` is the import's count
