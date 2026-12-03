@@ -8,6 +8,7 @@ import path from 'node:path';
 import { validate } from '@portable-doc/validate';
 import { limitsFor, overBudget } from '../budget.js';
 import { changedDocs, stagedDocs } from '../changed-docs.js';
+import { entriesOf, folderOf, fromDir, holdBaseline, readBaseline, writeBaseline } from '../check-baseline.js';
 import { fixFiles } from '../check-fix.js';
 import { gitlabIssues } from '../check-gitlab.js';
 import { junitXml } from '../check-junit.js';
@@ -23,6 +24,7 @@ export const order = 8.8;
 export const synopsis = '<file...>';
 export const summary = 'run validate, lint, links --check and size budgets over docs with one exit code';
 export const usage = `Usage: portable-doc check <file...> [--json | --github | --sarif | --junit | --gitlab [-o file]] [--skip check[,check]] [--fix] [--ignore rule[,rule]] [--max-words n] [--no-config]
+       [--baseline file [--prune-baseline] | --write-baseline file]
        portable-doc check --staged [-- pathspec...] [options]
        portable-doc check --since <ref> [-- pathspec...] [options]
 
@@ -57,11 +59,16 @@ One line per problem: file: check rule at /block/path: message; then one line pe
   --since <ref>  each .json doc added, copied, modified or renamed since the merge base of <ref>
            and HEAD, as validate --since; deleted ones are skipped. Cannot go with --staged
            Links are still looked up in the working tree.
+  --write-baseline <file>  record every problem found in this file, each by a fingerprint that holds while its
+           block moves (its id, else its text), then exit 0. Cannot go with --staged or --since
+  --baseline <file>  leave out the problems the file records, name how many, and fail only on the rest; name
+           each recorded problem now gone (fixed). portable-doc.json's baseline gives it with no flag
+  --prune-baseline  with a baseline, rewrite it without its fixed problems
   --no-config  leave portable-doc.json out: its lint choices, budget and exclude globs (a flag given wins over it anyway)
 Exit: 0 no problems, 1 a problem listed, 2 usage error, unreadable file, bad JSON, an -o file it cannot write,
---staged or --since outside a git checkout, or an unknown --since ref.`;
+--staged or --since outside a git checkout, an unknown --since ref, or a baseline it cannot read or write.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=' };
+export const flags = { '--json': 'json', '--github': 'github', '--sarif': 'sarif', '--junit': 'junit', '--gitlab': 'gitlab', '--output': 'output=', '-o': 'output=', '--skip': 'skip=', '--fix': 'fix', '--ignore': 'ignore=', '--max-words': 'maxWords=', '--no-config': 'noConfig', '--staged': 'staged', '--since': 'since=', '--baseline': 'baseline=', '--write-baseline': 'writeBaseline=', '--prune-baseline': 'pruneBaseline' };
 /** The checks, in the order they run. */
 export const CHECKS = ['validate', 'lint', 'links', 'budget'];
 
@@ -110,6 +117,8 @@ function left(config) {
 }
 
 export const line = (p) => `${p.file}: ${p.check} ${p.rule} at ${shown(p.path) || '(root)'}: ${shown(p.message)}\n`;
+/** A baseline entry no longer found. */
+const fixedLine = (e) => `${e.file}: fixed ${e.check} ${e.rule} at ${shown(e.path) || '(root)'}, in the baseline\n`;
 const count = (check, n) => `${check}: ${n} problem${n === 1 ? '' : 's'}`;
 /** A problem as a GitHub annotation on its file: validate's an error, the others a warning. */
 const annotation = (p) => `${githubError({ file: p.file, title: `${p.check} ${p.rule}` }, `${p.path || '(root)'}: ${p.message}`, p.check === 'validate' ? 'error' : 'warning')}\n`;
@@ -130,6 +139,18 @@ export async function run(args, io) {
   if (opts.staged && opts.since !== undefined) throw new UsageError('--since and --staged cannot be used together');
   if (opts.staged && opts.fix) throw new UsageError('--fix rewrites the working tree, so it cannot go with --staged');
   if (!changed && (!files.length || files.includes('-'))) throw new UsageError('give a file or folder; check does not read stdin');
+  const write = opts.writeBaseline !== undefined;
+  if (write && opts.baseline !== undefined) throw new UsageError('--baseline and --write-baseline cannot be used together');
+  if (write && changed) throw new UsageError('--write-baseline records every problem, so it cannot go with --staged or --since');
+  const baseFile = write ? opts.writeBaseline : (opts.baseline ?? (config?.baseline ? path.resolve(config.dir, config.baseline) : undefined));
+  if (opts.pruneBaseline && (write || baseFile === undefined)) throw new UsageError("--prune-baseline goes with --baseline or portable-doc.json's baseline");
+  const base = baseFile !== undefined && !write ? readBaseline(baseFile) : null;
+  if (base?.error) {
+    io.stderr(`${base.error}\n`);
+    return 2;
+  }
+  // the baseline is not a doc, even in the folder checked
+  const notBase = (f) => baseFile === undefined || !sameFile(f, baseFile);
   // budget runs only when portable-doc.json sets one.
   const checks = CHECKS.filter((c) => !skip.has(c) && (c !== 'budget' || options.budget));
   let inputs;
@@ -141,11 +162,11 @@ export async function run(args, io) {
       return 2;
     }
     const out = left(config);
-    preloaded = (opts.staged ? got : got.docs).filter((d) => !out(d.name));
+    preloaded = (opts.staged ? got : got.docs).filter((d) => !out(d.name) && notBase(d.name));
     inputs = preloaded.map((d) => d.name);
     // --fix rewrites these files, so they are read again after it.
     if (opts.fix) preloaded = undefined;
-  } else inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f]));
+  } else inputs = files.flatMap((f) => (isFolder(f) ? jsonFiles(f, config) : [f])).filter(notBase);
   if (opts.output !== undefined && opts.output !== '-' && inputs.some((f) => sameFile(f, opts.output))) throw new UsageError('-o would overwrite an input');
   const docs = [];
   const sources = new Map(); // under --sarif, --junit or --gitlab, each shown name's file
@@ -163,15 +184,32 @@ export async function run(args, io) {
       else io.stderr(`${input.name}: ${f.message}\n`);
     } else docs.push({ file, name: input.name, doc: input.doc });
   }
-  const problems = unread;
+  let problems = unread;
   for (const check of checks) {
     for (const d of docs) {
       for (const p of RUN[check](d.file, d.doc, options)) problems.push({ file: d.name, check, rule: p.rule, path: p.path, message: p.message });
     }
   }
+  let held = null; // with a baseline, { hidden, fixed, pruned }
+  if (baseFile !== undefined) {
+    const real = folderOf(baseFile);
+    const mine = entriesOf(problems, new Map(docs.map((d) => [d.name, d])), real);
+    const entries = write ? mine.filter(Boolean) : base.entries;
+    const hold = holdBaseline(problems, mine, entries, { checked: new Set(docs.map((d) => fromDir(real, d.file))), checks, dir: real });
+    const wrong = write ? writeBaseline(baseFile, entries) : opts.pruneBaseline && hold.fixed.length ? writeBaseline(baseFile, hold.kept) : null;
+    if (wrong) {
+      io.stderr(`${wrong}\n`);
+      return 2;
+    }
+    if (write) io.stderr(`${shown(baseFile)}: wrote ${entries.length} problem${entries.length === 1 ? '' : 's'} to the baseline\n`);
+    held = { hidden: hold.hidden, fixed: hold.fixed, pruned: Boolean(opts.pruneBaseline && hold.fixed.length) };
+    problems = hold.shown;
+  }
   const counts = checks.map((check) => count(check, problems.filter((p) => p.check === check).length));
+  if (held) counts.push(`baseline: ${held.hidden} hidden, ${held.fixed.length} fixed${held.pruned ? ' and pruned' : ''}`);
   if (report) {
     const log = report === 'junit' ? junitXml(problems, checks, sources) : jsonText(report === 'gitlab' ? gitlabIssues(problems, sources) : sarifLog(problems, checks, sources));
+    if (held) io.stderr(`${counts.at(-1)}\n`);
     if (opts.output === undefined || opts.output === '-') io.stdout(log);
     else {
       try {
@@ -181,9 +219,9 @@ export async function run(args, io) {
         return 2;
       }
     }
-  } else if (opts.json) io.stdout(jsonText(problems));
+  } else if (opts.json) io.stdout(jsonText(held ? { problems, baselined: held.hidden, fixed: held.fixed, pruned: held.pruned } : problems));
   else if (opts.github) io.stdout(problems.map(annotation).join('') + githubError({ title: 'check' }, counts.join('; '), 'notice') + '\n');
-  else io.stdout(problems.map(line).join('') + counts.map((c) => `${c}\n`).join(''));
+  else io.stdout(problems.map(line).join('') + (held ? held.fixed.map(fixedLine).join('') : '') + counts.map((c) => `${c}\n`).join(''));
   return failed ? 2 : problems.length ? 1 : 0;
 }
 
@@ -326,4 +364,38 @@ check-docs:
     when: always
     reports:
       codequality: gl-code-quality.json
-\`\`\``;
+\`\`\`
+
+\`\`\`console
+$ npx portable-doc check content/ --write-baseline docs-baseline.json
+docs-baseline.json: wrote 212 problems to the baseline
+$ npx portable-doc check content/ --baseline docs-baseline.json
+content/new.json: lint image-alt at /blocks/2: the image has no alt text; say what it shows in alt
+content/old.json: fixed lint bare-url at /blocks/4, in the baseline
+validate: 0 problems
+lint: 1 problem
+links: 0 problems
+baseline: 211 hidden, 1 fixed
+\`\`\`
+
+A baseline lets an old docs folder take a new lint rule or budget without
+fixing every problem first. \`--write-baseline file\` records every problem
+check finds as \`{ file, check, rule, path, fingerprint }\` and exits 0 (2
+for a file it cannot read). \`--baseline file\` then leaves those problems
+out, counts them in a last \`baseline: n hidden, m fixed\` line, and fails
+only on new ones. The fingerprint hashes the file (from the baseline's
+folder), the check and rule, and the block: by its \`id\` when it has one,
+else by its text, so a block that moves, or gains blocks above it, keeps
+its problem hidden; an edited block without an id counts as new. Each
+recorded problem that is gone, from a doc checked in this run or deleted, is
+named as \`fixed\`; \`--prune-baseline\` rewrites the file without them. A
+\`baseline\` key in \`portable-doc.json\` (\`"baseline":
+"docs-baseline.json"\`, from its folder) gives the file with no flag, so CI
+need not pass it; \`--no-config\` leaves it out. Every output form takes it:
+\`--json\` prints \`{ problems, baselined, fixed, pruned }\` instead of the
+list, \`--github\` adds the line to its \`::notice\`, and \`--sarif\`,
+\`--junit\` and \`--gitlab\` list only the new problems and print the line
+on stderr. \`--write-baseline\` cannot go with \`--staged\` or
+\`--since\`, which see only some docs; \`--baseline\` can, and leaves the
+entries of docs not checked as they are. The baseline file is never checked
+as a doc. A missing or malformed baseline exits 2.`;

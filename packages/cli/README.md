@@ -2420,6 +2420,40 @@ check-docs:
       codequality: gl-code-quality.json
 ```
 
+```console
+$ npx portable-doc check content/ --write-baseline docs-baseline.json
+docs-baseline.json: wrote 212 problems to the baseline
+$ npx portable-doc check content/ --baseline docs-baseline.json
+content/new.json: lint image-alt at /blocks/2: the image has no alt text; say what it shows in alt
+content/old.json: fixed lint bare-url at /blocks/4, in the baseline
+validate: 0 problems
+lint: 1 problem
+links: 0 problems
+baseline: 211 hidden, 1 fixed
+```
+
+A baseline lets an old docs folder take a new lint rule or budget without
+fixing every problem first. `--write-baseline file` records every problem
+check finds as `{ file, check, rule, path, fingerprint }` and exits 0 (2
+for a file it cannot read). `--baseline file` then leaves those problems
+out, counts them in a last `baseline: n hidden, m fixed` line, and fails
+only on new ones. The fingerprint hashes the file (from the baseline's
+folder), the check and rule, and the block: by its `id` when it has one,
+else by its text, so a block that moves, or gains blocks above it, keeps
+its problem hidden; an edited block without an id counts as new. Each
+recorded problem that is gone, from a doc checked in this run or deleted, is
+named as `fixed`; `--prune-baseline` rewrites the file without them. A
+`baseline` key in `portable-doc.json` (`"baseline":
+"docs-baseline.json"`, from its folder) gives the file with no flag, so CI
+need not pass it; `--no-config` leaves it out. Every output form takes it:
+`--json` prints `{ problems, baselined, fixed, pruned }` instead of the
+list, `--github` adds the line to its `::notice`, and `--sarif`,
+`--junit` and `--gitlab` list only the new problems and print the line
+on stderr. `--write-baseline` cannot go with `--staged` or
+`--since`, which see only some docs; `--baseline` can, and leaves the
+entries of docs not checked as they are. The baseline file is never checked
+as a doc. A missing or malformed baseline exits 2.
+
 ## Report
 
 ```console

@@ -48,7 +48,8 @@ function globRegex(glob) {
  * when there is no file. lint.terms is the team's words, given as { "e-mail": "email" } or as the path, from the
  * file's folder, of a JSON file holding them; it comes back as the words. budget is check's size limits
  * ({ docWords?, docMinutes?, sectionWords?, sectionMinutes?, paths? }, as budget.js reads them), null when unset.
- * lsp.onSave is what portable-doc lsp does to a doc as it is saved: any of "format", "toc" and "fix". Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
+ * lsp.onSave is what portable-doc lsp does to a doc as it is saved: any of "format", "toc" and "fix". baseline is the path,
+ * from the file's folder, of check's baseline file (null when unset). Checked strictly: bad JSON, an unknown key or rule, or a wrong value is a usage error naming the file.
  */
 export function readConfig(from = process.cwd()) {
   const file = findConfig(from);
@@ -60,7 +61,13 @@ export function readConfig(from = process.cwd()) {
   } catch (error) {
     throw new UsageError(`${name}: cannot be read as JSON (${error.message})`);
   }
-  return { file, dir: fs.realpathSync(path.dirname(file)), ...parseConfig(data, name, file) };
+  // baseline names a file, so only the file on disk takes it (MCP's config holds values): check's --baseline.
+  let baseline = null;
+  if (isMap(data) && Object.hasOwn(data, 'baseline')) {
+    ({ baseline, ...data } = data);
+    if (!(typeof baseline === 'string' && baseline !== '')) throw new UsageError(`${name}: "baseline" must be the path, from its folder, of check's baseline file, such as "docs-baseline.json"`);
+  }
+  return { file, dir: fs.realpathSync(path.dirname(file)), ...parseConfig(data, name, file), baseline };
 }
 
 /**
