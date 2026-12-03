@@ -2,7 +2,8 @@
 // `portable-doc lsp`: a language server over stdio, so any editor with an LSP client shows
 // validate errors and lint warnings at their blocks as a doc is typed, fixes them, completes
 // block types, fields and link addresses, outlines the headings, follows and renames #anchors, formats as format does,
-// folds and selects by block and section, and makes links clickable with dead ones warned (see ../lsp-core.js).
+// folds and selects by block and section, makes links clickable with dead ones warned, finds headings across the
+// folder and shows each section's words and reading time above its heading (see ../lsp-core.js).
 
 import fs from 'node:fs';
 import { server } from '../lsp-core.js';
@@ -48,6 +49,10 @@ Every doc under the workspace folder, open or not, gets the same checks from dis
 portable-doc.json's budget warnings and its exclude globs: pulled with workspace/diagnostic
 (unchanged docs reported unchanged by resultId), or, for a client that does not pull, pushed
 after initialized and again for each file changed on disk. At most 5,000 docs, 50 at a time.
+Workspace symbols list the headings of every doc under the workspace folder whose text holds the
+query, case and accents folded, each with its file and line (at most 200); the folder is read once,
+at most 5,000 docs of at most 32 MiB, then each doc again only when it is edited or changes on disk.
+A code lens above each top-level heading reads "N words · M min", as stats --sections counts the section.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
@@ -138,5 +143,11 @@ explorer rewrites the links to it first, as \`portable-doc rename\` does: in eve
 under the workspace folder, each relative link to it (its \`#anchor\` kept, the path
 relative to the linking doc) and each \`[[wikilink]]\` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
-than 1,000 files gets no edit, and the editor shows a message. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+than 1,000 files gets no edit, and the editor shows a message. Workspace symbols
+find a heading in any doc under the workspace folder: each heading whose text holds the
+query, case and accents folded as \`find\` folds them, with its file and line, at most
+200. The folder is read once, at most 5,000 docs of at most 32 MiB each, and after that
+a doc is read again only when it is edited or changes on disk. A code lens above each
+top-level heading reads \`N words · M min\`, the section's counts as \`stats --sections\`
+gives them, updated with the diagnostics as you type. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;

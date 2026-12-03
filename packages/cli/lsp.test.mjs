@@ -88,7 +88,7 @@ test('lsp diagnostics: bad JSON at its line and column, none for a file that is 
 
 test('lsp exits 1 on exit without shutdown, and a stray request gets method not found', async () => {
   const lsp = client();
-  lsp.send({ id: 1, method: 'workspace/symbol', params: { query: '' } });
+  lsp.send({ id: 1, method: 'textDocument/signatureHelp', params: { textDocument: { uri: 'file:///none.json' }, position: { line: 0, character: 0 } } });
   assert.equal((await lsp.next((m) => m.id === 1)).error.code, -32601);
   lsp.send({ method: 'exit' });
   assert.equal(await lsp.exited, 1);
