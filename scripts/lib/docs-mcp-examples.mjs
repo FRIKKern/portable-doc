@@ -78,6 +78,7 @@ export const EXAMPLES = {
   rename_doc: { docs: DOCS, from: 'moorings.json', to: 'berths/moorings.json' },
   render: { doc: MOORINGS, format: 'markdown' },
   replace: { doc: MOORINGS, old: 'north', new: 'south' },
+  report: { docs: DOCS },
   search: { docs: DOCS, query: 'pier' },
   section: { doc: TIDES, id: 'berths' },
   set_doc: { doc: MOORINGS, set: { 'meta.lang': 'en' } },
