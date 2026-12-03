@@ -77,7 +77,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`graph <folder or file...>`](#graph) | map which docs link to which, with backlinks and orphans |
 | [`images [file...]`](#images) | list every image in docs; name missing files, read and fill in width and height |
 | [`relink <old> <new> [file...] [--write]`](#relink) | rewrite one address to another across docs, for a moved page or image |
-| [`rename <old.json> <new.json> [--root <folder>] [--dry-run]`](#rename) | move a doc to a new path and rewrite every link to it across the folder |
+| [`rename <old.json> [<new.json>] [--title <title>] [--root <folder>] [--dry-run]`](#rename) | move or retitle a doc and rewrite every link to it across the folder |
 | [`replace <old> <new> [file...] [--write] [--ignore-case] [--type <type>]`](#replace) | rewrite a word or phrase in the text of docs, leaving ids and addresses alone |
 | [`lint [file...]`](#lint) | list what a valid doc does that readers suffer from |
 | [`check <file...>`](#check) | run validate, lint, links --check and size budgets over docs with one exit code |
@@ -2408,10 +2408,22 @@ wikilink by title is left, as the title did not change. The moved doc's own
 relative addresses are rewritten too, so they name the same files from its
 new folder. It prints the move, then one line per address it rewrote.
 
+Notes linked by title break when the title changes. `--title <title>`,
+with a new path or without one (`rename notes/release.json --title "Launch
+checklist"`), gives the doc that title, and its first h1 too when it read
+the old title, and rewrites each `[[Old title]]`, `[[Old title#Heading]]`
+or `[[Old title|words]]` that names it, as `links --check` resolves one
+(case and outer spaces ignored), to the new title, keeping the `#Heading`
+and the words. It prints `title: old -> new` after the move line. An old
+title that another doc has too, as its title or file name, is refused
+naming both, as is a new title another doc has: the links could not be told
+apart.
+
 The root is the git top (the current folder outside git), or `--root
 <folder>`, less the folders `portable-doc.json` excludes. `--dry-run`
 prints the same lines and writes nothing; `--json` prints `{ moved: { from,
-to }, changed: [{ file, path, from, to }] }`. A doc that would not validate
+to }, retitled: { from, to }, changed: [{ file, path, from, to }] }`, `moved`
+only on a move and `retitled` only with `--title`. A doc that would not validate
 after the change, or whose rewrite would change a value as `format` sees
 it, refuses the move and nothing is written (exit 2), and so does a new path
 that is there already. It reads at most 10,000 docs, each at most 32 MiB,
