@@ -7,7 +7,7 @@
 // again when the editor reports it changed. A doc over MAX_DOC_BYTES is not counted.
 
 import path from 'node:path';
-import { overBudget } from './budget.js';
+import { budgetUse, overBudget } from './budget.js';
 import { limitsFor } from './budget-paths.js';
 import { CONFIG_FILE, readConfig } from './config.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
@@ -31,6 +31,14 @@ export function budgetProblems(doc, text, file) {
   const config = budgetConfig(file);
   if (!config) return [];
   return overBudget(doc, limitsFor(config.budget, config.dir, file));
+}
+
+/** The whole percent of budget.docWords `doc`, parsed from `text`, at `file`, uses, rounded down; null when no docWords is set. */
+export function budgetPercent(doc, text, file) {
+  if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) return null;
+  const config = budgetConfig(file);
+  if (!config) return null;
+  return budgetUse(doc, limitsFor(config.budget, config.dir, file))?.words ?? null;
 }
 
 /** Whether a workspace/didChangeWatchedFiles notification names a portable-doc.json, so open docs' budgets may have changed. */
