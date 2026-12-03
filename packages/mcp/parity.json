@@ -3,6 +3,7 @@
   "config": {
     "about": "Each portable-doc.json key a paired command reads from the file, and the tool argument that takes it as a value instead.",
     "check": { "budget": "budget" },
+    "cite": { "references": "references" },
     "lint": { "lint": "config" },
     "stats": { "budget": "budget" }
   },
@@ -22,6 +23,7 @@
     "book": { "tool": "book", "flags": {
       "--title": "title", "--author": "author", "--cover": "cover", "--lang": "lang", "--date": "date", "--output": { "none": "file" }, "-o": { "none": "file" },
       "--check": { "none": "file" }, "--verify": { "none": "format" }, "--force": { "none": "gap" } } },
+    "cite": { "tool": "cite", "flags": { "--references": "references", "--json": { "none": "format" }, "--check": { "none": "format" } } },
     "check": { "tool": "check", "flags": {
       "--skip": "skip", "--only": "only_checks", "--rule": "rule", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix", "--fail-on": { "none": "gap" },
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--sarif": { "none": "format" }, "--junit": { "none": "format" }, "--gitlab": { "none": "format" }, "--format": { "none": "format" },
@@ -85,7 +87,7 @@
       "--format": "format", "--standalone": "standalone", "--width": "width", "--links": "links", "--callouts": "callouts", "--round-trip": "mode", "--section": "section",
       "--template": { "none": "file" }, "--social": { "none": "file" }, "--wikilinks": { "none": "file" }, "--output": { "none": "file" }, "-o": { "none": "file" },
       "--base-url": { "none": "gap" }, "--print": { "none": "gap" }, "--break-level": { "none": "gap" }, "--heading-ids": { "none": "gap" }, "--images": { "none": "gap" }, "--front-matter": { "none": "gap" }, "--flavor": { "none": "gap" },
-      "--man-section": "man_section", "--name": "name", "--language": { "none": "gap" }, "--heading-level": { "none": "gap" }, "--max-words": { "none": "gap" }, "--bbcode-flavor": { "none": "gap" }, "--cite": { "none": "file" }, "--references": { "none": "file" }, "--latex-bib": { "none": "file" }, "--force": { "none": "gap" } } },
+      "--man-section": "man_section", "--name": "name", "--language": { "none": "gap" }, "--heading-level": { "none": "gap" }, "--max-words": { "none": "gap" }, "--bbcode-flavor": { "none": "gap" }, "--fragments": { "none": "gap" }, "--cite": { "none": "file" }, "--references": { "none": "file" }, "--latex-bib": { "none": "file" }, "--force": { "none": "gap" } } },
     "report": { "tool": "report", "flags": { "--json": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--fail-on": { "none": "gap" }, "--no-config": { "none": "file" }, "--baseline": { "none": "gap" }, "--show-baselined": { "none": "gap" },
       "--markdown": { "none": "format" }, "--since": { "none": "git" }, "--new-since": { "none": "git" } } },
     "search": { "tool": "search", "flags": { "--limit": "limit", "--json": { "none": "format" }, "--index": { "none": "file" }, "--update-index": { "none": "file" } } },
