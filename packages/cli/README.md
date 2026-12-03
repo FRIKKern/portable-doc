@@ -636,6 +636,15 @@ $ cat notes.json | npx portable-doc render --format text
   https://example.org/docs/` adds `og:url` (the base and the `-o` file
   name) and makes a relative image src whole; without it such an image is
   left out. A value the doc has not is not written.
+- `--standalone --print` makes the page print, or save as PDF, as a
+  document; on screen it looks the same. Printed, it opens with a cover page:
+  the doc's title, `meta.author` and `meta.date`. Each h1 and h2 starts a
+  new page (`--break-level 3` breaks before h3 too, `1` only before h1),
+  no table, code block or figure is cut across pages, each page after the
+  cover is numbered at its foot, and each web link's address follows its
+  words in brackets. The print rules are inline CSS, so the page's
+  Content-Security-Policy is unchanged:
+  `npx portable-doc render notes.json --format html --standalone --print -o notes.html`.
 - `--format html --template page.html` fills your own page instead of ours:
   `{{title}}`, `{{body}}` (the rendered doc, heading ids on),
   `{{contents}}` (a nested list linking each heading), `{{lang}}` and
@@ -3009,7 +3018,11 @@ are counted, and a doc over 32 MiB gets none. An unchecked item whose `due:` dat
 as `tasks` reads it, is before today (in UTC) gets an `overdue` Warning at its
 line, `Due 2026-12-01, 2 days ago`, with the quick fix Check this item; one due
 today gets an Information, and open docs are checked again as the day turns.
-`"lsp": { "overdue": "off" }` in `portable-doc.json` turns it off. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+`"lsp": { "overdue": "off" }` in `portable-doc.json` turns it off. A toc
+block that `toc --check` calls out of date gets an Information, code
+`stale-toc`, and a lens above it, Contents out of date — refresh, that sends
+Refresh contents' edit to the editor; a toc that matches gets the lens Contents
+match the headings. A doc over 32 MiB gets neither. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
