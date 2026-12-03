@@ -68,3 +68,16 @@ test('render --flavor hugo opens with +++ TOML, and is a usage error off markdow
     assert.match(bad.stderr, /--flavor/, args.join(' '));
   }
 });
+
+test('render --flavor myst writes a heading id as a target, a #link to it as a {ref} role and a titled callout as an admonition directive', () => {
+  const input = JSON.stringify({
+    blocks: [
+      { type: 'heading', level: 2, id: 'tides', content: [{ type: 'text', value: 'Tides' }] },
+      { type: 'paragraph', content: [linked('the tides', '#tides')] },
+      { type: 'callout', tone: 'warning', title: 'Low water', content: [{ type: 'text', value: 'Mind the rocks.' }] },
+    ],
+  });
+  const r = run(['render', '--flavor', 'myst'], input);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '(tides)=\n## Tides\n\n{ref}`the tides <tides>`\n\n```{admonition} Low water\n:class: warning\n\nMind the rocks.\n```\n');
+});

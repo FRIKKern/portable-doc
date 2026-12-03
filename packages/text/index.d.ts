@@ -54,9 +54,12 @@ export interface TextOptions {
    * 'obsidian' writes an Obsidian note: callouts as `> [!tip]- Title`, relative .json links as
    * [[x]] or [[x|words]], vault images and videos as ![[name|300]], equations as $$ … $$ or $tex$,
    * footnotes as [^n], and a linked paragraph's or list item's id as a trailing ^id.
+   * 'myst' writes MyST for Jupyter Book and Sphinx: callouts, code with a filename, figures and
+   * equations as directives, a heading's id as an (id)= target, #links to it as {ref} and relative
+   * .json links as {doc} roles.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo' | 'obsidian';
+  flavor?: 'hugo' | 'obsidian' | 'myst';
   /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
   blockIds?: 'linked' | 'all';
   /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */
@@ -619,6 +622,23 @@ export function fromOpml(text: string, limits?: Partial<ImportLimits>): {
   failure?: { kind: 'opml'; message: string };
 };
 export const OPML_NESTING_FLATTENED: 'opml_nesting_flattened';
+
+/**
+ * A Quarto document (.qmd) as a doc: front matter title, author, date and lang its title and meta; each
+ * ```{lang} cell a code block of that lang, its #| lines off its source: label its id, fig-cap or tbl-cap
+ * its caption, echo: false a notice. A cell is never run. @sec-x and @fig-x references are #links to the
+ * block with that id. The rest is readMarkdown's, on the import's one meter. Never throws.
+ */
+export function fromQuarto(text: string, limits?: Partial<ImportLimits>): {
+  doc: { title?: string; meta?: Record<string, unknown>; blocks: Block[] };
+  notices: (
+    | { code: 'quarto_options_dropped'; path: string; line: number; keys: string[]; fix: string }
+    | { code: 'quarto_echo_false'; path: string; line: number; fix: string }
+    | ImportNotice
+  )[];
+};
+export const QUARTO_OPTIONS_DROPPED: 'quarto_options_dropped';
+export const QUARTO_ECHO_FALSE: 'quarto_echo_false';
 
 /**
  * A DocBook 5 article, book, chapter or section as a doc: <info><title> its title, author and pubdate

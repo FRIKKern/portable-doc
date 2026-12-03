@@ -146,6 +146,16 @@ its target instead.
   to) does; `blockIds: 'all'` writes every id. `fromMarkdown` reads each back,
   `$$ … $$` as a display equation. It takes no `callouts`, and round-trip mode
   refuses it.
+  `toMarkdown(doc, { flavor: 'myst' })` writes MyST for Jupyter Book and Sphinx:
+  a callout as a `{note}`, `{tip}`, `{warning}` or `{danger}` directive (titled,
+  `{admonition} Title` with `:class:`), code with a filename as
+  `{code-block} js` with `:caption: a.js`, a figure of an image as
+  `{figure} src` with `:alt:` and its caption, an equation as a `{math}`
+  directive or role, a heading's id as an `(id)=` target above it, a link to it
+  as a `{ref}` role and a link to `./x.json` as a `{doc}` role. Each fence is
+  longer than any inside it, and the doc's words never become a role, maths, a
+  target or a directive's options. `fromMarkdown` reads each back. It takes no
+  `callouts`, and round-trip mode refuses it.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up
@@ -819,6 +829,27 @@ inline code (`pandoc-import.js`), each line kept where it was:
 - A citation, `[@smith2020, p. 4]` or `[-@doe2021]`, is inline code as
   written, with one `{ code: 'pandoc_citations_kept', path, line, lines, keys }`
   (`PANDOC_CITATIONS_KEPT`) listing every key.
+
+Quarto (`.qmd`) is that Markdown with executable cells, and `fromQuarto(text)`
+reads it into `{ doc, notices }`, one pass before the parse (`quarto-import.js`):
+- Front matter `title`, `author` (a name, a list, or `- name:` items), `date`
+  and `lang` are the doc's title and meta, through the shared import meta. Any
+  other top-level key (`format`, `jupyter`, `execute`) is a render setting:
+  one `{ code: 'quarto_options_dropped', path, line, keys }` names them.
+- A cell, a fence opened with `{python}` or `{r}`, is a code block of that `lang`. Its
+  leading `#|` option lines come off its source: `#| label: fig-plot` is the
+  block's `id` (unless a block has it already), `#| fig-cap:` or `#| tbl-cap:`
+  its `caption`, and `#| echo: false` one `quarto_echo_false` notice. A cell is
+  never run and no output is made up. A plain `python` fence keeps its `#|`
+  lines as code.
+- `@sec-intro`, `@fig-plot` or `@tbl-sum` is a link to `#sec-intro`, its text
+  the heading (`## Intro {#sec-intro}`) or the cell's caption; a reference
+  nothing in the file names, one in inline code or a mail address stays as written.
+
+Callout divs, `::: {.callout-note}`, are the Pandoc ones above. Each line the
+pass reads is charged on the import's meter; where it runs out the rest is kept
+as plain text with the `budget` notice. Nothing is fetched and no file is read.
+`import report.qmd` reads it.
 
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
