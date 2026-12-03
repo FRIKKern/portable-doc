@@ -60,7 +60,7 @@ const SHAPES = {
   anchors: [['F']], apply: [['F', '--ops', 'C'], ['C', '--ops', 'F']], blame: [['F']], book: [['F', '-o', 'OUT/book.epub']], check: [['F']],
   convert: [['F', 'OUT/out.md']], diff: [['F', 'C'], ['C', 'F']], doctor: [['F']], excerpt: [['F']], explain: [['F']],
   feed: [['F', '--base-url', 'https://example.com']], find: [['tide', 'F']], format: [['F'], ['F', '--write']], get: [['F', '/blocks/0']],
-  graph: [['F']], history: [['F']], ids: [['F']], images: [['F']], import: [['F']], init: [['F']], links: [['F']], lint: [['F']],
+  graph: [['F']], history: [['F']], ids: [['F']], images: [['F']], import: [['F']], index: [['F', '-o', 'OUT/search.json']], init: [['F']], links: [['F']], lint: [['F']],
   merge: [['F', 'C'], ['C', 'F']], 'move-section': [['F', 'Tide', 'C'], ['C', 'Tide', 'F']], new: [['F']], outline: [['F']],
   post: [['F', '--to', 'slack']], relink: [['./a.json', './b.json', 'F']], rename: [['F', 'OUT/renamed.json']], render: [['F']],
   replace: [['Tide', 'Ebb', 'F']], report: [['F']], search: [['tide', 'F']], section: [['F', 'Tide']], set: [['F', '/blocks/1', 'text=Ebb']],
@@ -70,7 +70,7 @@ const SHAPES = {
 // Writes into the read-only folder: -o where the command takes it, --write on a doc that sits there.
 const WRITES = {
   book: [['C', '-o', 'RO/book.epub']], convert: [['C', 'RO/out.md']], format: [['RODOC', '--write']], ids: [['C', '-o', 'RO/out.json'], ['RODOC', '--write']],
-  merge: [['C', 'C', '-o', 'RO/out.json']], new: [['RO/new.json']], relink: [['./a.json', './b.json', 'RODOC', '--write']], render: [['C', '-o', 'RO/out.md', '--format', 'markdown']],
+  index: [['C', '-o', 'RO/search.json']], merge: [['C', 'C', '-o', 'RO/out.json']], new: [['RO/new.json']], relink: [['./a.json', './b.json', 'RODOC', '--write']], render: [['C', '-o', 'RO/out.md', '--format', 'markdown']],
   replace: [['Tide', 'Ebb', 'RODOC', '--write']], schema: [['-o', 'RO/schema.json']], set: [['RODOC', '/blocks/1', 'text=Ebb']], split: [['C', '-o', 'RO/parts']],
   toc: [['RODOC', '--write']], upgrade: [['RODOC', '--write']],
 };

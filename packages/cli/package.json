@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "engines": { "node": ">=22" },
   "bin": { "portable-doc": "./bin/portable-doc.mjs" },
-  "exports": { ".": "./index.js", "./slides": "./slides.js" },
+  "exports": { ".": "./index.js", "./search-reader": "./search-reader.js", "./slides": "./slides.js" },
   "dependencies": {
     "@portable-doc/react": "0.1.0-alpha.1",
     "@portable-doc/text": "0.0.0",
