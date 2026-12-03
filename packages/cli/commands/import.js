@@ -107,6 +107,8 @@ A plain text note (.txt) imports too: a line underlined with = or - as an h1 or 
 A .txt file under a data/pages/ folder imports as a DokuWiki page: ====== headings, marks, [[ns:page]] links to
 ./ns/page.json, {{images}} with their width (never read), <code> and <file>, nested lists, ^ and | tables; a folder
 import keeps the namespace folders, and ~~macros~~ are dropped with a notice.
+An RTF file (.rtf, from WordPad, TextEdit or Word) imports too: paragraphs, bold, italic, strikethrough and underline,
+heading styles as headings, list paragraphs as lists, tables and HYPERLINK fields as links; pictures and objects noticed.
 A Logseq or Roam page (Markdown led by key:: value lines, or bullets with key:: lines, ((refs)), # heading bullets
 or TODO/DONE; --outliner for any) imports as its outline: key:: lines as title, meta.tags and meta.aliases, # bullets
 as headings, top-level bullets as paragraphs with their children as lists, TODO and DONE as checklists, id:: as a
