@@ -83,6 +83,7 @@ const CASES = [
   ...read('words'),
   ...read('excerpt'),
   ...read('tasks'),
+  ...read('tags'),
   ['tasks', 'open item', ['--check', open], /item is open/],
   ...read('find', ['tide']),
   ['find', 'nothing found', ['zebra', clean], /nothing found/],
