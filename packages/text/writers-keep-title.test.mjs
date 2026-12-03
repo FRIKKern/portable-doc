@@ -82,6 +82,7 @@ const LANG = {
   Typst: 'nb',
   DITA: 'nb',
   Textile: null,
+  BBCode: null,
   'round-trip Markdown': 'nb',
   HTML: 'nb',
   'HTML page': 'nb',
@@ -170,7 +171,7 @@ function typst(out) {
   return { place: count(lines.filter(set).join('\n')), body: count(lines.filter((l) => !set(l)).join('\n')), lang: /^#set text\(lang: "([^"]*)"/m.exec(out)?.[1] ?? null };
 }
 
-const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, dita, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), typst, textile: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
+const READ = { markdown, text: (out) => ({ place: 0, body: count(out), lang: null }), latex, xml: (out) => ({ place: 0, body: count(out), lang: null }), roff, wikitext: (out) => ({ place: 0, body: count(out), lang: null }), rst: (out) => ({ place: 0, body: count(out), lang: null }), org, asciidoc, docbook, dita, opml, jira: (out) => ({ place: 0, body: count(out), lang: null }), typst, textile: (out) => ({ place: 0, body: count(out), lang: null }), bbcode: (out) => ({ place: 0, body: count(out), lang: null }), html, docx, epub };
 
 /** What `writer` gets wrong for each doc: { title: [why], lang: [why] }. */
 function wrongs(writer) {

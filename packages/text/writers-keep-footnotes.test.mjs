@@ -8,7 +8,8 @@
 // #footnote(<fn-n>); DITA an <fn id="fn-n">,
 // then an <xref type="fn"> to it; Jira keeps the marker as
 // typed and writes the notes as a # list at the doc's end; Textile keeps the marker as typed and
-// writes each note as an fnN. paragraph at the end. A marker
+// writes each note as an fnN. paragraph at the end; BBCode keeps the marker as typed and writes the
+// notes as a [list=1] at the end. A marker
 // that names no note stays as typed. The docs: each golden and shared case (fixtures/) with a
 // footnote block, and the hard doc below; the writers: each in the registry (scripts/lib/writers.mjs),
 // the chat messages too, and the email writer.
@@ -89,6 +90,8 @@ const unBackslash = (s) => s.replace(/\\([!-/:-@[-`{-~ ])/g, '$1');
 const unJira = (s) => unBackslash(s).replace(/&(?:#(\d+)|amp);/g, (_, n) => (n ? String.fromCodePoint(Number(n)) : '&'));
 // Textile: its character references read.
 const unTextile = (s) => s.replace(/&(?:#(\d+)|(amp|lt|gt));/g, (_, n, e) => (n ? String.fromCodePoint(Number(n)) : ENTITY[e]));
+// BBCode: the zero-width space after an escaped [ taken out.
+const unBBCode = (s) => s.replace(/\u200b/g, '');
 const unNowiki = (s) => s.replace(/<\/?nowiki>/g, '');
 const unLatex = (s) => s.replace(/\\text(?:backslash|asciitilde|asciicircum)\{\}/g, ' ');
 const unRoff = (s) => s.replace(/\\\[rs\]|\\-|\\&/g, (e) => ({ '\\[rs]': '\\', '\\-': '-', '\\&': '' })[e]);
@@ -176,6 +179,13 @@ const FORMATS = {
   },
   // Textile: note n is its fnN. paragraph.
   textile: { typed: true, plain: unTextile, markers: (o) => typed(unTextile(o)), note: (o, n) => first(new RegExp(`^fn${n}\\. (.*)$`, 'm'), o) },
+  // BBCode: the [list=1] that ends the output, one [*] item a note: note n is its nth item.
+  bbcode: {
+    typed: true,
+    plain: unBBCode,
+    markers: (o) => typed(unBBCode(o)),
+    note: (o, n) => /\[list=1\]\n((?:\[\*\].*\n)+)\[\/list\]\n$/.exec(o)?.[1].split('\n')[n - 1]?.slice(3) ?? null,
+  },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
   email: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, null, n) },
