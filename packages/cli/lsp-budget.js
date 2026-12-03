@@ -12,8 +12,6 @@ import { limitsFor } from './budget-paths.js';
 import { CONFIG_FILE, readConfig } from './config.js';
 import { MAX_DOC_BYTES } from './commands/rename.js';
 
-const WARNING = 2;
-
 // The portable-doc.json above `file` when it sets a budget, else null (a bad one sets none).
 const budgetConfig = (file) => {
   try {
@@ -25,14 +23,14 @@ const budgetConfig = (file) => {
 };
 
 /**
- * The budget warnings of `doc`, parsed from `text`, at `file`: one per limit it is over, placed by
- * `place(pointer)` (the doc's own at '', the doc's start; a section's at its heading block). None without a budget.
+ * The budget problems ({ rule, path, message }) of `doc`, parsed from `text`, at `file`: one per limit it is over,
+ * the doc's own at path '' and a section's at its heading block; the server makes each a Warning. None without a budget.
  */
-export function budgetDiagnostics(doc, text, file, place) {
+export function budgetProblems(doc, text, file) {
   if (Buffer.byteLength(text, 'utf8') > MAX_DOC_BYTES) return [];
   const config = budgetConfig(file);
   if (!config) return [];
-  return overBudget(doc, limitsFor(config.budget, config.dir, file)).map((p) => ({ range: place(p.path), severity: WARNING, source: 'portable-doc', code: p.rule, message: p.message }));
+  return overBudget(doc, limitsFor(config.budget, config.dir, file));
 }
 
 /** Whether a workspace/didChangeWatchedFiles notification names a portable-doc.json, so open docs' budgets may have changed. */
