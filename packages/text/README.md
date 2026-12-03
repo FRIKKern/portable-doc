@@ -779,6 +779,23 @@ inline code (`pandoc-import.js`), each line kept where it was:
   written, with one `{ code: 'pandoc_citations_kept', path, line, lines, keys }`
   (`PANDOC_CITATIONS_KEPT`) listing every key.
 
+`readQuarto(qmd, limits?)` reads a Quarto document (`.qmd`; `import report.qmd`)
+as `readMarkdown` does, after one pass of its own (`quarto-import.js`), each
+line kept where it was and charged on the import's meter:
+- Front matter keeps each top-level key that reads alone, so `title`,
+  `author`, `date` and `lang` go through import meta; nested keys (`format:`,
+  `execute:`) are left out.
+- A cell, ` ```{python} ` or ` ```{r} `, is a code block of that `lang`. It is
+  never run and no output is made up. Its leading `#| key: value` lines are
+  taken off the code: `#| label: fig-plot` is the block's `id`, `#| fig-cap:`
+  or `#| tbl-cap:` makes it the `child` of a `figure` with that `caption` (the
+  id on the figure), and `#| echo: false` gives one
+  `{ code: 'quarto_cell_hidden', path, line, lines, label? }` (`QUARTO_CELL_HIDDEN`).
+- A cross-reference, `@sec-intro`, `@fig-plot` (or `tbl-`, `eq-`, `lst-`, …),
+  is a link `[@sec-intro](#sec-intro)` to the block with that id; a
+  `{#sec-intro}` heading has it. None is made in code.
+- `::: {.callout-warning}` divs are callouts, as Pandoc's above.
+
 A run of MkDocs content tabs, `=== "npm"` each with a body indented four
 columns, is one `tabs` block: `{ label: 'npm', blocks }` per tab. In a fence
 or indented code they stay code. Five fences do more:

@@ -982,6 +982,21 @@ export function readMdx(
   limits?: Partial<ImportLimits>,
 ): { blocks: Block[]; notices: (MdxNotice | ImportNotice)[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
 
+/** A Quarto cell whose echo: false was not kept: the doc shows its code. */
+export type QuartoNotice = { code: 'quarto_cell_hidden'; path: '/blocks'; line: number; lines: number; label?: string };
+export const QUARTO_CELL_HIDDEN: 'quarto_cell_hidden';
+
+/**
+ * A Quarto .qmd as readMarkdown reads Markdown: front matter keys that read alone (nested ones left
+ * out), ```{lang} cells as code blocks, never run, their #| lines taken off, label: as the block's id
+ * and fig-cap: or tbl-cap: a figure's caption around it, @fig-x and @sec-x as #links. Its notices
+ * come first; each line is a line of the .qmd. Never throws.
+ */
+export function readQuarto(
+  qmd: string,
+  limits?: Partial<ImportLimits>,
+): { blocks: Block[]; notices: (QuartoNotice | ImportNotice)[]; work: number; front?: { lines: number; keys: Record<string, string | string[]> | null } };
+
 /**
  * The doc with its title and meta in the one shape every importer gives: title trimmed, meta.lang a
  * BCP 47 tag (Norwegian as nb), meta.author a string or list, meta.date ISO 8601 when it reads as a

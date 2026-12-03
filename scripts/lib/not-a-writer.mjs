@@ -55,6 +55,7 @@ export const NOT_A_WRITER = {
   '@portable-doc/text readHtml': 'reads an HTML page into blocks and notices',
   '@portable-doc/text readMarkdown': 'reads Markdown into blocks and notices',
   '@portable-doc/text readMdx': 'reads MDX, Markdown with JSX, into blocks and notices',
+  '@portable-doc/text readQuarto': 'reads a Quarto document into blocks and notices',
   '@portable-doc/text toEmailHtml': "writes an email body's inline-styled HTML for the block kinds a mail app shows; a block it has no style for reads as its words or not at all",
   '@portable-doc/text toExcerpt': 'writes the first words of a document as a one-line preview; leaving the rest out is its job',
   '@portable-doc/text toSlackBlocks': "writes Slack Block Kit messages, a list of block objects under Slack's limits, not one document string; the word test (writers-keep-words.test.mjs) runs it, and the escape test cannot, as mrkdwn has no escape for * _ ~ or `",

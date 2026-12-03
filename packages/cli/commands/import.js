@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromOrg, fromOutliner, fromPlainText, fromRst, fromWikitext, htmlMeta, importMeta, isOutliner, readHtml, readMarkdown, readMdx, readQuarto } from '@portable-doc/text';
 import { filesUnder, isFolder } from '../check.js';
 import { isCsv, readCsv } from '../csv-import.js';
 import { dataImages, writeDataImages } from '../data-images.js';
@@ -111,6 +111,8 @@ a column of plain numbers is typed num; short rows are padded (one csv_rows_padd
 10000 rows or 100000 cells left out (one csv_rows_left_out notice).
 An MDX file (.mdx) imports as Markdown: import and export lines left out, <Tabs> as tabs, <Admonition> as callouts,
 other components as their words and {expressions} as inline code, each noticed; a code fence stays as written.
+A Quarto file (.qmd) imports as Markdown too: {python} fenced cells as code blocks, never run, #| label: as the id and
+fig-cap: as a figure's caption; @sec-x and @fig-x as #links; nested front matter keys left out.
 Front matter at the top (between --- lines) is left out of the blocks: its title: is the doc's title
 and its other keys go under meta, when each is key: plain text; else it imports as today, with a notice.
   -o, --output <file>   write there instead of stdout ("-" is stdout); never the input file
@@ -171,12 +173,12 @@ const outImages = (doc, notices, output, opts) =>
   dataImages(doc, notices, { stem: output === undefined ? undefined : path.basename(output, path.extname(output)), allowSvg: opts.allowSvg, keep: opts.keepDataImages });
 
 /**
- * A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`), its front matter's title and meta on the doc; with `ids`, withIds.
+ * A note's text as { doc, notices }: readMarkdown (readMdx with `mdx`, or `mdx` itself when a reader such as readQuarto), its front matter's title and meta on the doc; with `ids`, withIds.
  * A Logseq or Roam page (isOutliner, or any with `outliner`) reads as fromOutliner reads it. `limits`: the import's limits or work meter.
  */
 export function convert(text, ids = false, mdx = false, outliner = false, limits = undefined) {
   if (!mdx && (outliner || isOutliner(text))) return convertOrg(text, ids, (t) => fromOutliner(t, limits));
-  const { blocks, notices, front } = (mdx ? readMdx : readMarkdown)(text, limits);
+  const { blocks, notices, front } = (typeof mdx === 'function' ? mdx : mdx ? readMdx : readMarkdown)(text, limits);
   if (front && !front.keys) notices.unshift({ code: 'front_matter_kept', path: '/blocks/0', line: 1, lines: front.lines, fix: 'write each key as key: plain text' });
   const { title, ...meta } = front?.keys ?? {};
   const doc = importMeta({ ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks });
@@ -221,6 +223,7 @@ export const IMPORT_FORMATS = [
   { name: 'MediaWiki page', ends: ['wiki', 'mediawiki'], text: true },
   { name: 'OPML outline', ends: ['opml'], text: true },
   { name: 'Plain text note', ends: ['txt'] },
+  { name: 'Quarto document', ends: ['qmd'] },
   { name: 'Confluence storage format', ends: ['xml', 'confluence'] },
   { name: 'DocBook 5', ends: ['dbk', 'xml'] },
   { name: 'EPUB book', ends: ['epub'] },
@@ -253,6 +256,7 @@ export function importText(file, text, { ids = false, wholePage = false, allCell
   const docbook = /\.(?:dbk|xml)$/i.test(file ?? '') && convertOrg(text, ids, fromDocBook);
   if (docbook && (!docbook.failure || /\.dbk$/i.test(file))) return docbook;
   if (/\.txt$/i.test(file ?? '')) return convertOrg(text, ids, fromPlainText);
+  if (/\.qmd$/i.test(file ?? '')) return convert(text, ids, readQuarto);
   return convert(text, ids, isMdx(file), outliner);
 }
 
