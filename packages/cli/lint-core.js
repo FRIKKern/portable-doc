@@ -10,10 +10,11 @@ import { caseProblems, insecureProblems } from './lint-case.js';
 import { links } from './link-list.js';
 import { proseSentences } from './readability.js';
 import { repeatProblems } from './lint-repeat.js';
+import { spellingProblems } from './lint-spelling.js';
 import { termProblems } from './lint-terms.js';
 
 /** Every rule lint checks, in the order it lists them. */
-export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'alt-long', 'terms'];
+export const RULES = ['heading-jump', 'image-alt', 'link-words', 'empty-paragraph', 'duplicate-anchor', 'bare-url', 'long-paragraph', 'alt-filename', 'link-vague', 'table-head', 'long-sentence', 'repeated-word', 'link-ambiguous', 'heading-empty', 'heading-case', 'insecure-link', 'spelling', 'alt-long', 'terms'];
 
 /** How many words a paragraph may hold before long-paragraph flags it, unless told otherwise. */
 export const MAX_WORDS = 150;
@@ -84,9 +85,10 @@ export function headings(blocks) {
  * bidi characters). `maxWords` is the most words a paragraph may hold (long-paragraph);
  * `maxSentenceWords` the most a sentence of prose may (long-sentence); `terms` the team's words,
  * { "e-mail": "email" }, each key flagged where the doc uses it (terms); `headingCase` 'sentence' or
- * 'title', each heading in another case flagged (heading-case, off when unset).
+ * 'title', each heading in another case flagged (heading-case, off when unset); `dictionary` a Set of
+ * folded words, each other word named with suggestions (spelling, off when unset).
  */
-export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase } = {}) {
+export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceWords = MAX_SENTENCE_WORDS, terms, headingCase, dictionary } = {}) {
   const out = [];
   // Walked once each: several rules read them, and each walk costs as much as the doc is long.
   const heads = headings(blocks);
@@ -164,6 +166,7 @@ export function lint(blocks, show = String, { maxWords = MAX_WORDS, maxSentenceW
   }
   for (const p of caseProblems(blocks, headingCase, terms, show)) out.push(p);
   for (const p of insecureProblems(blocks, show)) out.push(p);
+  for (const p of spellingProblems(blocks, dictionary, show)) out.push(p);
   for (const [path, b] of byPath) {
     const chars = b.type === 'image' && typeof b.alt === 'string' ? [...b.alt.trim()].length : 0;
     if (chars > MAX_ALT) out.push({ rule: 'alt-long', path, message: `the alt text has ${chars} characters, more than ${MAX_ALT}; keep what the image shows and put the rest in a caption` });
