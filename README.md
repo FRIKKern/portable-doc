@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 198 changes · portable-doc cite lists the citations across a folder: each key with the docs citing it, keys with no reference (with the closest key) and references nobody cites; --check exits 1 on a missing one ([#1863](https://github.com/FRIKKern/portable-doc/pull/1863))
+- **Today** · 199 changes · import reads an Outline wiki export: collections as folders, documents nested under their parents, Markdown bodies as blocks, links between documents rewritten and attachments copied ([#1868](https://github.com/FRIKKern/portable-doc/pull/1868))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
