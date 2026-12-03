@@ -211,10 +211,16 @@ function frontMatterFlagOf(options, flavor) {
   return v === undefined ? (flavor === 'hugo' ? 'toml' : false) : v;
 }
 
-/** Markdown's `flavor` option and the options only it takes: absent, 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian', else a TypeError. */
+// The flavors that differ only in their callouts: flavor 'mkdocs' is callouts 'mkdocs'.
+const CALLOUT_FLAVORS = ['github', 'mkdocs', 'docusaurus'];
+/** Every `flavor` toMarkdown takes, in the order a picker lists them (the playground's Markdown tab reads it). */
+export const MARKDOWN_FLAVORS = Object.freeze(['github', 'gitlab', 'mkdocs', 'docusaurus', 'obsidian', 'hugo', 'myst', 'jekyll']);
+const flavorList = MARKDOWN_FLAVORS.map((f) => `'${f}'`).join(', ');
+
+/** Markdown's `flavor` option and the options only it takes: absent or one of MARKDOWN_FLAVORS but the callout ones, else a TypeError. */
 function flavorOf(options) {
   const { flavor, callouts, hugoNotice, hugoHighlight, blockIds, linkedIds, jekyllLayout } = isMap(options) ? options : {};
-  if (flavor !== undefined && !['gitlab', 'jekyll', 'hugo', 'myst', 'obsidian'].includes(flavor)) throw new TypeError("toMarkdown: flavor must be 'gitlab', 'jekyll', 'hugo', 'myst' or 'obsidian'");
+  if (flavor !== undefined && (!MARKDOWN_FLAVORS.includes(flavor) || CALLOUT_FLAVORS.includes(flavor))) throw new TypeError(`toMarkdown: flavor must be one of ${flavorList}`);
   if (jekyllLayout !== undefined && (flavor !== 'jekyll' || !isLayout(jekyllLayout))) throw new TypeError("toMarkdown: jekyllLayout is for flavor 'jekyll', a layout name such as 'post'");
   const hugo = flavor === 'hugo';
   if (flavor !== undefined && callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
@@ -397,6 +403,13 @@ export { OFFICE_HTML_READ } from './from-html-office.js';
  * expandable back. It takes no `callouts`; round-trip mode refuses it.
  */
 export const toMarkdown = (doc, options) => {
+  // flavor 'github', 'mkdocs' or 'docusaurus' is that site's callouts, written as the callouts option writes them.
+  if (isMap(options) && CALLOUT_FLAVORS.includes(options.flavor)) {
+    const { flavor, ...rest } = options;
+    if (rest.callouts !== undefined) throw new TypeError(`toMarkdown: flavor '${flavor}' writes its own callouts; give callouts or flavor, not both`);
+    if (rest.mode === 'round-trip') throw new TypeError(`toMarkdown: round-trip mode cannot take flavor: '${flavor}'`);
+    return toMarkdown(doc, { ...rest, callouts: flavor });
+  }
   const offset = headingOffsetOf(options);
   const references = referenceLinksOf(options);
   const width = widthOf(options, 'toMarkdown');

@@ -15,13 +15,15 @@ import { Readability } from './readability-pane.jsx';
 import { copyText } from './editing.js';
 import { epubOf } from './epub.js';
 import { pastedHtml, plainPasteKey } from './paste-html.js';
-import { copyOf, downloadOf, emailHtmlOf, markdownWithAnchors, textTabsOf, writerRowsOf } from './outputs.js';
+import { copyOf, downloadOf, emailHtmlOf, flavorChoicesOf, markdownInFlavor, markdownWithAnchors, textTabsOf, writerRowsOf } from './outputs.js';
 import { treeOf } from './tree.js';
 import { emailTextOf } from './wrap.js';
 import { actionOf, MAC, shortcutGroups } from './shortcuts.js';
 
 // The text tabs come from the formats table (packages/cli/text-formats.js), so a writer added there is a tab here.
 const WRITERS = writerRowsOf();
+// The Markdown tab's flavor picker: Readable, then every flavor toMarkdown takes.
+const FLAVORS = flavorChoicesOf();
 const TABS = [
   ['render', 'Render'],
   ['html', 'HTML'],
@@ -172,8 +174,10 @@ function Blocks({ view, onJump }) {
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
  * A saved Download calls `onDownload`; `compareRef.current(other)` opens Changes comparing with `other`.
+ * The Markdown tab shows, copies and saves (as guide.mkdocs.md) the Markdown in `flavor` ('' readable)
+ * while Round-trip and Heading anchors are unticked; its picker hands a new flavor to `onFlavor`.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '', lintOptions, flavor = '', onFlavor }) {
   const [tab, setTab] = useState('render');
   // Check's rows, worked out once per pause (view.doc changes only then), so its title can count them.
   const checked = useMemo(() => checkTabOf(view.doc, undefined, lintOptions), [view.doc, lintOptions]);
@@ -197,6 +201,9 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
   const [headingIds, setHeadingIds] = useState(false);
   // With Heading anchors ticked each heading ends in {#anchor}; round-trip Markdown cannot carry them, so ticking one unticks the other.
   const anchored = useMemo(() => (headingIds && view.doc !== undefined ? markdownWithAnchors(view.doc) : null), [headingIds, view.doc]);
+  // The flavor picker steps aside while Round-trip or Heading anchors is ticked.
+  const flavorShown = roundTrip || headingIds ? '' : flavor;
+  const flavored = useMemo(() => (flavorShown && view.doc !== undefined ? markdownInFlavor(view.doc, flavorShown) : null), [flavorShown, view.doc]);
   const [forEmail, setForEmail] = useState(false);
   // With For email ticked the Text tab shows, and Download saves, the text wrapped at 72 with links as notes.
   const emailText = useMemo(() => (forEmail && view.doc !== undefined ? emailTextOf(view.doc) : null), [forEmail, view.doc]);
@@ -209,7 +216,8 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     if (row && view.doc !== undefined) out[row.name] = row.write(view.doc);
     return out;
   }, [tab, view.doc]);
-  const shown = { ...view, ...(roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : anchored === null ? {} : { markdown: anchored }), ...(emailText === null ? {} : { text: emailText }), email, ...written };
+  const markdown = roundTrip ? { markdown: view.roundTrip?.markdown ?? '' } : anchored !== null ? { markdown: anchored } : flavored !== null ? { markdown: flavored, flavor: flavorShown } : {};
+  const shown = { ...view, ...markdown, ...(emailText === null ? {} : { text: emailText }), email, ...written };
   const sources = { html: shown.html, email, markdown: shown.markdown, text: shown.text, ...written };
   const download = () => {
     if (tab === 'changes') return say?.('Nothing to download from the Changes tab: it lists what changed, block by block.');
@@ -286,6 +294,17 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
           {id === 'markdown' ? (
             <label className="pg-round-trip">
               <input type="checkbox" checked={headingIds} onChange={(event) => { setHeadingIds(event.target.checked); if (event.target.checked) setRoundTrip(false); }} /> Heading anchors: each heading ends in {'{#anchor}'}
+            </label>
+          ) : null}
+          {id === 'markdown' ? (
+            <label className="pg-round-trip">
+              Flavor:{' '}
+              <select value={flavorShown} disabled={roundTrip || headingIds} onChange={(event) => onFlavor?.(event.target.value)}>
+                {FLAVORS.map(([name, label]) => (
+                  <option key={name} value={name}>{label}</option>
+                ))}
+              </select>{' '}
+              the Markdown in the form that site reads
             </label>
           ) : null}
           {id === 'text' ? (

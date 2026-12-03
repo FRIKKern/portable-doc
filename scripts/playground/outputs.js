@@ -1,6 +1,6 @@
 // The playground's other views of a doc, and Markdown into a doc. Plain
 // functions, so the tests run them without a browser.
-import { readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
+import { MARKDOWN_FLAVORS, readMarkdown, toConfluence, toEmailHtml, toExcerpt, toLatex, toMarkdown, toPlainText } from '@portable-doc/text';
 import { readNotebook } from '../../packages/cli/notebook-read.js';
 import { TEXT_FORMATS } from '../../packages/cli/text-formats.js';
 import { headingsOf } from './outline.js';
@@ -17,6 +17,56 @@ export const outputsOf = (doc) => ({ markdown: toMarkdown(doc, { frontMatter: tr
 
 /** The readable Markdown of outputsOf with each heading ending in {#anchor}, as toMarkdown's headingIds writes it, for site generators. */
 export const markdownWithAnchors = (doc) => toMarkdown(doc, { frontMatter: true, headingIds: true });
+
+// The site each flavor is for; a flavor named here by no one is labelled by its name.
+const FLAVOR_LABELS = { github: 'GitHub', gitlab: 'GitLab', mkdocs: 'MkDocs', docusaurus: 'Docusaurus', obsidian: 'Obsidian', hugo: 'Hugo', myst: 'MyST', jekyll: 'Jekyll' };
+
+/**
+ * The Markdown tab's flavor picker, [name, label] each: Readable ('', the tab's own Markdown), then
+ * every flavor of `flavors` (toMarkdown's MARKDOWN_FLAVORS), so a flavor added there is a choice with no other edit.
+ */
+export const flavorChoicesOf = (flavors = MARKDOWN_FLAVORS) => [['', 'Readable']].concat(flavors.map((name) => [name, FLAVOR_LABELS[name] ?? name]));
+
+/** `name` when it is one of `flavors`, else '' (readable Markdown). */
+export const flavorOrReadable = (name, flavors = MARKDOWN_FLAVORS) => (typeof name === 'string' && flavors.includes(name) ? name : '');
+
+/**
+ * The Markdown tab in `flavor` as render --format markdown --flavor writes it: front matter first
+ * (Hugo's own +++ form); '' the readable Markdown of outputsOf.
+ */
+export const markdownInFlavor = (doc, flavor) => toMarkdown(doc, flavor === 'hugo' ? { flavor } : flavor ? { frontMatter: true, flavor } : { frontMatter: true });
+
+const FLAVOR_FIELD = '&flavor=';
+
+/** A share link's hash (before its settings) carrying `flavor`; readable Markdown adds nothing. */
+export const withFlavor = (hash, flavor) => (flavor ? `${hash}${FLAVOR_FIELD}${flavor}` : hash);
+
+/** A hash (its settings split off) as { hash, flavor }: the doc's part and the flavor it carries, '' for none or one toMarkdown does not take. */
+export function splitFlavor(hash, flavors = MARKDOWN_FLAVORS) {
+  const at = hash.indexOf(FLAVOR_FIELD);
+  return at === -1 ? { hash, flavor: '' } : { hash: hash.slice(0, at), flavor: flavorOrReadable(hash.slice(at + FLAVOR_FIELD.length), flavors) };
+}
+
+export const FLAVOR_KEY = 'portable-doc:playground-markdown-flavor';
+
+/** The flavor this browser last picked, '' when none, one no longer taken, or the store refuses. */
+export function storedFlavor(storage, flavors = MARKDOWN_FLAVORS) {
+  try {
+    return flavorOrReadable(storage?.getItem(FLAVOR_KEY), flavors);
+  } catch {
+    return '';
+  }
+}
+
+/** Keeps `flavor` for the next visit; readable Markdown forgets it. */
+export function storeFlavor(storage, flavor) {
+  try {
+    if (flavor) storage?.setItem(FLAVOR_KEY, flavor);
+    else storage?.removeItem(FLAVOR_KEY);
+  } catch {
+    // A full or blocked store keeps nothing.
+  }
+}
 
 /** The Email tab: the doc as toEmailHtml writes it, every element inline-styled for a mail app, with a final newline. */
 export const emailHtmlOf = (doc) => `${toEmailHtml(doc)}\n`;
@@ -108,7 +158,8 @@ function rootLangOf(doc) {
  * What the Download button saves for the open `tab`: { name, type, text }, or null when
  * there is nothing to save. The Render tab saves the doc's `json`; the HTML tab a whole
  * page around the view's HTML that links `stylesheet`; every text tab its view, with the
- * extension and media type its row of `rows` (text-formats.js) gives, such as .tex for LaTeX.
+ * extension and media type its row of `rows` (text-formats.js) gives, such as .tex for LaTeX, and
+ * Markdown in `view.flavor` that flavor before it, such as .mkdocs.md.
  * Files are named after `doc` (the parsed doc) by nameOf, and the page carries its title and,
  * when the doc has words, a meta description of its first 30 as toExcerpt writes them. Its
  * <html> takes lang and dir from the doc's meta by rootLangOf.
@@ -125,7 +176,9 @@ export function downloadOf(tab, view, json, stylesheet = 'paper-surface.css', do
     return { name: `${slug}.html`, type: 'text/html;charset=utf-8', text };
   }
   const file = rows.find((row) => row.name === tab)?.file;
-  return file && view?.[tab] ? { name: `${slug}.${file[0]}`, type: file[1], text: view[tab] } : null;
+  // Markdown in a flavor is named for it: guide.mkdocs.md.
+  const flavor = tab === 'markdown' && view?.flavor ? `${view.flavor}.` : '';
+  return file && view?.[tab] ? { name: `${slug}.${flavor}${file[0]}`, type: file[1], text: view[tab] } : null;
 }
 
 const COPY_LABELS = { html: 'HTML', email: 'email HTML', markdown: 'Markdown', text: 'text', latex: 'LaTeX', confluence: 'Confluence storage format' };

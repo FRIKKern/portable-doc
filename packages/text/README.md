@@ -176,6 +176,9 @@ its target instead.
   `::include` and a line opening with `;;;` or `+++` in the doc's words are
   escaped. `fromMarkdown` reads the callout, maths and expandable back. It
   takes no `callouts`, and round-trip mode refuses it.
+  `{ flavor: 'github' }`, `'mkdocs'` and `'docusaurus'` write as `callouts` by
+  that name does. `MARKDOWN_FLAVORS` lists every flavor `toMarkdown` takes,
+  for a picker such as the playground's Markdown tab.
   `{ section: 'install' }` writes only the top-level heading with id `install`
   (else with that anchor, as `headingIds` writes it, `#install` too, else the
   top-level heading `/blocks/<n>` points at) and the blocks under it, up

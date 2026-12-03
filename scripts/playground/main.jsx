@@ -14,7 +14,7 @@ import { isExampleHash, shareHashOf } from './share.js';
 import { canonicalIn } from './canonical.js';
 import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortcutOf } from './editing.js';
 import { blockAt, blockPathOf, setBlock, setField } from './block-form.js';
-import { nameOf, outputsOf } from './outputs.js';
+import { nameOf, outputsOf, splitFlavor, storedFlavor, storeFlavor, withFlavor } from './outputs.js';
 import { EXPORT_FORMATS, exportFileOf, isExportable, sectionDoc } from './section-export.js';
 import { copyRich, richCopyOf, sectionCopyOf } from './rich-copy.js';
 import { headingsOf, moveSection } from './outline.js';
@@ -306,13 +306,16 @@ function Links({ links, onJump }) {
   );
 }
 
-function App({ examples, initial, startSettings }) {
+function App({ examples, initial, startSettings, startFlavor = '' }) {
   const { text, settled, status, undo, take, say: setStatus, base } = useEditorDoc(initial);
   // The Settings' portable-doc.json: from the link, else from the last visit; kept as it is typed.
   const [settingsText, setSettingsText] = useState(startSettings.text);
   const settings = useMemo(() => readSettings(settingsText), [settingsText]);
   const lintOptions = useMemo(() => lintOptionsOf(settings.config), [settings]);
   useEffect(() => storeSettings(pageStorage(), settingsText), [settingsText]);
+  // The Markdown tab's flavor: from the link, else from the last visit; kept as it is picked.
+  const [flavor, setFlavor] = useState(startFlavor);
+  useEffect(() => storeFlavor(pageStorage(), flavor), [flavor]);
   useEffect(() => {
     if (startSettings.error) setStatus(`The link's settings are not used: ${startSettings.error}.`);
   }, []);
@@ -434,11 +437,13 @@ function App({ examples, initial, startSettings }) {
   useEffect(() => {
     // A link the page itself just set (share's location.hash fallback) keeps its box.
     const onHash = () => {
-      const { hash, field } = splitSettings(location.hash);
-      const linked = field === null ? {} : settingsFromLink(field);
+      const split = splitSettings(location.hash);
+      const { hash, flavor: linkedFlavor } = splitFlavor(split.hash);
+      const linked = split.field === null ? {} : settingsFromLink(split.field);
       return take('link', hash).then((entered) => {
         if (!entered) return;
         if (linked.text) setSettingsText(linked.text);
+        if (linkedFlavor) setFlavor(linkedFlavor);
         setExampleId('');
         setLink((shown) => (shown === location.href ? shown : ''));
       });
@@ -575,7 +580,7 @@ function App({ examples, initial, startSettings }) {
     const parsed = parseJson(text);
     let hash;
     try {
-      hash = withSettings(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), settingsText);
+      hash = withSettings(withFlavor(await shareHashOf(parsed.ok ? JSON.stringify(parsed.value) : text, examples.find((example) => example.id === exampleId)), flavor), settingsText);
     } catch (error) {
       return setStatus(`${error.message}.`);
     }
@@ -972,7 +977,7 @@ function App({ examples, initial, startSettings }) {
             <VersionsPane versions={versions} title={typeof view.doc?.title === 'string' ? view.doc.title : ''} onCompare={compareVersion} onRestore={restoreVersion} />
           </section>
         </div>
-        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintOptions} />
+        <Outputs view={view} json={text} base={folder ? folder.docs[folder.open].base : base} say={setStatus} onRenderClick={openLinksElsewhere} onJump={jump} onFix={editingMarkdown ? undefined : fixLint} downloadRef={download} onDownload={() => keep('download')} compareRef={compare} headingPrefix={ID_PREFIX} lintOptions={lintOptions} flavor={flavor} onFlavor={setFlavor} />
       </div>
     </>
   );
@@ -990,12 +995,14 @@ function followTheme() {
 async function start() {
   followTheme();
   const examples = JSON.parse(document.getElementById('pd-examples').textContent);
-  const { hash, field } = splitSettings(location.hash);
+  const split = splitSettings(location.hash);
+  const { hash, flavor } = splitFlavor(split.hash);
+  const field = split.field;
   const initial = await opening(examples, hash);
   if (initial.broken) dropHash(); // a reload then opens the page, not the same broken link
   const linked = field === null ? {} : settingsFromLink(field);
   const startSettings = linked.text ? { text: linked.text } : { text: storedSettings(pageStorage()), error: linked.error };
-  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} />);
+  createRoot(document.getElementById('playground')).render(<App examples={examples} initial={initial} startSettings={startSettings} startFlavor={flavor || storedFlavor(pageStorage())} />);
 }
 
 start();
