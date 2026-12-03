@@ -1,0 +1,11 @@
+$ portable-doc check docs --no-config
+docs/guide.json: lint heading-jump at /blocks/2: h1 is followed by h3; make it h2
+docs/guide.json: lint image-alt at /blocks/4: the image has no alt text; say what it shows in alt
+docs/guide.json: lint link-vague at /blocks/3: the link to https://example.com/rates says only "click here"; give it words that say where it goes
+docs/guide.json: lint repeated-word at /blocks/1: "the the" has the word twice in a row; remove one
+docs/guide.json: links missing at /blocks/1: ./missing.json is not there
+docs/guide.json: links missing at /blocks/4: ./img/pier.png is not there
+validate: 0 problems
+lint: 4 problems
+links: 2 problems
+[exit 1]

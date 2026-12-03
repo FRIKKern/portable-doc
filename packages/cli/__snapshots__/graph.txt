@@ -1,0 +1,4 @@
+$ portable-doc graph docs
+docs/guide.json  1 out  1 in
+docs/tides.json  1 out  1 in
+[exit 0]
