@@ -45,7 +45,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`codes [code]`](#codes) | list the reason codes validate gives, or explain one with an example and the fix |
 | [`render [file]`](#render) | print a doc as html, markdown, text, email, LaTeX, Confluence, a man page, wikitext, rst, Org or AsciiDoc, or write a Word file |
 | [`book <file or folder> -o <out.epub>`](#book) | make an EPUB e-book from a doc or a folder of docs, with a contents list from the headings |
-| [`publish <folder> --to <mkdocs or docusaurus> -o <folder>`](#publish) | write a folder of docs as a MkDocs or Docusaurus site source: pages, images and the nav from the folder's outline |
+| [`publish <folder> --to <mkdocs, docusaurus or antora> -o <folder>`](#publish) | write a folder of docs as a MkDocs, Docusaurus or Antora site source: pages, images and the nav from the folder's outline |
 | [`post <file> --to <slack or discord>`](#post) | print a doc as Slack or Discord messages, or post them to a channel webhook |
 | [`diff <a> <b>`](#diff) | compare two docs block by block |
 | [`history <file>`](#history) | list the git commits that changed a doc, with words and blocks added and removed |
@@ -719,6 +719,7 @@ $ npx portable-doc book docs/ -o handbook.epub --cover cover.png --author "Ada" 
 ```console
 $ npx portable-doc publish content --to mkdocs -o site
 $ npx portable-doc publish content --to docusaurus -o website --dry-run
+$ npx portable-doc publish content --to antora -o component --name harbour
 ```
 
 - Writes a folder of docs as a site source: each `.json` doc becomes
@@ -734,6 +735,14 @@ $ npx portable-doc publish content --to docusaurus -o website --dry-run
   title: MkDocs gets `nav:` in `mkdocs.yml`, its other keys (`theme`,
   `plugins`) kept as written; Docusaurus gets `sidebars.js`, one category
   per folder.
+- `--to antora` writes an Antora component: each doc as
+  `modules/ROOT/pages/<name>.adoc` by `render --format asciidoc`, a link to
+  a doc of the folder as `xref:<name>.adoc#anchor[words]` (each heading gets
+  the anchor such a link names), each local image copied to
+  `modules/ROOT/images/` with its `image::` target set to match,
+  `modules/ROOT/nav.adoc` as nested `* xref:` lines, and `antora.yml` with
+  `name` (`--name`, or the folder's name), `version` (`--version`, default
+  `~`) and `nav`, its other keys kept as written.
 - It never overwrites a file it did not write, or one edited since: it names
   each and writes nothing, exit 1; `--force` overwrites them. It keeps what it
   wrote in `.portable-doc-publish` in the site folder. `--dry-run` lists the
