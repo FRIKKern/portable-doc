@@ -10,7 +10,8 @@
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
-// and each section's words and reading time above its heading (lsp-lens.js) each live in their own module;
+// each section's words and reading time above its heading (lsp-lens.js) and each checklist's done count with Check all,
+// Uncheck all and Check this item (lsp-checklist.js) each live in their own module;
 // the server only routes to them.
 
 import path from 'node:path';
@@ -49,6 +50,7 @@ import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { workspaceDiagnostics } from './lsp-workspace.js';
 import { workspaceSymbols } from './lsp-workspace-symbols.js';
 import { codeLenses } from './lsp-lens.js';
+import { checklistActions, checklistLenses } from './lsp-checklist.js';
 import { documentSymbols } from './lsp-symbols.js';
 
 const ERROR = 1;
@@ -287,7 +289,7 @@ export function server(send, version, { baseline } = {}) {
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p), ...checklistActions(text, p)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
@@ -301,7 +303,7 @@ export function server(send, version, { baseline } = {}) {
         return later(m.id, headings.query(p));
       case 'textDocument/codeLens': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? [] : codeLenses(text));
+        return reply(m.id, text === undefined ? [] : [...codeLenses(text), ...checklistLenses(text)]);
       }
       case 'textDocument/definition': {
         const text = docs.get(p.textDocument?.uri);
