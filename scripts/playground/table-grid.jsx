@@ -1,10 +1,12 @@
 // The Fields pane's table grid: a table block as one input per cell, with buttons to add and remove
-// rows and columns, a head row toggle and an align picker per column. A cell that holds more than
-// text (marks, links) shows its text as a button that opens its JSON. Each edit goes to
+// rows and columns, a head row toggle, an align picker and a Sort per column (ascending, then
+// descending on a second click), and Transpose and Drop empty rows, the last three as portable-doc
+// table does them. A cell that holds more than text (marks, links) shows its text as a button that
+// opens its JSON. Each edit goes to
 // `onChange(path, change, what)`, the same write-back the form uses, so Undo and the checks see it.
 import { useEffect, useState } from 'react';
 import { actionOf, MAC } from './shortcuts.js';
-import { ALIGNS, addColumn, addRow, gridOf, removeColumn, removeRow, setAlign, setCellText, toggleHead } from './table-grid.js';
+import { ALIGNS, addColumn, addRow, dropEmptyRows, gridOf, removeColumn, removeRow, setAlign, setCellText, sortBy, sortsDown, toggleHead, transpose } from './table-grid.js';
 
 const HEAD = -1;
 const cellId = (r, c) => `pg-cell-${r === HEAD ? 'h' : r}-${c}`;
@@ -12,6 +14,7 @@ const cellId = (r, c) => `pg-cell-${r === HEAD ? 'h' : r}-${c}`;
 export function TableGrid({ block, path, onChange, onJump }) {
   const [refused, setRefused] = useState(null);
   const [focus, setFocus] = useState(null);
+  const [sorted, setSorted] = useState(null);
   useEffect(() => {
     if (!focus) return;
     document.getElementById(cellId(focus.r, focus.c))?.focus();
@@ -23,6 +26,10 @@ export function TableGrid({ block, path, onChange, onJump }) {
     const done = onChange(path, change, what);
     setRefused(done?.error ? done.error : null);
     return !done?.error;
+  };
+  const sort = (c) => {
+    const desc = sortsDown(sorted, c);
+    if (edit((b) => sortBy(b, c, desc), `sorting by column ${c + 1}`)) setSorted({ c, desc });
   };
   const order = [...(grid.head ? [HEAD] : []), ...grid.rows.map((_, r) => r)];
   const cells = order.length * grid.width;
@@ -80,7 +87,9 @@ export function TableGrid({ block, path, onChange, onJump }) {
     <div className="pg-grid" data-state="table-grid">
       <label>
         <input type="checkbox" checked={grid.head !== null} onChange={() => edit(toggleHead, 'the head row')} /> Head row
-      </label>
+      </label>{' '}
+      <button type="button" data-state="grid-transpose" title="Swap rows and columns, as portable-doc table transpose" onClick={() => edit(transpose, 'transposing') && setSorted(null)}>Transpose</button>{' '}
+      <button type="button" data-state="grid-drop-empty" title="Remove the body rows with no words, as portable-doc table drop-empty-rows" onClick={() => edit(dropEmptyRows, 'dropping the empty rows')}>Drop empty rows</button>
       {refused ? <span className="pg-banner pg-bad" role="alert" data-state="grid-refused">{refused}</span> : null}
       <table className="pg-grid-table">
         <thead>
@@ -92,6 +101,7 @@ export function TableGrid({ block, path, onChange, onJump }) {
                 </select>
                 <button type="button" title="Add a column to the right" aria-label={`Add a column right of column ${c + 1}`} onClick={() => edit((b) => addColumn(b, c), 'the new column')}>+</button>
                 <button type="button" title="Remove this column" aria-label={`Remove column ${c + 1}`} disabled={grid.width === 1} onClick={() => edit((b) => removeColumn(b, c), `removing column ${c + 1}`)}>−</button>
+                <button type="button" data-state="grid-sort" title={sortsDown(sorted, c) ? 'Sort by this column, largest first' : 'Sort by this column'} aria-label={`Sort by column ${c + 1}${sortsDown(sorted, c) ? ', descending' : ''}`} onClick={() => sort(c)}>{sorted?.c === c ? (sorted.desc ? '↓' : '↑') : '↕'}</button>
               </th>
             ))}
             <th />

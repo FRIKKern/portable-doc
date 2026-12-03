@@ -3,6 +3,9 @@
 // the block's JSON. A cell is an array of inline nodes, a string or number, or { content, align };
 // the align a column shows lives on its cells (left drops it), and `cols` and `spans` move with the
 // columns and rows they name. Each edit returns a new block; the block given is not changed.
+// Sort, transpose and drop empty rows are portable-doc table's own edits (packages/cli/table-core.js).
+
+import { Refused, editTable } from '../../packages/cli/table-core.js';
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const ALIGNS = ['left', 'center', 'right'];
@@ -157,4 +160,34 @@ export function setAlign(block, c, align) {
   const next = { ...block, rows: rowsOf(block).map(along) };
   if (Array.isArray(block.head)) next.head = along(block.head);
   return next;
+}
+
+// portable-doc table's edit on `block`, as the command does it: the table, or { error } saying why not.
+function tableEdit(block, action, word, opts = {}) {
+  const grid = gridOf(block);
+  if (grid.error) return grid;
+  try {
+    return editTable(block, action, word, opts).table;
+  } catch (error) {
+    if (error instanceof Refused) return { error: error.message };
+    throw error;
+  }
+}
+
+/** Whether a click on column `c`'s Sort sorts from the largest down: a second click after an ascending sort of `c` does. */
+export const sortsDown = (last, c) => last?.c === c && !last.desc;
+
+/** `block` with its body rows sorted by column `c`, as portable-doc table sort (--desc), --numeric when the column is typed num. */
+export function sortBy(block, c, desc = false) {
+  const numeric = Array.isArray(block?.cols) && isMap(block.cols[c]) && block.cols[c].type === 'num';
+  return tableEdit(block, 'sort', String(c + 1), { desc, numeric });
+}
+
+/** `block` with rows and columns swapped, as portable-doc table transpose. */
+export const transpose = (block) => tableEdit(block, 'transpose');
+
+/** `block` without its body rows that hold no words, as portable-doc table drop-empty-rows; none empty is { error }. */
+export function dropEmptyRows(block) {
+  const next = tableEdit(block, 'drop-empty-rows');
+  return !next.error && next.rows.length === rowsOf(block).length ? { error: 'no body row is empty' } : next;
 }
