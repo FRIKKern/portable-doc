@@ -8,7 +8,7 @@
 // Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Move section to new doc in lsp-move-section.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js, Update links or Keep the old anchor for a reworded heading in lsp-heading-rename.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
-// warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
+// warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js), [[Title]] rewrites when its title is renamed (lsp-rename-title.js) and
 // diagnostics for every doc under the workspace folder, open or not (lsp-workspace.js), headings across the folder (lsp-workspace-symbols.js)
 // the doc's words, reading time, problems and budget use on its first line (lsp-doc-lens.js),
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
@@ -49,6 +49,7 @@ import { canonicalFor, formatting, rangeFormatting, unitFor } from './lsp-format
 import { definition, prepareRename, references, rename } from './lsp-navigate.js';
 import { onSaveAsked, onSaveFor, willSaveEdits } from './lsp-on-save.js';
 import { fileOperations, willRenameFiles, workspaceRoots } from './lsp-rename-file.js';
+import { prepareTitleRename, renameTitle } from './lsp-rename-title.js';
 import { selectionRanges } from './lsp-select.js';
 import { legend, semanticTokens } from './lsp-semantic.js';
 import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
@@ -385,11 +386,11 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       }
       case 'textDocument/prepareRename': {
         const text = docs.get(p.textDocument?.uri);
-        return answer(m.id, text === undefined ? null : prepareRename(text, p.position));
+        return answer(m.id, text === undefined ? null : (prepareTitleRename(text, p.position) ?? prepareRename(text, p.position)));
       }
       case 'textDocument/rename': {
         const text = docs.get(p.textDocument?.uri);
-        return answer(m.id, text === undefined ? null : rename(text, p.textDocument.uri, p.position, p.newName));
+        return answer(m.id, text === undefined ? null : (renameTitle(text, p.textDocument.uri, p.position, p.newName, roots, (uri) => docs.get(uri)) ?? rename(text, p.textDocument.uri, p.position, p.newName)));
       }
       case 'textDocument/formatting': {
         const text = docs.get(p.textDocument?.uri);
