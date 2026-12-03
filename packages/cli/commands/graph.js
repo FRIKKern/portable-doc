@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { docsAndNotes, isFolder } from '../check.js';
 import { MAX_DOCS, graphPage } from '../graph-html.js';
-import { mapDoc, mermaid } from '../graph-map.js';
+import { label, mapDoc, mermaid } from '../graph-map.js';
 import { loadDoc } from '../load-doc.js';
-import { UsageError, closest, jsonText, parseArgs, sameFile, writeWords } from '../shared.js';
+import { UsageError, closest, jsonText, number, parseArgs, sameFile, writeWords } from '../shared.js';
 import { allLinks, wikiPages } from '../wikilinks.js';
 import { shown } from '../words.js';
 import { isRelative, target } from './links.js';
@@ -16,7 +16,7 @@ import { isRelative, target } from './links.js';
 export const order = 8.52;
 export const synopsis = '<folder or file...>';
 export const summary = 'map which docs link to which, with backlinks and orphans';
-export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | --orphans [--root-doc <doc>]] [--dot | --mermaid | --doc [-o <file>] | --html <file> | --json]
+export const usage = `Usage: portable-doc graph <folder|file...> [--to <doc> | --orphans [--root-doc <doc>] | --from <doc> [--max-depth <n>] [--check]] [--dot | --mermaid | --doc [-o <file>] | --html <file> | --json]
 
 Reads every doc once and collects an edge for each link from one doc to another among them: a relative
 address (./guide.json, ../a.json#install; the #name is ignored) and a [[wikilink]] naming a doc by its title
@@ -26,6 +26,10 @@ A note is read as import reads it, so block paths in the output are its imported
   --to <doc>        the backlinks of one doc: each linking doc, the block path and the link's words
   --orphans         the docs no other doc links to; exit 1 when there are any
   --root-doc <doc>  with --orphans or --html, a doc (an index or README) that is no orphan without links to it
+  --from <doc>      the clicks from one start page: breadth-first over the edges, each doc it reaches with
+                    its depth and shortest path as a chain of titles, then the docs no path reaches
+  --max-depth <n>   with --from, mark each doc more than n clicks from the start as beyond
+  --check           with --from, exit 1 when a doc is beyond --max-depth or unreachable, for CI
   --dot             write the graph as Graphviz dot
   --mermaid         write the graph as a Mermaid flowchart: a node per doc named by its title (else file
                     name), an edge per linking pair (|n| when n links make it), orphans dashed; over 200
@@ -40,11 +44,12 @@ A note is read as import reads it, so block paths in the output are its imported
                     Over ${MAX_DOCS} docs it writes the list instead and says to use --dot
   -o, --output <file>  with --doc, write the map to this file (links relative to it), not stdout
   --json            print { nodes: [{ file, out, in }], edges: [{ from, to, href, path, text }] }
-                    (with --to the backlinks, with --orphans the orphan files)
-Exit: 0 listed, 1 --orphans found one, 2 usage error, a file that is not a doc, a --to doc not in the graph,
-or over the --html limit.`;
+                    (with --to the backlinks, with --orphans the orphan files, with --from
+                    { from, maxDepth, rows: [{ file, depth, path }], beyond, unreachable }, path the files)
+Exit: 0 listed, 1 --orphans found one or --check a doc too deep or unreachable, 2 usage error, a file that
+is not a doc, a --to or --from doc not in the graph, or over the --html limit.`;
 
-export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--html': 'html=', '--json': 'json' };
+export const flags = { '--to': 'to=', '--orphans': 'orphans', '--root-doc': 'rootDoc=', '--dot': 'dot', '--mermaid': 'mermaid', '--doc': 'doc', '--output': 'output=', '-o': 'output=', '--html': 'html=', '--json': 'json', '--from': 'from=', '--max-depth': 'maxDepth=', '--check': 'check' };
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const blocksOf = (doc) => (Array.isArray(doc) ? doc : isMap(doc) && Array.isArray(doc.blocks) ? doc.blocks : []);
@@ -83,6 +88,25 @@ function named(files, wanted, flag) {
   throw new UsageError(`${flag} ${shown(wanted)} is ${tail.length ? 'more than one doc in the graph; give its path' : `not a doc in the graph${near === undefined ? '' : `; did you mean ${shown(near)}?`}`}`);
 }
 
+/** Breadth-first from `start` over the edges `list`: [{ file, depth, path }] in the order reached, path the files from start to file. */
+export function reach(start, list) {
+  const next = new Map();
+  for (const e of list) {
+    if (!next.has(e.from)) next.set(e.from, []);
+    next.get(e.from).push(e.to);
+  }
+  const rows = [{ file: start, depth: 0, path: [start] }];
+  const seen = new Set([start]);
+  for (const row of rows) {
+    for (const to of next.get(row.file) ?? []) {
+      if (seen.has(to)) continue;
+      seen.add(to);
+      rows.push({ file: to, depth: row.depth + 1, path: [...row.path, to] });
+    }
+  }
+  return rows;
+}
+
 const dotId = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 
 export function dot(files, list) {
@@ -102,6 +126,10 @@ export async function run(args, io) {
   if (opts.output !== undefined && !opts.doc) throw new UsageError('-o works only with --doc');
   const output = opts.output === undefined || opts.output === '-' ? null : opts.output;
   if (opts.rootDoc !== undefined && !opts.orphans && opts.html === undefined) throw new UsageError('--root-doc works only with --orphans or --html');
+  if (opts.from === undefined && (opts.maxDepth !== undefined || opts.check)) throw new UsageError(`${opts.check ? '--check' : '--max-depth'} works only with --from`);
+  const other = opts.to !== undefined ? '--to' : opts.orphans ? '--orphans' : forms.find((f) => f !== '--json');
+  if (opts.from !== undefined && other) throw new UsageError(`--from cannot be used with ${other}`);
+  const maxDepth = number('--max-depth', opts.maxDepth);
   const inputs = [...new Set(given.flatMap((f) => (isFolder(f) ? docsAndNotes(f) : [f])))];
   if (output !== null && inputs.some((f) => sameFile(f, output))) throw new UsageError('-o would overwrite an input file');
   if (opts.html !== undefined && opts.html !== '-' && inputs.some((f) => sameFile(f, opts.html))) throw new UsageError('--html would overwrite an input file');
@@ -116,6 +144,7 @@ export async function run(args, io) {
   }
   const files = docs.map((d) => d.file);
   const list = edges(docs);
+  if (opts.from !== undefined) return reachList(docs, list, named(files, opts.from, '--from'), maxDepth, opts, io, failed);
   if (opts.html !== undefined) return htmlPage(docs, list, opts, io, failed);
   if (opts.to !== undefined) {
     const to = named(files, opts.to, '--to');
@@ -152,6 +181,25 @@ export async function run(args, io) {
   if (opts.json) io.stdout(jsonText({ nodes, edges: list }));
   else io.stdout(nodes.map((n) => `${shown(n.file)}  ${n.out} out  ${n.in} in\n`).join(''));
   return failed ? 2 : 0;
+}
+
+// graph --from: each doc the start reaches with its depth and path, those past --max-depth, those it never reaches.
+function reachList(docs, list, start, maxDepth, opts, io, failed) {
+  const rows = reach(start, list);
+  const far = (r) => maxDepth !== undefined && r.depth > maxDepth;
+  const beyond = rows.filter(far).map((r) => r.file);
+  const reached = new Set(rows.map((r) => r.file));
+  const unreachable = docs.map((d) => d.file).filter((f) => !reached.has(f));
+  if (opts.json) io.stdout(jsonText({ from: start, maxDepth: maxDepth ?? null, rows, beyond, unreachable }));
+  else {
+    const titles = new Map(docs.map((d) => [d.file, label(d)]));
+    const chain = (r) => r.path.map((f) => shown(titles.get(f))).join(' → ');
+    const lines = rows.map((r) => `${shown(r.file)}  ${r.depth}  ${chain(r)}${far(r) ? `  (beyond ${maxDepth})` : ''}\n`);
+    const lost = unreachable.map((f) => `${shown(f)}  unreachable\n`);
+    const deep = maxDepth === undefined ? '' : `${beyond.length} beyond ${maxDepth} clicks, `;
+    io.stdout(`${[...lines, ...lost].join('')}${deep}${unreachable.length} unreachable from ${shown(start)}\n`);
+  }
+  return failed ? 2 : opts.check && beyond.length + unreachable.length ? 1 : 0;
 }
 
 // graph --html: the page, lighting --to's backlinks or dimming all but --orphans; the exit as theirs.
@@ -201,6 +249,12 @@ edge. It lists each doc with its outgoing and incoming counts. \`--to tides.json
 lists that doc's backlinks: the linking doc, the block path and the link's words.
 \`--orphans\` lists the docs no other doc links to and exits 1 when there are any;
 \`--root-doc index.json\` exempts the index or README every reader starts from.
+\`--from index.json --max-depth 3\` walks the links breadth-first from that start
+page and lists each doc it reaches with its click depth and shortest path as a
+chain of titles (\`Home → Guide → Tides\`), marks the docs more than three clicks
+deep as beyond, and lists the docs no path reaches at all; \`--check\` exits 1
+when there is one of either, so CI can hold a folder to "everything within three
+clicks of the index".
 \`--dot\` writes Graphviz (\`graph docs/ --dot | dot -Tsvg > docs.svg\`) and
 \`--json\` prints \`{ nodes, edges }\`. \`--mermaid\` writes a Mermaid flowchart that
 GitHub and every PortableDoc renderer draw: a node per doc named by its title,
