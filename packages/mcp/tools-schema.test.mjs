@@ -50,7 +50,7 @@ const SAMPLES = {
   apply_ops: { base: { doc: DOC, ops: [] }, with: { view: { diff: true } } },
   blocks: { args: { type: ['paragraph'], field: ['src'] } },
   book: { base: { docs: NAMED }, args: { title: ['Harbour book'], author: ['Ann Example', ['Ann Example', 'Bo Example']], lang: ['en', 'nb-NO'], date: ['2026-12-01'], cover: [`data:image/png;base64,${PNG}`] } },
-  check: { args: { terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }], config: [{ lint: { maxWords: 20 }, budget: { docWords: 1 } }], baseline: [[], [{ file: 'doc.json', check: 'lint', rule: 'heading-jump', path: '/blocks/1', fingerprint: '0'.repeat(64) }]] } },
+  check: { args: { only_checks: [['lint'], ['validate', 'links']], rule: [['heading-jump'], ['dead-link', 'not_a_doc']], terms: [{ 'e-mail': 'email' }], budget: [{ docWords: 1, sectionMinutes: 5 }], config: [{ lint: { maxWords: 20 }, budget: { docWords: 1 } }], baseline: [[], [{ file: 'doc.json', check: 'lint', rule: 'heading-jump', path: '/blocks/1', fingerprint: '0'.repeat(64) }]] } },
   concat: { base: { docs: [DOC, DOC] } },
   convert: {
     base: { text: MARKDOWN, from: 'markdown', to: 'markdown' },
@@ -86,7 +86,7 @@ const SAMPLES = {
   new: { args: { template: ['starter'], title: ['Harbour'], date: ['2026-12-01'] } },
   outline: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   relink: { base: { doc: DOC, from: 'https://example.com/tides', to: 'https://example.org/tides' }, with: { prefix: { from: 'https://example.com/', to: 'https://example.org/' } } },
-  rename_doc: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', to: 'c.json' } },
+  rename_doc: { base: { docs: [{ name: 'a.json', doc: DOC }, { name: 'b.json', doc: DOC }], from: 'a.json', to: 'c.json' }, args: { title: ['Launch checklist'] } },
   render: {
     args: { section: ['start'], omit_types: [['code']], name: ['harbour'], man_section: [1, '3p'] },
     with: {
