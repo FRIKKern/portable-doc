@@ -15,6 +15,7 @@ export const schema = {
   description:
     'List the checklist items of a PortableDoc (lists with task: true, at any depth: a section, a callout\'s body, a tab, a nested list), as portable-doc tasks --json does for one doc, so what is left to do is found without walking the JSON. ' +
     'Gives { items: [{ path, index, checked, text, under }] } in document order, the open items only unless all is true: path the list\'s JSON pointer such as /blocks/3/items/0/children/0, index the item\'s place in that list counting from 0, checked true for a done item, text the item\'s words and under the text of the nearest heading before it, or null. ' +
+    'An item whose words start or end with @name (letters, digits, - and _) also has owner, the name without @; one with due:YYYY-MM-DD, due:today or due:tomorrow also has due, the date as YYYY-MM-DD (today counted in UTC); an item naming neither has neither key. ' +
     'To tick one, apply_ops check-item { id, item, checked } takes the list\'s id (get at path gives the list) and index as item. A doc with no checklist gives { items: [] }.',
   inputSchema: {
     type: 'object',
