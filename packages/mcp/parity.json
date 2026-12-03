@@ -21,7 +21,7 @@
       "--title": "title", "--author": "author", "--cover": "cover", "--lang": "lang", "--date": "date", "--output": { "none": "file" }, "-o": { "none": "file" },
       "--check": { "none": "file" }, "--verify": { "none": "format" }, "--force": { "none": "gap" } } },
     "check": { "tool": "check", "flags": {
-      "--skip": "skip", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix",
+      "--skip": "skip", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix", "--dry-run": { "none": "file" }, "--diff": { "none": "gap" },
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--sarif": { "none": "format" }, "--junit": { "none": "format" }, "--gitlab": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" } } },
     "convert": { "tool": "convert", "flags": { "--from": "from", "--to": "to", "--report": { "none": "format" }, "--json": { "none": "format" }, "--strict": { "none": "gap" } } },
@@ -63,7 +63,7 @@
       "--check": { "none": "file" }, "--root": { "none": "file" }, "--fix": { "none": "file" }, "--dry-run": { "none": "file" },
       "--external": { "none": "network" }, "--timeout": { "none": "network" } } },
     "lint": { "tool": "lint", "flags": {
-      "--ignore": "ignore", "--only": "only", "--max-words": "max_words", "--max-sentence-words": "max_sentence_words", "--fix": "fix",
+      "--ignore": "ignore", "--only": "only", "--max-words": "max_words", "--max-sentence-words": "max_sentence_words", "--fix": "fix", "--dry-run": { "none": "file" }, "--diff": { "none": "gap" },
       "--json": { "none": "format" }, "--output": { "none": "file" }, "-o": { "none": "file" }, "--write": { "none": "file" }, "--no-config": { "none": "file" },
       "--rules": { "none": "gap" }, "--explain": { "none": "gap" } } },
     "new": { "tool": "new", "flags": { "--title": "title", "--template": "template", "--force": { "none": "file" }, "--from": { "none": "gap" }, "--like": { "none": "gap" }, "--keep-text": { "none": "gap" } } },
