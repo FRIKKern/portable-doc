@@ -2604,7 +2604,15 @@ explorer rewrites the links to it first, as `portable-doc rename` does: in every
 under the workspace folder, each relative link to it (its `#anchor` kept, the path
 relative to the linking doc) and each `[[wikilink]]` that names it by file name. It
 reads at most 5,000 docs, each at most 32 MiB; a rename whose edits would touch more
-than 1,000 files gets no edit, and the editor shows a message. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
+than 1,000 files gets no edit, and the editor shows a message. Workspace symbols
+(Go to Symbol in Workspace) find headings across the folder: each heading of a doc
+under it whose text holds the query, case and accents folded as `search` folds
+them (`cafe` finds Café), with its file and line, at most 200. The folder is
+read once, at most 5,000 docs each at most 32 MiB, and then kept per file from the
+editor's edits and file changes, so a query never reads it again. A code lens
+above each top-level heading shows its section's words and reading time
+(`120 words · 1 min`), counted as `stats --sections` counts them and
+refreshed with the diagnostics as the doc is typed. `--stdio` is accepted, as clients pass it. Exit 0 after `shutdown` then `exit`; 1 on an
 `exit` without `shutdown`, or when stdin ends first.
 
 ## Upgrade
