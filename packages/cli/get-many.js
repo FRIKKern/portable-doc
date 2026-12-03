@@ -3,20 +3,19 @@
 
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { tableCsv } from './csv-import.js';
-import { jsonText, renderHtml } from './shared.js';
+import { printAs } from './print-format.js';
+import { jsonText } from './shared.js';
 
 const ended = (text) => (text.endsWith('\n') ? text : `${text}\n`);
 
-/** One found block ({ block, path }) as `format` prints it, or only its path: { text } or { missing } when html cannot render. */
+/** One found block ({ block, path }) as `format` prints it, or only its path: { text } or { missing } when html or slides cannot render. */
 async function blockText({ block, path }, format, asPath) {
   if (asPath) return { text: `${path}\n` };
-  if (format === 'html') {
-    const r = await renderHtml([block]);
-    return r.missing ? { missing: r.missing } : { text: r.html };
-  }
   if (format === 'json') return { text: jsonText(block) };
   if (format === 'csv') return { text: tableCsv(block) };
-  return { text: ended(format === 'markdown' ? toMarkdown([block]) : toPlainText([block])) };
+  if (format === 'markdown' || format === 'text') return { text: ended(format === 'markdown' ? toMarkdown([block]) : toPlainText([block])) };
+  // html and every other text format of the table: the block as a doc of its own, as render writes it.
+  return printAs([block], format);
 }
 
 /**

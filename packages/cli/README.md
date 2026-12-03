@@ -58,8 +58,8 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`strings <export or import> <doc> [file]`](#strings) | export a doc's words as XLIFF, PO or CSV for translators, and import the translation back |
 | [`excerpt [file...]`](#excerpt) | print a doc's first words on one line, for meta descriptions, feeds and search snippets |
 | [`feed <folder> --base-url <url>`](#feed) | write an Atom feed or a JSON Feed of the dated docs in a folder, newest first |
-| [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON, Markdown, text or HTML |
-| [`section <file> <section>`](#section) | print one heading's section as Markdown, text or JSON, or swap it for a Markdown file |
+| [`get <file> <path-or-id>`](#get) | print one block, by its block path or id, as JSON or in any text format render writes |
+| [`section <file> <section>`](#section) | print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file |
 | [`set <file> <path-or-id> <key=value>...`](#set) | change fields of one block, by its block path or id, if the doc still validates |
 | [`apply <file> [--ops <ops.json>]`](#apply) | apply a list of edit ops to a doc, the ops MCP apply_ops takes, all or nothing |
 | [`types [type]`](#types) | list the block types, or show one type's fields |
@@ -1700,6 +1700,10 @@ is named on stderr with its nearest, the rest still print, and the exit is 1.
 `--format csv` prints a table or sheet block as CSV (`get report.json sales --format csv > sales.csv`):
 its head, then each row, CRLF line ends, a text cell starting with `=`, `+`, `-` or `@` given a
 leading `'` so a spreadsheet shows it, not runs it; any other block is a usage error, exit 2.
+Any other format `render --format` prints (`latex`, `asciidoc`, `slack`, `chunks` and the rest, the
+list read from the same formats table) prints the block as a doc of its own, as `render` writes a doc
+holding only that block (`get guide.json '#install' --format latex`). `docx` is a file, so it is a
+usage error naming `render ... -o`.
 
 ## Section
 
@@ -1715,7 +1719,11 @@ guide.json: replaced #install, 6 blocks -> 7
 Editing one part of a long doc in a text editor means hand-editing its JSON.
 `section` prints one top-level heading and the blocks under it, up to the
 next heading as high, as readable Markdown (`--format text`, `json` or
-`round-trip` for the others). The section is named by the heading's id, its
+`round-trip` for the others). Any other format `render --format` prints
+(`latex`, `asciidoc`, `html`, `slack` and the rest, the list read from the
+same formats table) prints the section as `render --section` writes it, the
+doc's title and meta kept (`section guide.json '#install' --format asciidoc`);
+`docx` is a file, so it is a usage error naming `render ... -o`. The section is named by the heading's id, its
 `#anchor` (as `render --heading-ids` writes it) or its block path, and it
 is cut as `render --section` and the MCP section tool cut it. A name the doc
 has not exits 2 and names the closest. `--list` prints each top-level

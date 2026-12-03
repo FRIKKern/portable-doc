@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// `portable-doc section`: print one heading's section as Markdown, text or JSON, list the sections,
+// `portable-doc section`: print one heading's section as Markdown, text, JSON or any text format render writes, list the sections,
 // or swap a section for an edited Markdown file.
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { validate } from '@portable-doc/validate';
 import { anchors } from '../anchors.js';
@@ -14,17 +15,24 @@ import { shown } from '../words.js';
 import { convert, noticeLine } from './import.js';
 import { fillIds } from './ids.js';
 import { isHeading, levelOf } from './outline.js';
+import { orList } from '../formats.js';
+import { binaryRefusal, printAs, textFormats, wrappedList } from '../print-format.js';
 
 export const order = 7.75;
 export const synopsis = '<file> <section>';
-export const summary = "print one heading's section as Markdown, text or JSON, or swap it for a Markdown file";
-export const usage = `Usage: portable-doc section <file> <#anchor | id | /blocks/n> [--format markdown|text|json|round-trip] [--replace <file.md | ->] [--write | -o out]
+export const summary = "print one heading's section as Markdown, text, JSON or any text format render writes, or swap it for a Markdown file";
+// The formats section takes: its own four, then every other text format of the formats table.
+const OTHERS = textFormats().filter((name) => !['markdown', 'text'].includes(name));
+const FORMATS = ['markdown', 'text', 'json', 'round-trip', ...OTHERS];
+export const usage = `Usage: portable-doc section <file> <#anchor | id | /blocks/n> [--format ${FORMATS.join('|')}] [--replace <file.md | ->] [--write | -o out]
        portable-doc section <file> --list [--format json]
 
 Prints the top-level heading named by its id, its #anchor (as render --heading-ids writes it) or
 its block path, and the blocks after it up to the next heading as high, cut as render --section cuts it.
-  --format <f>          markdown (the default), text, json (the blocks) or round-trip (Markdown that
-                        import reads back as the same blocks)
+  --format <f>          markdown (the default), text, json (the blocks), round-trip (Markdown that
+                        import reads back as the same blocks), or the section as render --format
+                        writes it with --section:
+                        ${wrappedList(OTHERS, 24)}
   --list                one line per top-level heading: level, #anchor, text, its section's words
                         (as stats counts them) and the line of the doc it starts at; --format json for a list
   --replace <file.md>   import the Markdown ("-" for stdin) and put it in the section's place: a first
@@ -34,11 +42,11 @@ its block path, and the blocks after it up to the next heading as high, cut as r
   --write               with --replace: rewrite the doc file, laid out as format lays it out
   -o, --output <file>   with --replace: write the new doc there ("-" is stdout); stdout is the default
 Exit: 0 printed or replaced, 1 the new doc does not validate (nothing written), 2 usage error,
-unreadable file, bad JSON, not a doc, a section the doc has not (naming the closest), or a file
+unreadable file, bad JSON, not a doc, a section the doc has not (naming the closest), --format docx
+(render writes it as a file), html or slides asked for before @portable-doc/react is built, or a file
 that cannot be written, 3 printed with --format round-trip but some blocks not kept (listed on stderr).`;
 
 export const flags = { '--format': 'format=', '--list': 'list', '--replace': 'replace=', '--write': 'write', '--output': 'output=', '-o': 'output=' };
-const FORMATS = ['markdown', 'text', 'json', 'round-trip'];
 
 const isMap = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isTop = (b) => isMap(b) && typeof b.type === 'string' && isHeading(b);
@@ -86,7 +94,9 @@ export async function run(args, io) {
   if (opts.list ? key !== undefined : key === undefined) throw new UsageError(opts.list ? '--list lists every section, so it takes no section' : 'give a section: an #anchor, id or /blocks/n (--list names them)');
   if (opts.list && opts.replace !== undefined) throw new UsageError('--list cannot go with --replace');
   const format = opts.format ?? 'markdown';
-  if (!FORMATS.includes(format)) throw new UsageError(`--format must be markdown, text, json or round-trip, not "${shown(format)}"`);
+  const binary = binaryRefusal(format, 'section');
+  if (binary) throw new UsageError(binary);
+  if (!FORMATS.includes(format)) throw new UsageError(`--format must be ${orList(FORMATS)}, not "${shown(format)}"`);
   if (opts.list && !['markdown', 'json'].includes(format)) throw new UsageError('--list takes only --format json');
   if (opts.replace !== undefined && opts.format !== undefined) throw new UsageError('--replace writes a doc, so it takes no --format');
   if (opts.replace === undefined && (opts.write || opts.output !== undefined)) throw new UsageError(`${opts.write ? '--write' : '-o'} is for --replace`);
@@ -126,6 +136,12 @@ export async function run(args, io) {
     if (format === 'json') return io.stdout(jsonText(cut)), 0;
     if (format === 'text') return io.stdout(toPlainText(cut)), 0;
     if (format === 'markdown') return io.stdout(toMarkdown(cut)), 0;
+    if (format !== 'round-trip') {
+      // Any other format: the cut as a doc of its own, title and meta kept, as render --section writes it.
+      const r = await printAs(Array.isArray(doc) ? cut : { ...doc, blocks: cut }, format, { base: path.dirname(file) });
+      if (r.missing) return io.stderr(`portable-doc section: ${r.missing}\n`), 2;
+      return io.stdout(r.text), 0;
+    }
     const { markdown, lost } = toMarkdown(cut, { mode: 'round-trip' });
     io.stdout(markdown);
     // A path in the cut, /blocks/k…, is /blocks/(from+k)… in the doc.
@@ -173,7 +189,11 @@ guide.json: replaced #install, 6 blocks -> 7
 Editing one part of a long doc in a text editor means hand-editing its JSON.
 \`section\` prints one top-level heading and the blocks under it, up to the
 next heading as high, as readable Markdown (\`--format text\`, \`json\` or
-\`round-trip\` for the others). The section is named by the heading's id, its
+\`round-trip\` for the others). Any other format \`render --format\` prints
+(\`latex\`, \`asciidoc\`, \`html\`, \`slack\` and the rest, the list read from the
+same formats table) prints the section as \`render --section\` writes it, the
+doc's title and meta kept (\`section guide.json '#install' --format asciidoc\`);
+\`docx\` is a file, so it is a usage error naming \`render ... -o\`. The section is named by the heading's id, its
 \`#anchor\` (as \`render --heading-ids\` writes it) or its block path, and it
 is cut as \`render --section\` and the MCP section tool cut it. A name the doc
 has not exits 2 and names the closest. \`--list\` prints each top-level
