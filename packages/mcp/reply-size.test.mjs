@@ -72,6 +72,10 @@ const DOC = bigDoc(2 * MiB, 'd', 40);
 const DOCS = Array.from({ length: 50 }, (_, i) => ({ name: `doc-${i}.json`, doc: bigDoc(300 * 1024, `x${i}x`, 600) }));
 const MARKDOWN = toMarkdown(DOC);
 const REVERSED = { blocks: DOC.blocks.toReversed() };
+// The 2 MiB doc with a table of 2,000 rows at its end, for the table tool.
+const cells = (...values) => values.map((value) => [{ type: 'text', value }]);
+const PRICES = { id: 'prices', type: 'table', head: cells('Item', 'Price'), rows: Array.from({ length: 2000 }, (_, i) => cells(`Rope ${i}`, String((i * 37) % 1000))) };
+const TABLED = { ...DOC, blocks: DOC.blocks.concat([PRICES]) };
 /** As many of the 50 docs as `tool` takes. */
 const docs = (tool) => DOCS.slice(0, TOOLS.find((t) => t.name === tool).inputSchema.properties.docs.maxItems ?? DOCS.length);
 const RENDER = ['markdown', 'text', 'email', 'latex', 'confluence', 'man', 'wikitext', 'rst', 'org', 'asciidoc', 'docx', 'ipynb', 'slack-blocks', 'slack', 'discord'];
@@ -121,6 +125,7 @@ const CASES = [
   ['feed', 'feed', { docs: docs('feed'), base_url: 'https://example.com/', content: true }],
   ['tasks', 'tasks', { doc: DOC, all: true }],
   ['tree', 'tree', { doc: DOC }],
+  ['table', 'table', { doc: TABLED, table: 'prices', op: 'sort', column: 'Price', numeric: true, desc: true }],
   ['replace doc', 'replace', { doc: DOC, old: 'harbour', new: 'h'.repeat(3000), type: 'heading' }],
   ['replace changes', 'replace', { doc: DOC, old: 'harbour', new: 'h'.repeat(6000), type: 'heading' }],
   ['book', 'book', { docs: docs('book') }],

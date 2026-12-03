@@ -10,6 +10,7 @@ import { closest } from '../../cli/shared.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
 import { configSchema, withConfig } from '../lint-config.js';
 import { baselined } from '../check-baseline.js';
+import { newSince } from '../check-before.js';
 import { checkRows } from '../check-core.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
 
@@ -17,9 +18,10 @@ export const order = 280;
 export const help = 'run validate, lint and the doc\'s own #anchor and [[wikilink]] check with one ok';
 export const flow = 'lint-config.js (config, as portable-doc.json) + check-core.js (validate + lint-options.js lint + the doc\'s own #anchors and [[wikilinks]]) ─► { ok, counts, problems }';
 export const readme =
-  '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`, `budget`), optional `only_checks` (check names, just those run, as `portable-doc check --only`; not with `skip`), optional `rule` (lint rules, validate reason codes, `dead-link` for the links check\'s `missing` rows, or budget rules, as `portable-doc check --rule`: only those are reported, counted and judged for `ok`, and a check reporting none of them does not run; an unknown name is `InvalidParams` naming the closest), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` and `fix`, as `lint` takes them, optional `budget` (`docWords`, `docMinutes`, `sectionWords`, `sectionMinutes`, as portable-doc.json\'s budget), optional `config` (a `portable-doc.json` as an object, its `lint` keys and `budget` applied as the CLI applies the file, a separate argument given beside it winning; an unknown key or wrong value is `InvalidParams` with the CLI reader\'s message), optional `baseline` (the list of `{ file, check, rule, path, fingerprint }` that `portable-doc check --write-baseline` writes, as a value; anything else is `InvalidParams` with the message the CLI baseline reader gives) | ' +
+  '| `check` | `doc`, optional `skip` (check names: `validate`, `lint`, `links`, `budget`), optional `only_checks` (check names, just those run, as `portable-doc check --only`; not with `skip`), optional `rule` (lint rules, validate reason codes, `dead-link` for the links check\'s `missing` rows, or budget rules, as `portable-doc check --rule`: only those are reported, counted and judged for `ok`, and a check reporting none of them does not run; an unknown name is `InvalidParams` naming the closest), optional `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` and `fix`, as `lint` takes them, optional `budget` (`docWords`, `docMinutes`, `sectionWords`, `sectionMinutes`, as portable-doc.json\'s budget), optional `config` (a `portable-doc.json` as an object, its `lint` keys and `budget` applied as the CLI applies the file, a separate argument given beside it winning; an unknown key or wrong value is `InvalidParams` with the CLI reader\'s message), optional `baseline` (the list of `{ file, check, rule, path, fingerprint }` that `portable-doc check --write-baseline` writes, as a value; anything else is `InvalidParams` with the message the CLI baseline reader gives), optional `before` (the doc as it was before an edit, as `portable-doc check --new-since` takes a git ref; not a doc is `InvalidParams`) | ' +
   '`{ ok, counts: { validate, lint, links }, problems: [{ check, rule, path, message }], links: "this doc only" }`, the rows `portable-doc check --json` prints for one file without its `file` key: validate errors (rule the code), lint problems, and as `links` `missing` each `#anchor` link and each `[[target]]` that names no heading anchor or block id of the doc itself (addresses to other files and the web are not judged); ' +
   'with `budget`, a `budget` row per limit the doc or a top-level section goes over (rule `doc-words`, `doc-minutes`, `section-words` or `section-minutes`, the message naming the count and the limit) and a `budget` count; ' +
+  'with `before` (the doc as it was before an edit), each problem whose fingerprint, its block taken back to where it was by diff\'s block match, is among `before`\'s problems is left out of `problems` and `counts` and counted in `existing`, and `ok` is true when the edit added none, as `portable-doc check --new-since` does against a git ref; ' +
   'with `baseline`, each problem whose fingerprint (as `check --write-baseline` gives it for a file the baseline names) is an entry is left out of `problems` and `counts` and counted in `baselined`, and `ok` is true when only those were found, as `portable-doc check --baseline` does; ' +
   'a doc that does not validate skips lint, links and budget, named in `skipped` with why; `skip` leaves checks out, and `ignore`, `only`, `max_words`, `max_sentence_words`, `terms` or `fix` with `skip` `lint` is `InvalidParams`; `fix: true` gives the fixed `doc` and its `fixed` rows first, as `lint` `fix` does, then the checks of the fixed doc; a `doc` that is not a doc is `InvalidParams` |';
 
@@ -44,6 +46,7 @@ export const schema = {
     'fix: true fixes what lint fix fixes on a copy and gives { doc, fixed } first, then the checks of the fixed doc. Fix each problem with one apply_ops edit to the block at its path. ' +
     'config takes a repo\'s portable-doc.json as an object and applies its lint section and budget as portable-doc check applies the file; ignore, only, max_words, max_sentence_words, terms or budget given beside it wins. ' +
     'baseline takes the list portable-doc check --write-baseline writes ([{ file, check, rule, path, fingerprint }]) as a value: a problem whose fingerprint, taken as if the doc were a file the baseline names, is an entry is left out and counted in baselined, as check --baseline does, so only new problems are reported and ok is true when no new one was found. Pass the entries of this doc\'s file to keep another file\'s entries from hiding a problem here. ' +
+    'before takes the doc as it was before an edit: the same checks run on it, and a problem whose fingerprint (as check --new-since takes it, each block taken back to where it was by diff\'s block match, so a moved block keeps its problems) is among before\'s is left out and counted in existing, so only the problems the edit added are reported and ok is true when it added none. ' +
     'only_checks runs just the checks it names, as portable-doc check --only; not with skip. rule reports, counts and judges ok on just the rules it names (a lint rule, validate reason code, dead-link for links\' missing rows, or a budget rule), as check --rule, and a check reporting none of them does not run.',
   inputSchema: {
     type: 'object',
@@ -65,6 +68,7 @@ export const schema = {
         description: 'size limits, as portable-doc.json budget: the most words and reading minutes for the doc and for each top-level section',
       },
       config: configSchema(true),
+      before: { ...DOC, description: 'the doc as it was before an edit: its problems are left out and counted in existing, as check --new-since leaves out the problems a doc had at a git ref' },
       baseline: {
         type: 'array',
         items: { type: 'object', description: 'one baseline entry: { file, check, rule, path, fingerprint }, as check --write-baseline writes it' },
@@ -134,9 +138,21 @@ export function handler(args, size) {
     checked.problems = checked.problems.filter(isWanted(wanted));
     for (const c of Object.keys(counts)) counts[c] = checked.problems.filter((p) => p.check === c).length;
   }
-  // With a baseline, the problems it names are left out, as check --baseline leaves them out; a hidden validate row counts as fixed for ok.
-  const held = Object.hasOwn(args, 'baseline') ? baselined(checked.problems, args.baseline) : null;
-  const problems = held ? held.kept : checked.problems;
+  // With before, the problems the doc already had there are left out, as check --new-since leaves out those it had at the ref.
+  let existing = null;
+  let fresh = checked.problems;
+  if (Object.hasOwn(args, 'before')) {
+    checkDoc(args.before, size, 'before');
+    const was = args.before;
+    const old = checkRows(was, run, { lint: () => lintProblems({ ...lintArgs, doc: was }), budget: () => overBudget(was, limits) }).problems;
+    const since = newSince(checked.problems, wanted ? old.filter(isWanted(wanted)) : old, was, doc);
+    fresh = since.kept;
+    existing = since.existing;
+    for (const c of Object.keys(counts)) counts[c] = fresh.filter((p) => p.check === c).length;
+  }
+  // With a baseline, the problems it names are left out, as check --baseline leaves them out; a hidden validate row (here or by before) counts as fixed for ok.
+  const held = Object.hasOwn(args, 'baseline') ? baselined(fresh, args.baseline) : null;
+  const problems = held ? held.kept : fresh;
   if (held) for (const c of Object.keys(counts)) counts[c] = problems.filter((p) => p.check === c).length;
   const why = {};
   for (const c of CHECKS) if (skip.has(c)) why[c] = `left out by ${Object.hasOwn(args, 'only_checks') ? 'only_checks' : 'skip'}`;
@@ -147,6 +163,7 @@ export function handler(args, size) {
     ok: problems.length === 0 && (valid || checked.problems.some((p) => p.check === 'validate')),
     counts,
     problems,
+    ...(existing === null ? {} : { existing }),
     ...(held ? { baselined: held.hidden } : {}),
     ...(Object.hasOwn(counts, 'links') ? { links: 'this doc only' } : {}),
     ...(Object.keys(why).length ? { skipped: why } : {}),

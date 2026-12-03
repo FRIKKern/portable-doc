@@ -44,7 +44,8 @@ export const flags = { '--desc': 'desc', '--numeric': 'numeric', '--after': 'aft
 // Each action and how many words it takes after it.
 const ACTIONS = { sort: 1, transpose: 0, 'add-column': 1, 'remove-column': 1, 'drop-empty-rows': 0 };
 
-class Refused extends Error {}
+/** A table these edits cannot change, or a column it has not; its message says why. */
+export class Refused extends Error {}
 
 /** An inline list's words: text and code values, through marks and links. */
 const textOf = (nodes) => nodes.map((n) => (n.type === 'text' || n.type === 'code' ? n.value : Array.isArray(n.children) ? textOf(n.children) : '')).join('');
@@ -128,6 +129,19 @@ async function edit(t, action, word, opts) {
   }
 }
 
+/**
+ * `block`, a table, after `action` (sort, transpose, add-column, remove-column, drop-empty-rows) with its
+ * column or title `word` and `opts` ({ desc, numeric, after }): { table, did }, the table keeping its own id
+ * (or none). Throws Refused for a column it has not or a table these edits cannot change. The MCP table tool runs this too.
+ */
+export async function editTable(block, action, word, opts) {
+  // The MCP table ops address a table by its id, so one without gets a stand-in while it is edited.
+  const done = await edit({ ...block, id: 'table' }, action, word, opts);
+  if (Object.hasOwn(block, 'id')) done.table.id = block.id;
+  else delete done.table.id;
+  return done;
+}
+
 export async function run(args, io) {
   const { files, opts } = parseArgs(flags, args);
   const [file, key, action, ...words] = files;
@@ -151,14 +165,11 @@ export async function run(args, io) {
   if (found.block.type !== 'table') return io.stderr(`${input.name}: ${shown(found.path)} is a ${shown(String(found.block.type))} block, not a table\n`), 1;
   let done;
   try {
-    // The MCP table ops address a table by its id, so one without gets a stand-in while it is edited.
-    done = await edit({ ...found.block, id: 'table' }, action, words[0], opts);
+    done = await editTable(found.block, action, words[0], opts);
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     return io.stderr(`${input.name}: table ${shown(found.path)}: ${error.message}\n`), 1;
   }
-  if (Object.hasOwn(found.block, 'id')) done.table.id = found.block.id;
-  else delete done.table.id;
   replaceBlock(found.block, done.table);
   const result = validate(input.doc);
   if (!result.ok) {
