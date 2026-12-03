@@ -6,6 +6,7 @@ import { eachBlock } from '../../packages/cli/block-walk.js';
 import { indentOf } from './editing.js';
 import { parseJson, rangeOfPointer, tidyJson } from './parse.js';
 import { MAX_DOC_BYTES, overCap } from './share.js';
+import { actionOf } from './shortcuts.js';
 
 const TAG = /<(\/?)([a-z][a-z0-9]*)\b([^>]*)>/gi;
 const STYLE = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
@@ -79,8 +80,8 @@ export function docFromHtml(html, limit = MAX_DOC_BYTES) {
   return { text: tidyJson(compact, limit), blocks: blocks.length, notices };
 }
 
-/** Whether a key press is Shift+paste (Ctrl+Shift+V, Cmd+Shift+V on a Mac), which always pastes plain text. */
-export const plainPasteKey = (event) => Boolean(event.shiftKey && (event.ctrlKey || event.metaKey) && typeof event.key === 'string' && event.key.toLowerCase() === 'v');
+/** Whether a key press is Shift+paste (Ctrl+Shift+V, Cmd+Shift+V on a Mac), which always pastes plain text; either modifier counts. */
+export const plainPasteKey = (event) => [false, true].some((mac) => actionOf('editor', event, mac) === 'plain-paste');
 
 const hasHtml = (html) => typeof html === 'string' && /<[a-z]/i.test(html);
 const plural = (n, word) => `${n} ${n === 1 ? word : `${word}s`}`;
