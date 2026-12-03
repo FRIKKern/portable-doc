@@ -94,7 +94,7 @@ test('MyST markup in the words stays words: read back as written, and nowhere un
 test('flavor myst takes no callouts and no round-trip mode, and an unknown flavor names it', () => {
   assert.throws(() => toMarkdown({ blocks: [] }, { flavor: 'myst', callouts: 'github' }), /give callouts or flavor/);
   assert.throws(() => toMarkdown({ blocks: [] }, { flavor: 'myst', mode: 'round-trip' }), /round-trip mode cannot take flavor: 'myst'/);
-  assert.throws(() => toMarkdown({ blocks: [] }, { flavor: 'jekyll' }), /'hugo', 'myst' or 'obsidian'/);
+  assert.throws(() => toMarkdown({ blocks: [] }, { flavor: 'pelican' }), /'hugo', 'myst' or 'obsidian'/);
 });
 
 test('a 2 MB doc of MyST markup, backtick runs and fences finishes under 1 s', () => {
