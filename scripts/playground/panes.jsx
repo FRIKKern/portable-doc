@@ -166,8 +166,9 @@ function Blocks({ view, onJump }) {
  * `downloadRef.current` is set to the same download, for the editor's Ctrl/Cmd+S. Copy puts
  * what the open tab shows on the clipboard (the doc's `json` on Render) and says how many characters.
  * Download EPUB saves the render as a one-chapter EPUB 3 book; `headingPrefix` starts its heading ids.
+ * A saved Download calls `onDownload`; `compareRef.current(other)` opens Changes comparing with `other`.
  */
-export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, headingPrefix = '' }) {
+export function Outputs({ view, json, base = null, say, onRenderClick, onJump, onFix, downloadRef, onDownload, compareRef, headingPrefix = '' }) {
   const [tab, setTab] = useState('render');
   const [other, setOther] = useState(null);
   const [swapped, setSwapped] = useState(false);
@@ -212,8 +213,16 @@ export function Outputs({ view, json, base = null, say, onRenderClick, onJump, o
     if (!file) return say?.(`Nothing to download: the ${LABELS[tab]} tab is empty.`);
     save(file);
     say?.(`Saved ${file.name}${view.stale && tab !== 'render' ? ' from the last good render' : ''}.`);
+    onDownload?.();
   };
   if (downloadRef) downloadRef.current = download;
+  if (compareRef) {
+    compareRef.current = (made) => {
+      setOther(made);
+      setSwapped(false);
+      setTab('changes');
+    };
+  }
   // The book's style.css is the playground's paper-surface.css when the page can fetch it (not from disk).
   const downloadEpub = async () => {
     if (view.doc === undefined || !view.html) return say?.('Nothing to put in a book: the render is empty.');
