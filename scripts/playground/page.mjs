@@ -35,6 +35,7 @@ export const style = `<style>
   .pg-errors { margin: 10px 0 0; padding-left: 22px; line-height: 1.45; } .pg-errors li + li { margin-top: 10px; } .pg-error-text { display: block; margin: 4px 0 0; overflow-wrap: anywhere; }
   .pg-jump { display: block; width: 100%; margin: -4px 0 0 -6px; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .pg-jump:hover { border-color: var(--pg-line); }
   .pg-outline { margin: 0; padding: 0; list-style: none; line-height: 1.45; } .pg-outline li + li { margin-top: 4px; } .pg-outline .pg-jump { overflow-wrap: anywhere; } .pg-export { margin: 2px 0 0; font: inherit; font-size: 12px; }
+  .pg-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; } .pg-chips button[aria-pressed="true"] { border-color: currentColor; font-weight: 600; }
   .pg-find { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; }
   .pg-grid { margin: 0 0 10px; overflow-x: auto; } .pg-grid-table { border-collapse: collapse; } .pg-grid-table td, .pg-grid-table th { padding: 2px; vertical-align: top; white-space: nowrap; } .pg-grid-head .pg-cell { font-weight: 600; } .pg-grid .pg-cell { margin: 0; min-width: 6em; } .pg-cell-json { font-style: italic; }
   .pg-fields .pg-find { margin: 4px 0 0; } .pg-fields select { font: inherit; } .pg-fields .pg-banner { display: block; margin-top: 4px; }
