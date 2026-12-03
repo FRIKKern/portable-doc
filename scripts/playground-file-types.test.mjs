@@ -1,13 +1,13 @@
 // The playground's one table of file types (file-types.js): a small file of each ending with a browser
 // importer goes in by Open file or a drop as the doc `portable-doc import` makes of it, its notices in the
-// status (AsciiDoc, reStructuredText, wikitext, OPML, Quarto, DocBook and plain text too, from import's table);
+// status (AsciiDoc, reStructuredText, wikitext, OPML, Quarto, DocBook, plain text and RTF too, from import's table);
 // an .epub, a .docx or a feed names the command instead;
 // Open file's accept list is the table's; and the importers bundle with no Node built-in.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromWikitext } from '@portable-doc/text';
+import { fromAsciiDoc, fromConfluence, fromDocBook, fromLatex, fromOpml, fromPlainText, fromQuarto, fromRst, fromRtf, fromWikitext } from '@portable-doc/text';
 import { convert, convertHtml, convertOrg } from '../packages/cli/commands/import.js';
 import { readCsv } from '../packages/cli/csv-import.js';
 import { readNotebook } from '../packages/cli/notebook-import.js';
@@ -47,6 +47,7 @@ const FILES = [
   { name: 'plan.opml', from: 'the OPML outline', text: OPML, cli: (t) => convertOrg(t, false, fromOpml) },
   { name: 'report.qmd', from: 'the Quarto document', text: '---\ntitle: Sales\n---\n\n## Q1\n\nSome *words*.\n', cli: (t) => convertOrg(t, false, fromQuarto) },
   { name: 'notes.txt', from: 'the Plain text note', text: 'Sales\n\nSome words.\n', cli: (t) => convertOrg(t, false, fromPlainText) },
+  { name: 'notes.rtf', from: 'the RTF document', text: '{\\rtf1\\ansi {\\pict 00}Sales\\par Some {\\i words}.\\par}', cli: (t) => convertOrg(t, false, fromRtf), first: 'rtf_object_skipped at line 1' },
 ];
 
 // The status the file way gives, as the Markdown way words it.
@@ -72,7 +73,7 @@ test('every ending in the table with a browser importer has a file above', () =>
   const covered = new Set(FILES.flatMap(({ name }) => /\.([^.]+)$/.exec(name)[1].toLowerCase()));
   for (const type of FILE_TYPES) for (const end of type.ends) if (type.read) assert.ok(covered.has(end), `.${end} has a file`);
   assert.equal(fileTypeOf('a.CSV'), fileTypeOf('b.tsv'));
-  assert.equal(fileTypeOf('notes.rtf'), undefined);
+  assert.equal(fileTypeOf('notes.pages'), undefined);
 });
 
 test('an .epub, a .docx or a feed names the command line import, even over the cap, and the doc stays', async () => {
