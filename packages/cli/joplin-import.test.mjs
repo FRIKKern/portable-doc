@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { underBudget } from '../../scripts/lib/cpu-budget.mjs';
+import { isJoplin, readJoplinItem } from './joplin-import.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const bin = path.join(here, 'bin', 'portable-doc.mjs');
+const run = (args) => spawnSync(process.execPath, [bin, ...args], { cwd: here, encoding: 'utf8' });
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-doc-joplin-import-'));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+const json = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+// A 1x1 PNG.
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const id = (n) => String(n).repeat(32);
+const [BOOK, TRIP, PACK, TAG, LINKED, PIC] = [1, 2, 3, 4, 5, 6].map(id);
+const stamps = 'created_time: 2024-01-15T09:30:00.000Z\nupdated_time: 2024-01-16T09:30:00.123Z';
+
+const raw = path.join(tmp, 'raw');
+fs.mkdirSync(path.join(raw, 'resources'), { recursive: true });
+const item = (key, text) => fs.writeFileSync(path.join(raw, `${key}.md`), text);
+item(BOOK, `Holiday Plans\n\nid: ${BOOK}\nparent_id: \n${stamps}\ntype_: 2`);
+item(TRIP, `Trip ideas\n\nTake the ferry.\n\n![Beach](:/${PIC})\n\nSee [packing](:/${PACK}).\n\nid: ${TRIP}\nparent_id: ${BOOK}\n${stamps}\nis_todo: 0\nsource_url: \nmarkup_language: 1\ntype_: 1`);
+item(PACK, `Packing list\n\n- Hat\n- Towel\n\nid: ${PACK}\nparent_id: ${BOOK}\n${stamps}\ntype_: 1`);
+item(TAG, `Travel\n\nid: ${TAG}\n${stamps}\ntype_: 5`);
+item(LINKED, `id: ${LINKED}\nnote_id: ${TRIP}\ntag_id: ${TAG}\n${stamps}\ntype_: 6`);
+item(PIC, `beach.png\n\nid: ${PIC}\nmime: image/png\nfilename: \nfile_extension: png\n${stamps}\ntype_: 4`);
+fs.writeFileSync(path.join(raw, 'resources', `${PIC}.png`), png);
+
+test('a Joplin RAW folder is recognised by its trailers; a folder of plain Markdown is not', () => {
+  assert.equal(isJoplin(raw), true);
+  const plain = path.join(tmp, 'plain');
+  fs.mkdirSync(plain);
+  fs.writeFileSync(path.join(plain, 'a.md'), '# A\n\nid: not a Joplin id\n');
+  assert.equal(isJoplin(plain), false);
+});
+
+test('import writes one doc per note under its notebook, with tags, dates, the PNG beside and the note link rewritten', () => {
+  const out = path.join(tmp, 'out');
+  const got = run(['import', raw, '-o', out, '--json']);
+  assert.equal(got.status, 0, got.stderr);
+  const report = JSON.parse(got.stdout);
+  assert.deepEqual(report.files.map((f) => path.relative(out, f.output)).sort(), [path.join('holiday-plans', 'packing-list.json'), path.join('holiday-plans', 'trip-ideas.json')]);
+
+  const trip = json(path.join(out, 'holiday-plans', 'trip-ideas.json'));
+  assert.equal(trip.title, 'Trip ideas');
+  assert.deepEqual(trip.meta, { tags: ['Travel'], date: '2024-01-15T09:30:00Z', updated: '2024-01-16T09:30:00.123Z' });
+  const image = trip.blocks.find((b) => b.type === 'image') ?? trip.blocks.flatMap((b) => b.content ?? []).find((c) => c.type === 'image');
+  assert.equal(image.src, './trip-ideas-files/beach.png');
+  assert.deepEqual(fs.readFileSync(path.join(out, 'holiday-plans', 'trip-ideas-files', 'beach.png')), png);
+  assert.match(JSON.stringify(trip.blocks), /"href":"\.\/packing-list\.json"/);
+
+  const packing = json(path.join(out, 'holiday-plans', 'packing-list.json'));
+  assert.equal(packing.title, 'Packing list');
+  assert.equal(packing.meta.tags, undefined);
+  assert.equal(packing.blocks[0].type, 'list');
+
+  for (const doc of [trip, packing]) assert.doesNotMatch(JSON.stringify(doc.blocks), /type_|parent_id|created_time|:\/[0-9a-f]{32}/);
+  for (const f of report.files) assert.equal(run(['validate', f.output]).status, 0, f.output);
+});
+
+test('a note with no title is named for its first words', () => {
+  const bare = path.join(tmp, 'bare');
+  fs.mkdirSync(bare);
+  fs.writeFileSync(path.join(bare, `${id(7)}.md`), `\n\nSunset over the bay tonight\n\nid: ${id(7)}\nparent_id: \ntype_: 1`);
+  const out = path.join(tmp, 'bare-out');
+  assert.equal(run(['import', bare, '-o', out]).status, 0);
+  const doc = json(path.join(out, 'sunset-over-the-bay-tonight.json'));
+  assert.equal(doc.title, undefined);
+  assert.equal(doc.blocks[0].content[0].value, 'Sunset over the bay tonight');
+});
+
+test('a note with a 1 MB metadata trailer is cut by the meter under 1 s', () => {
+  const trailer = Array.from({ length: 1 << 17 }, (_, i) => `k${i}: v`).join('\n');
+  const text = `Huge\n\nBody\n\nid: ${id(8)}\n${trailer}\ntype_: 1`;
+  assert.ok(trailer.length > 1 << 20);
+  const got = underBudget(1000, () => readJoplinItem(text, { budget: 2_000_000 }));
+  assert.equal(got.skip?.code, 'import_work_spent');
+  // Under the default budget the same trailer is read whole, still under 1 s.
+  assert.equal(underBudget(1000, () => readJoplinItem(text)).body, 'Body');
+});

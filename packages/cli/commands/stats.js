@@ -10,6 +10,7 @@ import { byName, minutes, stats } from '../doc-stats.js';
 import { readability } from '../readability.js';
 import { sectionStats } from '../section-stats.js';
 import { statsTable } from '../stats-markdown.js';
+import { authorLines, authorRows, statsAuthors } from '../stats-authors.js';
 import { sinceLines, sinceTable, statsSince } from '../stats-since.js';
 import { UsageError, jsonText, load, parseArgs } from '../shared.js';
 import { shown } from '../words.js';
@@ -20,7 +21,7 @@ export { stats };
 export const order = 7.5;
 export const synopsis = '[file...]';
 export const summary = "count a doc's blocks by type, words, headings, links and reading time";
-export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--no-config] [--json | --csv | --markdown]
+export const usage = `Usage: portable-doc stats [file...] [--sections] [--readability] [--top N] [--near percent] [--since ref [--all]] [--authors [--by-doc] [--emails]] [--no-config] [--json | --csv | --markdown]
 
 One line per doc: its blocks by type (nested ones too), the words in its plain text,
 its headings, links and images, and a reading time at 230 words a minute.
@@ -42,6 +43,14 @@ A note is read as import reads it, so block paths in the output are its imported
                was, then, now, delta }], total }, --markdown a table for release notes (not with
                --csv, --sections, --readability, --top or --near; up to 10000 docs a side)
   --all        with --since, list the docs that did not change too
+  --authors    who wrote how much: each doc's top-level blocks are blamed as blame blames them and each
+               block's words go to its last commit's author (git's author name), so a reformat-only
+               commit gives nothing; one line per author, most words first: words, blocks and the
+               docs where they hold the most; --json [{ author, words, blocks, docs }]; a doc no
+               commit holds is left out; over 2000 docs, 500 commits a doc or 32 MiB a version stops
+  --by-doc     with --authors, then one line per doc: its top author and their words of the doc's;
+               --json { authors, docs: [{ file, author, words, total }] }
+  --emails     with --authors, each author's email addresses too, --json as emails: [...]
   --json       print the same as JSON: one doc's object, or { docs, total }; with --top, { top, total }
   --csv        print a header row, then one row per doc: file, words, minutes, blocks, headings,
                links, images; a total row when more than one doc (not with --json or --sections)
@@ -50,9 +59,9 @@ A note is read as import reads it, so block paths in the output are its imported
 With a budget in portable-doc.json (as check reads it, paths folders included), each doc and section
 shows the percent of its limits it uses (budget words 95%, minutes 41%), --json as budget: { words,
 minutes, sections }, --csv as budget_words and budget_minutes; with no budget, nothing is added.
-Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since not in a git repository or no such commit.`;
+Exit: 0 counted, 2 usage error, unreadable file or bad JSON, or with --since or --authors not in a git repository or no such commit.`;
 
-export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all' };
+export const flags = { '--csv': 'csv', '--json': 'json', '--markdown': 'markdown', '--readability': 'readability', '--sections': 'sections', '--top': 'top=', '--near': 'near=', '--no-config': 'noConfig', '--since': 'since=', '--all': 'all', '--authors': 'authors', '--by-doc': 'byDoc', '--emails': 'emails' };
 
 /** The sum of `list`'s counts, with the number of docs. */
 function total(list) {
@@ -127,6 +136,22 @@ async function runSince(files, opts, io) {
   return result.failed ? 2 : 0;
 }
 
+// --authors: the words of each block, summed to the author who last changed it.
+function runAuthors(files, opts, io) {
+  const other = ['csv', 'markdown', 'sections', 'readability', 'top', 'near', 'since'].find((k) => opts[k] !== undefined && opts[k] !== false);
+  if (other) throw new UsageError(`--authors cannot be used with --${other}`);
+  if (!files.length || files.includes('-')) throw new UsageError('--authors reads files and folders in a git repository, not stdin: give one');
+  const result = statsAuthors(files, io);
+  if (result.error) {
+    io.stderr(`${result.error}\n`);
+    return 2;
+  }
+  const rows = authorRows(result.authors, opts.emails);
+  if (!opts.json) io.stdout(authorLines(result, opts));
+  else io.stdout(jsonText(opts.byDoc ? { authors: rows, docs: result.docs } : rows));
+  return 0;
+}
+
 export async function run(args, io) {
   // A bare --near (no number after it) is --near 90; after -- it is a file name.
   const end = args.includes('--') ? args.indexOf('--') : args.length;
@@ -136,6 +161,8 @@ export async function run(args, io) {
   if (opts.csv && (opts.json || opts.sections)) throw new UsageError(`--csv cannot be used with ${opts.json ? '--json' : '--sections'}`);
   if (opts.top !== undefined && !/^[1-9][0-9]*$/.test(opts.top)) throw new UsageError(`--top takes a whole number from 1, not ${shown(opts.top)}`);
   if (opts.all && opts.since === undefined) throw new UsageError('--all goes with --since <ref>');
+  if ((opts.byDoc || opts.emails) && !opts.authors) throw new UsageError(`${opts.byDoc ? '--by-doc' : '--emails'} goes with --authors`);
+  if (opts.authors) return runAuthors(files, opts, io);
   if (opts.since !== undefined) return runSince(files, opts, io);
   const config = opts.noConfig ? null : readConfig();
   const near = opts.near === undefined ? undefined : Number(opts.near);
