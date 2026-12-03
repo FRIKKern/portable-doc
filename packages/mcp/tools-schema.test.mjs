@@ -33,6 +33,8 @@ const DOC = {
   ],
 };
 const NAMED = [{ name: 'a.json', doc: DOC }];
+const cell = (value) => [{ type: 'text', value }];
+const TABLE_DOC = { blocks: [DOC.blocks[2], { id: 'fees', type: 'table', head: [cell('Berth'), cell('Fee')], rows: [[cell('North pier'), cell('12')], [cell('Buoy'), cell('8.5')]] }] };
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const MARKDOWN = '# Harbour\n\nPack water.\n';
 const NOTEBOOK = { nbformat: 4, nbformat_minor: 5, metadata: { kernelspec: { name: 'python3', language: 'python', display_name: 'Python 3' } }, cells: [{ cell_type: 'markdown', metadata: {}, source: ['# Harbour\n', '\n', 'Pack water.\n'] }] };
@@ -108,6 +110,11 @@ const SAMPLES = {
   set_doc: { base: { doc: DOC, set: { title: 'Harbour notes' } }, args: { set: [{ 'meta.lang': 'nb' }], unset: [['meta.lang']] } },
   stats: { base: { doc: DOC }, args: { docs: [NAMED], budget: [{ docWords: 1, sectionMinutes: 5 }] }, with: { docs: { doc: undefined }, top: { docs: NAMED, doc: undefined } } },
   strings: { base: { action: 'export', doc: DOC, to: 'nb' }, args: { name: ['guide.json'], file: [XLIFF], lang: ['nb'] }, with: { action: (v) => (v === 'import' ? IMPORT : {}), file: IMPORT, lang: IMPORT } },
+  table: {
+    base: { doc: TABLE_DOC, table: 'fees', op: 'sort', column: 'Fee' },
+    args: { doc: [TABLE_DOC], table: ['fees', '#fees', '/blocks/1'], op: ['sort', 'transpose', 'add_column', 'remove_column', 'drop_empty_rows'], column: ['Fee', 2], title: ['Notes', ''], after: ['Berth', 1] },
+    with: { op: (v) => ({ sort: {}, remove_column: {}, add_column: { column: undefined, title: 'Notes' } })[v] ?? { column: undefined }, title: { op: 'add_column', column: undefined }, after: { op: 'add_column', column: undefined, title: 'Notes' } },
+  },
   tasks: { base: { doc: DOC }, args: { docs: [NAMED] }, with: { docs: { doc: undefined } } },
   terms: { base: { docs: NAMED } },
   tree: { args: { at: ['start'] } },

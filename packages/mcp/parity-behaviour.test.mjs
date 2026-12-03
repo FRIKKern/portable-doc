@@ -53,6 +53,8 @@ fs.writeFileSync(CSV, csv);
 const mail = { title: 'Mail', blocks: [{ type: 'paragraph', content: words('Send an email to the office; each e-mail is read by noon, and each email gets an answer.') }] };
 const MAIL = write(tmp, 'mail.json', mail);
 const docs = [{ name: 'guide.json', doc: guide }, { name: 'moorings.json', doc: moorings }, { name: 'notes.json', doc: notes }];
+const prices = { title: 'Chandlery', blocks: [{ id: 'prices', type: 'table', head: [words('Item'), words('Price')], rows: [[words('Rope'), words('12')], [words('Anchor'), words('140')], [words('Buoy'), words('9.5')]] }] };
+const PRICES = write(tmp, 'prices.json', prices);
 
 /** The command's stdout and exit code, run in-process. */
 async function cli(args) {
@@ -131,6 +133,8 @@ const PAIRS = {
   terms: { cli: ['--suggest', MAIL, '--json'], tool: { docs: [{ name: 'mail.json', doc: mail }] }, shape: ['name', 'wrapped'],
     cli_: (r) => r.map((g) => g.spellings.map((s) => ({ word: s.word, count: s.count, name: base(s.file), path: s.path }))),
     tool_: (r) => r.groups.map((g) => g.spellings.map((s) => ({ word: s.spelling, count: s.count, ...s.first }))) },
+  table: { cli: [PRICES, 'prices', 'sort', 'Price', '--numeric', '--desc'], tool: { doc: prices, table: 'prices', op: 'sort', column: 'Price', numeric: true, desc: true }, shape: ['wrapped'],
+    tool_: (r) => r.doc },
   tasks: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.items },
   toc: { cli: [GUIDE], tool: { doc: guide, insert: true }, shape: ['wrapped'], tool_: (r) => r.doc },
   tree: { cli: [GUIDE, '--json'], tool: { doc: guide }, shape: ['wrapped'], tool_: (r) => r.blocks },
