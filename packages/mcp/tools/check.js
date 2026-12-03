@@ -8,6 +8,7 @@ import { CHECKS } from '../../cli/commands/check.js';
 import { closest } from '../../cli/shared.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, MIN_WORDS, RULES, fixing, lintFix, lintOptions, lintProblems } from '../lint-options.js';
 import { configSchema, withConfig } from '../lint-config.js';
+import { withSeverity } from '../../cli/lint-severity.js';
 import { baselined } from '../check-baseline.js';
 import { checkRows } from '../check-core.js';
 import { DOC, LOCAL, bad, checkDoc, result } from '../tool-kit.js';
@@ -111,7 +112,8 @@ export function handler(args, size) {
   const { valid, counts } = checked;
   // With a baseline, the problems it names are left out, as check --baseline leaves them out; a hidden validate row counts as fixed for ok.
   const held = Object.hasOwn(args, 'baseline') ? baselined(checked.problems, args.baseline) : null;
-  const problems = held ? held.kept : checked.problems;
+  // With config's lint.severity, each row has its severity: lint's from it, every other check's error.
+  const problems = withSeverity(held ? held.kept : checked.problems, given.severity);
   if (held) for (const c of Object.keys(counts)) counts[c] = problems.filter((p) => p.check === c).length;
   const why = {};
   for (const c of CHECKS) if (skip.has(c)) why[c] = 'left out by skip';

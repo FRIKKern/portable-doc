@@ -21,7 +21,7 @@
       "--title": "title", "--author": "author", "--cover": "cover", "--lang": "lang", "--date": "date", "--output": { "none": "file" }, "-o": { "none": "file" },
       "--check": { "none": "file" }, "--verify": { "none": "format" }, "--force": { "none": "gap" } } },
     "check": { "tool": "check", "flags": {
-      "--skip": "skip", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix",
+      "--skip": "skip", "--ignore": "ignore", "--fail-on": { "none": "gap" }, "--max-words": "max_words", "--fix": "fix",
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--sarif": { "none": "format" }, "--junit": { "none": "format" }, "--gitlab": { "none": "format" }, "--format": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" },
       "--baseline": "baseline", "--write-baseline": { "none": "file" }, "--prune-baseline": { "none": "file" } } },

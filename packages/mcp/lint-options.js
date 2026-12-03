@@ -5,6 +5,7 @@ import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_SENTENCE_WORDS, MAX_WORDS, MIN_SENTENCE_WORDS, RULES } from '../cli/lint-core.js';
 import { fixDoc } from '../cli/lint-fix.js';
 import { HEADING_CASES } from '../cli/lint-case.js';
+import { offRules, withSeverity } from '../cli/lint-severity.js';
 import { termsWrong } from '../cli/lint-terms.js';
 import { closest } from '../cli/shared.js';
 import { lintRows } from './check-core.js';
@@ -50,14 +51,18 @@ function options(args) {
   if (wrong) throw bad(`terms ${[...wrong].slice(0, 200).join('')}`);
   const headingCase = Object.hasOwn(args, 'heading_case') ? args.heading_case : undefined;
   if (headingCase !== undefined && !HEADING_CASES.includes(headingCase)) throw bad('heading_case must be "sentence" or "title"');
-  return { skip, maxWords, maxSentenceWords, terms, headingCase };
+  // severity is config's lint.severity (lint-config.js): its off rules are left out, and unfixed, as ignore leaves them.
+  const severity = Object.hasOwn(args, 'severity') ? args.severity : undefined;
+  for (const rule of offRules(severity)) skip.add(rule);
+  return { skip, maxWords, maxSentenceWords, terms, headingCase, severity };
 }
 
 /** lint's options `args` asks for, each checked: a wrong one is InvalidParams naming it, whether or not lint then runs. */
 export const lintOptions = options;
 
-// The rows come from check-core.js, so the lint and check tools and the playground's Check tab list the same problems.
-const problems = lintRows;
+// The rows come from check-core.js, so the lint and check tools and the playground's Check tab list the same problems;
+// with config's lint.severity each row has its severity.
+const problems = (doc, opts) => withSeverity(lintRows(doc, opts), opts.severity);
 
 /** The lint tool's problems for `args.doc`: every rule but those left out, long-paragraph at `max_words`, long-sentence at `max_sentence_words`. */
 export function lintProblems(args) {

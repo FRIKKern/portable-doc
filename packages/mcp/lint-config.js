@@ -17,7 +17,7 @@ export function configSchema(budget) {
     type: 'object',
     description:
       'a portable-doc.json as an object, such as { "lint": { "ignore": ["long-paragraph"], "terms": { "e-mail": "email" } } }, applied as the CLI applies the file: ' +
-      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file) and lint.headingCase${budget ? ', and budget' : ''}; ` +
+      `lint.ignore, lint.only, lint.maxWords, lint.maxSentenceWords, lint.terms (the words, not a file), lint.headingCase and lint.severity (each problem row then has its severity, error or warning; an off rule is left out)${budget ? ', and budget' : ''}; ` +
       `exclude and format are checked and left alone${budget ? ', and so is budget.paths, as one doc has no folder' : ', and so is budget'}. ` +
       'An unknown key or a wrong value is InvalidParams with the reader\'s own message. A separate argument given beside it wins: ignore or only replaces both of its rule lists',
   };
@@ -43,6 +43,8 @@ export function withConfig(args, budget = false) {
     if (lint.ignore !== undefined) out.ignore = lint.ignore;
     if (lint.only !== undefined) out.only = lint.only;
   }
+  // lint.severity has no argument of its own: it comes only from config, already checked by the reader.
+  if (lint.severity !== undefined) out.severity = lint.severity;
   for (const [key, argument] of Object.entries(ARGUMENTS)) if (lint[key] !== undefined && !Object.hasOwn(args, argument)) out[argument] = lint[key];
   if (budget && config.budget && !Object.hasOwn(args, 'budget')) out.budget = Object.fromEntries(BUDGET_KEYS.filter((k) => config.budget[k] !== undefined).map((k) => [k, config.budget[k]]));
   return out;

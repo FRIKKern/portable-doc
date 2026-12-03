@@ -2389,6 +2389,27 @@ linted, so the exit says what is left: alt text, link words and splitting a
 long paragraph or sentence need a person. `--ignore` leaves a rule unfixed too, and `--only` fixes just the rules it names. A doc whose repeated key or
 inexact number a rewrite would change is left as it is and exits 2.
 
+```json
+{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning", "bare-url": "off" } } }
+```
+
+```console
+$ npx portable-doc lint notes.json
+notes.json: heading-jump (error) at /blocks/3: h2 is followed by h4; make it h3
+notes.json: long-sentence (warning) at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
+```
+
+`lint.severity` in `portable-doc.json` gives each rule a severity:
+`"error"`, `"warning"` or `"off"`. A rule not listed stays a warning, as
+before; `"off"` leaves the rule out, and unfixed, as `--ignore` does. With it
+set, each problem names its severity: after the rule in the text, as
+`severity` in each `--json` row, and in `--format compact`'s
+`file:line:col: error lint/heading-jump`. An unknown rule, or a value other
+than those three, is a config error naming it, exit 2. lint exits 1 on any
+problem either way; `check --fail-on error` is what lets a warning pass.
+MCP `lint` and `check` read it from their `config` argument and give
+each row its `severity`.
+
 ## Check
 
 ```console
@@ -2589,6 +2610,29 @@ control characters escaped. No counts follow, and the exit code is the same.
 a VS Code task that runs it on the open file with a problem matcher, so each
 problem shows in the Problems panel at its line: copy it into your own
 `.vscode` folder.
+
+```console
+$ npx portable-doc check content/ --fail-on error
+content/notes.json: lint heading-jump (error) at /blocks/3: h2 is followed by h4; make it h3
+content/notes.json: lint long-sentence (warning) at /blocks/17: the sentence "The boats leave the harbour at…" has 41 words, more than 35; split it
+validate: 0 problems
+lint: 2 problems
+links: 0 problems
+```
+
+With `lint.severity` in `portable-doc.json` (see lint), a team says which
+lint rules fail the build and which are only advice, such as
+`{ "lint": { "severity": { "heading-jump": "error", "long-sentence": "warning" } } }`.
+Every validate, links, budget and read problem is an error; a lint rule is a
+warning unless it says `"error"`, and `"off"` leaves it out. `--fail-on
+error` exits 1 only when an error is found, so the run above fails on the
+heading jump alone, and passes once it is fixed, long sentence and all;
+`--fail-on warning`, the default, fails on any problem, as before. With
+`lint.severity` set each problem names its severity in every form: after
+the rule in the text, `severity` in each `--json` row, `::error` or
+`::warning` with `--github`, the result's `level` with `--sarif`,
+`error` or `warning` with `--format compact`, and `major` for a
+lint error with `--gitlab`. Any other `--fail-on` value is a usage error.
 
 ## Report
 
