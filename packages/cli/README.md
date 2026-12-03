@@ -2914,7 +2914,8 @@ order, under the first doc's title, `meta` and other keys. Each title, key or
 `meta` key of a later input that the merged doc does not keep is one line on
 stderr (`b.json: meta.lang nb left out; the merged doc keeps en`), so an
 English and a Norwegian doc, or a draft and a published one, never lose the
-difference without a word; `--headings` and `--title` name no title.
+difference without a word; `--headings`, `--title-page` and `--title` name
+no title.
 Concatenating by hand gives `duplicate_block_id`; here a block id (nested ones too) already
 used by an earlier block gets `-2`, `-3` and so on, and each rename is one
 line on stderr, so the merged doc validates when the inputs do. Without
@@ -2944,6 +2945,15 @@ or `#setup-2` when merge renamed it, so the parts `split` wrote link each
 other again once joined. A bare file link goes to that input's `--headings`
 heading, else its first block. Each is one line on stderr (`link <old> ->
 <new>`); `--keep-links` leaves every address as it was.
+
+`--title-page T` starts the merged doc with an h1 of T and a list naming
+each input (its title, else its file name), each a link to that input's
+first heading: its `--headings` heading, else its own first one, so a
+handbook made of several docs opens with its parts. `--toc` puts a `toc`
+block after that list, else after the first top-level heading, filled as
+`portable-doc toc` fills it, so `toc --check` finds it up to date;
+`--depth n` sets its depth. With `--headings` the toc lists each input's
+heading with its sections under it.
 
 ## Hook
 
