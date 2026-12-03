@@ -34,7 +34,7 @@ function anchorList(doc) {
 }
 
 /** The .json docs under `root`, sorted, at most MAX_LISTED_DOCS names read; dot folders, node_modules, portable-doc.json and excluded files left out. */
-function listDocs(root) {
+export function listDocs(root) {
   let excluded = () => false;
   try {
     excluded = excluder(readConfig(root));

@@ -14,7 +14,7 @@
 // each section's words and reading time above its heading (lsp-lens.js), each checklist's done count with Check all,
 // Uncheck all and Check this item (lsp-checklist.js), overdue checklist items with their Check this item fix (lsp-overdue.js),
 // a stale toc block's diagnostic and its refresh lens (lsp-toc.js), a typed doc's diagnostics debounced and capped per doc (lsp-limits.js)
-// [@key] citations completed, hovered and warned on against portable-doc.json's references doc (lsp-citations.js)
+// [@key] citations completed, hovered and warned on against portable-doc.json's references doc (lsp-citations.js), #tags completed and hovered from the folder's tags (lsp-tags.js)
 // and Show folder health, report's page of the workspace folder written to a temp file (lsp-report.js), each live in their own module;
 // the server only routes to them.
 
@@ -66,6 +66,7 @@ import { lineStarts, positionAt, rangeAt } from './lsp-text.js';
 import { capped, lspLimits } from './lsp-limits.js';
 import { workspaceDiagnostics } from './lsp-workspace.js';
 import { workspaceSymbols } from './lsp-workspace-symbols.js';
+import { tagHelper } from './lsp-tags.js';
 import { codeLenses } from './lsp-lens.js';
 import { docLens } from './lsp-doc-lens.js';
 import { SHOW_BACKLINKS, backlinkIndex } from './lsp-backlinks.js';
@@ -297,6 +298,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
     else send(frame({ jsonrpc: '2.0', id: 'portable-doc-save-off', method: 'client/unregisterCapability', params: { unregisterations: [one] } }));
   };
   const addresses = linkCompleter(() => roots);
+  const tags = tagHelper(() => roots, (uri) => docs.get(uri));
   const health = folderHealth(baseline);
   // An async answer: its result, or its failure as an internal error.
   const later = (id, work) => work.then((result) => id !== undefined && reply(id, result), (error) => id !== undefined && send(frame({ jsonrpc: '2.0', id, error: { code: -32603, message: String(error?.message ?? error) } })));
@@ -333,6 +335,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
           followSaving();
         }
         addresses.forget();
+        tags.forget();
         forgetWikiPages();
         renamed.forget();
         headings.changed(p);
@@ -358,6 +361,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         headings.edited(p.textDocument.uri, last.text);
         backlinks.edited(p.textDocument.uri, last.text);
         addresses.forget();
+        tags.forget();
         forgetWikiPages();
         return typed(p.textDocument.uri);
       }
@@ -376,7 +380,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
         return later(undefined, workspace.closed(p.textDocument.uri));
       case 'textDocument/hover': {
         const text = docs.get(p.textDocument?.uri);
-        const here = text === undefined ? null : (hover(text, p.position) ?? citationHover(text, p.position, fileOf(p.textDocument.uri)) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)));
+        const here = text === undefined ? null : (hover(text, p.position) ?? citationHover(text, p.position, fileOf(p.textDocument.uri)) ?? imageHover(text, p.position, fileOf(p.textDocument.uri)) ?? linkHover(text, p.position, fileOf(p.textDocument.uri), (uri) => docs.get(uri)) ?? tags.hover(text, p.position, fileOf(p.textDocument.uri)));
         return reply(m.id, text === undefined ? null : withDiagnostics(here, shown.get(p.textDocument.uri), p.position));
       }
       case 'textDocument/codeAction': {
@@ -386,7 +390,7 @@ export function server(send, version, { baseline, today = utcToday, debounce = f
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
-        return reply(m.id, text === undefined ? null : (citationCompletion(text, p.position, fileOf(p.textDocument.uri)) ?? completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri))));
+        return reply(m.id, text === undefined ? null : (citationCompletion(text, p.position, fileOf(p.textDocument.uri)) ?? completion(text, p.position) ?? snippetCompletion(text, p.position) ?? addresses.complete(text, p.position, fileOf(p.textDocument.uri)) ?? tags.complete(text, p.position, fileOf(p.textDocument.uri))));
       }
       case 'textDocument/documentSymbol': {
         const text = docs.get(p.textDocument?.uri);

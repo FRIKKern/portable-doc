@@ -33,8 +33,8 @@ const under = (folder, file) => {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
 
-/** The tag at `position`: { doc, tag, start, end, starts }, start and end the offsets of the part renamed; else null. */
-function tagAt(text, position) {
+/** The tag at `position`: { doc, tag, whole, start, end, starts }, start and end the offsets of the part renamed, whole the full tag; else null. */
+export function tagAt(text, position) {
   const parsed = parseText(text);
   if (!parsed || (!isMap(parsed.doc) && !Array.isArray(parsed.doc))) return null;
   const at = pointerOffsets(parsed.body);
@@ -51,7 +51,7 @@ function tagAt(text, position) {
     const cut = plain ? t.tag.indexOf('/', Math.max(0, offset - start - 1)) : -1;
     const tag = cut < 0 ? t.tag : t.tag.slice(0, cut);
     const from = start + 1 + parsed.shift;
-    return { doc: parsed.doc, tag, starts, start: from, end: plain ? from + tag.length : end - 1 + parsed.shift };
+    return { doc: parsed.doc, tag, whole: t.tag, starts, start: from, end: plain ? from + tag.length : end - 1 + parsed.shift };
   }
   return null;
 }

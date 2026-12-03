@@ -57,6 +57,8 @@ its block as lint --fix would, laid out as format writes it; quick fixes also gi
 with no type the type its fields suggest, and fix all of a doc at once. Completion offers
 every block type and alias, with its tier, in a "type" value, and at a block's key the
 fields its type has and it lacks, required ones first.
+After # in a "text" or "value" string, and in meta.tags, it offers the folder's tags, most used
+first with their doc counts; hover on a tag shows how many docs use it, up to ten, and similar tags.
 At a new element of a blocks array (a callout body, a tab, a list item's children too) it
 offers a snippet per common block type: its types --example block, tab stops on the text.
 The outline lists the headings, each under the heading above it, as portable-doc outline does.
@@ -215,7 +217,13 @@ as \`portable-doc types <type>\` lists them. In an \`href\` value it offers,
 after \`#\`, the doc's heading anchors with their text and its block ids; after
 \`./\`, \`../\` or a name, the relative path of each \`.json\` doc under the workspace
 folder (at most 5,000 listed); after \`other.json#\`, that doc's anchors, read from
-disk. At a new element of a blocks array (a doc's \`blocks\`, a callout's
+disk. After \`#\` in a \`text\` or \`value\` string, and in a \`meta.tags\` entry, it
+offers the tags the workspace folder's docs use, most used first with how many
+docs use each, a nested tag such as \`ops/oncall\` right after its parent; hover
+on a \`#tag\` node's name or a \`meta.tags\` entry shows how many docs use that tag,
+up to ten of them as links, and the tags \`tags --similar\` groups with it. The
+folder's tags are read once per change, from at most 5,000 docs.
+At a new element of a blocks array (a doc's \`blocks\`, a callout's
 \`slots.body\`, a tab's \`blocks\` or a list item's \`children\`), or in a \`{}\`
 just typed there, it offers a snippet for each common block type (paragraph,
 heading, list, checklist, callout, code, table, image, figure, toc, divider):
