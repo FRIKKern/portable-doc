@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 80 changes · MCP outline takes a list of docs and gives one contents list for the whole set, as outline &lt;folder> --markdown does ([#1555](https://github.com/FRIKKern/portable-doc/pull/1555))
+- **Today** · 85 changes · merge --title-page and --toc open a merged doc with its parts and a contents block ([#1563](https://github.com/FRIKKern/portable-doc/pull/1563))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change

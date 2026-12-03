@@ -5,13 +5,14 @@
 // folds and selects by block and section, and makes links clickable with dead ones warned (see ../lsp-core.js).
 
 import fs from 'node:fs';
+import path from 'node:path';
 import { server } from '../lsp-core.js';
 import { UsageError, parseArgs } from '../shared.js';
 
 export const order = 8.9;
 export const synopsis = '[--stdio]';
 export const summary = 'a language server: validate and lint problems, quick fixes, completion, an outline and #anchor renames in any editor';
-export const usage = `Usage: portable-doc lsp [--stdio]
+export const usage = `Usage: portable-doc lsp [--stdio] [--baseline <file>]
 
 A Language Server Protocol server on stdin and stdout, for an editor's LSP client.
 Each open .json doc gets diagnostics as it is typed: bad JSON at its line and column,
@@ -35,6 +36,9 @@ On a top-level heading, Move section to new doc (for a client that takes file cr
 <anchor>.json beside the doc (-2, -3 when taken) with the section, as move-section cuts it, leaves
 a link to it in its place and rewrites each #link to it there and in every doc under the workspace
 folder; at most 5,000 docs are read, and it is offered only when every doc it changes validates.
+On a heading, Copy link to this heading runs the command portable-doc.copyLink, which returns
+./<path from the workspace folder>#<anchor> (the anchor render --heading-ids writes) to copy; on
+a heading with no id, Give this heading an id sets the id ids writes, so its links outlive a reword.
 Quick fixes repair what lint --fix can (heading-jump, empty-paragraph, terms) one block at a
 time, laid out as format writes it, give a block with no type the type its fields suggest, and
 fix all of a doc at once. Completion offers every block type and alias, with its tier, in a
@@ -74,17 +78,22 @@ the query (case and accents folded, as search folds them), with its file and lin
 folder is read once, at most 5,000 docs each at most 32 MiB, then kept per file from edits and
 file changes. A lens above each top-level heading shows its section's words and reading time
 ("120 words · 1 min"), counted as stats --sections counts them and refreshed as the doc is typed.
+A problem recorded in check's baseline (portable-doc.json's "baseline", or --baseline) is a Hint
+ending "(baseline)", matched by check's fingerprint with the doc's path from portable-doc.json's
+folder (from the folder the server starts in, with --baseline), so the editor warns only on what
+check --baseline fails on; the file is read again when it changes, and not at all at 5 MiB or more.
   --stdio    talk over stdin and stdout, the only way; accepted because LSP clients pass it
+  --baseline <file>  hold every doc's problems against this baseline instead of portable-doc.json's
 Exit: 0 after shutdown then exit, 1 on exit without shutdown or when stdin ends first, 2 usage error.`;
 
-export const flags = { '--stdio': 'stdio' };
+export const flags = { '--stdio': 'stdio', '--baseline': 'baseline=' };
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 export async function run(args, io) {
-  const { files } = parseArgs(flags, args);
+  const { files, opts } = parseArgs(flags, args);
   if (files.length) throw new UsageError('lsp takes no file; the editor sends the docs');
   const input = io.stdinStream ?? process.stdin;
-  const lsp = server((text) => io.stdout(text), VERSION);
+  const lsp = server((text) => io.stdout(text), VERSION, { baseline: opts.baseline === undefined ? undefined : path.resolve(opts.baseline) });
   const onData = (chunk) => lsp.receive(chunk);
   input.on('data', onData);
   input.once('end', lsp.end);

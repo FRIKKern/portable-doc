@@ -5,7 +5,7 @@
 // Hover on a block's "type" value shows that type's fields as `portable-doc types <type>` does, on a link its target's heading and first
 // words (lsp-link-hover.js); hover inside a
 // diagnostic shows its code's or rule's full explanation, and each diagnostic links to its docs page (lsp-explain.js).
-// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Move section to new doc in lsp-move-section.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
+// Code actions (lsp-actions.js, with dead-link fixes in lsp-fix-links.js, Insert or Refresh contents in lsp-contents.js and block refactors in lsp-convert.js, Move section to new doc in lsp-move-section.js, Copy link to this heading and Give this heading an id in lsp-heading-link.js), completion (lsp-complete.js, link addresses in lsp-complete-links.js, block snippets in lsp-snippets.js), the outline (lsp-symbols.js),
 // definition, references and rename of anchors (lsp-navigate.js), formatting (lsp-format.js),
 // folding (lsp-fold.js), tidy on save (lsp-on-save.js), size budget warnings (lsp-budget.js), selection ranges (lsp-select.js), document links with their dead-link
 // warnings (lsp-links.js), inlay hints on #links and block ids (lsp-inlay.js), semantic tokens by meaning (lsp-semantic.js), link rewrites when a doc is renamed in the editor (lsp-rename-file.js) and
@@ -23,7 +23,8 @@ import { ignored, lint, maxSentenceWords, maxWords, only } from './commands/lint
 import { detailText, typeDetail } from './commands/types.js';
 import { isRenderable } from './shared.js';
 import { codeActions } from './lsp-actions.js';
-import { budgetDiagnostics, configChanged } from './lsp-budget.js';
+import { baselines } from './lsp-baseline.js';
+import { budgetProblems, configChanged } from './lsp-budget.js';
 import { CONFIG_MAX, configDiagnostics, isConfig } from './lsp-config.js';
 import { completion } from './lsp-complete.js';
 import { linkCompleter } from './lsp-complete-links.js';
@@ -31,6 +32,7 @@ import { snippetCompletion } from './lsp-snippets.js';
 import { contentsActions } from './lsp-contents.js';
 import { convertActions } from './lsp-convert.js';
 import { createsFiles, moveSectionActions } from './lsp-move-section.js';
+import { COPY_LINK, headingLink, headingLinkActions } from './lsp-heading-link.js';
 import { linkFixes } from './lsp-fix-links.js';
 import { foldingRanges } from './lsp-fold.js';
 import { inlayHints } from './lsp-inlay.js';
@@ -104,10 +106,12 @@ const fileOf = (uri) => {
 };
 
 /**
- * The diagnostics of a doc's text: bad JSON, validate errors, lint warnings and, with portable-doc.json's budget, budget warnings.
- * A portable-doc.json gets the config reader's error instead (none at 1 MiB or more); another file that is not a doc gets none.
+ * The diagnostics of a doc's text: bad JSON, validate errors, lint warnings and, with portable-doc.json's budget, budget warnings;
+ * with `held` (lsp-baseline.js), each one check's baseline records is a Hint. A portable-doc.json gets the config reader's
+ * error instead (none at 1 MiB or more); another file that is not a doc, or the baseline file, gets none.
  */
-export function diagnostics(text, file) {
+export function diagnostics(text, file, held = null) {
+  if (held?.isBaseline(file)) return [];
   const config = isConfig(file);
   if (config && Buffer.byteLength(text, 'utf8') >= CONFIG_MAX) return [];
   const starts = lineStarts(text);
@@ -132,16 +136,20 @@ export function diagnostics(text, file) {
     return rangeAt(text, starts, (at.get(p) ?? 0) + shift);
   };
   const result = validate(doc);
-  const errors = result.ok ? [] : result.errors.map((e) => ({ range: place(e.path), severity: ERROR, source: 'portable-doc', code: e.code, message: e.message }));
   const o = lintOptions(file);
-  const warnings = lint(Array.isArray(doc) ? doc : doc.blocks, o)
-    .filter((p) => !o.ignore.has(p.rule))
-    .map((p) => ({ range: place(p.path), severity: WARNING, source: 'portable-doc', code: p.rule, message: p.message }));
-  return [...errors, ...warnings, ...budgetDiagnostics(doc, text, file, place)];
+  // Each problem as check names it ({ check, rule, path }), so a baseline can be matched.
+  const found = [
+    ...(result.ok ? [] : result.errors.map((e) => ({ check: 'validate', rule: e.code, path: e.path, severity: ERROR, message: e.message }))),
+    ...lint(Array.isArray(doc) ? doc : doc.blocks, o)
+      .filter((p) => !o.ignore.has(p.rule))
+      .map((p) => ({ check: 'lint', rule: p.rule, path: p.path, severity: WARNING, message: p.message })),
+    ...budgetProblems(doc, text, file).map((p) => ({ check: 'budget', rule: p.rule, path: p.path, severity: WARNING, message: p.message })),
+  ];
+  return (held && file ? held.hold(found, file) : found).map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));
 }
 
 /** Every check a doc gets, open or on disk: diagnostics, then its dead links, each linked to its docs page. */
-export const docDiagnostics = (text, file) => described([...diagnostics(text, file), ...linkDiagnostics(text, file)]);
+export const docDiagnostics = (text, file, held = null) => described([...diagnostics(text, file, held), ...linkDiagnostics(text, file)]);
 
 /** The hover for `position` in `text`: a type's fields when it is on the value of a "type" key, else null. */
 export function hover(text, position) {
@@ -168,8 +176,11 @@ export function hover(text, position) {
  * A server: feed it each incoming chunk with `receive`; `send(text)` writes a framed message out.
  * `done` resolves to the exit code on the exit notification: 0 after shutdown, 1 without.
  */
-export function server(send, version) {
+export function server(send, version, { baseline } = {}) {
   const docs = new Map();
+  // check's baseline: --baseline's file, else each doc's portable-doc.json's.
+  const held = baselines(baseline);
+  const checkText = (text, file) => docDiagnostics(text, file, held);
   // The diagnostics last published for each open doc, for hover to explain.
   const shown = new Map();
   let shutdown = false;
@@ -184,7 +195,7 @@ export function server(send, version) {
   const publish = (uri, list) => send(frame({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri, diagnostics: list } }));
   const check = (uri) => {
     if (!/\.json$/i.test(new URL(uri).pathname)) return;
-    const list = docDiagnostics(docs.get(uri), fileOf(uri));
+    const list = checkText(docs.get(uri), fileOf(uri));
     shown.set(uri, list);
     publish(uri, list);
     // Lenses follow the diagnostics: a client that can refresh them is asked to, as the counts may have moved.
@@ -194,7 +205,7 @@ export function server(send, version) {
   let lensAsks = 0;
   const headings = workspaceSymbols((uri) => docs.get(uri));
   const message = (text) => send(frame({ jsonrpc: '2.0', method: 'window/showMessage', params: { type: WARNING, message: `portable-doc: ${text}` } }));
-  const workspace = workspaceDiagnostics({ check: docDiagnostics, isOpen: (uri) => docs.has(uri), publish, message });
+  const workspace = workspaceDiagnostics({ check: checkText, isOpen: (uri) => docs.has(uri), publish, message });
   let watch = false;
   // Tidy on save: advertised in initialize when a workspace folder's portable-doc.json asks; else, after a
   // config change, registered (and unregistered) when the editor takes that, so it follows the file.
@@ -224,7 +235,7 @@ export function server(send, version) {
         registerSaving = p.capabilities?.textDocument?.synchronization?.dynamicRegistration === true;
         advertised = onSaveAsked(roots);
         return reply(m.id, {
-          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, workspace: { fileOperations } },
+          capabilities: { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true }, textDocumentSync: advertised ? { openClose: true, change: 1, willSaveWaitUntil: true } : 1, hoverProvider: true, codeActionProvider: { codeActionKinds: ['quickfix', 'source.fixAll'] }, completionProvider: { triggerCharacters: ['"', '#', '/'] }, documentSymbolProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: { prepareProvider: true }, documentFormattingProvider: true, documentRangeFormattingProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false }, inlayHintProvider: true, semanticTokensProvider: { legend, full: true }, workspaceSymbolProvider: true, codeLensProvider: { resolveProvider: false }, executeCommandProvider: { commands: [COPY_LINK] }, workspace: { fileOperations } },
           serverInfo: { name: 'portable-doc', version },
         });
       case 'initialized':
@@ -234,15 +245,17 @@ export function server(send, version) {
         return later(m.id, workspace.pull(p));
       case 'textDocument/diagnostic':
         return reply(m.id, workspace.document(p.textDocument?.uri));
-      case 'workspace/didChangeWatchedFiles':
-        // A changed portable-doc.json may move a budget or lint choice: open docs are checked again.
-        if (configChanged(p)) {
+      case 'workspace/didChangeWatchedFiles': {
+        // A changed portable-doc.json may move a budget or lint choice, and a changed baseline what it hides: open docs are checked again.
+        const moved = held.changed(p);
+        if (moved || configChanged(p)) {
           for (const uri of docs.keys()) check(uri);
           followSaving();
         }
         addresses.forget();
         headings.changed(p);
         return later(undefined, workspace.changed(p));
+      }
       case 'shutdown':
         shutdown = true;
         return reply(m.id, null);
@@ -274,7 +287,7 @@ export function server(send, version) {
       case 'textDocument/codeAction': {
         const text = docs.get(p.textDocument?.uri);
         const file = text === undefined ? null : fileOf(p.textDocument.uri);
-        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate)]);
+        return reply(m.id, text === undefined ? [] : [...codeActions(text, p, lintOptions(file)), ...linkFixes(text, p, file), ...contentsActions(text, p), ...convertActions(text, p), ...moveSectionActions(text, p, roots, (uri) => docs.get(uri), canCreate), ...headingLinkActions(text, p)]);
       }
       case 'textDocument/completion': {
         const text = docs.get(p.textDocument?.uri);
@@ -339,6 +352,12 @@ export function server(send, version) {
       case 'textDocument/selectionRange': {
         const text = docs.get(p.textDocument?.uri);
         return reply(m.id, text === undefined ? null : selectionRanges(text, p.positions));
+      }
+      case 'workspace/executeCommand': {
+        if (p.command !== COPY_LINK) return m.id === undefined ? undefined : send(frame({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: `${p.command} is not a command portable-doc has` } }));
+        const [uri, position] = Array.isArray(p.arguments) ? p.arguments : [];
+        const text = docs.get(uri);
+        return reply(m.id, text === undefined ? null : headingLink(text, uri, position, roots));
       }
       case 'workspace/willRenameFiles': {
         const { edit, message: text } = willRenameFiles(p, roots, (uri) => docs.get(uri));
