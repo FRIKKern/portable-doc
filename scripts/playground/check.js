@@ -19,9 +19,10 @@ export const CHECKS = ['validate', 'lint', 'links'];
  * a bare array), the block a click selects; part the index of its top-level section (-1 for the doc
  * itself) and section that section's heading (null for the intro, '' for the doc itself).
  * A doc whose blocks pass the editor's cap is not checked: { tooBig: true }. `lintOptions` are lint's, from the
- * Settings (settings.js lintOptionsOf), as MCP check takes them from its config.
+ * Settings (settings.js lintOptionsOf), as MCP check takes them from its config. `extra` are more rows
+ * { check, rule, path, message } (the Citations' unknown keys, cite.js), left out while links wait.
  */
-export function checkTabOf(doc, cap = MAX_DOC_BYTES, lintOptions = {}) {
+export function checkTabOf(doc, cap = MAX_DOC_BYTES, lintOptions = {}, extra = []) {
   if (doc === undefined) return { rows: [], skipped: {} };
   const blocks = blocksOf(doc);
   if (overCap(prettyBytes(blocks, cap), cap)) return { tooBig: true };
@@ -38,7 +39,7 @@ export function checkTabOf(doc, cap = MAX_DOC_BYTES, lintOptions = {}) {
   } catch {
     partOf.length = 0;
   }
-  const rows = problems.map((p) => {
+  const rows = problems.concat(skipped.links ? [] : extra).map((p) => {
     // validate's paths point into the doc as given; lint's and links' into { blocks }.
     const path = bare && p.check !== 'validate' ? p.path.slice('/blocks'.length) : p.path;
     const top = bare || path.startsWith('/blocks/') ? path.split('/')[bare ? 1 : 2] : undefined;
@@ -74,14 +75,14 @@ function placed(path, bare, swap) {
 /**
  * The doc as it was opened, kept to tell new problems from old: `base` is its JSON (the text the Changes tab
  * compares against; null when it was not opened from anything). { blocks, prints }, prints check's fingerprint key
- * of each of its problems; null when there is nothing to compare with (not a doc, or over the cap).
+ * of each of its problems (with `extraOf(doc)`'s rows, as checkTabOf's `extra`); null when there is nothing to compare with.
  */
-export function openedOf(base, lintOptions = {}) {
+export function openedOf(base, lintOptions = {}, extraOf = null) {
   if (typeof base !== 'string') return null;
   const parsed = parseJson(base);
   const doc = parsed.ok ? asDoc(parsed.value) : null;
   if (!doc) return null;
-  const found = checkTabOf(parsed.value, undefined, lintOptions);
+  const found = checkTabOf(parsed.value, undefined, lintOptions, extraOf ? extraOf(parsed.value) : []);
   if (found.tooBig) return null;
   const bare = Array.isArray(parsed.value);
   const rows = found.rows.map((r) => ({ ...r, path: placed(r.path, bare, (i) => i) }));
