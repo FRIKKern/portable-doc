@@ -81,6 +81,9 @@ file changes. A lens above each top-level heading shows its section's words and 
 A lens above each checklist (a list with task: true, at any depth) shows "3 of 5 done", counted as
 tasks counts items; on a checklist, Check all and Uncheck all set every item's checked field, and
 Check this item checks the item under the cursor. At most 500 checklists a doc, none over 32 MiB.
+An unchecked item whose due: date, read as tasks reads it, is before today (in UTC) gets an
+overdue Warning at its line, "Due 2026-12-01, 2 days ago", with the quick fix Check this item; one
+due today gets an Information. "lsp": { "overdue": "off" } in portable-doc.json turns it off.
 A problem recorded in check's baseline (portable-doc.json's "baseline", or --baseline) is a Hint
 ending "(baseline)", matched by check's fingerprint with the doc's path from portable-doc.json's
 folder (from the folder the server starts in, with --baseline), so the editor warns only on what
@@ -212,5 +215,9 @@ refreshed with the diagnostics as the doc is typed. A lens above each checklist
 \`tasks\` counts its items; on a checklist the actions Check all and Uncheck all
 set every item's \`checked\` field, and Check this item checks the item under
 the cursor, each laid out as \`format\` writes it. At most 500 checklists a doc
-are counted, and a doc over 32 MiB gets none. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
+are counted, and a doc over 32 MiB gets none. An unchecked item whose \`due:\` date, read
+as \`tasks\` reads it, is before today (in UTC) gets an \`overdue\` Warning at its
+line, \`Due 2026-12-01, 2 days ago\`, with the quick fix Check this item; one due
+today gets an Information, and open docs are checked again as the day turns.
+\`"lsp": { "overdue": "off" }\` in \`portable-doc.json\` turns it off. \`--stdio\` is accepted, as clients pass it. Exit 0 after \`shutdown\` then \`exit\`; 1 on an
 \`exit\` without \`shutdown\`, or when stdin ends first.`;
