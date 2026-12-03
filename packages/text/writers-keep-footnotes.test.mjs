@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { validate } from '@portable-doc/validate';
 import { fixtureCases } from '../../scripts/lib/fixture-cases.mjs';
-import { WRITERS, chunkText } from '../../scripts/lib/writers.mjs';
+import { WRITERS, chunkText, opmlText } from '../../scripts/lib/writers.mjs';
 import { toEmailHtml } from './index.js';
 import { asList, isMap, str } from './util.js';
 
@@ -139,6 +139,13 @@ const FORMATS = {
     plain: unHtml,
     markers: (o) => own(o.replace(/<para>\[\d+\] /g, ''), /<footnote(?:ref)? (?:xml:id|linkend)="fn-(\d+)"|\[(\d+)\]/g),
     note: (o, n) => first(new RegExp(`<footnote xml:id="fn-${n}"><para>([\\s\\S]*?)</para></footnote>`), o) ?? first(new RegExp(`<para>\\[${n}\\] ([\\s\\S]*?)</para>`), o),
+  },
+  // OPML: plain text's markers and notes, each note its own outline "n. words", read from the attributes.
+  opml: {
+    typed: true,
+    plain: (s) => s.replace(/&(amp|lt|gt|quot);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"' })[e]),
+    markers: (o) => typed(opmlText(o)),
+    note: (o, n) => first(new RegExp(`^${n}\\. (.*)$`, 'm'), opmlText(o)),
   },
   org: { plain: (s) => s.replace(/\u200b/g, ''), markers: (o) => own(o, /(?<=.)\[fn:(\d+)\]|\[(\d+)\]/g), note: (o, n) => first(new RegExp(`^\\[fn:${n}\\] (.*)$`, 'm'), o) },
   html: { typed: true, plain: unHtml, markers: (o) => typed(unHtml(o)), note: (o, n) => nthItem(o, 'bp-footnote', n) },
