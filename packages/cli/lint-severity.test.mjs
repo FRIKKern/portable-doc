@@ -113,5 +113,5 @@ test('MCP lint and check give each row the severity their config sets', async ()
   const check = await tool('check', { doc: jumpy, config });
   assert.deepEqual(check.problems.map((p) => [p.check, p.rule, p.severity]), [['lint', 'heading-jump', 'error'], ['lint', 'long-sentence', 'warning']]);
   const plain = await tool('check', { doc: jumpy });
-  assert.ok(plain.problems.every((p) => !Object.hasOwn(p, 'severity')));
+  assert.deepEqual(plain.problems.map((p) => [p.rule, p.severity]), [['heading-jump', 'warning'], ['long-sentence', 'warning']]);
 });

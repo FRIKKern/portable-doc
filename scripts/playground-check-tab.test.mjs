@@ -28,7 +28,7 @@ const plain = ({ check, rule, path: at, message }) => ({ check, rule, path: at, 
 test('a heading jump and a #nowhere link give the rows MCP check gives, each in its section', async () => {
   const found = checkTabOf(doc);
   const reply = await mcp(doc);
-  assert.deepEqual(found.rows.map(plain), reply.problems);
+  assert.deepEqual(found.rows.map(plain), reply.problems.map(plain));
   assert.deepEqual(found.rows.map((r) => `${r.check} ${r.rule} ${r.path}`), ['lint heading-jump /blocks/2', 'links missing /blocks/3']);
   assert.deepEqual(groupRows(found.rows).map((g) => [g.section, g.rows.length]), [['Tides', 2]]);
   const json = JSON.stringify(doc, null, 2);
@@ -43,7 +43,7 @@ test('a missing type gives MCP check\'s validate rows and skips lint and links a
   const found = checkTabOf(untyped);
   const reply = await mcp(untyped);
   assert.ok(reply.problems.length > 0);
-  assert.deepEqual(found.rows.map(plain), reply.problems);
+  assert.deepEqual(found.rows.map(plain), reply.problems.map(plain));
   assert.ok(found.rows.every((r) => r.check === 'validate' && r.path.startsWith('/blocks/4')));
   assert.deepEqual(found.skipped, reply.skipped);
 });
@@ -60,7 +60,7 @@ test('the chips count each check and rule, and filtering by lint leaves the jump
 test('the Settings\' lint options apply as MCP check\'s ignore does', async () => {
   const found = checkTabOf(doc, undefined, { skip: new Set(['heading-jump']) });
   const reply = (await callTool({}, 'check', { doc, ignore: ['heading-jump'] })).structuredContent;
-  assert.deepEqual(found.rows.map(plain), reply.problems);
+  assert.deepEqual(found.rows.map(plain), reply.problems.map(plain));
   assert.deepEqual(found.rows.map((r) => r.rule), ['missing']);
 });
 

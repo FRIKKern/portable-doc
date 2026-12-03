@@ -25,7 +25,7 @@
       "--check": { "none": "file" }, "--verify": { "none": "format" }, "--force": { "none": "gap" } } },
     "cite": { "tool": "cite", "flags": { "--references": "references", "--json": { "none": "format" }, "--check": { "none": "format" } } },
     "check": { "tool": "check", "flags": {
-      "--skip": "skip", "--only": "only_checks", "--rule": "rule", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix", "--fail-on": { "none": "gap" },
+      "--skip": "skip", "--only": "only_checks", "--rule": "rule", "--ignore": "ignore", "--max-words": "max_words", "--fix": "fix", "--fail-on": "fail_on",
       "--json": { "none": "format" }, "--github": { "none": "format" }, "--sarif": { "none": "format" }, "--junit": { "none": "format" }, "--gitlab": { "none": "format" }, "--format": { "none": "format" },
       "--output": { "none": "file" }, "-o": { "none": "file" }, "--no-config": { "none": "file" }, "--staged": { "none": "git" }, "--since": { "none": "git" }, "--new-since": "before",
       "--baseline": "baseline", "--write-baseline": { "none": "file" }, "--prune-baseline": { "none": "file" }, "--dry-run": { "none": "gap" }, "--diff": { "none": "gap" },
@@ -87,7 +87,7 @@
       "--daily": { "none": "file" }, "--date": { "none": "file" }, "--dir": { "none": "file" }, "--no-carry": { "none": "file" } } },
     "outline": { "tool": "outline", "flags": {
       "--anchors": "anchors", "--json": { "none": "format" }, "--markdown": "markdown", "--numbered": { "none": "gap" }, "--depth": { "none": "gap" } } },
-    "relink": { "tool": "relink", "flags": { "--prefix": "prefix", "--json": { "none": "format" }, "--write": { "none": "file" }, "--map": { "none": "gap" }, "--redirects": { "none": "gap" }, "--dry-run": { "none": "file" } } },
+    "relink": { "tool": "relink", "flags": { "--prefix": "prefix", "--json": { "none": "format" }, "--write": { "none": "file" }, "--map": { "none": "gap" }, "--redirects": { "none": "gap" }, "--dry-run": { "none": "file" }, "--domain": { "none": "gap" }, "--include-subdomains": { "none": "gap" }, "--https": { "none": "gap" } } },
     "rename": { "tool": "rename_doc", "flags": { "--root": { "none": "file" }, "--title": "title", "--dry-run": { "none": "file" }, "--json": { "none": "format" } } },
     "replace": { "tool": "replace", "flags": {
       "--ignore-case": "ignore_case", "--word": "word", "--regex": "regex", "--type": "type", "--json": { "none": "format" }, "--write": { "none": "file" } } },
