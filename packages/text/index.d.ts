@@ -841,6 +841,9 @@ export interface WorkMeter {
 /** The meter for one import from `limits` merged over IMPORT_WORK (`limits` itself when it is a meter); never throws. */
 export function meterFor(limits?: Partial<ImportLimits> | WorkMeter): WorkMeter;
 
+/** The callout tone of the emoji at the head of `value` (a small table, else info) and the words after it, as Notion's <aside> callouts are read. */
+export function asideTone(value: string): { tone: 'info' | 'success' | 'warning' | 'danger'; rest: string };
+
 /**
  * The most 'line' run notices a text gets (import-work.js gives the value and its reason). Past
  * them, one LineNoticesCappedNotice stands for every later run.

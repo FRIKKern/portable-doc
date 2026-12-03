@@ -339,6 +339,7 @@ export { fromBibtex } from './bibtex-import.js';
 export { QUARTO_ECHO_FALSE, QUARTO_OPTIONS_DROPPED, fromQuarto } from './quarto-import.js';
 export { htmlMeta, importMeta } from './import-meta.js';
 export { meterFor } from './import-work.js';
+export { asideTone } from './aside-import.js';
 export { LIQUID_TAG_KEPT_AS_TEXT } from './liquid-import.js';
 export { MYST_DIRECTIVE_KEPT_AS_CODE, MYST_INCLUDE_NOT_FOLLOWED, MYST_TOCTREE_PLACEHOLDER } from './myst-import.js';
 export { PANDOC_CITATIONS_KEPT, PANDOC_DIV_UNWRAPPED } from './pandoc-import.js';

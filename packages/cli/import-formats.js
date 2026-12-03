@@ -29,9 +29,9 @@ export function markdownDoc(text, { mdx = false, outliner = false, limits } = {}
   return { doc: importMeta({ ...(title === undefined ? {} : { title }), ...(Object.keys(meta).length ? { meta } : {}), blocks }), notices };
 }
 
-/** An HTML page as { doc, notices }: readHtml (all of the page with `wholePage`), its <title> the title, its head's lang, author, date and keywords the meta. */
-export function htmlDoc(text, { wholePage = false } = {}) {
-  const { blocks, notices, title } = readHtml(text, { wholePage });
+/** An HTML page as { doc, notices }: readHtml (all of the page with `wholePage`, on `limits`, readHtml's or a meter), its <title> the title, its head's lang, author, date and keywords the meta. */
+export function htmlDoc(text, { wholePage = false, limits } = {}) {
+  const { blocks, notices, title } = readHtml(text, { wholePage, limits });
   const meta = htmlMeta(text);
   return { doc: importMeta({ ...(title ? { title } : {}), ...(Object.keys(meta).length ? { meta } : {}), blocks }), notices };
 }
