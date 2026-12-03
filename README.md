@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 32 changes · Dropping or pasting a png, jpeg, gif or webp file into the playground adds an image block with its width and height, and focuses its alt box ([#1417](https://github.com/FRIKKern/portable-doc/pull/1417))
+- **Today** · 34 changes · import reads a TextBundle or TextPack: the note as Markdown, its referenced assets copied beside the doc as &lt;doc>-assets/ ([#1431](https://github.com/FRIKKern/portable-doc/pull/1431))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change

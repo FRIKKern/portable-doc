@@ -1,0 +1,4 @@
+$ portable-doc find pier docs
+docs/guide.json  /blocks/1  paragraph  …oats come in at the the north pier. See the tide table (./tides.…  (under Harbour guide)
+docs/guide.json  /blocks/4  image  Image (./img/pier.png)  (under Moorings)
+[exit 0]
