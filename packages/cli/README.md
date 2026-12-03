@@ -21,6 +21,13 @@ stdin for a file of `-`, or for no file where the file is optional: `validate`,
 `lint`, `upgrade`, `ids`, `split` and `merge`. `diff` takes `-` for one side, and `preview` needs a
 real file.
 
+`check`, `lint`, `validate` and `format` take `--stdin-filename <path>` for an
+editor or a hook that pipes unsaved text: the doc comes from stdin, while
+`portable-doc.json` is looked up from that path's folder, relative links
+resolve from it and every line names it. The file there is never read or
+written: `format` prints to stdout, and `--write` is a usage error. At most
+32 MiB is read from stdin.
+
 `portable-doc --help` (or `-h`) lists the commands and `--version` (or `-v`)
 prints the version. `portable-doc help <command>` is `<command> --help`.
 

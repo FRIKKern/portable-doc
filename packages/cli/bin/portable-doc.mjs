@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 import { main } from '../index.js';
-import { utf8Text, writeWords } from '../shared.js';
+import { tooBig, utf8Text, writeWords } from '../shared.js';
 
-const readStdin = async () => {
+// Past `max` bytes the read stops, refused.
+const readStdin = async (max = Infinity) => {
   const chunks = [];
-  for await (const chunk of process.stdin) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    if ((size += chunk.length) > max) throw tooBig();
+    chunks.push(chunk);
+  }
   return utf8Text(Buffer.concat(chunks));
 };
 // A reader that stops early (`| head`, a pager quit) closes stdout. The rest of

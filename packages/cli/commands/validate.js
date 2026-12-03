@@ -3,12 +3,12 @@
 
 import { changedDocs, stagedDocs } from '../changed-docs.js';
 import { check } from '../check.js';
-import { UsageError, parseArgs } from '../shared.js';
+import { UsageError, parseArgs, withStdinFilename } from '../shared.js';
 
 export const order = 1;
 export const synopsis = '[file...] [--staged]';
 export const summary = 'check docs against the PortableDoc schema';
-export const usage = `Usage: portable-doc validate [file...] [--json | --github] [--summary] [--quiet] [--max-errors <n>] [--no-config]
+export const usage = `Usage: portable-doc validate [file...] [--json | --github] [--summary] [--quiet] [--max-errors <n>] [--no-config] [--stdin-filename <path>]
        portable-doc validate --staged [-- pathspec...] [--json | --github] [--summary]
        portable-doc validate --since <ref> [-- pathspec...] [--json | --github] [--summary]
 
@@ -27,12 +27,15 @@ Past 1,000 errors in a doc the rest are counted, not listed: "file: N more error
   --quiet    leave out valid docs: no "file: ok" lines, and none in --json's files
   --max-errors <n>  list at most n errors per doc (1 to 1000), the rest counted
   --no-config  walk a folder without portable-doc.json's exclude globs
+  --stdin-filename <path>  read the doc from stdin and name it by path; the file there is never read
 Exit: 0 every doc is valid, 1 some doc is invalid, 2 usage error, unreadable file or bad JSON, --staged or --since outside a git checkout, or an unknown --since ref.`;
 
-export const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary', '--since': 'since=', '--quiet': 'quiet', '--max-errors': 'maxErrors=', '--no-config': 'noConfig' };
+export const flags = { '--json': 'json', '--github': 'github', '--staged': 'staged', '--summary': 'summary', '--since': 'since=', '--quiet': 'quiet', '--max-errors': 'maxErrors=', '--no-config': 'noConfig', '--stdin-filename': 'stdinFilename=' };
 
-export async function run(args, io) {
-  const { files, opts } = parseArgs(flags, args);
+export async function run(args, given) {
+  const parsed = parseArgs(flags, args);
+  const { opts } = parsed;
+  const { files, io } = withStdinFilename(parsed.files, opts, given, { staged: '--staged', since: '--since' });
   if (opts.since !== undefined) {
     if (opts.staged) throw new UsageError('--since and --staged cannot be used together');
     const changed = changedDocs(opts.since, files);
