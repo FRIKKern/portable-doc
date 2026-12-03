@@ -12,7 +12,7 @@
 //   figure, mediaobject, imagedata      an image, fileref kept as a relative address (never read);
 //                                       a figure's title a caption line under it
 //   footnote                            a marker, and its words in the one footnote block
-// Any other element keeps its words, one docbook_element_kept notice per element name. A small XML
+// Any other element keeps its words, one markup_kept_as_text notice per element name. A small XML
 // reader gives the tree: a DOCTYPE is skipped whole and never read, and only the five XML entities and
 // character references are decoded, so an entity a DOCTYPE declares (internal or external) is never
 // expanded or fetched: it stays as written, one notice. Each step (a tag and the text before it) is
@@ -176,7 +176,7 @@ export function fromDocBook(text, limits) {
   const keep = (n) => {
     if (kept.has(n.name)) return;
     kept.add(n.name);
-    notices.push({ code: 'docbook_element_kept', path: '/blocks', line: n.line, element: n.name, fix: `<${n.name}> has no block of its own; its words are kept` });
+    notices.push({ code: 'markup_kept_as_text', importer: 'docbook', path: '/blocks', line: n.line, element: n.name, fix: `<${n.name}> has no block of its own; its words are kept` });
   };
   const notes = [];
 
@@ -332,7 +332,7 @@ export function fromDocBook(text, limits) {
     const at = out.at(-1)?.at ?? 1;
     add(out, [{ md: '', at }, ...notes.map((t, k) => ({ md: `[^${k + 1}]: ${t || '-'}`, at }))]);
   }
-  if (file.deep) notices.push({ code: 'docbook_nesting_flattened', path: '/blocks', line: file.deep, fix: `elements nested past ${LIMIT} levels are read as their parent's; every word is kept` });
+  if (file.deep) notices.push({ code: 'nesting_flattened', importer: 'docbook', path: '/blocks', line: file.deep, fix: `elements nested past ${LIMIT} levels are read as their parent's; every word is kept` });
   if (file.doctype) notices.push({ code: 'docbook_doctype_ignored', path: '/blocks', line: file.doctype, fix: 'the DOCTYPE is never read: no entity it declares is expanded and nothing it names is fetched' });
   if (file.entities) notices.push({ code: 'docbook_entity_kept', path: '/blocks', line: file.entities, fix: 'an entity other than the five XML ones is kept as written, never expanded' });
   if (file.cut?.words) {
