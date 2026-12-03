@@ -55,6 +55,13 @@ const MAIL = write(tmp, 'mail.json', mail);
 const docs = [{ name: 'guide.json', doc: guide }, { name: 'moorings.json', doc: moorings }, { name: 'notes.json', doc: notes }];
 const prices = { title: 'Chandlery', blocks: [{ id: 'prices', type: 'table', head: [words('Item'), words('Price')], rows: [[words('Rope'), words('12')], [words('Anchor'), words('140')], [words('Buoy'), words('9.5')]] }] };
 const PRICES = write(tmp, 'prices.json', prices);
+const cites = (...keys) => ({ blocks: keys.map((key) => ({ type: 'paragraph', content: [...words('As shown in '), { type: 'code', value: `[@${key}]` }] })) });
+const papers = path.join(tmp, 'papers');
+fs.mkdirSync(papers);
+const paperDocs = [{ name: 'a.json', doc: cites('knuth1984') }, { name: 'b.json', doc: cites('knuth1984', 'lamprt1994') }];
+for (const { name, doc } of paperDocs) write(papers, name, doc);
+const refs = { title: 'References', blocks: ['knuth1984', 'lamport1994', 'unused2001'].map((id) => ({ id, type: 'paragraph', text: id })) };
+const REFS = write(tmp, 'refs.json', refs);
 
 /** The command's stdout and exit code, run in-process. */
 async function cli(args) {
@@ -88,6 +95,11 @@ const PAIRS = {
   apply: { cli: [GUIDE, '--ops', OPS, '--json'], tool: { doc: guide, ops, diff: true }, shape: ['extra: the tool adds its validate check'],
     tool_: ({ check, ...rest }) => rest },
   check: { cli: [GUIDE, '--json', '--no-config'], tool: { doc: guide }, shape: ['file', 'wrapped'], cli_: fileless, tool_: (r) => r.problems },
+  cite: { cli: [papers, '--references', REFS, '--json'], tool: { docs: paperDocs, references: refs }, shape: ['name'],
+    cli_: ({ references, ...r }) => {
+      const named = ({ docs: files, ...row }) => ({ ...row, names: files.map(base) });
+      return { cited: r.cited.map(named), missing: r.missing.map(named), unused: r.unused };
+    } },
   convert: { cli: [CSV, path.join(tmp, 'berths.md')], file: path.join(tmp, 'berths.md'), tool: { text: csv, from: 'csv', to: 'markdown' }, shape: ['wrapped'], tool_: (r) => r.markdown },
   diff: { cli: [GUIDE, EDITED, '--json'], tool: { a: guide, b: edited }, shape: ['name: the CLI says equal and names both files, the tool says same'],
     cli_: ({ equal, from, to, ...rest }) => ({ same: equal, ...rest }) },
