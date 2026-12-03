@@ -17,6 +17,7 @@ import { displayMath, loneMath } from './math-import.js';
 import { details } from './details-import.js';
 import { fenceTypeBlock } from './fence-types-import.js';
 import { aside } from './aside-import.js';
+import { notionLead, notionToggles } from './notion-import.js';
 import { htmlMedia, IFRAME_NOT_EMBEDDED, paragraphVideo } from './media-import.js';
 import { HTML_TABLE_KEPT_AS_TEXT, HTML_TABLE_SPANS_SPREAD, htmlTable } from './table-import.js';
 import { alertTitle } from './alert-title.js';
@@ -268,14 +269,17 @@ function quote(node, state, head = undefined) {
     if (fences.length) noted = true;
     return out;
   };
+  // A Notion callout: its first line led by a callout emoji, its title and text after it (notion-import.js).
+  const notion = !head && state.depth + 1 < MAX_DEPTH ? notionLead(children[0], state.level + 1, state.past) : null;
+  if (notion) state.count.visits++;
   const lead = head && children[0]?.type !== 'paragraph' ? 0 : 1; // the children read as `first`
-  const first = lead && children.length ? read(children[0], 'place') : [];
-  const marker = head ?? calloutMarker(first);
+  const first = notion ? notion.content : lead && children.length ? read(children[0], 'place') : [];
+  const marker = head ?? (notion && { tone: notion.tone, fold: {} }) ?? calloutMarker(first);
   if (marker && state.depth + 1 < MAX_DEPTH) {
     // A GitHub alert's bold title (alertTitle): the paragraph after it is the content.
-    const title = head ? head.title : alertTitle(children[0]);
-    const next = !head && title !== null && children[1]?.type === 'paragraph' ? 1 : 0;
-    const content = head ? first : title === null ? marker.rest : next ? read(children[1], 'place') : [];
+    const title = head ? head.title : notion ? notion.title : alertTitle(children[0]);
+    const next = !head && !notion && title !== null && children[1]?.type === 'paragraph' ? 1 : 0;
+    const content = head || notion ? first : title === null ? marker.rest : next ? read(children[1], 'place') : [];
     const { at, blocks } = state;
     state.depth++;
     state.level += 3; // the callout's slots, its body, and the body's blocks
@@ -478,6 +482,13 @@ function table(node, past, level, aligned = false) {
   return head ? { type: 'table', head, rows: rows('tbody', level + 3) } : { type: 'table', rows: rows('tbody', level + 3) };
 }
 
+function listBlock(node, state) {
+  const notes = [];
+  const out = list(node, state.depth, notes, state.base, state.level, state.ids);
+  for (const n of notes) state.splits.push({ ...n, path: `${state.at}${n.path}` });
+  return out;
+}
+
 function block(node, state) {
   switch (node.type) {
     case 'heading': {
@@ -486,12 +497,8 @@ function block(node, state) {
       return blockId(node, state, blank(content) ? [] : [{ type: 'heading', level: Math.min(6, Math.max(1, Number(node.tok.tag.slice(1)) || 1)), content }]);
     }
     case 'paragraph': return loneImage(node) ?? loneEmbed(node) ?? loneMath(node) ?? displayMath(node) ?? paragraphVideo(node) ?? shortcodeBlock(node, state) ?? blockId(node, state, paragraph(inline(node.children, state.level + 1, state.past)));
-    case 'bullet_list': case 'ordered_list': {
-      const notes = [];
-      const out = list(node, state.depth, notes, state.base, state.level, state.ids);
-      for (const n of notes) state.splits.push({ ...n, path: `${state.at}${n.path}` });
-      return out;
-    }
+    // A Notion - ▸ toggle in a bullet list is an expandable (notion-import.js).
+    case 'bullet_list': case 'ordered_list': return notionToggles(node, state, convert, listBlock) ?? listBlock(node, state);
     case 'fence': case 'code_block': return code(node, state);
     case 'blockquote': return quote(node, state);
     case 'admonition': return quote(node, state, node.tok.meta);

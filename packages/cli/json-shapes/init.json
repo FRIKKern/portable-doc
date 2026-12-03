@@ -1,5 +1,5 @@
 {
-  "description": "init --json: each setup step, the file it touched and whether it wrote, skipped or refused it",
+  "description": "init --json: each setup step, the file it touched and whether it wrote, skipped or refused it; with --profile, each key the profile sets and what it does",
   "type": "object", "additionalProperties": false,
   "required": ["steps"],
   "properties": {
@@ -13,6 +13,25 @@
           "file": {"type": ["string", "null"]},
           "done": {"type": "string", "enum": ["wrote", "skipped", "refused"]},
           "why": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "profile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "keys"],
+      "properties": {
+        "name": {"type": "string"},
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["key", "value", "does"],
+            "properties": {
+              "key": {"type": "string"},
+              "value": {},
+              "does": {"type": ["string", "null"]}
+            }
+          }
         }
       }
     }
