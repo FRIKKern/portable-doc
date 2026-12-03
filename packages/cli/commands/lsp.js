@@ -169,7 +169,13 @@ when its hard breaks cut it into two lines or more, a list (Split into list);
 make a list a checklist and back (Make checklist, Make plain list); and put a
 callout's content and body blocks in its place (Unwrap callout). Each keeps
 the block id, is laid out as \`format\` writes it and is offered only when the
-doc it gives validates. On a link to a relative \`.json\` doc in its
+doc it gives validates. A paragraph lint flags \`long-paragraph\` gets a quick
+fix that splits it after the sentence nearest its middle by words (Split after
+sentence N), and one with a \`long-sentence\` followed by more sentences, Start
+a new paragraph after this sentence. A mark or link across the cut is kept in
+both halves, the first keeps the id and the second gets a fresh one, and the
+fix is offered only when the doc it gives validates.
+On a link to a relative \`.json\` doc in its
 folder, Convert to wikilink puts \`[[Title#Heading]]\` in its place (the file
 name when titles clash), the link's words as its alias; on a wikilink that
 resolves, Convert to relative link puts \`./page.json#anchor\` there with the
