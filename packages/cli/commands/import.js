@@ -60,6 +60,11 @@ numbered and bulleted paragraphs as nested lists (start kept), tables (a header 
 strike and monospace runs as marks, and embedded png, jpeg, gif or webp images written beside the doc as
 <doc>-images/<file>, alt from the picture's description; other content keeps its words, and what is left out
 is one docx_left_out notice per kind, with its count.
+A PowerPoint deck (.pptx) imports too, -o required: slides in the deck's order, each title an h2 (a title slide first,
+the doc's title), text frames as paragraphs and lists by level, bold, italic and links as marks, tables (the first row
+the head), pictures written beside the doc as <doc>-images/<file> with their description as alt, notes as an info
+callout titled Notes; hidden slides are left out (pptx_hidden_left_out) unless --hidden, and charts, diagrams and
+shapes with no text are one pptx_left_out notice per kind, named. The zip is read with the EPUB's limits.
 An Evernote export (.enex) imports too, -o a folder: one doc per note, <slug of its title>.json (-2, -3 for a clash),
 its title, tags, created and updated dates as title, meta.tags, meta.date and meta.updated (ISO 8601); its ENML read
 as an HTML page is, en-todo lines as checklists, en-crypt left out (enex_encrypted_left_out). Each attachment is
@@ -163,6 +168,7 @@ and its other keys go under meta, when each is key: plain text; else it imports 
   --sheet <name>        with an Excel .xlsx workbook: import the sheet of that name, not the first
   --all-sheets          with an Excel .xlsx workbook: one table per sheet, each under an h2 of its name
   --no-head             with an Excel .xlsx workbook: no head row, the first row a row like the rest
+  --hidden              with a PowerPoint .pptx deck: import its hidden slides too
   --split               with an EPUB: -o names a folder, given one doc per chapter, NN-<slug of its title>.json as split
                         names parts, with its images as NN-<slug>-images/; a link to another chapter is ./NN-<slug>.json#anchor
 A lone image whose address is a base64 data: png, jpeg, gif or webp (a pasted screenshot, or Google Docs'
@@ -186,7 +192,7 @@ database's .csv imports as a table, as a .csv file does; an empty property table
 Exit: 0 imported (with --check: every doc matches), 1 with --check: some doc is missing or differs
 (with --report --strict: some note is not the same), 2 usage error (a folder with no Markdown too), unreadable file or a file that cannot be written.`;
 
-export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--published-only': 'publishedOnly', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead' };
+export const flags = { '--output': 'output=', '-o': 'output=', '--json': 'json', '--ids': 'ids', '--check': 'check', '--keep-links': 'keepLinks', '--report': 'report', '--strict': 'strict', '--verbose': 'verbose', '--allow-svg': 'allowSvg', '--keep-data-images': 'keepDataImages', '--whole-page': 'wholePage', '--all-cells': 'allCells', '--outliner': 'outliner', '--split': 'split', '--watch': 'watch', '--prune': 'prune', '--notion': 'notion', '--no-notion': 'noNotion', '--drafts': 'drafts', '--published-only': 'publishedOnly', '--sheet': 'sheet=', '--all-sheets': 'allSheets', '--no-head': 'noHead', '--hidden': 'hidden' };
 const isMarkdown = (file) => !isNotebook(file) && !isHtml(file) && !isCsv(file) && !isOrg(file) && !isTex(file);
 // The doc's data: images moved to files named for the -o doc `output` (dataImages); the files to write.
 const outImages = (doc, notices, output, opts) =>
