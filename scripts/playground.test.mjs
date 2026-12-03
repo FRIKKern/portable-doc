@@ -524,6 +524,27 @@ test('Copy on the HTML tab on broken JSON copies the last good render and says s
   await page.until(() => page.status() === `Copied ${good.length} characters of HTML of the last good render.`, () => `the stale wording, not "${page.status()}"`);
 });
 
+test('Copy as rich text puts HTML and plain text on the clipboard, and the text alone where the browser has no ClipboardItem', async () => {
+  const page = await mountPage({ examples: [TINY] });
+  const items = [];
+  const texts = [];
+  page.window.ClipboardItem = class {
+    constructor(parts) {
+      this.types = Object.keys(parts);
+    }
+  };
+  Object.defineProperty(page.window.navigator, 'clipboard', { configurable: true, value: { write: async (list) => void list.forEach((item) => items.push(item)), writeText: async (text) => void texts.push(text) } });
+  page.click('Copy as rich text');
+  await page.until(() => items.length === 1, () => 'one rich write');
+  assert.deepEqual(items[0].types.sort(), ['text/html', 'text/plain']);
+  await page.until(() => page.status() === 'Copied the doc as rich text: it pastes formatted into a doc or an email.', () => `the rich wording, not "${page.status()}"`);
+  delete page.window.ClipboardItem;
+  page.click('Copy as rich text');
+  await page.until(() => texts.length === 1, () => 'a plain-text copy');
+  assert.equal(items.length, 1, 'no second rich write');
+  await page.until(() => page.status() === 'The browser blocked rich copying, so the doc went on the clipboard as plain text.', () => `the fallback note, not "${page.status()}"`);
+});
+
 test('Copy on the HTML tab of a page that never rendered says there is nothing to copy and copies nothing', async () => {
   const broken = '{"blocks": [';
   const page = await mountPage({ hash: linkTo(broken), examples: [TINY] });

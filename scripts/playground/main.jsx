@@ -16,6 +16,7 @@ import { appendBlock, copyText, currentNamesIn, replaceRange, shiftLines, shortc
 import { blockAt, blockPathOf, setBlock, setField } from './block-form.js';
 import { nameOf, outputsOf } from './outputs.js';
 import { EXPORT_FORMATS, exportFileOf, isExportable, sectionDoc } from './section-export.js';
+import { copyRich, richCopyOf, sectionCopyOf } from './rich-copy.js';
 import { headingsOf, moveSection } from './outline.js';
 import { contentsOf } from './contents.js';
 import { linksOf } from './links.js';
@@ -167,7 +168,7 @@ function Size({ view }) {
 // heading's Export section menu saves that heading and its blocks as a doc of their own (section-export.js).
 // The selected heading's Move up and Move down (or Alt+Up, Alt+Down, or a drag onto another heading)
 // move it with its section among same-level headings under the same parent (moveSection in outline.js).
-function Outline({ headings, onJump, onExport, onMove }) {
+function Outline({ headings, onJump, onExport, onMove, onCopySection }) {
   const [copied, setCopied] = useState('');
   const [numbered, setNumbered] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -241,6 +242,12 @@ function Outline({ headings, onJump, onExport, onMove }) {
                 {' '}
                 <button type="button" data-state="move-up" aria-label={`Move section ${heading.text} up`} title="Move this heading and its blocks above the previous heading of its level (Alt+Up)" onClick={() => move(heading.path, 'up')}>Move up</button>{' '}
                 <button type="button" data-state="move-down" aria-label={`Move section ${heading.text} down`} title="Move this heading and its blocks below the next heading of its level (Alt+Down)" onClick={() => move(heading.path, 'down')}>Move down</button>
+                {onCopySection && isExportable(heading.path) ? (
+                  <>
+                    {' '}
+                    <button type="button" data-state="copy-section" aria-label={`Copy section ${heading.text} as rich text`} title="Copy this heading and its blocks as rich text, to paste formatted into a doc or an email" onClick={() => onCopySection(heading.path)}>Copy section</button>
+                  </>
+                ) : null}
               </span>
             ) : null}
             {onExport && isExportable(heading.path) ? (
@@ -613,6 +620,18 @@ function App({ examples, initial, startSettings }) {
     const moved = cut.links.length ? ` ${cut.links.length} ${cut.links.length === 1 ? 'link' : 'links'} now point back at the doc.` : '';
     setStatus([`Saved ${file.name}${view.stale ? ' from the last good render' : ''}.${moved}`, ...cut.notes].join(' '));
   };
+  // Copy as rich text, the whole doc or (from the Outline) one section: email-style HTML and plain
+  // text on the clipboard at once, or the text alone when the browser blocks rich copying.
+  const copyAsRich = async (path) => {
+    if (view.doc === undefined) return setStatus('Nothing to copy: the JSON does not parse yet.');
+    const payload = path === undefined ? richCopyOf(view.doc) : sectionCopyOf(view.doc, path);
+    if (!payload) return setStatus(path === undefined ? 'Nothing to copy: the doc is over the size limit.' : 'Nothing to copy: that heading starts no section.');
+    const what = path === undefined ? 'the doc' : 'the section';
+    const copied = await copyRich(payload);
+    if (copied.result === 'rich') setStatus(`Copied ${what} as rich text${view.stale ? ' from the last good render' : ''}: it pastes formatted into a doc or an email.`);
+    else if (copied.result === 'plain') setStatus(copied.note.replace('the doc', what));
+    else setStatus('The browser refused to copy.');
+  };
   // The parse error's line and column, counted as parseJson does: after a leading byte order mark.
   const jumpTo = (line, column) => {
     const area = editor.current;
@@ -742,6 +761,7 @@ function App({ examples, initial, startSettings }) {
         <button type="button" onClick={format}>Format JSON</button>
         <button type="button" title="Lay the JSON out as portable-doc format --canonical does" onClick={typeFirst}>Type and id first</button>
         <button type="button" onClick={share}>Share link</button>
+        <button type="button" title="Copy the doc as rich text (HTML and plain text) to paste formatted into Google Docs, Word or an email" onClick={() => copyAsRich()}>Copy as rich text</button>
         <button type="button" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste Markdown</button>
         <button type="button" onClick={() => fileInput.current?.click()}>Open file</button>
         <input ref={fileInput} type="file" hidden accept={ACCEPT} aria-label={OPEN_LABEL} onChange={pickFile} />
@@ -836,7 +856,7 @@ function App({ examples, initial, startSettings }) {
           </section>
           <section className="pg-pane pg-outline-pane" aria-labelledby="pg-outline">
             <h2 id="pg-outline">Outline</h2>
-            <Outline headings={view.outline ?? []} onJump={jump} onExport={exportSection} onMove={moveHeading} />
+            <Outline headings={view.outline ?? []} onJump={jump} onExport={exportSection} onMove={moveHeading} onCopySection={copyAsRich} />
           </section>
           <section className="pg-pane pg-links-pane" aria-labelledby="pg-links">
             <h2 id="pg-links">Links</h2>
