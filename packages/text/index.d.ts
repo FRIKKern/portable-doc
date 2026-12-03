@@ -62,9 +62,11 @@ export interface TextOptions {
    * with a layout, and each {{ and {% of the doc's text in {% raw %}.
    * 'gitlab' writes GitLab Flavored Markdown: a toc as [[_TOC_]], callouts as `> [!note] Title`,
    * equations as $`tex`$ or a math fence, and expandables as <details><summary>.
+   * 'notion' writes Markdown that pastes into Notion as blocks: callouts as `> 💡 **Title**`,
+   * expandables as `- ▸ summary` toggles with their body indented, equations as $$ … $$ or $tex$.
    * Any other value is a TypeError; it takes no `callouts`, and round-trip mode refuses it.
    */
-  flavor?: 'hugo' | 'obsidian' | 'myst' | 'jekyll' | 'gitlab';
+  flavor?: 'hugo' | 'obsidian' | 'myst' | 'jekyll' | 'gitlab' | 'notion';
   /** With flavor 'obsidian': 'linked' (default) writes ^id only where a link in the doc, or linkedIds, names it; 'all' every id. */
   blockIds?: 'linked' | 'all';
   /** With flavor 'obsidian': ids other notes of the vault link to, written as ^id too. */
