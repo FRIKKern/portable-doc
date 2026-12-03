@@ -21,6 +21,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pointerOffsets } from './check-sarif.js';
 import { readConfig, withLint } from './config.js';
+import { offRules } from './config-parse.js';
 import { errorOffset } from './json.js';
 import { ignored, maxSentenceWords, maxWords, only } from './commands/lint.js';
 import { RUN } from './commands/check.js';
@@ -106,7 +107,7 @@ export const frame = (message) => {
 export function lintOptions(file) {
   try {
     const o = withLint({}, file ? readConfig(path.dirname(file)) : null);
-    return { ignore: o.only !== undefined ? only(o.only) : ignored(o.ignore), maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary };
+    return { ignore: offRules(o.only !== undefined ? only(o.only) : ignored(o.ignore), o.severity), severity: o.severity, maxWords: maxWords(o.maxWords), maxSentenceWords: maxSentenceWords(o.maxSentenceWords), terms: o.terms, headingCase: o.headingCase, dictionary: o.dictionary };
   } catch {
     return { ignore: new Set(), maxWords: maxWords(undefined), maxSentenceWords: maxSentenceWords(undefined), terms: undefined, headingCase: undefined };
   }
@@ -158,7 +159,7 @@ export function diagnostics(text, file, held = null, today = utcToday(), problem
   const as = (check, severity, run) => problems(check, run).map((p) => ({ check, rule: p.rule, path: p.path, severity, message: p.message }));
   const found = [
     ...as('validate', ERROR, () => RUN.validate(file, doc)),
-    ...as('lint', WARNING, () => RUN.lint(file, doc, o)),
+    ...as('lint', WARNING, () => RUN.lint(file, doc, o)).map((p) => (o.severity?.[p.rule] === 'error' ? { ...p, severity: ERROR } : p)),
     ...as('budget', WARNING, () => budgetProblems(doc, text, file)),
   ];
   return [...(held && file ? held.hold(found, file) : found), ...overdueProblems(doc, text, file, today), ...tocProblems(text)].map((p) => ({ range: place(p.path), severity: p.severity, source: 'portable-doc', code: p.rule, message: p.message }));

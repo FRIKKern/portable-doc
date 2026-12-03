@@ -14,8 +14,8 @@ export const ANNOTATION_LIMIT = 10;
 /** --annotation-limit's value: a whole number from 1 to 50 (GitHub's cap per job), 10 when not given. */
 export const annotationLimit = (value) => number('--annotation-limit', value, { max: 50, fallback: ANNOTATION_LIMIT });
 
-/** validate and a file it cannot read are errors; lint, links and budget warnings. */
-const kindOf = (p) => (p.check === 'validate' || p.check === 'read' ? 'error' : 'warning');
+/** A problem's own severity (a lint rule lint.severity sets), else validate and a file it cannot read are errors; lint, links and budget warnings. */
+const kindOf = (p) => p.severity ?? (p.check === 'validate' || p.check === 'read' ? 'error' : 'warning');
 
 const annotation = (p) =>
   p.check === 'read'
