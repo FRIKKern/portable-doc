@@ -124,6 +124,8 @@ const CASES = [
   ['book', 'book', { docs: docs('book') }],
   ['format', 'format', { doc: DOC, indent: 8 }],
   ['anchors', 'anchors', { doc: DOC, before: REVERSED }],
+  // The 2 MiB doc alone: the reply holds at most MAX_GROUPS groups however many docs are read.
+  ['terms', 'terms', { docs: [{ name: 'doc.json', doc: DOC }], min: 1 }],
 ];
 
 /** 'complete' for a reply under the cap whose content is the whole JSON, 'refused' for a size-naming refusal; anything else fails, naming the call. */
