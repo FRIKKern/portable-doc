@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { toMarkdown, toPlainText } from '@portable-doc/text';
 import { main } from './index.js';
-import { BUILT_IN, COMMAND_FILE, loadCommands } from './registry.js';
+import { BUILT_IN, COMMAND_FILE, MANIFEST, loadCommands } from './registry.js';
 import { writeWords } from './shared.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -451,7 +451,8 @@ test('every tracked file in commands/ is named as a command, so none is skipped 
   // The path below commands/, so a file in a subfolder, which the loader never reads, fails too.
   const files = listed.stdout.split('\0').filter(Boolean).map((file) => file.slice('commands/'.length));
   assert.ok(files.length > 0, 'git lists the command files');
-  assert.deepEqual(files.filter((file) => !COMMAND_FILE.test(file)), [], 'tracked files in commands/ the loader would skip');
+  // The manifest is the one other file there: the usage's copy of each command's name and summary.
+  assert.deepEqual(files.filter((file) => file !== MANIFEST && !COMMAND_FILE.test(file)), [], 'tracked files in commands/ the loader would skip');
 });
 
 test('a command file dropped into commands/ is in the usage, the dispatch and the README, with no other file changed', async () => {
