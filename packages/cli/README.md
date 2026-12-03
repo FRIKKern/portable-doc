@@ -46,7 +46,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`import [file]`](#import) | turn a Markdown, notebook or HTML file into a doc |
 | [`convert <input> <output>`](#convert) | import a file and render it in another format, by the file endings |
 | [`outline [file or folder]`](#outline) | list a doc's headings with their block paths |
-| [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, or name the ones lost since a git commit |
+| [`anchors <file-or-folder>...`](#anchors) | list the #anchors a doc answers to, name the ones lost since a git commit, or the ones nothing links to |
 | [`toc <file...> [--check] [--write] [--staged] [--since <ref>]`](#toc) | write or refresh a doc's toc block from its headings |
 | [`tree [file]`](#tree) | list every block, nested ones too, with its block path |
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
@@ -1313,6 +1313,15 @@ that lost any (`deleted: true` for a deleted one), or without `--since`
 `{ file, anchors: [{ anchor, heading }] }`. git runs without a shell. At most
 10,000 docs at once. Exit 2 outside a git repository or for a ref that is not a
 commit.
+
+`--unused` names the sections a reader can reach only by scrolling: each
+heading anchor and block id that no doc given links to, grouped by doc, top-level
+headings first. A `#name` link counts within its doc, `guide.json#install` and
+`[[Guide#Install]]` across docs, each resolved as `links --check` resolves it,
+and a toc block counts for the items it shows (`--ignore-toc` leaves those out).
+`--min-level 2` skips h1s; `--json` prints `{ file, unused: [{ anchor, text,
+level }] }` for each doc with any, `text` and `level` null for a block id.
+A doc over 32 MiB is named on stderr and not read, and the run exits 2.
 
 ## Toc
 
