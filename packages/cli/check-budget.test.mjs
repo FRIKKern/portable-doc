@@ -122,7 +122,8 @@ test('MCP check with the same budget gives the same rows', async () => {
     const reply = (await callTool({}, 'check', { doc, budget: BUDGET })).structuredContent;
     assert.equal(reply.ok, false);
     assert.deepEqual(reply.counts, { validate: 0, lint: 0, links: 0, budget: 1 });
-    assert.deepEqual(reply.problems, cli.filter((p) => p.file.endsWith(name)).map(({ file, ...p }) => p));
+    // MCP gives each row its severity; budget rows are errors.
+    assert.deepEqual(reply.problems, cli.filter((p) => p.file.endsWith(name)).map(({ file, ...p }) => ({ ...p, severity: 'error' })));
   }
   const fine = (await callTool({}, 'check', { doc: wide, budget: { sectionWords: 2000 } })).structuredContent;
   assert.equal(fine.ok, true);

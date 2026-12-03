@@ -61,10 +61,11 @@ test('a heading jump, a #missing link and a [[Nowhere]] wikilink give ok false a
   assert.equal(reply.links, 'this doc only');
   assert.deepEqual(reply.problems.map(key), ['lint heading-jump /blocks/1', 'links missing /blocks/2', 'links missing /blocks/3']);
   assert.match(reply.problems[2].message, /\[\[Nowhere\]\] is not there/);
-  for (const p of reply.problems) assert.deepEqual(Object.keys(p), ['check', 'rule', 'path', 'message']);
-  // The CLI judges #anchors but not wikilinks without a folder of docs; every row it gives is here, word for word.
+  for (const p of reply.problems) assert.deepEqual(Object.keys(p), ['check', 'rule', 'path', 'message', 'severity']);
+  assert.deepEqual(reply.problems.map((p) => p.severity), ['warning', 'error', 'error']);
+  // The CLI judges #anchors but not wikilinks without a folder of docs; every row it gives is here, word for word, the severity aside.
   const cli = (await cliCheck(doc)).map(({ file, ...p }) => p);
-  assert.deepEqual(cli, reply.problems.slice(0, 2));
+  assert.deepEqual(cli, reply.problems.slice(0, 2).map(({ severity, ...p }) => p));
 });
 
 test('a clean doc gives ok true and no rows', async () => {
@@ -89,7 +90,8 @@ test('a broken doc gives only validate rows, and says lint and links were skippe
   assert.deepEqual(Object.keys(reply.counts), ['validate']);
   assert.deepEqual(Object.keys(reply.skipped), ['lint', 'links']);
   const cli = (await cliCheck(broken)).filter((p) => p.check === 'validate').map(({ file, ...p }) => p);
-  assert.deepEqual(reply.problems, cli);
+  assert.deepEqual(reply.problems.map(({ severity, ...p }) => p), cli);
+  assert.ok(reply.problems.every((p) => p.severity === 'error'));
 });
 
 test('fix gives the fixed doc and its fixed rows first, then what is left', async () => {

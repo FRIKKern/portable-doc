@@ -125,7 +125,8 @@ test('MCP check with only_checks and rule gives the rows check --only and --rule
       const cli = await call(['check', solo, '--no-config', '--json', ...flags]);
       assert.equal(cli.status, 1, cli.stderr);
       const reply = (await callTool({}, 'check', { doc: own, ...(only ? { only_checks: only } : {}), ...(rule ? { rule } : {}) })).structuredContent;
-      assert.deepEqual(reply.problems, JSON.parse(cli.stdout).map(({ file, ...p }) => p), flags.join(' '));
+      // MCP gives each row its severity, which check --json leaves out without lint.severity.
+      assert.deepEqual(reply.problems.map(({ severity, ...p }) => p), JSON.parse(cli.stdout).map(({ file, ...p }) => p), flags.join(' '));
       assert.equal(reply.ok, false);
     }
     const asked = (await callTool({}, 'check', { doc: own, rule: ['heading-jump'] })).structuredContent;
