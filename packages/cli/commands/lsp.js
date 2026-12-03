@@ -80,6 +80,9 @@ Every doc under the workspace folder, open or not, gets the same checks from dis
 portable-doc.json's budget warnings and its exclude globs: pulled with workspace/diagnostic
 (unchanged docs reported unchanged by resultId), or, for a client that does not pull, pushed
 after initialized and again for each file changed on disk. At most 5,000 docs, 50 at a time.
+A folder with check --cache's .portable-doc-cache.json gives each unchanged doc's problems from it
+without checking that doc again, and keeps each doc it checks there, written at most once a minute
+and on shutdown, so the next check --cache gains too; one from another version is ignored.
 Workspace symbols find headings across the folder: each heading of a doc under it whose text holds
 the query (case and accents folded, as search folds them), with its file and line, at most 200. The
 folder is read once, at most 5,000 docs each at most 32 MiB, then kept per file from edits and
