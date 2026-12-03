@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 179 changes · lint.severity in portable-doc.json makes each lint rule an error, a warning or off, every lint and check output carries it, and check --fail-on error fails only on errors ([#1823](https://github.com/FRIKKern/portable-doc/pull/1823))
+- **Today** · 180 changes · new --template fills any {{name}} from --set name=value, refuses the names still missing, and --list shows them; MCP new takes set the same way ([#1824](https://github.com/FRIKKern/portable-doc/pull/1824))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
