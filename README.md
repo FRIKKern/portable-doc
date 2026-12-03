@@ -46,7 +46,7 @@ the JS renderers. They move here one reward at a time, with no downtime
 
 The housekeeping job keeps this list on main; a branch that changes it fails `npm run check`.
 <!-- timeline:start -->
-- **Today** · 147 changes · import reads a WordPress export (.xml, WXR) into one doc per post and page with its meta ([#1739](https://github.com/FRIKKern/portable-doc/pull/1739))
+- **Today** · 148 changes · portable-doc lsp renames a doc's title with edits to its h1 and every [[Title]] wikilink naming it, refusing a title another doc has ([#1728](https://github.com/FRIKKern/portable-doc/pull/1728))
 - **Yesterday** · 233 changes · anchors --since names the anchors lost from a doc of thousands of renamed long headings in bounded time ([#1276](https://github.com/FRIKKern/portable-doc/pull/1276))
 - **This week** · 720 changes · Markdown import reads a ```math fence and a lone $`tex`$ paragraph as equation blocks ([#705](https://github.com/FRIKKern/portable-doc/pull/705))
 - **Last week** · 1 change
