@@ -77,6 +77,7 @@ const NOT_A_WRITER_PINNED = [
   ['@portable-doc/cli deck', "writes a slide deck page by running renderPortableDocument, the HTML writer above, on each slide's blocks"],
   ['@portable-doc/cli main', 'runs the CLI; its render and preview call the writers above'],
   ['@portable-doc/cli mainUsage', "writes the CLI's usage text"],
+  ['@portable-doc/cli readIndex', 'reads the index portable-doc index writes and ranks its sections for a query; writes no document'],
   ['@portable-doc/code escapeHtml', 'escapes a string for HTML, not a document'],
   ['@portable-doc/code highlightHtml', "writes one code block's source as highlighted HTML, not a document"],
   ['@portable-doc/code highlightPre', 'paints highlighting into a page element in place'],

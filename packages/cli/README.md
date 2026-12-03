@@ -51,6 +51,7 @@ prints the version. `portable-doc help <command>` is `<command> --help`.
 | [`stats [file...]`](#stats) | count a doc's blocks by type, words, headings, links and reading time |
 | [`find <words> [file...]`](#find) | list the blocks whose text holds the words, with file and block path |
 | [`search <words> <file or folder...>`](#search) | rank the heading sections of docs by how well they answer the words, with a snippet and #anchor |
+| [`index <file or folder...> [-o search.json]`](#index) | write the sections search ranks as one JSON file, for a static site to search with no server |
 | [`tasks <file or folder...>`](#tasks) | list the open checklist items across docs, with file, the heading above and block path |
 | [`words [file...]`](#words) | list every distinct word in docs with its count and first place, for spell checks |
 | [`terms --suggest <file or folder...>`](#terms) | list spellings that disagree across docs, such as e-mail and email, and add the clear winners to lint.terms |
@@ -1451,6 +1452,39 @@ score, snippet, blocks }`: `path` the heading's block path and `blocks` the
 paths of the section's blocks that hold a word. Exit 0 when a section holds a
 word, 1 when none does, 2 for an unreadable file, bad JSON or a file that is not
 a doc.
+
+## Index
+
+```console
+$ npx portable-doc index content -o search.json --base-url https://example.org/docs/
+search.json: 4 sections from 2 docs
+```
+
+The sections `search` ranks, of every `.json` doc and `.md` or
+`.markdown` note under a folder, written as one compact JSON file a static
+site loads, so its pages can search with no server. Each doc is listed with its
+path under the folder; each section with its heading, `#anchor`, block paths
+and text, and its folded words with their weights. `--base-url` gives each
+doc a `url`: its path under that address, `.json`, `.md` or `.markdown`
+replaced by `--ext` (`.html` by default, another extension, or `/` for
+folder-style addresses). Without `-o` the index goes to stdout; an `-o` file
+inside the folder is not read as a doc. A page reads it with
+`@portable-doc/cli/search-reader`, which needs no node: module, so a browser loads it
+as it is:
+
+```js
+import { readIndex } from '@portable-doc/cli/search-reader';
+const index = readIndex(await (await fetch('/search.json')).text());
+index.search('install windows', { limit: 5 }); // [{ file, url, heading, anchor, path, score, snippet, blocks }]
+```
+
+The rows are those `search --json` gives on the same docs, in the same order
+with the same snippets, each with its doc's `url` when the index has them;
+link a row as `url` and `#anchor`. The file's `format` is
+`portable-doc-search` and its `version` 1; the reader refuses any other. At
+most 10,000 docs; an index over 20 MB is not written. Exit 0 written, 2 for a
+usage error, an unreadable file, bad JSON, a file that is not a doc, a file that
+cannot be written or an index over 20 MB.
 
 ## Tasks
 
