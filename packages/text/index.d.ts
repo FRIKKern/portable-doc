@@ -580,6 +580,16 @@ export interface ImportLimits {
 }
 export const IMPORT_WORK: ImportLimits;
 
+/** One import's work, counted as it goes: spend(n) adds n and says whether the work is still within the budget. */
+export interface WorkMeter {
+  readonly limits: ImportLimits;
+  readonly spent: number;
+  readonly over: boolean;
+  spend(n: number): boolean;
+}
+/** The meter for one import, its limits merged over IMPORT_WORK (`limits` itself when it is a meter); never throws. */
+export function meterFor(limits?: Partial<ImportLimits> | WorkMeter): WorkMeter;
+
 /**
  * The most 'line' run notices a text gets (import-work.js gives the value and its reason). Past
  * them, one LineNoticesCappedNotice stands for every later run.
