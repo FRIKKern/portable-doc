@@ -544,6 +544,25 @@ doc's notes as `<fn>` at their markers; equations as `<equation-block>` and
 XML-escaped; nothing is fetched or read. `portable-doc render --format dita`
 prints it.
 
+## Textile
+
+`toTextile(doc)` writes the doc as Textile for Redmine's issues and wikis and
+other Textile wikis: the title as a bold lead line (none when the first heading
+says it); `h1.` to `h6.` headings with `(#id)`; `*bold*`, `_italic_`,
+`-struck-`, `+inserted+`, `@code@` and `"words":url` links, a link to a section
+of the doc as `"words":#id`; `*` and `#` lists nested by repeating the marker,
+checklist items as `☐` and `☒`; tables with a `|_. head|` row; `bc.` for code,
+or `<pre><code class="lang">` when it names a language, as Redmine reads it;
+`bq.` quotes; a callout as its label in bold (`*Warning — Back up first*`) over
+its content and body; images as `!src(alt)!` with the caption in italics under
+them; `---` dividers; an equation's TeX as code; and the doc's footnotes as
+`fn1.` paragraphs at the end, so a `[1]` after a word links to its note. Every
+markup character of the text (`* _ - + ^ ~ @ % | ! " [ ] { } # < > &`) is a
+character reference, which Textile shows as written; a paragraph whose first
+line would open a block (`h1.`, `p.`, `bq.`, `fn1.`) opens with `p.`, and an
+effect that touches a word goes in `[ ]`. Nothing is fetched or read.
+`portable-doc render --format textile` prints it.
+
 ## Chat
 
 `toChatMessages(doc, { flavor: 'slack' | 'discord' })` writes the doc as chat
